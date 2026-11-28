@@ -50,6 +50,9 @@ type FieldProps = {
   error?: string;
 };
 
+// The fields always shown; every other refused field opens Advanced.
+const ESSENTIAL_API_FIELDS = new Set(["name", "model", "image", "gpus", "launcher_url", "endpoint", "host_id"]);
+
 // The api's name for each form field, so a refused field shows its problem where it is typed.
 const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
   name: "name",
@@ -110,6 +113,10 @@ function FormBody({
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
   const update = (change: Partial<FormState>) => setState((current) => ({ ...current, ...change }));
   const refused = error instanceof ApiError ? error.fields : {};
+  // Advanced opens by itself on an edit (it holds the server's settings) or for a refused field in it.
+  const [advancedToggled, setIsAdvancedOpen] = useState<boolean | null>(null);
+  const refusesAdvanced = Object.keys(refused).some((name) => !ESSENTIAL_API_FIELDS.has(name));
+  const isAdvancedOpen = refusesAdvanced || (advancedToggled ?? Boolean(existing));
   const field: Field = (key) => ({
     value: state.fields[key],
     error: API_FIELDS[key] ? refused[API_FIELDS[key]] : undefined,
@@ -183,13 +190,7 @@ function FormBody({
           }
           {...field("name")}
         />
-        <TextInput label="Model" placeholder="Qwen/Qwen3-32B" required {...field("model")} />
-        <TextInput label="Description" {...field("description")} />
-        <TextInput
-          label="Served model name"
-          description="Optional: the name clients ask for, if not the model's"
-          {...field("servedModelName")}
-        />
+        <TextInput label="Model" placeholder="e.g. Qwen/Qwen3-32B" required {...field("model")} />
       </SimpleGrid>
       {isHost ? (
         <HostFields
@@ -204,29 +205,56 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      <Textarea
-        label="Base flags"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description="One per line; never tuned, e.g. --max-model-len=32768"
-        autosize
-        minRows={2}
-        {...field("baseFlags")}
-      />
-      {unknown.length > 0 && (
-        // A warning, not a refusal: the image may be a newer vLLM than the catalog.
-        <Text size="xs" c="yellow.8" mt={-8}>
-          {serverName} {knobCatalog.data?.version} has no {unknown.join(", ")}: check the spelling, unless the image
-          runs a newer {serverName}.
-        </Text>
-      )}
-      <Textarea
-        label="Environment"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description="Optional, NAME=value per line, e.g. VLLM_USE_V1=1; never a secret"
-        autosize
-        minRows={1}
-        {...field("env")}
-      />
+      <Accordion
+        variant="contained"
+        chevronPosition="left"
+        value={isAdvancedOpen ? "advanced" : null}
+        onChange={(value) => setIsAdvancedOpen(value === "advanced")}
+      >
+        <Accordion.Item value="advanced">
+          <Accordion.Control>
+            {isHost
+              ? "Advanced: description, served model name, base flags, environment"
+              : "Advanced: resources, weights, transport, scheduling, flags, environment"}
+          </Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
+                <TextInput label="Description" {...field("description")} />
+                <TextInput
+                  label="Served model name"
+                  description="Optional: the name clients ask for, if not the model's"
+                  {...field("servedModelName")}
+                />
+              </SimpleGrid>
+              {!isHost && <KubernetesAdvanced field={field} state={state} update={update} />}
+              <Textarea
+                label="Base flags"
+                spellCheck={false} // code-like text: no misspelling underlines
+                description="One per line; never tuned, e.g. --max-model-len=32768"
+                autosize
+                minRows={2}
+                {...field("baseFlags")}
+              />
+              {unknown.length > 0 && (
+                // A warning, not a refusal: the image may be a newer vLLM than the catalog.
+                <Text size="xs" c="yellow.8" mt={-8}>
+                  {serverName} {knobCatalog.data?.version} has no {unknown.join(", ")}: check the spelling, unless the
+                  image runs a newer {serverName}.
+                </Text>
+              )}
+              <Textarea
+                label="Environment"
+                spellCheck={false} // code-like text: no misspelling underlines
+                description="Optional, NAME=value per line, e.g. VLLM_USE_V1=1; never a secret"
+                autosize
+                minRows={1}
+                {...field("env")}
+              />
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
       {problem && (
         <Text size="sm" c="red" role="alert">
           {problem}
@@ -261,7 +289,6 @@ function KubernetesFields({
   registry: string | null | undefined;
 }) {
   const cpuImage = withRegistry(VLLM_CPU_IMAGE, registry);
-  const serverName = serverLabel(state.server);
   return (
     <>
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
@@ -293,6 +320,25 @@ function KubernetesFields({
           value={state.gpus}
           onChange={(value) => update({ gpus: typeof value === "number" ? value : DEFAULT_GPUS })}
         />
+      </SimpleGrid>
+    </>
+  );
+}
+
+/** A Kubernetes server's settings with defaults: resources, weights, transport and scheduling. */
+function KubernetesAdvanced({
+  field,
+  state,
+  update,
+}: {
+  field: Field;
+  state: FormState;
+  update: (change: Partial<FormState>) => void;
+}) {
+  const serverName = serverLabel(state.server);
+  return (
+    <>
+      <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <TextInput label="CPU" {...field("cpu")} />
         <TextInput label="Memory" {...field("memory")} />
         <TextInput

@@ -423,6 +423,9 @@ describe("managed server list", () => {
     expect(screen.queryByLabelText(/^Namespace/)).toBeNull(); // the api places it in the managed namespace
     expect(screen.getByLabelText(/^Image/)).toHaveValue("vllm/vllm-openai:v0.34.0"); // the pinned version, prefilled
     await userEvent.type(screen.getByLabelText(/^Model(?! cache)/), "meta-llama/Llama-3.1-8B-Instruct");
+    // A new server shows the essentials; the rest is under Advanced.
+    expect(screen.queryByLabelText(/^Base flags/)).not.toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /^Advanced:/ }));
     await userEvent.type(screen.getByLabelText(/^Base flags/), "--max-modle-len=8192");
     // A typo is warned about once GET /knobs answers, never refused (a newer vLLM may take it).
     expect(await screen.findByText(/vLLM v0.34.0 has no --max-modle-len/)).toBeInTheDocument();
@@ -446,7 +449,7 @@ describe("managed server list", () => {
         },
       },
     });
-  });
+  }, 15_000); // types a whole form
 
   it("offers SGLang for a host target, and labels its fields by the chosen server", async () => {
     const user = userEvent.setup();
