@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { managedTarget } from "../../test/fixtures";
-import { STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
+import type { SavedTarget } from "../../api/types";
+import { managedTarget, workloadPresets } from "../../test/fixtures";
+import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
 
 describe("New run for a managed server", () => {
   it("points the template at the target and declares its deployed knobs", () => {
@@ -59,5 +60,29 @@ describe("New run for a managed server", () => {
     const own = `${STARTER_SPEC}analysis:\n  target_rps: 5\n  infra_pricing: {source: none}\n`;
     const kept = parse(withRunDefaults(own, { infra_pricing })).analysis;
     expect(kept).toEqual({ target_rps: 5, infra_pricing: { source: "none" } });
+  });
+});
+
+const saved = {
+  id: "01JTARGET00000000000000000",
+  name: "lan-vllm",
+  type: "vllm",
+  run_target: { type: "vllm", endpoint: "http://vllm.example:8080/v1", model: "tiny", tls: { enabled: false } },
+} as unknown as SavedTarget;
+
+describe("where a new run starts", () => {
+  it("starts from the first saved target and the first preset, with its SLOs", () => {
+    const spec = parse(newRunStarter([saved], workloadPresets));
+    expect(spec.target).toEqual(saved.run_target);
+    expect(spec.labels["servtuner.target"]).toBe(saved.id);
+    expect(spec.workload.preset).toBe("chat-short@1");
+    expect(spec.workload.dataset).toBeUndefined();
+    expect(spec.slos).toMatchObject(workloadPresets[0]!.slos);
+  });
+
+  it("leaves the endpoint and model for the user when nothing is saved", () => {
+    const spec = parse(newRunStarter([], workloadPresets));
+    expect(spec.target).toMatchObject({ type: "openai-compatible", endpoint: "", model: "" });
+    expect(newRunStarter([], [])).not.toContain("openai-mock");
   });
 });

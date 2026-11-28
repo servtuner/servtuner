@@ -1,5 +1,7 @@
 import { parseDocument } from "yaml";
-import type { ManagedTarget, RunDefaults } from "../../api/types";
+import type { ManagedTarget, RunDefaults, SavedTarget, WorkloadPreset } from "../../api/types";
+import { presetChanges } from "./presets";
+import { type Change, savedTargetChanges } from "./savedTarget";
 
 // The template a new run starts from: the mock target on kind, which is valid
 // as it is (a test checks bench accepts it), so Validate passes before any edit.
@@ -35,6 +37,36 @@ load:
 slos:
   ttft_p95: 500ms
 `;
+
+/** A target with nothing filled in: the user names their own endpoint and model. */
+const EMPTY_TARGET = { type: "openai-compatible", endpoint: "", model: "", tls: { enabled: false } };
+
+function applied(text: string, changes: Change[]): string {
+  const document = parseDocument(text);
+  for (const [path, value] of changes) {
+    if (value === undefined) document.deleteIn(path);
+    else document.setIn(path, document.createNode(value));
+  }
+  return document.toString();
+}
+
+/**
+ * Where a new run starts: the user's first saved target (or an empty one to fill in), and the
+ * first workload preset with its suggested SLOs, so nothing in it is an example value.
+ * STARTER_SPEC, the bundled mock on kind, stays one link away (?example=mock).
+ */
+export function newRunStarter(targets: SavedTarget[] | undefined, presets: WorkloadPreset[] | undefined): string {
+  const [target] = targets ?? [];
+  let text = applied(STARTER_SPEC, target ? savedTargetChanges(target) : [[["target"], EMPTY_TARGET]]);
+  const [preset] = presets ?? [];
+  if (preset) {
+    const document = parseDocument(text);
+    const workload = document.getIn(["workload"], false) as { toJSON?: () => unknown } | undefined;
+    const engine = String(document.getIn(["engine", "type"]) ?? "loadgen");
+    text = applied(text, presetChanges(preset, workload?.toJSON?.() as { streaming?: boolean }, engine));
+  }
+  return text;
+}
 
 // Benchmark's stages around a target's measured SLO-max, as a tuning session screens a
 // configuration (servtuner propose's screen_factors): below, at and above the knee.

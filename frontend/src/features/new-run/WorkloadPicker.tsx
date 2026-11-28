@@ -11,7 +11,7 @@ import {
   startingLadder,
   type Workload,
 } from "./presets";
-import type { Change } from "./TargetPicker";
+import type { Change } from "./savedTarget";
 
 /** The Select value for a workload written out by hand (no preset). */
 const CUSTOM = "custom";
