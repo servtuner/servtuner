@@ -436,7 +436,7 @@ function HostFields({
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <Select
           label="Host"
-          description="The machine it runs on: its hardware and price (Hosts, below the managed servers)"
+          description="The machine it runs on: its hardware and price (Settings, Hosts)"
           placeholder={hosts.data?.length ? "None" : "No host saved yet"}
           clearable
           data={(hosts.data ?? []).map((host) => ({ value: host.id, label: host.name }))}

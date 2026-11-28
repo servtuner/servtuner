@@ -1,6 +1,7 @@
 import { TargetPage } from "../features/targets/TargetPage";
 import { TargetsPage } from "../features/targets/TargetsPage";
 import type { RouteObject } from "react-router";
+import { SettingsPage } from "../features/settings/SettingsPage";
 import { LazyComparePage } from "../features/compare/LazyComparePage";
 import { PlannerPage } from "../features/planner/PlannerPage";
 import { HostPage } from "../features/hosts/HostPage";
@@ -47,6 +48,7 @@ export const routes: RouteObject[] = [
       { path: "/tuning/new", element: <NewSessionPage /> },
       { path: "/tuning/:sessionId", element: <SessionPage /> },
       { path: "/account", element: <AccountPage /> },
+      { path: "/settings", element: <SettingsPage /> },
       { path: "/users", element: <UsersPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

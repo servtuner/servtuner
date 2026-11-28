@@ -4,8 +4,6 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useManagedTargets, useSaveManagedTarget } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
-import { HostsSection } from "../hosts/HostsSection";
-import { PriceBookSection } from "../hosts/PriceBookSection";
 import { TimeValue } from "../../components/TimeValue";
 import type { Placement } from "./form";
 import { ManagedTargetForm } from "./ManagedTargetForm";
@@ -35,8 +33,13 @@ export function ManagedTargetsPage() {
       )}
       {targets.isSuccess && targets.data.length > 0 && <ManagedTargetsTable targets={targets.data} />}
       <AddManagedTarget />
-      <HostsSection />
-      <PriceBookSection />
+      <Text size="sm" c="dimmed">
+        Host machines and prices are in{" "}
+        <Anchor component={Link} to="/settings" size="sm">
+          Settings
+        </Anchor>
+        .
+      </Text>
     </Stack>
   );
 }

@@ -33,4 +33,16 @@ describe("navigation", () => {
     expect(router.state.location.pathname).toBe("/targets");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+
+  it("keeps the install's settings off Managed Servers, one link away", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/managed-targets");
+    expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByRole("heading", { name: "Hosts" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Prices" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    expect(router.state.location.pathname).toBe("/settings");
+    expect(await screen.findByRole("heading", { name: "Hosts" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Prices" })).toBeInTheDocument();
+  });
 });

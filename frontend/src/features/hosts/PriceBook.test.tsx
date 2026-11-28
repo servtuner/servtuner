@@ -46,7 +46,7 @@ describe("the price book form", () => {
 });
 
 describe("the prices section", () => {
-  it("prices GPUs from the managed server page", async () => {
+  it("prices GPUs from Settings", async () => {
     const user = userEvent.setup();
     let saved: PriceBook | undefined;
     server.use(
@@ -55,7 +55,7 @@ describe("the prices section", () => {
         return HttpResponse.json(saved);
       }),
     );
-    renderApp("/managed-targets");
+    renderApp("/settings");
     expect(await screen.findByText(/^Not priced/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit prices" }));
     await user.click(screen.getByText("Price table"));
@@ -90,7 +90,7 @@ describe("the prices section", () => {
       }),
       http.get(`${API}/price-book`, () => HttpResponse.json({ source: "none", offline: true })),
     );
-    renderApp("/managed-targets");
+    renderApp("/settings");
     expect(await screen.findByText(/^No datasheet: this install is offline/)).toBeInTheDocument();
     const sheet = new File(['{"m": {"input_cost_per_token": 1e-7}}'], "prices.json", { type: "application/json" });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -101,7 +101,7 @@ describe("the prices section", () => {
   it("offers no AWS Price List offline", async () => {
     const user = userEvent.setup();
     server.use(http.get(`${API}/price-book`, () => HttpResponse.json({ source: "none", offline: true })));
-    renderApp("/managed-targets");
+    renderApp("/settings");
     await user.click(await screen.findByRole("button", { name: "Edit prices" }));
     expect(screen.getByText("Price table")).toBeInTheDocument();
     expect(screen.queryByText("AWS Price List")).toBeNull();
