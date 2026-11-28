@@ -18,8 +18,8 @@ export function HostPage() {
     return (
       <Stack>
         <QueryError title="Could not load the host" error={host.error} />
-        <Anchor component={Link} to="/managed-targets">
-          Back to Managed Servers
+        <Anchor component={Link} to="/settings">
+          Back to Settings
         </Anchor>
       </Stack>
     );
@@ -39,8 +39,8 @@ function HostView({ host }: { host: Host }) {
   const hardware = host.hardware;
   return (
     <Stack gap="lg">
-      <Anchor component={Link} to="/managed-targets" size="sm">
-        Managed Servers
+      <Anchor component={Link} to="/settings" size="sm">
+        Settings
       </Anchor>
       <Group justify="space-between" align="end">
         <Stack gap={0}>
@@ -145,7 +145,7 @@ function HostView({ host }: { host: Host }) {
           confirmLabel="Delete"
           isPending={remove.isPending}
           isConfirmDisabled={isUsed}
-          onConfirm={() => remove.mutate(host.id, { onSuccess: () => navigate("/managed-targets") })}
+          onConfirm={() => remove.mutate(host.id, { onSuccess: () => navigate("/settings") })}
         />
       </Group>
     </Stack>

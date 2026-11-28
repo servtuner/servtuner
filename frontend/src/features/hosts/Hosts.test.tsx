@@ -8,7 +8,7 @@ import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
 
 describe("hosts", () => {
-  it("are listed with the managed servers and added with an owned-hardware price", async () => {
+  it("are listed in Settings and added with an owned-hardware price", async () => {
     const user = userEvent.setup();
     let created: HostCreate | undefined;
     server.use(
@@ -17,7 +17,7 @@ describe("hosts", () => {
         return HttpResponse.json<Host>({ ...host, id: "01JHOSTNEW0000000000000000" }, { status: 201 });
       }),
     );
-    renderApp("/managed-targets");
+    renderApp("/settings");
     await user.click(await screen.findByRole("button", { name: "Add a host" }));
     const save = screen.getByRole("button", { name: "Save host" });
     expect(save).toBeDisabled(); // no name yet

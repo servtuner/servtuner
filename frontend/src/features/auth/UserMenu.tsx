@@ -27,6 +27,9 @@ export function UserMenu() {
         <Menu.Item component={Link} to="/account">
           Account
         </Menu.Item>
+        <Menu.Item component={Link} to="/settings">
+          Settings
+        </Menu.Item>
         {canAdminUsers && (
           <Menu.Item component={Link} to="/users">
             Users
