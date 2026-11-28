@@ -417,6 +417,24 @@ export function parseTolerations(text: string): ParsedTolerations {
 }
 
 /** The first problem in the form's free-text fields, which keeps Save disabled. */
+/** Required fields left empty, by field, as their errors. */
+export type MissingFields = Partial<Record<keyof FormFields, string>>;
+
+/** What Save needs before it sends anything: a name and model, and where the server runs. */
+export function missingRequired(state: FormState): MissingFields {
+  const required: [keyof FormFields, string][] = [
+    ["name", "Name it"],
+    ["model", "Model is required"],
+    ...(state.placement === "host"
+      ? ([
+          ["launcherUrl", "Launcher URL is required"],
+          ["endpoint", "Endpoint is required"],
+        ] as [keyof FormFields, string][])
+      : ([["image", "Image is required"]] as [keyof FormFields, string][])),
+  ];
+  return Object.fromEntries(required.filter(([key]) => !state.fields[key].trim()));
+}
+
 export function formError(state: FormState): string | undefined {
   const checks: (ParsedPairs | ParsedTolerations)[] = [parseKeyValues(state.fields.env)];
   if (state.placement === "kubernetes") {

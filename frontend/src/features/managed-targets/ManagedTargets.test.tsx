@@ -426,6 +426,8 @@ describe("managed server list", () => {
     // A new server shows the essentials; the rest is under Advanced.
     expect(screen.queryByLabelText(/^Base flags/)).not.toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /^Advanced:/ }));
+    // Typing lands only once the section has finished opening.
+    await waitFor(() => expect(screen.getByLabelText(/^Base flags/)).toBeVisible());
     await userEvent.type(screen.getByLabelText(/^Base flags/), "--max-modle-len=8192");
     // A typo is warned about once GET /knobs answers, never refused (a newer vLLM may take it).
     expect(await screen.findByText(/vLLM v0.34.0 has no --max-modle-len/)).toBeInTheDocument();
@@ -482,6 +484,8 @@ describe("managed server list", () => {
     );
     renderApp("/managed-targets");
     await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    // Filled in, so the request is sent and the api's refusal is what shows.
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
     await user.click(screen.getByRole("button", { name: "Save managed target" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Model is required.");
@@ -581,5 +585,47 @@ describe("what this install can do", () => {
     expect(await screen.findByRole("button", { name: "Benchmark" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Tune" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled();
+  });
+});
+
+describe("saving a managed server", () => {
+  it("marks a missing model without sending anything", async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () => {
+        posts += 1;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    expect(await screen.findByText("Model is required")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Model(?! cache)/)).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toBe(0);
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "q");
+    expect(screen.queryByText("Model is required")).toBeNull(); // edited: the mark goes
+  });
+
+  it("drops a refused save's errors once the form changes where it runs", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () =>
+        HttpResponse.json(
+          { detail: { message: "rejected", violations: ["spec.kubernetes.cpu: bad"] } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
+    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    expect(await screen.findByText("Not saved")).toBeInTheDocument();
+    await user.click(screen.getByText("A host with servtuner launcher"));
+    expect(screen.queryByText("Not saved")).toBeNull();
   });
 });
