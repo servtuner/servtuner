@@ -190,7 +190,20 @@ def test_run_defaults_name_the_installs_prometheus(engine: Engine, data_dir: Pat
     service = build_service(engine, FakeRunner(), data_dir)
     service.default_prometheus = prometheus
     with TestClient(create_app(lambda: service)) as client:
-        assert client.get("/run-defaults").json() == {"prometheus": prometheus, "offline": False}
+        defaults = client.get("/run-defaults").json()
+    assert defaults["prometheus"] == prometheus and defaults["offline"] is False
+    assert "prometheus" not in defaults["capabilities"]  # available: no reason
     service.default_prometheus = None
     with TestClient(create_app(lambda: service)) as client:
-        assert client.get("/run-defaults").json() == {"offline": False}
+        defaults = client.get("/run-defaults").json()
+    assert "prometheus" not in defaults
+    assert defaults["capabilities"]["prometheus"].startswith("no Prometheus")
+
+
+def test_run_defaults_say_what_this_install_cannot_do(engine: Engine, data_dir: Path) -> None:
+    """A plain install has no deployer, so the UI can say so before anyone clicks Deploy."""
+    with TestClient(create_app(lambda: build_service(engine, FakeRunner(), data_dir))) as client:
+        capabilities = client.get("/run-defaults").json()["capabilities"]
+    assert capabilities["deploy_kubernetes"].startswith("no deployer")
+    assert capabilities["deploy_hosts"].startswith("no host deployer")
+    assert capabilities["pricing"].startswith("no prices")

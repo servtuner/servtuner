@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  useRunDefaults,
   useHosts,
   useKnobsByName,
   useManagedTarget,
@@ -55,6 +56,12 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const readiness = useManagedTargetReadiness(target.id, Boolean(target.deployment));
   const navigate = useNavigate();
   const failedAction = [actions.scaleDown, actions.remove].find((action) => action.isError);
+  // What this install can do: an action that could only fail is disabled, with the reason.
+  const capabilities = useRunDefaults().data?.capabilities;
+  const cannotDeploy =
+    (target.spec.placement === "host" ? capabilities?.deploy_hosts : capabilities?.deploy_kubernetes) ?? null;
+  const isUp = Boolean(target.deployment) && !target.deployment?.scaled_down_at;
+  const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
   return (
     <Stack gap="lg">
       <Anchor component={Link} to="/managed-targets" size="sm">
@@ -79,12 +86,24 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           {target.description && <Text size="sm">{target.description}</Text>}
         </div>
         <Group gap="xs">
-          <Button component={Link} to={`/runs/new?managed=${target.id}`}>
-            Benchmark
-          </Button>
-          <Button component={Link} variant="light" to={`/tuning/new?target=${target.id}`}>
-            Tune
-          </Button>
+          {benchmarkBlocked ? (
+            <Button disabled title={benchmarkBlocked}>
+              Benchmark
+            </Button>
+          ) : (
+            <Button component={Link} to={`/runs/new?managed=${target.id}`}>
+              Benchmark
+            </Button>
+          )}
+          {cannotDeploy ? (
+            <Button variant="light" disabled title="This install can't deploy it">
+              Tune
+            </Button>
+          ) : (
+            <Button component={Link} variant="light" to={`/tuning/new?target=${target.id}`}>
+              Tune
+            </Button>
+          )}
           <Button
             variant="default"
             disabled={!target.deployment}
@@ -106,6 +125,20 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           />
         </Group>
       </Group>
+      {cannotDeploy ? (
+        <Alert color="gray" title="This install can't deploy managed servers">
+          <Text size="sm">You can still edit it, and benchmark it once it runs elsewhere.</Text>
+          <Text size="xs" c="dimmed">
+            For the operator: {cannotDeploy}.
+          </Text>
+        </Alert>
+      ) : (
+        !isUp && (
+          <Text size="sm" c="dimmed">
+            Not running: deploy it to benchmark it, or tune it and the session deploys each candidate.
+          </Text>
+        )
+      )}
       {failedAction?.error && (
         <Alert color="red" title="That did not work">
           {failedAction.error.message}
@@ -136,6 +169,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         isPending={actions.deploy.isPending}
         error={actions.deploy.error?.message}
         onDeploy={(knobs) => actions.deploy.mutate(knobs)}
+        cannotDeploy={cannotDeploy}
       />
 
       <TargetRuns target={target} />
@@ -204,16 +238,17 @@ function DeployForm({
   isPending,
   error,
   onDeploy,
+  cannotDeploy,
 }: {
   target: ManagedTarget;
   isPending: boolean;
   error: string | undefined;
   onDeploy: (knobs: VllmKnobs) => void;
+  /** Why this install can't deploy it, or null. */
+  cannotDeploy: string | null;
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
-  const { query: knobCatalog, catalog } = useKnobsByName(
-    target.spec.placement === "kubernetes" ? (target.spec.server ?? "vllm") : "vllm",
-  );
+  const { query: knobCatalog, catalog } = useKnobsByName(target.spec.server ?? "vllm");
   const knobs = knobsOf(entries, catalog);
   return (
     <Stack gap="sm">
@@ -238,7 +273,12 @@ function DeployForm({
       />
       <Overrides entries={entries} catalog={catalog} baseFlags={target.spec.base_flags ?? []} />
       <Group>
-        <Button loading={isPending} disabled={knobs === null} onClick={() => knobs && onDeploy(knobs)}>
+        <Button
+          loading={isPending}
+          disabled={knobs === null || cannotDeploy !== null}
+          title={cannotDeploy ? "This install can't deploy it" : undefined}
+          onClick={() => knobs && onDeploy(knobs)}
+        >
           {target.deployment ? "Redeploy" : "Deploy"}
         </Button>
         <Text size="xs" c="dimmed">

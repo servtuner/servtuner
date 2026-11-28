@@ -80,7 +80,8 @@ describe("managed target page", () => {
     expect(screen.getByText("Not deployed yet.")).toBeInTheDocument();
     expect(screen.getByText("http://qwen.servtuner-tune-qwen.svc:8000/v1")).toBeInTheDocument();
     // The header carries the actions; what servtuner deploys is folded until asked for.
-    expect(screen.getByRole("link", { name: "Benchmark" })).toBeInTheDocument();
+    // Never deployed: Benchmark waits for a deployment.
+    expect(screen.getByRole("button", { name: "Benchmark" })).toBeDisabled();
     expect(screen.queryByText("vllm/vllm-openai:v0.34.0")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Details" }));
     expect(await screen.findByText("vllm/vllm-openai:v0.34.0")).toBeInTheDocument();
@@ -551,5 +552,31 @@ describe("managed server list", () => {
     expect(withLauncherUrl(fields, "http://b:9123").endpoint).toBe("http://a:8080/v1");
     const suggested = withLauncherUrl({ ...fields, endpoint: "" }, "http://a:9123");
     expect(withLauncherUrl(suggested, "http://b:9123").endpoint).toBe("http://b:8000/v1");
+  });
+});
+
+describe("what this install can do", () => {
+  const cannot = { deploy_kubernetes: "no deployer: the api needs the kubernetes runner" };
+
+  it("disables Deploy, Benchmark and Tune, with the reason, when the install can't deploy", async () => {
+    server.use(
+      http.get(`${API}/managed-targets/:id`, () => HttpResponse.json(managedTarget)),
+      http.get(`${API}/run-defaults`, () => HttpResponse.json({ capabilities: cannot })),
+    );
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    expect(await screen.findByText("This install can't deploy managed servers")).toBeInTheDocument();
+    expect(screen.getByText(/For the operator: no deployer/)).toBeInTheDocument();
+    for (const name of ["Benchmark", "Tune", "Deploy"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+  });
+
+  it("waits for a deployment before Benchmark, but lets a session deploy its own", async () => {
+    server.use(
+      http.get(`${API}/managed-targets/:id`, () => HttpResponse.json({ ...managedTarget, deployment: null })),
+      http.get(`${API}/run-defaults`, () => HttpResponse.json({ capabilities: {} })),
+    );
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    expect(await screen.findByRole("button", { name: "Benchmark" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Tune" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled();
   });
 });
