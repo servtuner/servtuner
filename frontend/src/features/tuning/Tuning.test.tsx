@@ -124,9 +124,26 @@ describe("tuning", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/tuning/new"));
     expect(router.state.location.search).toBe(`?target=${host.id}`);
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: /^Managed target/ })).toHaveValue("rtx (Qwen/Qwen3-32B)"),
+      expect(screen.getByRole("combobox", { name: /^Managed server/ })).toHaveValue("rtx (Qwen/Qwen3-32B)"),
     );
   }, 15_000); // types a whole host form
+
+  it("starts from the only server and the first preset, with its SLOs", async () => {
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([target])));
+    renderApp("/tuning/new");
+    const picked = (await screen.findByRole("combobox", { name: /^Managed server/ })) as HTMLInputElement;
+    await waitFor(() => expect(picked.value).toMatch(/^qwen /));
+    expect(screen.getByRole("combobox", { name: /^Workload preset/ })).toHaveValue("chat-short@1");
+    expect(screen.getByLabelText("TTFT p95")).toHaveValue("500ms");
+    expect(screen.queryByText(/^To start,/)).toBeNull();
+  }, 15_000); // the whole session form renders
+
+  it("says what is missing when Start session can't start", async () => {
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
+    renderApp("/tuning/new");
+    expect(await screen.findByText("To start, choose a managed server.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start session" })).toBeDisabled();
+  });
 
   it("starts a session with the preset's SLOs and opens it", async () => {
     let created: TuningSessionCreate | undefined;
@@ -139,7 +156,7 @@ describe("tuning", () => {
       http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(session)),
     );
     const { router } = renderApp("/tuning/new");
-    await userEvent.click(await screen.findByRole("combobox", { name: /^Managed target/ }));
+    await userEvent.click(await screen.findByRole("combobox", { name: /^Managed server/ }));
     await userEvent.click(await screen.findByRole("option", { name: /qwen/, hidden: true }));
     const presets = screen.getByRole("combobox", { name: /^Workload preset/ });
     await waitFor(() => expect(presets).toBeEnabled());
