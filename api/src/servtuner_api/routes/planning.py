@@ -8,7 +8,7 @@ from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, Workloa
 from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
 from servtuner_api.resources.planning import PlanCreate, ScenarioCreate, ScenarioResource
-from servtuner_api.resources.runs import RunDefaults, SpecValidationResource
+from servtuner_api.resources.runs import Capabilities, RunDefaults, SpecValidationResource
 from servtuner_api.routes.common import Service, json_body_schema, unprocessable
 from servtuner_api.service import RunService
 from servtuner_api.specs import ValidatorUnavailableError
@@ -116,6 +116,11 @@ def knob_catalog(service: Service, server: KnobServer = KnobServer.vllm) -> Knob
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
 
 
+# Why runs would miss something on this install, for /run-defaults' capabilities.
+NO_PROMETHEUS = "no Prometheus: runs collect no server-side series (the chart's prometheus.url)"
+NO_PRICES = "no prices: runs carry no infrastructure cost (the price book)"
+
+
 @router.get("/run-defaults", response_model_exclude_none=True)
 def run_defaults(service: Service) -> RunDefaults:
     """The install's Prometheus and price book as RunSpec blocks, for New run to fill in
@@ -127,6 +132,12 @@ def run_defaults(service: Service) -> RunDefaults:
         offline=service.offline,
         image_registry=service.image_registry,
         managed_namespace=service.managed_targets.managed_namespace,
+        capabilities=Capabilities(
+            deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,
+            deploy_hosts=service.managed_targets.host_deploy_unavailable,
+            prometheus=None if service.default_prometheus else NO_PROMETHEUS,
+            pricing=None if service.price_book.infra_pricing() else NO_PRICES,
+        ),
     )
 
 

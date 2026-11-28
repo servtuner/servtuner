@@ -201,6 +201,18 @@ class SpecValidationResource(BaseModel):
     warnings: list[str]
 
 
+class Capabilities(BaseModel):
+    """What this install can do, so the UI never offers an action that would only fail. Each
+    is None when available, else why not (for an admin to fix)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    deploy_kubernetes: str | None = None
+    deploy_hosts: str | None = None
+    prometheus: str | None = None
+    pricing: str | None = None
+
+
 class RunDefaults(BaseModel):
     """GET /run-defaults: what this install fills into a new RunSpec, so New run names it."""
 
@@ -221,3 +233,4 @@ class RunDefaults(BaseModel):
     image_registry: str | None = None
     # The namespace every Kubernetes managed server runs in; absent when they are off.
     managed_namespace: str | None = None
+    capabilities: Capabilities = Capabilities()

@@ -1842,6 +1842,21 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /**
+         * Capabilities
+         * @description What this install can do, so the UI never offers an action that would only fail. Each
+         *     is None when available, else why not (for an admin to fix).
+         */
+        Capabilities: {
+            /** Deploy Hosts */
+            deploy_hosts?: string | null;
+            /** Deploy Kubernetes */
+            deploy_kubernetes?: string | null;
+            /** Pricing */
+            pricing?: string | null;
+            /** Prometheus */
+            prometheus?: string | null;
+        };
         /** CapacityLadderRp */
         CapacityLadderRp: number;
         /** CapacityModel */
@@ -4769,6 +4784,8 @@ export interface components {
          * @description GET /run-defaults: what this install fills into a new RunSpec, so New run names it.
          */
         RunDefaults: {
+            /** @default {} */
+            capabilities: components["schemas"]["Capabilities"];
             /** Image Registry */
             image_registry?: string | null;
             /** Infra Pricing */

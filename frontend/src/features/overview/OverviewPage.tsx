@@ -1,6 +1,6 @@
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
-import { useManagedTargets, useRuns, useTuningSessions } from "../../api/hooks";
+import { useRunDefaults, useManagedTargets, useRuns, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget, RunResource, TuningSession } from "../../api/types";
 import { formatNumber } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
@@ -59,6 +59,8 @@ function Section({
 
 function ManagedVllms() {
   const targets = useManagedTargets();
+  const capabilities = useRunDefaults().data?.capabilities;
+  const cannotDeploy = Boolean(capabilities?.deploy_kubernetes && capabilities?.deploy_hosts);
   return (
     <Section
       title="Managed Servers"
@@ -74,6 +76,11 @@ function ManagedVllms() {
         </Group>
       }
     >
+      {cannotDeploy && (
+        <Text size="sm" c="dimmed">
+          This install can't deploy servers: you can save them here, but not deploy or tune them.
+        </Text>
+      )}
       {targets.isPending && <Loader size="sm" aria-label="Loading managed targets" />}
       {targets.isError && <QueryError title="Could not load managed targets" error={targets.error} />}
       {targets.isSuccess && targets.data.length === 0 && (

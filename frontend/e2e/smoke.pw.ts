@@ -64,8 +64,10 @@ test("save a managed server and open its page", async ({ page }) => {
   await setKnobs(page, "vllm.gpu_memory_utilization: 0.75\nvllm.max_num_seqs: 32");
   await setKnobs(page, "vllm.max_num_seqs: 64");
   await expect(page.getByRole("list", { name: "vLLM knobs" }).getByRole("listitem")).toHaveCount(1);
-  await page.getByRole("button", { name: "Deploy" }).click();
-  await expect(page.getByText(/no deployer/i)).toBeVisible();
+  // The smoke api has no deployer: Deploy is disabled, and the page says why before anyone clicks.
+  await expect(page.getByRole("button", { name: "Deploy" })).toBeDisabled();
+  await expect(page.getByText("This install can't deploy managed servers")).toBeVisible();
+  await expect(page.getByText(/For the operator: no deployer/)).toBeVisible();
 
   await page.getByRole("button", { name: "Details" }).click();
   await page.getByRole("button", { name: "Edit" }).click();
@@ -73,8 +75,11 @@ test("save a managed server and open its page", async ({ page }) => {
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("cell", { name: "8, 96Gi" })).toBeVisible();
 
-  // Benchmark opens New run on the target's run block, and bench accepts it.
-  await page.getByRole("link", { name: "Benchmark" }).click();
+  // Benchmark waits for a deployment; New run still starts from the server's run block (the link
+  // Benchmark follows once it runs), and bench accepts it.
+  await expect(page.getByRole("button", { name: "Benchmark" })).toBeDisabled();
+  const serverId = new URL(page.url()).pathname.split("/").pop();
+  await page.goto(`runs/new?managed=${serverId}`);
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("smoke-vllm-bench");
   await page.getByRole("button", { name: "Validate" }).click();
   await expect(page.getByText(/^Valid/)).toBeVisible();

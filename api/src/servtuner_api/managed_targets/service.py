@@ -57,6 +57,18 @@ class DeployerUnavailableError(RuntimeError):
     """No deployer: managed targets are deployed only by the api running in Kubernetes."""
 
 
+# Why a deploy cannot happen on this install: the deploy routes' refusal, and what /run-defaults
+# tells the UI before anyone clicks.
+NO_KUBERNETES_DEPLOYER = (
+    "no deployer: managed targets are deployed by the api running in Kubernetes "
+    "(the kubernetes runner) with the servtuner binary (SERVTUNER_BENCH_BINARY)"
+)
+NO_HOST_DEPLOYER = (
+    "no host deployer: it needs the servtuner binary (SERVTUNER_BENCH_BINARY) "
+    "and a secret store (launcher token)"
+)
+
+
 class ManagedTargetService:
     """Managed targets: CRUD, with every Kubernetes one in servtuner's managed namespace, and
     deploys."""
@@ -298,12 +310,19 @@ class ManagedTargetService:
         spec = parse_spec(row.spec)
         return self._require_deployer(spec).render_knobs(knobs, spec.server)
 
+    @property
+    def kubernetes_deploy_unavailable(self) -> str | None:
+        """Why this install cannot deploy on Kubernetes, or None when it can."""
+        return None if self._deployer is not None else NO_KUBERNETES_DEPLOYER
+
+    @property
+    def host_deploy_unavailable(self) -> str | None:
+        """Why this install cannot drive a host's launcher, or None when it can."""
+        return None if self._host_deployer is not None else NO_HOST_DEPLOYER
+
     def _require_host_deployer(self) -> LauncherDeployer:
         if self._host_deployer is None:
-            raise DeployerUnavailableError(
-                "no host deployer: it needs the servtuner binary (SERVTUNER_BENCH_BINARY) "
-                "and a secret store (launcher token)"
-            )
+            raise DeployerUnavailableError(NO_HOST_DEPLOYER)
         return self._host_deployer
 
     def _require_deployer(
@@ -312,10 +331,7 @@ class ManagedTargetService:
         if isinstance(spec, HostTargetSpec):
             return self._require_host_deployer()
         if self._deployer is None:
-            raise DeployerUnavailableError(
-                "no deployer: managed targets are deployed by the api running in Kubernetes "
-                "(the kubernetes runner) with the servtuner binary (SERVTUNER_BENCH_BINARY)"
-            )
+            raise DeployerUnavailableError(NO_KUBERNETES_DEPLOYER)
         return self._deployer
 
     def _placed(self, body: ManagedTargetCreate) -> ManagedTargetCreate:
