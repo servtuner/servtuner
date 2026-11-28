@@ -17,6 +17,7 @@ import { DeleteRunButton } from "./DeleteRunButton";
 import { StatusTimeline } from "./StatusTimeline";
 import { RunCost } from "./RunCost";
 import { CapacityTab } from "./tabs/CapacityTab";
+import { ChartTabLabel, RunDataGate } from "./tabs/RunDataGate";
 import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
@@ -58,6 +59,15 @@ const TABS = [
   { value: "files", label: "Files" },
 ] as const;
 type TabValue = (typeof TABS)[number]["value"];
+// Tabs that only chart a run's requests: with none completed, they say so instead of drawing axes.
+const CHART_TABS: ReadonlySet<TabValue> = new Set([
+  "latency",
+  "throughput",
+  "server",
+  "resources",
+  "queueing",
+  "capacity",
+]);
 
 function isTab(value: string | null): value is TabValue {
   return TABS.some((tab) => tab.value === value);
@@ -220,7 +230,11 @@ export function RunOverviewPage() {
         <Tabs.List mb="md">
           {TABS.map((entry) => (
             <Tabs.Tab key={entry.value} value={entry.value}>
-              {entry.label}
+              {CHART_TABS.has(entry.value) ? (
+                <ChartTabLabel runId={runId} status={status} label={entry.label} />
+              ) : (
+                entry.label
+              )}
             </Tabs.Tab>
           ))}
         </Tabs.List>
@@ -229,34 +243,46 @@ export function RunOverviewPage() {
         </Tabs.Panel>
         <Tabs.Panel value="latency">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <LatencyTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <LatencyTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="throughput">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ThroughputTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <ThroughputTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="server">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ServerPanels runId={runId} status={status} group="server" />
+            <RunDataGate runId={runId} status={status}>
+              <ServerPanels runId={runId} status={status} group="server" />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="resources">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ServerPanels runId={runId} status={status} group="resources" />
+            <RunDataGate runId={runId} status={status}>
+              <ServerPanels runId={runId} status={status} group="resources" />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="queueing">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <QueueingTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <QueueingTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="recommendations">
           <RecommendationsTab runId={runId} status={status} />
         </Tabs.Panel>
         <Tabs.Panel value="capacity">
-          <CapacityTab runId={runId} status={status} />
+          <RunDataGate runId={runId} status={status}>
+            <CapacityTab runId={runId} status={status} />
+          </RunDataGate>
         </Tabs.Panel>
         <Tabs.Panel value="config">
           <ConfigTab runId={runId} status={status} />

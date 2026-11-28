@@ -92,6 +92,18 @@ describe("run detail tabs", () => {
     expect(await screen.findByText("No stage statistics yet")).toBeInTheDocument();
   });
 
+  it("says once that there is nothing to chart when no stage completed a request", async () => {
+    const empty = structuredClone(degradedAnalysis);
+    for (const stage of empty.stages) Object.assign(stage, { requests: 0, errors: 0 });
+    serveAnalysed(empty);
+    renderApp(`/runs/${succeededRun.id}?tab=latency`);
+    expect(await screen.findByText("Nothing to chart")).toBeInTheDocument();
+    expect(screen.getByText(/^No stage completed requests, so there is nothing to chart/)).toBeInTheDocument();
+    expect(screen.queryByText("Latency over time")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Config" }));
+    expect(screen.queryByText("Nothing to chart")).toBeNull(); // only chart tabs give way
+  });
+
   it("shows recommendation cards with their derivation and only the patches the bundle has", async () => {
     serveAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
