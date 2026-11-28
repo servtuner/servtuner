@@ -23,6 +23,8 @@ import { QueryError } from "../../components/QueryError";
 import { unknownFlags } from "../knobs/baseFlags";
 import { generateName } from "./names";
 import {
+  missingRequired,
+  type MissingFields,
   serverLabel,
   type ModelServer,
   buildBody,
@@ -111,18 +113,36 @@ function FormBody({
   onCancel,
 }: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
-  const update = (change: Partial<FormState>) => setState((current) => ({ ...current, ...change }));
-  const refused = error instanceof ApiError ? error.fields : {};
+  // A refused save's errors go stale once the user changes the form; required fields left empty are
+  // marked on Save without a request.
+  const [staleError, setStaleError] = useState<Error | null>(null);
+  const shownError = error && error !== staleError ? error : null;
+  const [missing, setMissing] = useState<MissingFields>({});
+  const touch = (key?: keyof FormFields) => {
+    if (error && error !== staleError) setStaleError(error);
+    if (key && missing[key])
+      setMissing((current) => {
+        const rest = { ...current };
+        delete rest[key];
+        return rest;
+      });
+  };
+  const update = (change: Partial<FormState>) => {
+    touch();
+    setState((current) => ({ ...current, ...change }));
+  };
+  const refused = shownError instanceof ApiError ? shownError.fields : {};
   // Advanced opens by itself on an edit (it holds the server's settings) or for a refused field in it.
   const [advancedToggled, setIsAdvancedOpen] = useState<boolean | null>(null);
   const refusesAdvanced = Object.keys(refused).some((name) => !ESSENTIAL_API_FIELDS.has(name));
   const isAdvancedOpen = refusesAdvanced || (advancedToggled ?? Boolean(existing));
   const field: Field = (key) => ({
     value: state.fields[key],
-    error: API_FIELDS[key] ? refused[API_FIELDS[key]] : undefined,
+    error: missing[key] ?? (API_FIELDS[key] ? refused[API_FIELDS[key]] : undefined),
     onChange: (event) => {
       // Read now: React clears currentTarget before a state updater runs.
       const value = event.currentTarget.value;
+      touch(key);
       setState((current) => ({ ...current, fields: { ...current.fields, [key]: value } }));
     },
   });
@@ -163,7 +183,10 @@ function FormBody({
         </Text>
         <SegmentedControl
           value={state.server}
-          onChange={(value) => setState((current) => withServer(current, value as ModelServer, registry))}
+          onChange={(value) => {
+            touch();
+            setState((current) => withServer(current, value as ModelServer, registry));
+          }}
           data={[
             { value: "vllm", label: "vLLM" },
             { value: "sglang", label: "SGLang" },
@@ -260,10 +283,15 @@ function FormBody({
           {problem}
         </Text>
       )}
-      {error && <QueryError title="Not saved" error={error} />}
+      {shownError && <QueryError title="Not saved" error={shownError} />}
       <Group>
         <Button
-          onClick={() => onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) })}
+          onClick={() => {
+            const gaps = missingRequired(state);
+            setMissing(gaps);
+            if (Object.keys(gaps).length === 0)
+              onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) });
+          }}
           loading={isPending}
           disabled={!!problem}
         >
