@@ -25,6 +25,12 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
     await expect(page.getByRole("tabpanel")).toBeVisible();
   }
   await expect(page.getByRole("link", { name: "manifest.json" })).toBeVisible();
+  // The run page on a phone: the spec hash and the stage table stay inside the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Overview" }).click();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, `the run page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("link", { name: "All runs" }).click();
   await expect(page.getByRole("link", { name: "smoke-run" })).toBeVisible();
@@ -78,4 +84,28 @@ test("save a managed server and open its page", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("smoke-vllm-bench");
   await page.getByRole("button", { name: "Validate" }).click();
   await expect(page.getByText(/^Valid/)).toBeVisible();
+});
+
+// A phone (390 px): every page fits the screen, and the menu reaches every page.
+test("fits a phone, with every page in the menu", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of [
+    "./",
+    "runs",
+    "runs/new",
+    "targets",
+    "managed-targets",
+    "tuning",
+    "tuning/new",
+    "planner",
+    "schedules",
+  ]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${path} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole("button", { name: "Open the menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Targets" }).click();
+  await expect(page.getByRole("heading", { name: "Targets" })).toBeVisible();
 });

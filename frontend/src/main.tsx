@@ -1,4 +1,5 @@
 import "@mantine/core/styles.css";
+import "./app/responsive.css";
 import { Alert, MantineProvider } from "@mantine/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

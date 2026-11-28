@@ -1,0 +1,16 @@
+/* What keeps every page inside a phone's width (390 px): no page may scroll sideways. */
+
+/* A table wider than the screen scrolls inside itself, not the page. Above the sm breakpoint
+   (48em) tables keep their normal layout. */
+@media (max-width: 48em) {
+  .mantine-Table-table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+}
+
+/* IDs, hashes and paths break anywhere rather than push the page wider. */
+.mantine-Code-root {
+  overflow-wrap: anywhere;
+}
