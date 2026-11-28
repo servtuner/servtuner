@@ -38,15 +38,22 @@ function RecommendationList({
   const point = document.operating_point;
   // Caveats about the operating point are said once here, not on every card.
   const shared = (point?.caveats ?? []).map(String);
+  const isSized = point?.rps != null;
+  const hasAdvice = document.recommendations.length > 0;
+  // One message: what was sized (or why nothing was), and whether there is advice.
+  const summary = isSized
+    ? `Sized for ${formatNumber(point.rps ?? 0)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
+    : hasAdvice
+      ? "No stage was valid and met the SLOs, so nothing is sized. The advice below still applies."
+      : "Nothing to size or change: no stage was valid and met the SLOs, and nothing in this run calls for a change.";
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="start">
         <Text size="sm" maw={640}>
-          {point?.rps != null
-            ? `Sized for ${formatNumber(point.rps)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
-            : "No stage was valid and met the SLOs, so nothing is sized; the advice below still applies."}
+          {summary}
         </Text>
-        <PatchLinks runId={runId} status={status} />
+        {/* A patch only carries sizes, so there is nothing to download when nothing is sized. */}
+        {isSized && <PatchLinks runId={runId} status={status} />}
       </Group>
       {shared.length > 0 && (
         <Alert variant="light" color="orange" title="About the load these sizes are for">
@@ -62,8 +69,8 @@ function RecommendationList({
       {mentionsQueueTerms(
         document.recommendations.flatMap((r) => [...r.caveats.map(String), ...r.evidence.map((e) => e.text)]),
       ) && <QueueTerms />}
-      {document.recommendations.length === 0 ? (
-        <Text c="dimmed">No recommendations: nothing in this run calls for a change.</Text>
+      {!hasAdvice ? (
+        isSized && <Text c="dimmed">No recommendations: nothing in this run calls for a change.</Text>
       ) : (
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
           {document.recommendations.map((recommendation) => (
