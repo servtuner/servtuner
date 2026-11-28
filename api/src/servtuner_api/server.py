@@ -135,7 +135,7 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             targets=TargetService(repository, secret_store, checker, default_prometheus(settings)),
             managed_targets=ManagedTargetService(
                 repository,
-                settings.tuning_namespaces,
+                settings.managed_namespace,
                 build_deployer(settings, secret_store, checker),
                 host_deployer=build_host_deployer(settings, secret_store, checker),
                 secret_store=secret_store,
@@ -153,10 +153,10 @@ def build_deployer(
     settings: Settings, secret_store: SecretStore | None, checker: TargetChecker
 ) -> Deployer | None:
     """The deployer exists only where it can work: in Kubernetes (the kubernetes runner), with
-    a bench binary for the flags, and with at least one tuning namespace granted."""
+    a bench binary for the flags, and with a managed namespace."""
     if settings.kubernetes is None or settings.bench_binary is None:
         return None
-    if not settings.tuning_namespaces:
+    if settings.managed_namespace is None:
         return None
     return Deployer(
         cluster=LightkubeManagedCluster(),

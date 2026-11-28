@@ -57,10 +57,16 @@ def test_plain_configuration(tmp_path: Path) -> None:
     assert settings.data_dir == tmp_path / "data"
 
 
-def test_tuning_namespaces_come_from_the_chart(tmp_path: Path) -> None:
-    assert Settings.from_env(plain_env(tmp_path)).tuning_namespaces == ()
-    env = plain_env(tmp_path, SERVTUNER_TUNING_NAMESPACES="servtuner-tune-a, servtuner-tune-b,")
-    assert Settings.from_env(env).tuning_namespaces == ("servtuner-tune-a", "servtuner-tune-b")
+def test_the_managed_namespace_comes_from_the_chart(tmp_path: Path) -> None:
+    assert Settings.from_env(plain_env(tmp_path)).managed_namespace is None
+    env = plain_env(tmp_path, SERVTUNER_MANAGED_NAMESPACE=" servtuner ")
+    assert Settings.from_env(env).managed_namespace == "servtuner"
+
+
+def test_servtuner_0_1s_namespace_list_is_refused_with_its_replacement(tmp_path: Path) -> None:
+    env = plain_env(tmp_path, SERVTUNER_TUNING_NAMESPACES="tune-a,tune-b")
+    with pytest.raises(ConfigError, match="SERVTUNER_MANAGED_NAMESPACE"):
+        Settings.from_env(env)
 
 
 def test_the_tuning_monitor_is_one_of_two(tmp_path: Path) -> None:

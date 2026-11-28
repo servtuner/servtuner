@@ -45,6 +45,7 @@ from servtuner_api.settings.env import (
     ENV_ENGINE_OVERRIDE,
     ENV_IMAGE_PULL_SECRETS,
     ENV_IMAGE_REGISTRY,
+    ENV_MANAGED_NAMESPACE,
     ENV_OFFLINE,
     ENV_POD_NAMESPACE,
     ENV_PROMETHEUS_URL,
@@ -74,8 +75,8 @@ from servtuner_api.settings.env import (
     ENV_TLS_ENABLED,
     ENV_TLS_KEY_FILE,
     ENV_TUNING_MONITOR,
-    ENV_TUNING_NAMESPACES,
     LEGACY_ENV_TLS_MODE,
+    LEGACY_ENV_TUNING_NAMESPACES,
     NULL_ENGINE,
     PEM_CERTIFICATE_MARKER,
     RUN_SECRETS_DIR_NAME,
@@ -168,11 +169,7 @@ class SettingsReader:
             s3=s3,
             secret_store=secret_store,
             prometheus_url=self._env.get(ENV_PROMETHEUS_URL) or None,
-            tuning_namespaces=tuple(
-                name.strip()
-                for name in self._env.get(ENV_TUNING_NAMESPACES, "").split(",")
-                if name.strip()
-            ),
+            managed_namespace=self._env.get(ENV_MANAGED_NAMESPACE, "").strip() or None,
             tuning_monitor=tuning_monitor,
             auth=auth,
             image_registry=self._env.get(ENV_IMAGE_REGISTRY, "").strip().rstrip("/") or None,
@@ -394,6 +391,7 @@ class SettingsReader:
 
     def _read_tls(self) -> TlsSettings:
         self._refuse_legacy_tls()
+        self._refuse_legacy_tuning_namespaces()
         default_enabled = self._boolean(ENV_TLS_ENABLED, default=True)
         client_auth = self._choice(ENV_TLS_CLIENT_AUTH, ClientAuth, ClientAuth.REQUIRED)
         # _read_database reports a bad value; here certificate is the default, as it is there.
@@ -426,6 +424,13 @@ class SettingsReader:
         )
         self._check_tls(tls)
         return tls
+
+    def _refuse_legacy_tuning_namespaces(self) -> None:
+        if self._env.get(LEGACY_ENV_TUNING_NAMESPACES):
+            self._problems.append(
+                f"{LEGACY_ENV_TUNING_NAMESPACES} was replaced in servtuner 0.2 by "
+                f"{ENV_MANAGED_NAMESPACE}: one namespace for every managed server"
+            )
 
     def _refuse_legacy_tls(self) -> None:
         replacement = (

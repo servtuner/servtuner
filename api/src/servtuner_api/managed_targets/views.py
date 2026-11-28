@@ -37,9 +37,9 @@ class ManagedTargetCreate(BaseModel):
 
     name: str = Field(pattern=DNS_LABEL)
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
-    # Kubernetes: where the vLLM is deployed (a tuning namespace). Host: the namespace label its
-    # series carry in Prometheus.
-    namespace: str = Field(pattern=DNS_LABEL)
+    # Kubernetes: servtuner's one managed namespace, filled in when absent; another is refused.
+    # Host: the namespace label its series carry in Prometheus (required).
+    namespace: str | None = Field(default=None, pattern=DNS_LABEL)
     spec: AnyTargetSpec
 
 

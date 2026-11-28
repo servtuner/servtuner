@@ -113,7 +113,7 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_AUTH_FORWARD_DISPLAY_NAME_HEADER` | Optional header with a new user's display name | header name | api |
 | `SERVTUNER_AUTH_FORWARD_EMAIL_HEADER` | Optional header with a new user's email | header name | api |
 | `SERVTUNER_AUTH_FORWARD_PROVISIONING` | What a forwarded subject with no servtuner user gets | `refuse` (default) \| `viewer` | api |
-| `SERVTUNER_TUNING_NAMESPACES` | Namespaces where managed server targets may be stored and deployed, from `rbac.tuning.namespaces`; unset grants none | comma-separated names | api |
+| `SERVTUNER_MANAGED_NAMESPACE` | The one namespace where every Kubernetes managed server is stored and deployed, from `managedServers.namespace` (default: the release namespace); unset turns them off | a namespace | api |
 | `SERVTUNER_STORAGE_BACKEND` | bundle store | `file`, `s3` | api, bench |
 | `SERVTUNER_DATA_DIR` | data directory (file backend) | path | api, bench |
 | `SERVTUNER_DATA_CLAIM` | PVC to mount in Jobs at the data directory (file backend) | claim name | api (runner) |

@@ -27,6 +27,9 @@ connection and are never inferred.
   {{- $tlsValid = false -}}
   {{- $errors = append $errors (printf "tls.source %q is unknown; use cert-manager or secret" $tls.source) -}}
 {{- end -}}
+{{- if (((.Values.rbac).tuning).namespaces) -}}
+  {{- $errors = append $errors "rbac.tuning.namespaces was replaced in servtuner 0.2 by managedServers.namespace: one namespace (default: the release namespace) for every managed server" -}}
+{{- end -}}
 {{- if hasKey $tls "hops" -}}
   {{- $tlsValid = false -}}
   {{- $errors = append $errors "tls.hops was replaced in servtuner 0.2: set tls.connections.<name>: true|false (benchApi, benchPrometheus, ingressApi, objectStore, postgres); each component presents its one certificate with TLS, and postgres.auth (certificate or password) replaces tls.hops.postgres.clientCert" -}}

@@ -49,10 +49,8 @@ data:
   SERVTUNER_AUTH_FORWARD_EMAIL_HEADER: {{ .forwardHeader.emailHeader | quote }}
   SERVTUNER_AUTH_FORWARD_PROVISIONING: {{ .forwardHeader.provisioning | quote }}
   {{- end }}
-  {{- with (include "servtuner.tuningNamespaces" . | fromJsonArray) }}
-  SERVTUNER_TUNING_NAMESPACES: {{ join "," . | quote }}
-  SERVTUNER_TUNING_MONITOR: {{ include "servtuner.tuningMonitor" $ | quote }}
-  {{- end }}
+  SERVTUNER_MANAGED_NAMESPACE: {{ include "servtuner.managedNamespace" . | quote }}
+  SERVTUNER_TUNING_MONITOR: {{ include "servtuner.tuningMonitor" . | quote }}
   SERVTUNER_STORAGE_BACKEND: {{ .Values.storage.backend | quote }}
   {{- if eq .Values.storage.backend "file" }}
   SERVTUNER_DATA_DIR: {{ .Values.storage.file.dataDir | quote }}

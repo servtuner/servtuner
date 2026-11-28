@@ -156,10 +156,10 @@ class TargetRow(Base):
 
 
 class ManagedTargetRow(Base):
-    """A managed target: a vLLM servtuner deploys itself.
+    """A managed target: a model server servtuner deploys itself.
 
-    ``spec`` is the validated ManagedTargetSpec. One managed target per
-    namespace, so its objects never share a namespace with another's.
+    ``spec`` is the validated spec. Names are unique: a Kubernetes server's objects are named after
+    it, and many share servtuner's one managed namespace.
     """
 
     __tablename__ = "managed_targets"
@@ -167,7 +167,7 @@ class ManagedTargetRow(Base):
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     name: Mapped[str] = mapped_column(String(63), unique=True)
     description: Mapped[str | None] = mapped_column(String, nullable=True)
-    namespace: Mapped[str] = mapped_column(String(63), unique=True)
+    namespace: Mapped[str] = mapped_column(String(63))
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # The last deploy: {knobs, args, deployed_at}; None before the first.
     deployment: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

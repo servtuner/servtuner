@@ -214,11 +214,13 @@ rbac:
   create: true
   bench:
     targetNamespaces: []   # namespaces where bench may read workloads (read-only); nodes are cluster-wide read
-  # Managed targets: namespaces where the api may create, patch and
-  # delete a vLLM Deployment and its Service, PVC, Certificate and PodMonitor. Empty: nothing is
-  # granted and no managed target can be stored. bench also gets read access there, for snapshots.
-  tuning:
-    namespaces: []
+
+# Managed servers: the one namespace where servtuner deploys every Kubernetes managed server (vLLM or
+# SGLang), creating, patching and deleting its Deployment, Service, PVC, Certificate and PodMonitor
+# there. Empty: the release namespace. bench also reads workloads there, for snapshots. Targets
+# servtuner does not manage stay in their own namespaces (rbac.bench.targetNamespaces).
+managedServers:
+  namespace: ""
 
 # Managed targets: how Prometheus finds a managed server. podmonitor needs the
 # Prometheus Operator; scrape-annotations labels the pod servtuner.dev/scrape=true for the community chart's

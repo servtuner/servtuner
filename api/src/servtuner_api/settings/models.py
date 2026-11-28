@@ -324,7 +324,8 @@ class Settings:
     run_token_ttl_seconds: float = DEFAULT_RUN_TOKEN_TTL_SECONDS
     runner_poll_seconds: float = DEFAULT_RUNNER_POLL_SECONDS
     cert_reload_seconds: float = DEFAULT_CERT_RELOAD_SECONDS
-    tuning_namespaces: tuple[str, ...] = ()
+    # The one namespace for every Kubernetes managed server; None turns them off.
+    managed_namespace: str | None = None
     tuning_monitor: str = "podmonitor"
     auth: AuthSettings = field(default_factory=AuthSettings)
     # Air-gapped installs.

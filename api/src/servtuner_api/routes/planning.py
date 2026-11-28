@@ -126,6 +126,7 @@ def run_defaults(service: Service) -> RunDefaults:
         token_pricing=service.price_book.token_pricing(),
         offline=service.offline,
         image_registry=service.image_registry,
+        managed_namespace=service.managed_targets.managed_namespace,
     )
 
 

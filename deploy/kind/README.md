@@ -47,11 +47,12 @@ kind has no GPU, but a managed vLLM can still be deployed, benchmarked and
 tuned there with vLLM's CPU build. What worked on the development cluster
 (16 cores, 60 GiB, shared with other workloads), 2026-11-25:
 
-- **Install:** the release needs the Kubernetes runner and a tuning
-  namespace, layered on its values: `kubectl create namespace servtuner-vllm`,
+- **Install:** the release needs the Kubernetes runner, layered on its values.
+  Managed servers go in the release namespace, or one you name:
+  `kubectl create namespace servtuner-vllm`,
   then `helm upgrade ... --reuse-values -f deploy/kind/e2e-jobs-values.yaml
   -f deploy/kind/e2e-tuning-values.yaml --set-string
-  "rbac.tuning.namespaces[0]=servtuner-vllm" --set-string
+  "managedServers.namespace=servtuner-vllm" --set-string
   bench.image.repository=servtuner-bench --set-string bench.image.tag=<tag>` (with `--set-json 'subprocess.secrets=[]'` when the
   subprocess runner had Secrets; the Kubernetes runner mounts a run's Secrets
   itself). Load the bench image into kind first. An install whose api

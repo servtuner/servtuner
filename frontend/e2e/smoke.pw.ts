@@ -50,7 +50,7 @@ test("save a managed server and open its page", async ({ page }) => {
   await page.getByRole("link", { name: "Managed Servers" }).click();
   await page.getByRole("button", { name: "Add a managed server" }).click();
   await page.getByRole("textbox", { name: /^Name(?!space)/ }).fill("smoke-vllm");
-  await page.getByRole("textbox", { name: /^Namespace/ }).fill("servtuner-smoke");
+  // No namespace to type: the api puts it in the managed namespace (SERVTUNER_MANAGED_NAMESPACE).
   await page.getByRole("textbox", { name: /^Image/ }).fill("vllm/vllm-openai:v0.34.0");
   await page.getByRole("textbox", { name: /^Model$/ }).fill("Qwen/Qwen3-0.6B");
   await page.getByRole("button", { name: "Save managed target" }).click();
@@ -65,7 +65,7 @@ test("save a managed server and open its page", async ({ page }) => {
   await setKnobs(page, "vllm.max_num_seqs: 64");
   await expect(page.getByRole("list", { name: "vLLM knobs" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Deploy" }).click();
-  await expect(page.getByText(/no deployer/)).toBeVisible();
+  await expect(page.getByText(/no deployer/i)).toBeVisible();
 
   await page.getByRole("button", { name: "Details" }).click();
   await page.getByRole("button", { name: "Edit" }).click();

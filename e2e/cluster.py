@@ -222,7 +222,7 @@ class Deployment:
 
     @property
     def target_namespace(self) -> str:
-        """Where the managed vLLM goes (--tuning): the chart's one tuning namespace."""
+        """Where the managed vLLM goes (--tuning): the chart's managed namespace."""
         return f"{self.namespace}-target"
 
     @property
@@ -455,7 +455,7 @@ def install_chart(
         settings["bench.image.repository"] = "servtuner-bench"
         settings["bench.image.tag"] = deployment.image_tag
     if deployment.tuning:
-        settings["rbac.tuning.namespaces[0]"] = deployment.target_namespace
+        settings["managedServers.namespace"] = deployment.target_namespace
     if deployment.sglang:
         # bench snapshots the mock, which runs in the release namespace.
         settings["rbac.bench.targetNamespaces[0]"] = deployment.namespace
