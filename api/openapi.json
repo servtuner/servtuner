@@ -5471,9 +5471,17 @@
             "type": "string"
           },
           "namespace": {
-            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
-            "title": "Namespace",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Namespace"
           },
           "spec": {
             "oneOf": [
@@ -5489,7 +5497,6 @@
         },
         "required": [
           "name",
-          "namespace",
           "spec"
         ],
         "title": "ManagedTargetCreate",
@@ -8844,6 +8851,17 @@
               }
             ],
             "title": "Infra Pricing"
+          },
+          "managed_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed Namespace"
           },
           "offline": {
             "default": false,
@@ -16644,7 +16662,7 @@
         "summary": "List Managed Targets"
       },
       "post": {
-        "description": "Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces).",
+        "description": "Store a managed server; a Kubernetes one goes in the managed namespace\n(the chart's managedServers.namespace).",
         "operationId": "create_managed_target_managed_targets_post",
         "requestBody": {
           "content": {

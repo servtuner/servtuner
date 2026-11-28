@@ -76,14 +76,13 @@ describe("managed target form body", () => {
     state.fields = {
       ...state.fields,
       name: " qwen ",
-      namespace: "servtuner-tune-qwen",
       image: "vllm/vllm-openai:v0.34.0",
     };
     state.fields.model = "Qwen/Qwen3-32B";
     state.fields.baseFlags = "--max-model-len=32768\n\n";
+    // No namespace: the api puts every Kubernetes server in its managed namespace.
     expect(buildBody(state)).toEqual({
       name: "qwen",
-      namespace: "servtuner-tune-qwen",
       spec: {
         placement: "kubernetes",
         server: "vllm",

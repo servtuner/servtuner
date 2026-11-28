@@ -297,10 +297,9 @@ spec:
 {{- end }}
 {{- end -}}
 
-{{/* Managed targets' namespaces. `helm upgrade --reuse-values` on a release installed before managed targets existed carries
-     values without rbac.tuning, so a missing block means none. */}}
-{{- define "servtuner.tuningNamespaces" -}}
-{{- toJson (((.Values.rbac).tuning).namespaces | default list) -}}
+{{/* The one namespace for every Kubernetes managed server: managedServers.namespace, else the release's. */}}
+{{- define "servtuner.managedNamespace" -}}
+{{- ((.Values.managedServers).namespace | default .Release.Namespace) -}}
 {{- end }}
 
 {{/* How Prometheus finds a managed server; podmonitor when the values predate it. */}}

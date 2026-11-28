@@ -247,7 +247,9 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
   return {
     name: trimmed(fields.name),
     ...(fields.description.trim() ? { description: trimmed(fields.description) } : {}),
-    namespace: trimmed(fields.namespace) || (state.placement === "host" ? HOST_METRICS_NAMESPACE : ""),
+    // A Kubernetes server goes in servtuner's managed namespace, which the api fills in; a host
+    // target names the namespace label of its series.
+    ...(state.placement === "host" ? { namespace: trimmed(fields.namespace) || HOST_METRICS_NAMESPACE } : {}),
     spec: dropUndefined({
       ...kept,
       ...spec,

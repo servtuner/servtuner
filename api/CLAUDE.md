@@ -158,14 +158,14 @@ GET    /workload-presets          `servtuner presets`: the preset catalog bench 
 GET    /knobs                     `servtuner knobs`: every vLLM flag that is a knob, with vLLM's own description and limits
 GET    /search-spaces             `servtuner spaces`: the starting search spaces, read once, the same way
 GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}: vLLM (or, with spec.server sglang, SGLang) templates servtuner deploys
-                                  (each carries run_labels, the label its runs and its sessions' runs get); only in SERVTUNER_TUNING_NAMESPACES; one per namespace
+                                  (each carries run_labels, the label its runs and its sessions' runs get); all in SERVTUNER_MANAGED_NAMESPACE (one namespace; names unique)
                                   spec.model_source: hub (default), mirror (HF_ENDPOINT), pvc (a seeded claim, never
                                   deleted) or object_store (vLLM streams s3/gs/az weights; keys by Secret name);
                                   an offline install sets FLASHINFER_NO_DOWNLOAD on its pods
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU
                                   and stamps deployment.scaled_down_at (a deploy clears it);
-                                  503 without the kubernetes runner, a bench binary and a tuning namespace
+                                  503 without the kubernetes runner, a bench binary and a managed namespace
                                   PUT, DELETE, deploy and scale-down answer 409 while an active session uses the target
 PUT    /managed-targets/{id}/credentials/{launcher_token|api_key}  a host target's token or vLLM key: {value}
                                   (kept in a Secret servtuner owns, servtuner-managed-<id>-<slot>) or {external: {name}};

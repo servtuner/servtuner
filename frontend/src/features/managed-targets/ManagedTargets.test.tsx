@@ -419,7 +419,7 @@ describe("managed server list", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add a managed server" }));
     await userEvent.clear(screen.getByLabelText(/^Name(?!space)/)); // replace the generated name
     await userEvent.type(screen.getByLabelText(/^Name(?!space)/), "llama");
-    await userEvent.type(screen.getByLabelText(/^Namespace/), "servtuner-tune-llama");
+    expect(screen.queryByLabelText(/^Namespace/)).toBeNull(); // the api places it in the managed namespace
     expect(screen.getByLabelText(/^Image/)).toHaveValue("vllm/vllm-openai:v0.34.0"); // the pinned version, prefilled
     await userEvent.type(screen.getByLabelText(/^Model(?! cache)/), "meta-llama/Llama-3.1-8B-Instruct");
     await userEvent.type(screen.getByLabelText(/^Base flags/), "--max-modle-len=8192");
@@ -432,9 +432,9 @@ describe("managed server list", () => {
     await userEvent.type(screen.getByLabelText(/^ClusterIssuer/), "servtuner-ca");
     await userEvent.click(screen.getByRole("button", { name: "Save managed target" }));
     await waitFor(() => expect(created).toBeDefined());
+    expect(created?.namespace).toBeUndefined();
     expect(created).toMatchObject({
       name: "llama",
-      namespace: "servtuner-tune-llama",
       spec: {
         image: "vllm/vllm-openai:v0.34.0",
         model: "meta-llama/Llama-3.1-8B-Instruct",

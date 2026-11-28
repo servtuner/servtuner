@@ -199,7 +199,7 @@ def service(engine: Engine, runner: FakeRunner, data_dir: Path) -> Iterator[RunS
     run_service = build_service(engine, runner, data_dir)
     run_service.managed_targets = ManagedTargetService(
         run_service._repository,  # noqa: SLF001 - the test assembles the service by hand
-        ("servtuner-tune-qwen",),
+        "servtuner-tune-qwen",
     )
     yield run_service
     run_service.stop()

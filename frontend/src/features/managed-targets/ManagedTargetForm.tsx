@@ -68,11 +68,14 @@ type FormProps = {
 export function ManagedTargetForm(props: FormProps) {
   const defaults = useRunDefaults();
   if (defaults.isPending) return <Loader size="sm" aria-label="Loading" />;
-  return <FormBody {...props} registry={defaults.data?.image_registry} />;
+  return (
+    <FormBody {...props} registry={defaults.data?.image_registry} managedNamespace={defaults.data?.managed_namespace} />
+  );
 }
 
 function FormBody({
   registry,
+  managedNamespace,
   existing,
   initialPlacement,
   submitLabel,
@@ -80,7 +83,7 @@ function FormBody({
   error,
   onSubmit,
   onCancel,
-}: FormProps & { registry: string | null | undefined }) {
+}: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
   const update = (change: Partial<FormState>) => setState((current) => ({ ...current, ...change }));
   const field: Field = (key) => ({
@@ -119,7 +122,7 @@ function FormBody({
         <Text size="sm" c="dimmed">
           {isHost
             ? `servtuner starts and stops ${serverName} through the launcher on that host, with the args it renders. The launcher's token is a Secret in the runs namespace.`
-            : `servtuner creates this ${serverName} itself, in a namespace the chart granted (rbac.tuning.namespaces), and never touches objects it did not create. Pin the image to a version.`}
+            : `servtuner creates this ${serverName} itself, in ${managedNamespace ? `the namespace ${managedNamespace}` : "its managed namespace"} with every managed server, and never touches objects it did not create. Pin the image to a version.`}
         </Text>
       </Stack>
       <Stack gap={4}>
@@ -155,14 +158,6 @@ function FormBody({
           }
           {...field("name")}
         />
-        {!isHost && (
-          <TextInput
-            label="Namespace"
-            description="One managed target per namespace"
-            required
-            {...field("namespace")}
-          />
-        )}
         <TextInput label="Model" placeholder="Qwen/Qwen3-32B" required {...field("model")} />
         <TextInput label="Description" {...field("description")} />
         <TextInput

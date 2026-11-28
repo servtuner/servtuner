@@ -398,7 +398,8 @@ export interface paths {
         put?: never;
         /**
          * Create Managed Target
-         * @description Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces).
+         * @description Store a managed server; a Kubernetes one goes in the managed namespace
+         *     (the chart's managedServers.namespace).
          */
         post: operations["create_managed_target_managed_targets_post"];
         delete?: never;
@@ -3503,8 +3504,11 @@ export interface components {
             description: string | null;
             /** Name */
             name: string;
-            /** Namespace */
-            namespace: string;
+            /**
+             * Namespace
+             * @default null
+             */
+            namespace: string | null;
             /** Spec */
             spec: components["schemas"]["ManagedTargetCreate_ManagedTargetSpec"] | components["schemas"]["ManagedTargetCreate_HostTargetSpec"];
         };
@@ -4771,6 +4775,8 @@ export interface components {
             infra_pricing?: {
                 [key: string]: unknown;
             } | null;
+            /** Managed Namespace */
+            managed_namespace?: string | null;
             /**
              * Offline
              * @default false

@@ -73,6 +73,8 @@ ENV_DATABASE_AUTH = "SERVTUNER_DATABASE_AUTH"
 
 # servtuner 0.1's names, refused with their replacement.
 LEGACY_ENV_TLS_MODE = "SERVTUNER_TLS_MODE"
+# servtuner 0.1's list of namespaces, one managed target each; 0.2 has one managed namespace.
+LEGACY_ENV_TUNING_NAMESPACES = "SERVTUNER_TUNING_NAMESPACES"
 
 
 ENV_TLS_CERT_FILE = "SERVTUNER_TLS_CERT_FILE"
@@ -136,9 +138,9 @@ ENV_IMAGE_REGISTRY = "SERVTUNER_IMAGE_REGISTRY"
 ENV_OFFLINE = "SERVTUNER_OFFLINE"
 
 
-# Comma-separated namespaces where servtuner may deploy managed targets; the
-# chart sets it from rbac.tuning.namespaces, so it matches the Roles granted.
-ENV_TUNING_NAMESPACES = "SERVTUNER_TUNING_NAMESPACES"
+# The one namespace where servtuner deploys every Kubernetes managed server; the chart sets
+# it from managedServers.namespace (default: the release namespace), where its Role is.
+ENV_MANAGED_NAMESPACE = "SERVTUNER_MANAGED_NAMESPACE"
 
 
 # How Prometheus finds a managed server: podmonitor (the Prometheus Operator, the default) or

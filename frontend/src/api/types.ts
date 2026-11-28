@@ -144,7 +144,8 @@ export type VllmKnobs = Record<string, string | number | boolean>;
 export type ManagedTargetCreate = {
   name: string;
   description?: string;
-  namespace: string;
+  /** A host target's series namespace label; absent for Kubernetes, which the api places. */
+  namespace?: string;
   spec: Record<string, unknown>;
 };
 export type TuningSession = components["schemas"]["SessionResource"];

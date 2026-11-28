@@ -129,7 +129,7 @@ class RunService:
             None,
             TargetChecker(None, None, None, None, checked_from="the api process"),
         )
-        self.managed_targets = managed_targets or ManagedTargetService(repository, ())
+        self.managed_targets = managed_targets or ManagedTargetService(repository, None)
         self.hosts = HostService(repository)
         self.price_book = PriceBookService(repository, offline=offline)
         self.schedules = ScheduleService(repository, self.create_run)

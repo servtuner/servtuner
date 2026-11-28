@@ -52,7 +52,7 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ include "servtuner.fullname" . }}-bench-nodes}
 subjects:
   {{- include "servtuner.benchSubjects" . | nindent 2 }}
-{{- range $targetNamespace := concat .Values.rbac.bench.targetNamespaces (include "servtuner.tuningNamespaces" . | fromJsonArray) | uniq }}
+{{- range $targetNamespace := append .Values.rbac.bench.targetNamespaces (include "servtuner.managedNamespace" .) | uniq }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -86,7 +86,7 @@ subjects:
 {{- /* Managed targets: the api deploys a vLLM it owns. RBAC cannot check labels, so the api
        refuses to patch an object without servtuner's two ownership labels. Secrets are
        get-only: the api checks a certificate or token Secret exists, and never lists or writes them. */ -}}
-{{- range $namespace := (include "servtuner.tuningNamespaces" . | fromJsonArray) }}
+{{- with $namespace := include "servtuner.managedNamespace" . }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

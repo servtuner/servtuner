@@ -47,7 +47,8 @@ def list_managed_targets(service: Service) -> list[ManagedTargetResource]:
     openapi_extra=json_body_schema(ManagedTargetCreate),
 )
 async def create_managed_target(request: Request, service: Service) -> ManagedTargetResource:
-    """Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces)."""
+    """Store a managed server; a Kubernetes one goes in the managed namespace
+    (the chart's managedServers.namespace)."""
     body = await request.body()
     with target_errors():
         return service.managed_targets.resource(service.managed_targets.create(body))

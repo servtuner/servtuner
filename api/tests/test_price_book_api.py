@@ -16,7 +16,7 @@ from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.models.validation import validate
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
-from tests.test_managed_targets_api import QWEN, TUNING_NAMESPACES
+from tests.test_managed_targets_api import MANAGED_NAMESPACE, QWEN
 
 STATIC_BOOK: dict[str, Any] = {
     "source": "static",
@@ -45,7 +45,7 @@ def client(engine: Engine, data_dir: Path) -> Iterator[TestClient]:
         service = build_service(engine, FakeRunner(), data_dir)
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
-            TUNING_NAMESPACES,
+            MANAGED_NAMESPACE,
         )
         return service
 

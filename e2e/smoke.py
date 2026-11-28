@@ -80,7 +80,7 @@ def main() -> int:
             "SERVTUNER_API_PORT": str(api_port),
             "SERVTUNER_TLS_ENABLED": Security.TLS_OFF.tls_flag,
             # Lets the smoke store a managed target; nothing is deployed (no Kubernetes runner).
-            "SERVTUNER_TUNING_NAMESPACES": SMOKE_TUNING_NAMESPACE,
+            "SERVTUNER_MANAGED_NAMESPACE": SMOKE_TUNING_NAMESPACE,
         } | auth_environment(scratch, is_cookie_secure=False)
         authority = create_authority(scratch / "pki")
         environment |= start_postgres(stack, Security.TLS_OFF, scratch, authority)

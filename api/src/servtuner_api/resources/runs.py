@@ -219,3 +219,5 @@ class RunDefaults(BaseModel):
     # from (New managed target prefixes its vLLM image with it).
     offline: bool = False
     image_registry: str | None = None
+    # The namespace every Kubernetes managed server runs in; absent when they are off.
+    managed_namespace: str | None = None

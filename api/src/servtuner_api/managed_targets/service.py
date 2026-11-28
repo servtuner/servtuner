@@ -58,23 +58,29 @@ class DeployerUnavailableError(RuntimeError):
 
 
 class ManagedTargetService:
-    """Managed targets: CRUD confined to the granted namespaces, and deploys."""
+    """Managed targets: CRUD, with every Kubernetes one in servtuner's managed namespace, and
+    deploys."""
 
     def __init__(
         self,
         repository: RunRepository,
-        tuning_namespaces: tuple[str, ...],
+        managed_namespace: str | None,
         deployer: Deployer | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         host_deployer: LauncherDeployer | None = None,
         secret_store: SecretStore | None = None,
     ) -> None:
         self._repository = repository
-        self._namespaces = tuning_namespaces
+        self._namespace = managed_namespace
         self._deployer = deployer
         self._host_deployer = host_deployer
         self._secret_store = secret_store
         self._clock = clock
+
+    @property
+    def managed_namespace(self) -> str | None:
+        """The namespace every Kubernetes managed server runs in; None when they are off."""
+        return self._namespace
 
     def list_targets(self) -> list[ManagedTargetRow]:
         return self._repository.list_managed_targets()
@@ -312,22 +318,30 @@ class ManagedTargetService:
             )
         return self._deployer
 
-    def _checked(self, raw: bytes, current_id: str | None) -> ManagedTargetCreate:
-        body = parse_body(raw, ManagedTargetCreate)
-        if isinstance(body.spec, ManagedTargetSpec) and body.namespace not in self._namespaces:
-            granted = ", ".join(self._namespaces) or "none"
+    def _placed(self, body: ManagedTargetCreate) -> ManagedTargetCreate:
+        """Every Kubernetes managed server lives in the one managed namespace; a host target
+        names the namespace label of its series."""
+        if not isinstance(body.spec, ManagedTargetSpec):
+            if body.namespace is None:
+                missing = "namespace: a host target needs its series' namespace label"
+                raise TargetInputError([missing])
+            return body
+        if self._namespace is None:
             raise TargetInputError(
-                [
-                    f"namespace {body.namespace} is not a tuning namespace "
-                    f"(granted: {granted}; the chart's rbac.tuning.namespaces)"
-                ]
+                ["Kubernetes managed servers are off on this install (the chart's managedServers)"]
             )
-        other = self._repository.managed_target_using(name=body.name, namespace=body.namespace)
+        if body.namespace not in (None, self._namespace):
+            raise TargetInputError(
+                [f"namespace: managed servers run in {self._namespace}, not {body.namespace}"]
+            )
+        return body.model_copy(update={"namespace": self._namespace})
+
+    def _checked(self, raw: bytes, current_id: str | None) -> ManagedTargetCreate:
+        body = self._placed(parse_body(raw, ManagedTargetCreate))
+        assert body.namespace is not None  # _placed fills or refuses it
+        other = self._repository.managed_target_named(body.name)
         if other is not None and other.id != current_id:
-            what = "name" if other.name == body.name else "namespace"
-            raise TargetConflictError(
-                f"managed target {other.name} already uses this {what}: one target per namespace"
-            )
+            raise TargetConflictError(f"managed target {other.name} already uses this name")
         host_id = getattr(body.spec, "host_id", None)
         if host_id is not None and self._repository.get_host(host_id) is None:
             raise TargetInputError([f"spec.host_id: no host {host_id}"])

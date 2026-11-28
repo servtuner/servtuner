@@ -263,7 +263,7 @@ def client(
         host_deployer = deployer(tmp_path, launcher)
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
-            (),  # no tuning namespace: host targets need none
+            None,  # no managed namespace: host targets need none
             host_deployer=host_deployer,
             secret_store=host_deployer.store,
         )
