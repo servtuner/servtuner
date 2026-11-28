@@ -3410,7 +3410,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ok" | "unreachable" | "refused" | "no_token" | "error";
+            status: "ok" | "unreachable" | "refused" | "no_token" | "outdated" | "error";
             /** Vllm Args */
             vllm_args?: string[] | null;
             /** Vllm State */
