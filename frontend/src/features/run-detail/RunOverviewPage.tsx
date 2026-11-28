@@ -4,9 +4,9 @@ import { Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/
 import { lazy, Suspense } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
-import { useManagedTarget, useRun, useRunEvents } from "../../api/hooks";
+import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../api/hooks";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
-import { targetTypeLabel } from "../../api/runStatus";
+import { hasNoUsableResult, NO_USABLE_RESULT, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
@@ -96,7 +96,7 @@ function RunMetadata({ run }: { run: RunDetail }) {
   return (
     <Stack gap="xs">
       <Field label="Status">
-        <StatusBadge status={run.status} />
+        <StatusBadge status={run.status} grade={run.quality_grade} />
         {run.phase && <> phase: {run.phase}</>}
       </Field>
       <Field label="ID">
@@ -155,6 +155,11 @@ function RunMetadata({ run }: { run: RunDetail }) {
 export function RunOverviewPage() {
   const { runId = "" } = useParams();
   const run = useRun(runId);
+  // Why a finished run measured nothing usable: its first run-level quality issue, else its first
+  // stage's (a run that completed no request says so on each stage).
+  const analysis = useRunDocument("getAnalysis", runId, run.data?.status);
+  const quality = analysis.data?.quality;
+  const reason = quality?.issues?.[0]?.message ?? quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message;
   const events = useRunEvents(runId, run.data?.status);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("tab");
@@ -187,7 +192,7 @@ export function RunOverviewPage() {
         <Group gap="sm" align="center">
           <Title order={2}>{run.data.name}</Title>
           <ModelName model={run.data.model} size="lg" />
-          <StatusBadge status={status} />
+          <StatusBadge status={status} grade={run.data.quality_grade} reason={reason} />
         </Group>
         <Group gap="md">
           <Anchor component={Link} to={`/runs/new?from=${encodeURIComponent(runId)}`} size="sm">
@@ -198,6 +203,12 @@ export function RunOverviewPage() {
           </Anchor>
         </Group>
       </Group>
+      {hasNoUsableResult(status, run.data.quality_grade) && (
+        <Text c="orange.8" size="sm">
+          {NO_USABLE_RESULT}
+          {reason ? `: ${reason}` : ": no stage met the conditions for a trustworthy measurement."}
+        </Text>
+      )}
       <AwaitingConfigBanner run={run.data} />
       <Tabs
         value={tab}

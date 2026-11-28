@@ -4835,6 +4835,8 @@ export interface components {
             name: string;
             /** Phase */
             phase?: string | null;
+            /** Quality Grade */
+            quality_grade?: ("good" | "degraded" | "unusable") | null;
             /** Slo Max Rps */
             slo_max_rps?: number | null;
             /** Spec Hash */
@@ -4913,6 +4915,8 @@ export interface components {
             name: string;
             /** Phase */
             phase?: string | null;
+            /** Quality Grade */
+            quality_grade?: ("good" | "degraded" | "unusable") | null;
             /** Slo Max Rps */
             slo_max_rps?: number | null;
             /** Spec Hash */

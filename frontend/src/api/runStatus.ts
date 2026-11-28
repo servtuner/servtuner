@@ -19,6 +19,16 @@ export const RUN_STATUS_META = {
   cancelled: { label: "Cancelled", color: "gray", isTerminal: true },
 } satisfies Record<RunStatus, { label: string; color: string; isTerminal: boolean }>;
 
+/** analysis.json's quality grade, as the runs api serves it. */
+export type QualityGrade = "good" | "degraded" | "unusable";
+
+export const NO_USABLE_RESULT = "No usable result";
+
+/** A run that finished but measured nothing usable, which "Succeeded" alone would hide. */
+export function hasNoUsableResult(status: RunStatus, grade?: QualityGrade | null): boolean {
+  return status === "succeeded" && grade === "unusable";
+}
+
 export const TARGET_TYPE_LABELS = {
   vllm: "vLLM",
   litellm: "LiteLLM",

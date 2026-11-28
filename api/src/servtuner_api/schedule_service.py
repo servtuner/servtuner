@@ -10,7 +10,7 @@ from datetime import datetime
 from servtuner_api.database import RunRow, ScheduleRow
 from servtuner_api.errors import InvalidDocumentError, ScheduleBusyError, UnknownRunsError
 from servtuner_api.ids import new_ulid
-from servtuner_api.indexing import RUN_STAGE, VALUE
+from servtuner_api.indexing import GRADES, QUALITY_GRADE, RUN_STAGE, VALUE
 from servtuner_api.models import SchemaValidationError, parse_run_spec
 from servtuner_api.records.base import RunFilters, RunStatus, is_final, utc_now
 from servtuner_api.records.repository import RunRepository
@@ -36,6 +36,7 @@ def measurements(repository: RunRepository, run_ids: list[str]) -> dict[str, Mea
         run_id: Measurement(
             slo_max_rps=values.get((run_id, "slo_max_rps")),
             is_excluded=values.get((run_id, "is_excluded_from_comparison"), 0.0) > 0,
+            quality_grade=GRADES.get(values.get((run_id, QUALITY_GRADE), -1.0)),
         )
         for run_id in run_ids
     }

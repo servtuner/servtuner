@@ -14,7 +14,7 @@ from servtuner_api.database import (
     RunRow,
     UserRow,
 )
-from servtuner_api.indexing import MetricRow
+from servtuner_api.indexing import QUALITY_GRADE, MetricRow
 from servtuner_api.models import Event
 from servtuner_api.records.base import (
     EVENT_STATE_TO_STATUS,
@@ -181,8 +181,11 @@ class RunRecords(Records):
             return list(session.scalars(query))
 
     def final_runs_without_metrics(self) -> list[RunRow]:
-        """Finished runs with no run_metrics rows: indexed by an older api, or not analyzable."""
-        has_metrics = exists().where(RunMetricRow.run_id == RunRow.id)
+        """Finished runs with no quality grade in run_metrics: never indexed, indexed by an api
+        from before the grade was, or not analyzable."""
+        has_metrics = exists().where(
+            (RunMetricRow.run_id == RunRow.id) & (RunMetricRow.metric == QUALITY_GRADE)
+        )
         query = (
             select(RunRow)
             .where(RunRow.status.in_([status.value for status in FINAL_STATUSES]))

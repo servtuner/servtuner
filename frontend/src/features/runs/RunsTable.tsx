@@ -77,7 +77,7 @@ function SelectableRuns({ runs }: { runs: RunResource[] }) {
                 <Table.Td>{run.experiment ?? "-"}</Table.Td>
                 <Table.Td>{targetTypeLabel(run.target_type)}</Table.Td>
                 <Table.Td>
-                  <StatusBadge status={run.status} />
+                  <StatusBadge status={run.status} grade={run.quality_grade} />
                 </Table.Td>
                 <Table.Td>{run.slo_max_rps == null ? "–" : formatNumber(run.slo_max_rps, 3)}</Table.Td>
                 <Table.Td>

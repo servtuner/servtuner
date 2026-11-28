@@ -9041,6 +9041,22 @@
             ],
             "title": "Phase"
           },
+          "quality_grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "good",
+                  "degraded",
+                  "unusable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Grade"
+          },
           "slo_max_rps": {
             "anyOf": [
               {
@@ -9328,6 +9344,22 @@
               }
             ],
             "title": "Phase"
+          },
+          "quality_grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "good",
+                  "degraded",
+                  "unusable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Grade"
           },
           "slo_max_rps": {
             "anyOf": [

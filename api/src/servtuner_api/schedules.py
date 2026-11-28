@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from servtuner_api.indexing import QualityGrade
+
 # The label each scheduled run carries: its schedule's id.
 SCHEDULE_LABEL = "servtuner.schedule"
 DEFAULT_REGRESSION_TOLERANCE = 0.10
@@ -39,6 +41,8 @@ class Measurement:
 
     slo_max_rps: float | None
     is_excluded: bool
+    # analysis.json's quality grade (good, degraded, unusable); None before the run is indexed.
+    quality_grade: QualityGrade | None = None
 
     @property
     def is_usable(self) -> bool:

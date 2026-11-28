@@ -402,7 +402,7 @@ function ExperimentRuns({ detail }: { detail: ExperimentDetail }) {
                   </Anchor>
                 </Table.Td>
                 <Table.Td>
-                  <StatusBadge status={run.status} />
+                  <StatusBadge status={run.status} grade={run.quality_grade} />
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm">
