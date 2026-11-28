@@ -103,7 +103,7 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
   await test.step("tune it", async () => {
     await nav(page, "Tuning").click();
     await page.getByRole("link", { name: "New session" }).click();
-    await page.getByRole("combobox", { name: /^Managed target/ }).click();
+    await page.getByRole("combobox", { name: /^Managed server/ }).click();
     await page.getByRole("option", { name: new RegExp(`^${ui.name} `) }).click();
     await page.getByRole("combobox", { name: /^Workload preset/ }).click();
     await page.getByRole("option", { name: "chat-short@1" }).click();

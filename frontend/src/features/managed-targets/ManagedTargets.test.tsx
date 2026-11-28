@@ -206,7 +206,7 @@ describe("managed target page", () => {
     await user.click(await screen.findByRole("link", { name: "Tune" }));
     expect(await screen.findByRole("heading", { name: "New tuning session" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: /^Managed target/ })).toHaveValue("qwen (Qwen/Qwen3-32B)"),
+      expect(screen.getByRole("combobox", { name: /^Managed server/ })).toHaveValue("qwen (Qwen/Qwen3-32B)"),
     );
   });
 
