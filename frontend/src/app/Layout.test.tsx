@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
@@ -17,5 +17,17 @@ describe("navigation", () => {
       expect(await screen.findByRole("menuitem", { name: page, hidden: true })).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "Schedules", hidden: true }));
     expect(router.state.location.pathname).toBe("/schedules");
+  });
+
+  it("puts every page in a menu on a phone, and closes it on the way", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/runs");
+    await user.click(await screen.findByRole("button", { name: "Open the menu" }));
+    const drawer = await screen.findByRole("dialog");
+    for (const page of ["Managed Servers", "Tuning", "Runs", "Experiments", "Planner", "Schedules", "Targets"])
+      expect(within(drawer).getByRole("link", { name: page })).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("link", { name: "Targets" }));
+    expect(router.state.location.pathname).toBe("/targets");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
