@@ -94,6 +94,8 @@ export class ApiError extends Error {
     readonly code?: string,
     /** What was wrong, one sentence each. */
     readonly problems: string[] = [],
+    /** The problems about one field, by its api name (launcher_url), for a form to show there. */
+    readonly fields: Record<string, string> = {},
   ) {
     super(problems.length > 0 ? problems.join(" ") : (detail ?? describeStatus(status)));
     this.name = "ApiError";
@@ -110,8 +112,8 @@ async function apiError(response: Response, url: string, method: string): Promis
   } catch {
     // Not JSON: the status alone says it.
   }
-  const { problems, code } = describeBody(body);
-  return new ApiError(response.status, url, raw || undefined, method, code, problems);
+  const { problems, fields, code } = describeBody(body);
+  return new ApiError(response.status, url, raw || undefined, method, code, problems, fields);
 }
 
 export interface ApiClient {

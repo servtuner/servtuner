@@ -485,6 +485,10 @@ describe("managed server list", () => {
     await user.click(within(alert).getByText("Details"));
     expect(alert).toHaveTextContent("POST");
     expect(alert).toHaveTextContent("failed with HTTP 422");
+    // The problem also sits under the field it is about.
+    const model = screen.getByLabelText(/^Model(?! cache)/);
+    expect(model).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText("Model is required.")).toHaveLength(2); // the alert and the field
   });
 
   it("saves a host target with pasted keys, sent write-only after the target", async () => {
