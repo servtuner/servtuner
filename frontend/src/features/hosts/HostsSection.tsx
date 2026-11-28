@@ -49,7 +49,7 @@ export function HostsSection() {
         <HostForm
           submitLabel="Save host"
           isPending={create.isPending}
-          error={create.error?.message}
+          error={create.error}
           onSubmit={(body) => create.mutate(body, { onSuccess: () => setIsAdding(false) })}
           onCancel={() => setIsAdding(false)}
         />

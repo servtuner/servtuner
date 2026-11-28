@@ -71,52 +71,47 @@ import type {
   WorkloadPreset,
 } from "./types";
 
+import { describeBody, describeStatus } from "./problems";
+
 // A small hand-written wrapper instead of openapi-fetch: every type comes from schema.d.ts,
 // and it keeps the dependency list short.
 
+/**
+ * A refused or failed request. ``message`` is for people: what was wrong, in sentences (see
+ * problems.ts). ``request`` and ``detail`` keep the raw method, URL and body for a Details view.
+ */
 export class ApiError extends Error {
+  /** The method, URL and status, for Details. */
+  readonly request: string;
+
   constructor(
     readonly status: number,
     readonly url: string,
+    /** The body as the api sent it. */
     readonly detail?: string,
     method = "GET",
     /** An auth refusal's code: "setup_required", "forbidden", "cross_site", ... */
     readonly code?: string,
+    /** What was wrong, one sentence each. */
+    readonly problems: string[] = [],
   ) {
-    super(
-      detail ? `${method} ${url} failed with HTTP ${status}: ${detail}` : `${method} ${url} failed with HTTP ${status}`,
-    );
+    super(problems.length > 0 ? problems.join(" ") : (detail ?? describeStatus(status)));
     this.name = "ApiError";
+    this.request = `${method} ${url} failed with HTTP ${status}`;
   }
 }
 
-interface ErrorBody {
-  detail?: string;
-  code?: string;
-}
-
-/** FastAPI's {"detail": …}: text to show, and an auth refusal's code and message. */
-async function errorBody(response: Response): Promise<ErrorBody> {
+/** FastAPI's {"detail": …}: the raw text for Details, and what it says in sentences. */
+async function apiError(response: Response, url: string, method: string): Promise<ApiError> {
+  const raw = await response.text().catch(() => "");
+  let body: unknown;
   try {
-    const body: unknown = await response.json();
-    if (body && typeof body === "object" && "detail" in body) {
-      const detail = (body as { detail: unknown }).detail;
-      if (typeof detail === "string") return { detail };
-      if (detail && typeof detail === "object" && "code" in detail && "message" in detail) {
-        const refusal = detail as { code: unknown; message: unknown };
-        return { detail: String(refusal.message), code: String(refusal.code) };
-      }
-      return { detail: JSON.stringify(detail) };
-    }
+    body = JSON.parse(raw);
   } catch {
     // Not JSON: the status alone says it.
   }
-  return {};
-}
-
-async function apiError(response: Response, url: string, method: string): Promise<ApiError> {
-  const { detail, code } = await errorBody(response);
-  return new ApiError(response.status, url, detail, method, code);
+  const { problems, code } = describeBody(body);
+  return new ApiError(response.status, url, raw || undefined, method, code, problems);
 }
 
 export interface ApiClient {

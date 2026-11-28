@@ -1,0 +1,103 @@
+// What the api refused, in words a person reads: field paths become the form's labels and pydantic's
+// phrases become plain ones. "spec.kubernetes.model: String should have at least 1 character"
+// reads "Model is required."
+
+// Labels that differ from the field name's own words.
+const LABELS: Record<string, string> = {
+  launcher_url: "Launcher URL",
+  served_model_name: "Served model name",
+  base_flags: "Base flags",
+  hf_token: "Hugging Face token",
+  node_selector: "Node selector",
+  shm_size: "Shared memory size",
+  api_key: "API key",
+  url: "URL",
+  gpus: "GPUs",
+  slos: "SLOs",
+};
+
+// Path segments that name a branch of the spec, not a field: a placement tag or a list index.
+const BRANCHES = new Set(["body", "spec", "kubernetes", "host", "target", "transport", "model_source"]);
+
+const PHRASES: [RegExp, string][] = [
+  [/^String should have at least 1 character$/, "is required"],
+  [/^Field required$/i, "is required"],
+  [/^String should have at least (\d+) characters$/, "needs at least $1 characters"],
+  [/^String should have at most (\d+) characters$/, "is too long (at most $1 characters)"],
+  [/^String should match pattern .*$/, "isn't in the expected format"],
+  [/^Input should be greater than or equal to (\S+)$/, "must be at least $1"],
+  [/^Input should be greater than (\S+)$/, "must be more than $1"],
+  [/^Input should be less than or equal to (\S+)$/, "must be at most $1"],
+  [/^Input should be a valid integer.*$/, "must be a whole number"],
+  [/^Input should be a valid number.*$/, "must be a number"],
+  [/^Input should be (.+)$/, "must be $1"],
+  [/^Extra inputs are not permitted$/, "isn't a setting servtuner knows"],
+];
+
+function label(path: string[]): string | undefined {
+  const field = [...path].reverse().find((segment) => !BRANCHES.has(segment) && !/^\d+$/.test(segment));
+  if (!field) return undefined;
+  const words = LABELS[field] ?? field.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  // servtuner's name and a --flag keep their case.
+  const keep = /^(servtuner\b|--)/.test(trimmed);
+  const capital = keep ? trimmed : trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
+/** One problem the api named, at a path (dotted, or pydantic's loc), as a sentence. */
+export function describeProblem(path: string[], message: string): string {
+  // A model-level check's own words (pydantic prefixes them with "Value error, ").
+  const own = message.replace(/^(Value|Assertion) error, /, "");
+  if (own !== message) return sentence(own);
+  const phrase = PHRASES.find(([pattern]) => pattern.test(message));
+  const name = label(path);
+  if (!phrase) return sentence(name ? `${name}: ${message}` : message);
+  const words = message.replace(phrase[0], phrase[1]);
+  return sentence(name ? `${name} ${words}` : words);
+}
+
+/** "spec.kubernetes.model: String should …", as the api's violations list writes it. */
+export function describeViolation(violation: string): string {
+  const match = /^([\w.[\]]+): (.+)$/s.exec(violation);
+  if (!match) return sentence(violation.replace(/^(Value|Assertion) error, /, ""));
+  const [, path = "", text = ""] = match;
+  return describeProblem(path.split(/[.[\]]+/).filter(Boolean), text);
+}
+
+/** What an error body says, as sentences: the api's three shapes and FastAPI's own 422. */
+export function describeBody(body: unknown): { problems: string[]; code?: string } {
+  if (!body || typeof body !== "object" || !("detail" in body)) return { problems: [] };
+  const detail = (body as { detail: unknown }).detail;
+  if (typeof detail === "string") return { problems: [sentence(detail)] };
+  if (Array.isArray(detail))
+    return {
+      problems: detail.map((item) => {
+        const { loc, msg } = (item ?? {}) as { loc?: unknown[]; msg?: unknown };
+        return describeProblem((loc ?? []).map(String), String(msg ?? item));
+      }),
+    };
+  if (detail && typeof detail === "object") {
+    const { message, violations, code } = detail as { message?: unknown; violations?: unknown; code?: unknown };
+    if (Array.isArray(violations) && violations.length > 0)
+      return { problems: violations.map((violation) => describeViolation(String(violation))) };
+    if (message !== undefined)
+      return { problems: [sentence(String(message))], code: code === undefined ? undefined : String(code) };
+  }
+  return { problems: [JSON.stringify(detail)] };
+}
+
+/** What the status alone says, when the body says nothing readable. */
+export function describeStatus(status: number): string {
+  if (status === 401) return "Sign in again.";
+  if (status === 403) return "Your role cannot do this.";
+  if (status === 404) return "It no longer exists.";
+  if (status === 409) return "It changed meanwhile: reload and try again.";
+  if (status === 503) return "The service is not available on this install.";
+  if (status >= 500) return `The server failed (HTTP ${status}).`;
+  return `The request was refused (HTTP ${status}).`;
+}
