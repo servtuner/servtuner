@@ -112,6 +112,7 @@ export type SavedTargetCheck = { generate?: boolean; api_key?: string };
 // Managed targets and tuning sessions. Request-side
 // views, since the generated models mark fields with defaults as required.
 export type ManagedTarget = components["schemas"]["ManagedTargetResource"];
+export type GrantedNamespace = components["schemas"]["GrantedNamespace"];
 /** A machine servtuner runs vLLM on, its hardware and price. */
 export type Host = components["schemas"]["HostResource"];
 export type HostCreate = components["schemas"]["HostCreate"];

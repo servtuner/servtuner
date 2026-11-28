@@ -107,6 +107,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("POST", "/targets/{target_id}/check"): TARGETS_CHECK,
     # Managed targets: deploying into a namespace is admin; a session's deploys are not
     ("GET", "/managed-targets"): READ,
+    ("GET", "/managed-targets/namespaces"): READ,
     ("POST", "/managed-targets"): TARGETS_WRITE,
     ("GET", "/managed-targets/{target_id}"): READ,
     ("PUT", "/managed-targets/{target_id}"): TARGETS_WRITE,

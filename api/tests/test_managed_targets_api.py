@@ -132,6 +132,16 @@ def test_rejects_what_cannot_be_deployed_safely(
     assert reason in response.text
 
 
+def test_granted_namespaces_say_which_are_free(client: TestClient) -> None:
+    free = [{"name": "servtuner-tune-qwen"}, {"name": "servtuner-tune-llama"}]
+    assert client.get("/managed-targets/namespaces").json() == free
+    assert client.post("/managed-targets", json=QWEN).status_code == 201
+    assert client.get("/managed-targets/namespaces").json() == [
+        {"name": "servtuner-tune-qwen", "in_use_by": "qwen"},
+        {"name": "servtuner-tune-llama"},
+    ]
+
+
 def test_one_target_per_name_and_per_namespace(client: TestClient) -> None:
     assert client.post("/managed-targets", json=QWEN).status_code == 201
     same_namespace = {**QWEN, "name": "qwen-2"}

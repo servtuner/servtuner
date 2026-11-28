@@ -513,6 +513,14 @@ export function useManagedTargets() {
   return useQuery({ queryKey: ["managed-targets"], queryFn: () => client.listManagedTargets() });
 }
 
+export function useGrantedNamespaces() {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["managed-targets", "namespaces"],
+    queryFn: () => client.listGrantedNamespaces(),
+  });
+}
+
 export type ManagedTargetSave = {
   body: ManagedTargetCreate;
   // Pasted host credentials, sent after the target is saved (write-only, never in the body).

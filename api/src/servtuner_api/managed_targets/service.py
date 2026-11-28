@@ -26,6 +26,7 @@ from servtuner_api.managed_targets.views import (
     BootProbeView,
     DeploymentView,
     DeployRequest,
+    GrantedNamespace,
     LauncherCheckView,
     LogView,
     ManagedTargetCreate,
@@ -78,6 +79,15 @@ class ManagedTargetService:
 
     def list_targets(self) -> list[ManagedTargetRow]:
         return self._repository.list_managed_targets()
+
+    def namespaces(self) -> list[GrantedNamespace]:
+        """The granted namespaces, in the chart's order, each with the Kubernetes target in it."""
+        users = {
+            row.namespace: row.name
+            for row in self.list_targets()
+            if isinstance(parse_spec(row.spec), ManagedTargetSpec)
+        }
+        return [GrantedNamespace(name=name, in_use_by=users.get(name)) for name in self._namespaces]
 
     def get(self, target_id: str) -> ManagedTargetRow:
         row = self._repository.get_managed_target(target_id)

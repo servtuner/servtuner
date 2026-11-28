@@ -459,6 +459,25 @@ describe("managed server list", () => {
     expect(screen.queryByLabelText(/^vLLM (endpoint|API key)/)).toBeNull();
   });
 
+  // The whole form renders under jsdom, which takes about five seconds here.
+  it("starts a new server in the first free granted namespace", { timeout: 15000 }, async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/managed-targets/namespaces`, () =>
+        HttpResponse.json([{ name: "tune-a", in_use_by: "qwen" }, { name: "tune-b" }]),
+      ),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    // The first free namespace is chosen; the taken one is listed but cannot be picked.
+    // Mantine renders the visible input and a hidden one for the form, both with the value.
+    const [namespace] = await screen.findAllByDisplayValue("tune-b");
+    await user.click(namespace as HTMLElement);
+    const taken = await screen.findByText("tune-a (used by qwen)");
+    expect(taken.closest("[data-combobox-disabled]")).not.toBeNull();
+  });
+
   it("saves a host target with pasted keys, sent write-only after the target", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];

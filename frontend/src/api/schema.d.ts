@@ -407,6 +407,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/managed-targets/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Granted Namespaces
+         * @description The namespaces managed servers may use (the chart's rbac.tuning.namespaces), and the one
+         *     managed server each already holds, so a form can offer a free one.
+         */
+        get: operations["granted_namespaces_managed_targets_namespaces_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/managed-targets/{target_id}": {
         parameters: {
             query?: never;
@@ -2714,6 +2735,17 @@ export interface components {
         GpuModelPrice: {
             /** Usd Per Hour */
             usd_per_hour: number;
+        };
+        /**
+         * GrantedNamespace
+         * @description A namespace the chart lets managed servers use (rbac.tuning.namespaces), and the managed
+         *     server already in it: one per namespace.
+         */
+        GrantedNamespace: {
+            /** In Use By */
+            in_use_by?: string | null;
+            /** Name */
+            name: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -7961,6 +7993,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManagedTargetResource"];
+                };
+            };
+        };
+    };
+    granted_namespaces_managed_targets_namespaces_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantedNamespace"][];
                 };
             };
         };

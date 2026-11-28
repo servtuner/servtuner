@@ -1,4 +1,5 @@
 import type {
+  GrantedNamespace,
   AnalysisResult,
   AuditEvent,
   AuthStatus,
@@ -177,6 +178,8 @@ export interface ApiClient {
   updateTarget(id: string, body: TargetCreate): Promise<SavedTarget>;
   deleteTarget(id: string): Promise<void>;
   listManagedTargets(): Promise<ManagedTarget[]>;
+  /** The namespaces managed servers may use, and the server each holds. */
+  listGrantedNamespaces(): Promise<GrantedNamespace[]>;
   listHosts(): Promise<Host[]>;
   getHost(id: string): Promise<Host>;
   createHost(body: HostCreate): Promise<Host>;
@@ -343,6 +346,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     getTarget: (id) => get<SavedTarget>(target(id)),
     createTarget: (body) => post<SavedTarget>("/targets", body),
     listManagedTargets: () => get<ManagedTarget[]>("/managed-targets"),
+    listGrantedNamespaces: () => get<GrantedNamespace[]>("/managed-targets/namespaces"),
     listHosts: () => get<Host[]>("/hosts"),
     getHost: (id) => get<Host>(`/hosts/${encodeURIComponent(id)}`),
     createHost: (body) => post<Host>("/hosts", body),

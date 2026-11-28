@@ -10,6 +10,7 @@ from servtuner_api.managed_targets.views import (
     BootProbeRequest,
     BootProbeView,
     DeployRequest,
+    GrantedNamespace,
     LauncherCheckView,
     LogView,
     ManagedTargetCreate,
@@ -51,6 +52,13 @@ async def create_managed_target(request: Request, service: Service) -> ManagedTa
     body = await request.body()
     with target_errors():
         return service.managed_targets.resource(service.managed_targets.create(body))
+
+
+@router.get("/managed-targets/namespaces", response_model_exclude_none=True)
+def granted_namespaces(service: Service) -> list[GrantedNamespace]:
+    """The namespaces managed servers may use (the chart's rbac.tuning.namespaces), and the one
+    managed server each already holds, so a form can offer a free one."""
+    return service.managed_targets.namespaces()
 
 
 @router.get("/managed-targets/{target_id}", response_model_exclude_none=True)

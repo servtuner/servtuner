@@ -3333,6 +3333,32 @@
         "title": "GpuModelPrice",
         "type": "object"
       },
+      "GrantedNamespace": {
+        "additionalProperties": false,
+        "description": "A namespace the chart lets managed servers use (rbac.tuning.namespaces), and the managed\nserver already in it: one per namespace.",
+        "properties": {
+          "in_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Use By"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GrantedNamespace",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -16668,6 +16694,29 @@
           }
         },
         "summary": "Create Managed Target"
+      }
+    },
+    "/managed-targets/namespaces": {
+      "get": {
+        "description": "The namespaces managed servers may use (the chart's rbac.tuning.namespaces), and the one\nmanaged server each already holds, so a form can offer a free one.",
+        "operationId": "granted_namespaces_managed_targets_namespaces_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GrantedNamespace"
+                  },
+                  "title": "Response Granted Namespaces Managed Targets Namespaces Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Granted Namespaces"
       }
     },
     "/managed-targets/{target_id}": {

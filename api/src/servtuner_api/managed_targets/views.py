@@ -141,6 +141,16 @@ class LogView(BaseModel):
     lines: list[str]
 
 
+class GrantedNamespace(BaseModel):
+    """A namespace the chart lets managed servers use (rbac.tuning.namespaces), and the managed
+    server already in it: one per namespace."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    in_use_by: str | None = None
+
+
 class ManagedTargetResource(BaseModel):
     """A managed target, with the RunSpec target block its runs get."""
 

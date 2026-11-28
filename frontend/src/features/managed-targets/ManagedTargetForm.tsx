@@ -15,11 +15,12 @@ import {
   TextInput,
   Textarea,
 } from "@mantine/core";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { type ManagedTargetSave, useHosts, useKnobCatalog, useRunDefaults } from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { unknownFlags } from "../knobs/baseFlags";
+import { NamespaceField } from "./NamespaceField";
 import {
   serverLabel,
   type ModelServer,
@@ -91,6 +92,10 @@ function FormBody({
     },
   });
   const isHost = state.placement === "host";
+  const setNamespace = useCallback(
+    (namespace: string) => setState((current) => ({ ...current, fields: { ...current.fields, namespace } })),
+    [],
+  );
   const server = state.server;
   const serverName = serverLabel(server);
   const knobCatalog = useKnobCatalog(server);
@@ -139,12 +144,7 @@ function FormBody({
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <TextInput label="Name" required {...field("name")} />
         {!isHost && (
-          <TextInput
-            label="Namespace"
-            description="One managed target per namespace"
-            required
-            {...field("namespace")}
-          />
+          <NamespaceField value={state.fields.namespace} onChange={setNamespace} currentName={existing?.name} />
         )}
         <TextInput label="Model" placeholder="Qwen/Qwen3-32B" required {...field("model")} />
         <TextInput label="Description" {...field("description")} />
