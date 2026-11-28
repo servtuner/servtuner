@@ -36,6 +36,19 @@ describe("runs list", () => {
     expect(within(row).getByLabelText("Model example/model-8b")).toBeInTheDocument();
   });
 
+  it("tells a run that measured nothing usable from one that succeeded", async () => {
+    countRunsRequests([
+      { ...succeededRun, quality_grade: "unusable" },
+      { ...failedRun, id: "01JRUNGOOD0000000000000000", name: "good-run", status: "succeeded", quality_grade: "good" },
+    ]);
+    renderApp("/runs");
+    const unusable = (await screen.findByRole("link", { name: succeededRun.name })).closest("tr")!;
+    expect(within(unusable).getByText("No usable result")).toBeInTheDocument();
+    expect(within(unusable).queryByText("Succeeded")).toBeNull();
+    const good = screen.getByRole("link", { name: "good-run" }).closest("tr")!;
+    expect(within(good).getByText("Succeeded")).toBeInTheDocument();
+  });
+
   it("shows each run's SLO-max", async () => {
     countRunsRequests([{ ...succeededRun, slo_max_rps: 42.5 }, failedRun]);
     renderApp("/runs");

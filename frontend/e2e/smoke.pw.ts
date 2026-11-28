@@ -18,7 +18,9 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
   await page.getByRole("button", { name: "Create run" }).click();
   await expect(page.getByRole("heading", { name: "smoke-run" })).toBeVisible();
   // The header badge; the status timeline repeats it.
-  await expect(page.getByText("Succeeded", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
+  // bench's null engine offers no load, so the run finishes with no usable result, and says so.
+  await expect(page.getByText(/^(Succeeded|No usable result)$/).first()).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/^No usable result: /)).toBeVisible({ timeout: 30_000 });
 
   for (const tab of ["Latency", "Config", "Files"]) {
     await page.getByRole("tab", { name: tab }).click();

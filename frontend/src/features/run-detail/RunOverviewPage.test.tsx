@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { managedTarget, runningRun, succeededRun, succeededRunDetail } from "../../test/fixtures";
+import { unusableAnalysis } from "../../test/bundles";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -61,5 +62,18 @@ describe("run overview", () => {
     server.use(http.get(`${TEST_API_BASE_URL}/runs/:runId`, () => new HttpResponse(null, { status: 500 })));
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("The server failed (HTTP 500).");
+  });
+
+  it("says when a finished run measured nothing usable, and why", async () => {
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({ ...succeededRunDetail, quality_grade: "unusable" }),
+      ),
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () => HttpResponse.json(unusableAnalysis)),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("No usable result: bench CPU at its limit")).toBeInTheDocument();
+    expect(screen.getAllByText("No usable result").length).toBeGreaterThan(0); // the badges
+    expect(screen.queryByText("Succeeded")).toBeNull();
   });
 });

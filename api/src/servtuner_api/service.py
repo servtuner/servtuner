@@ -195,6 +195,7 @@ class RunService:
                 self._store.uri(run.bundle_key),
                 measured[run.id].slo_max_rps if measured[run.id].is_usable else None,
                 usernames.get(run.created_by) if run.created_by else None,
+                measured[run.id].quality_grade,
             )
             for run in runs
         ]

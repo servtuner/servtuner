@@ -16,12 +16,17 @@ Naming:
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 ANALYSIS_FILE = "analysis.json"
 CAPACITY_FILE = "capacity.json"
 RUN_STAGE = "run"
 VALUE = "value"
+# analysis.json's quality grade as a run_metrics value (rows hold numbers), and back.
+QUALITY_GRADE = "quality_grade"
+QualityGrade = Literal["good", "degraded", "unusable"]
+GRADE_CODES: dict[QualityGrade, float] = {"good": 0.0, "degraded": 1.0, "unusable": 2.0}
+GRADES: dict[float, QualityGrade] = {code: grade for grade, code in GRADE_CODES.items()}
 
 # Stage-aggregate numbers indexed as they are, under their own names.
 STAGE_NUMBERS = (
@@ -111,6 +116,7 @@ def _run_rows(analysis: Mapping[str, Any]) -> Iterator[MetricRow]:
     quality = analysis["quality"]
     excluded = _flag(quality["is_excluded_from_comparison"])
     yield MetricRow(RUN_STAGE, "is_excluded_from_comparison", VALUE, excluded)
+    yield MetricRow(RUN_STAGE, QUALITY_GRADE, VALUE, GRADE_CODES[quality["grade"]])
     capacity = analysis["capacity"]
     if slo_max := capacity.get("slo_max"):
         yield MetricRow(RUN_STAGE, "slo_max_rps", VALUE, float(slo_max["rps"]))

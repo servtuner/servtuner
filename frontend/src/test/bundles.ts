@@ -6,6 +6,7 @@ import timeseriesJson from "../../../schema/examples/chart-client-timeseries/val
 import capacityJson from "../../../schema/examples/capacity/valid/ladder-with-target.json?raw";
 import pricedCapacityJson from "../../../schema/examples/capacity/valid/gpus-and-cost.json?raw";
 import degradedAnalysisJson from "../../../schema/examples/analysis/valid/degraded-with-capacity.json?raw";
+import unusableAnalysisJson from "../../../schema/examples/analysis/valid/unusable-no-capacity.json?raw";
 import recommendationsJson from "../../../schema/examples/recommendations/valid/sizing-slo-max.json?raw";
 import winnerComparisonJson from "../../../schema/examples/comparison/valid/winner-with-repeats.json?raw";
 import notComparableJson from "../../../schema/examples/comparison/valid/not-comparable-single-samples.json?raw";
@@ -36,6 +37,7 @@ import type {
 
 export const goldenAnalysis: AnalysisResult = JSON.parse(goldenAnalysisJson);
 export const degradedAnalysis: AnalysisResult = JSON.parse(degradedAnalysisJson);
+export const unusableAnalysis: AnalysisResult = JSON.parse(unusableAnalysisJson);
 export const timeseries: ClientTimeseries = JSON.parse(timeseriesJson);
 export const histograms: LatencyHistograms = JSON.parse(histogramsJson);
 export const recommendations: Recommendations = JSON.parse(recommendationsJson);
