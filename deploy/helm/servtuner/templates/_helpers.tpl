@@ -312,3 +312,18 @@ spec:
 {{- define "servtuner.setupTokenSecretName" -}}
 {{- .Values.auth.setupToken.existingSecret | default (printf "%s-setup-token" (include "servtuner.fullname" .)) -}}
 {{- end -}}
+
+{{/* What bench reads for a target snapshot (read-only): its pods and Service, the workload that owns
+     them, and any HPA. One list, for the per-namespace Roles and the cluster-wide ClusterRole. */}}
+{{- define "servtuner.benchReadRules" -}}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+{{- end }}
