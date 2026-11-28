@@ -104,6 +104,27 @@ describe("run detail tabs", () => {
     expect(screen.queryByRole("link", { name: "Download bifrost config patch" })).toBeNull();
   });
 
+  it("says one thing when nothing is sized and nothing calls for a change, with no patch to download", async () => {
+    serveAnalysed();
+    const document = { ...structuredClone(recommendations), operating_point: undefined, recommendations: [] };
+    server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(document)));
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    expect(await screen.findByText(/^Nothing to size or change:/)).toBeInTheDocument();
+    expect(screen.queryByText(/No recommendations/)).toBeNull();
+    expect(screen.queryByText(/advice below/)).toBeNull();
+    // The bundle has a resources patch, but it carries no size: no download.
+    expect(screen.queryByRole("link", { name: "Download resources patch" })).toBeNull();
+  });
+
+  it("keeps advice when nothing is sized, and says it still applies", async () => {
+    serveAnalysed();
+    const document = { ...structuredClone(recommendations), operating_point: undefined };
+    server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(document)));
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    expect(await screen.findByText(/nothing is sized\. The advice below still applies\./)).toBeInTheDocument();
+    expect(screen.getByText("cpu.request")).toBeInTheDocument();
+  });
+
   it("shows a memory recommendation and its range in binary units", async () => {
     const document = structuredClone(recommendations);
     Object.assign(document.recommendations[0]!, {
