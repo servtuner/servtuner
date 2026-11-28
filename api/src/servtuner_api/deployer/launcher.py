@@ -54,6 +54,15 @@ def host_args(spec: HostTargetSpec, knob_args: list[str]) -> list[str]:
 SERVER_NAMES = {"vllm": "vLLM", "sglang": "SGLang"}
 
 
+# What servtuner says about a launcher from before servtuner 0.2: it accepts the token but has no
+# /server routes (it served /vllm), and its config's tls_mode is refused by the current one.
+OUTDATED_LAUNCHER = (
+    "the launcher is older than this api: it has no /server routes. Install the current servtuner"
+    " binary on the host, replace tls_mode with tls (true or false) in its launcher.yaml, and"
+    " restart it (https://docs.servtuner.dev/deployment/launcher/#upgrade-the-launcher)"
+)
+
+
 HTTP_UNAUTHORIZED = 401
 
 
@@ -64,7 +73,7 @@ HTTP_FORBIDDEN = 403
 class LauncherCheck:
     """Can the api work this host's launcher: reached, token accepted, and what vLLM is doing."""
 
-    status: Literal["ok", "unreachable", "refused", "no_token", "error"]
+    status: Literal["ok", "unreachable", "refused", "no_token", "outdated", "error"]
     message: str
     vllm_state: str | None = None
     vllm_args: list[str] | None = None
@@ -142,6 +151,8 @@ class LauncherDeployer(BootProbes):
             return LauncherCheck(
                 "refused", "the launcher refused the token: it is not the one it was started with"
             )
+        if response.status_code == HTTP_NOT_FOUND:
+            return LauncherCheck("outdated", OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
             return LauncherCheck(
                 "error",
@@ -247,6 +258,10 @@ class LauncherDeployer(BootProbes):
 
     @staticmethod
     def _expect_ok(response: httpx2.Response) -> None:
+        # Every route the api uses is under /server: a 404 there is a launcher that predates them.
+        is_server_route = response.request.url.path.startswith("/server")
+        if response.status_code == HTTP_NOT_FOUND and is_server_route:
+            raise LauncherError(OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
             raise LauncherError(
                 f"the launcher answered {response.status_code}: {response.text.strip()[:200]}"

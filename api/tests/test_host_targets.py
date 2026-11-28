@@ -61,6 +61,8 @@ class FakeLauncher:
         self.log_tails: list[str | None] = []
         self.refuse: str | None = None
         self.machine: dict[str, Any] | None = MACHINE
+        # A launcher from before servtuner 0.2: the token works, but it has no /server routes.
+        self.legacy = False
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -68,6 +70,8 @@ class FakeLauncher:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.method, request.url.path, body))
         self.log_tails.append(request.url.params.get("tail"))
+        if self.legacy and request.url.path.startswith("/server"):
+            return httpx2.Response(404, text="404 page not found")
         if request.method == "PUT":
             if self.refuse:
                 return httpx2.Response(400, json={"error": self.refuse})
@@ -370,6 +374,16 @@ def test_check_launcher_explains_what_is_wrong(
     tokenless = api.post("/managed-targets", json=without).json()
     no_token = api.post(f"/managed-targets/{tokenless['id']}/check-launcher").json()
     assert no_token["status"] == "no_token" and "launcher token" in no_token["message"]
+
+
+def test_an_outdated_launcher_says_how_to_upgrade(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    launcher.legacy = True
+    check = deployer(tmp_path, launcher).check(SPEC)
+    assert check.status == "outdated"
+    assert "tls_mode" in check.message and "upgrade-the-launcher" in check.message
+    with pytest.raises(LauncherError, match="older than this api"):
+        deployer(tmp_path, launcher).poll("t", "rtx3070", "servtuner-external", SPEC, [])
 
 
 def test_the_launcher_reports_the_installed_vllm_version(tmp_path: Path) -> None:

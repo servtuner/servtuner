@@ -7,6 +7,7 @@ const CHECK_STYLE: Record<LauncherCheck["status"], { color: string; title: strin
   unreachable: { color: "red", title: "Launcher unreachable" },
   refused: { color: "red", title: "Token refused" },
   no_token: { color: "yellow", title: "No launcher token" },
+  outdated: { color: "yellow", title: "Launcher needs an upgrade" },
   error: { color: "red", title: "Launcher error" },
 };
 

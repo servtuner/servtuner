@@ -126,7 +126,7 @@ class LauncherCheckView(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["ok", "unreachable", "refused", "no_token", "error"]
+    status: Literal["ok", "unreachable", "refused", "no_token", "outdated", "error"]
     message: str
     vllm_state: str | None = None
     vllm_args: list[str] | None = None
