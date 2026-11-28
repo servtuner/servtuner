@@ -7,11 +7,11 @@ type Slos = PlanRequest["slos"];
 type DurationSlo = Exclude<keyof Slos, "max_error_rate">;
 
 const SLO_FIELDS: { key: DurationSlo; label: string; placeholder: string }[] = [
-  { key: "ttft_p95", label: "TTFT p95", placeholder: "500ms" },
-  { key: "ttft_p99", label: "TTFT p99", placeholder: "1s" },
-  { key: "e2e_p95", label: "E2E p95", placeholder: "2s" },
-  { key: "e2e_p99", label: "E2E p99", placeholder: "3s" },
-  { key: "itl_p95", label: "ITL p95", placeholder: "50ms" },
+  { key: "ttft_p95", label: "TTFT p95", placeholder: "e.g. 500ms" },
+  { key: "ttft_p99", label: "TTFT p99", placeholder: "e.g. 1s" },
+  { key: "e2e_p95", label: "E2E p95", placeholder: "e.g. 2s" },
+  { key: "e2e_p99", label: "E2E p99", placeholder: "e.g. 3s" },
+  { key: "itl_p95", label: "ITL p95", placeholder: "e.g. 50ms" },
 ];
 
 // The run picker lists this many recent succeeded runs.
@@ -107,7 +107,7 @@ export function PlanInputs({
           min={0}
           max={90}
           suffix="%"
-          placeholder="20% (default)"
+          placeholder="Default: 20%"
           value={request.replica_headroom == null ? "" : Math.round(request.replica_headroom * 100)}
           onChange={(value) => set({ replica_headroom: value === "" ? undefined : Number(value) / 100 })}
         />
@@ -116,7 +116,7 @@ export function PlanInputs({
           min={1}
           step={0.1}
           decimalScale={2}
-          placeholder="1 (default)"
+          placeholder="Default: 1"
           value={request.burst_factor ?? ""}
           onChange={(value) => set({ burst_factor: value === "" ? undefined : Number(value) })}
         />

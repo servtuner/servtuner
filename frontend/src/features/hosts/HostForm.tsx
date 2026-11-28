@@ -43,7 +43,7 @@ export function HostForm({
         Or leave it and read it from the machine's launcher once a managed server runs on it.
       </Text>
       <SimpleGrid cols={{ base: 1, md: 3 }} style={FIELD_GRID_STYLE}>
-        <TextInput label="GPU model" placeholder="NVIDIA GeForce RTX 3070" {...field("gpuModel")} />
+        <TextInput label="GPU model" placeholder="e.g. NVIDIA GeForce RTX 3070" {...field("gpuModel")} />
         <TextInput label="GPUs" inputMode="numeric" {...field("gpuCount")} />
         <TextInput label="GPU memory (GiB)" inputMode="decimal" {...field("gpuMemoryGib")} />
         <TextInput label="CPU cores" inputMode="numeric" {...field("cpuCores")} />

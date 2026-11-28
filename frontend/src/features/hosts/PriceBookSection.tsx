@@ -170,7 +170,7 @@ function PriceBookForm({ existing, onDone }: { existing: PriceBookResource; onDo
         <TextInput
           label="AWS region"
           description="Where the nodes run; servtuner asks the Price List for the node type each run lands on"
-          placeholder="us-east-1"
+          placeholder="e.g. us-east-1"
           spellCheck={false}
           w={320}
           value={fields.awsRegion}
@@ -298,7 +298,7 @@ function PriceBookForm({ existing, onDone }: { existing: PriceBookResource; onDo
         <TextInput
           label="Token-price datasheet URL"
           description="Optional: an internal copy of LiteLLM's model-price JSON that servtuner can reach, instead of an upload"
-          placeholder="https://prices.example.internal/model_prices.json"
+          placeholder="e.g. https://prices.example.internal/model_prices.json"
           spellCheck={false}
           maw={560}
           value={fields.datasheetUrl}
