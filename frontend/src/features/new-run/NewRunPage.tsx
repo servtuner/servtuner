@@ -275,21 +275,21 @@ function SpecForm({
       <Group>
         <TextInput
           label="TTFT p95"
-          placeholder="500ms"
+          placeholder="e.g. 500ms"
           value={text(["slos", "ttft_p95"])}
           onChange={(e) => edit(["slos", "ttft_p95"], e.currentTarget.value)}
           w={160}
         />
         <TextInput
           label="ITL p95"
-          placeholder="50ms"
+          placeholder="e.g. 50ms"
           value={text(["slos", "itl_p95"])}
           onChange={(e) => edit(["slos", "itl_p95"], e.currentTarget.value)}
           w={160}
         />
         <TextInput
           label="E2E p95"
-          placeholder="2s"
+          placeholder="e.g. 2s"
           value={text(["slos", "e2e_p95"])}
           onChange={(e) => edit(["slos", "e2e_p95"], e.currentTarget.value)}
           w={160}

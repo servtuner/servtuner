@@ -76,7 +76,7 @@ function FollowupForm({
               ? "The runs join this run's experiment unless you name another."
               : "This run has no experiment. Leave it empty and servtuner names one after the run and the knob."
           }
-          placeholder="named after this run and the knob"
+          placeholder="Default: named after this run and the knob"
           value={experiment}
           onChange={(event) => setExperiment(event.currentTarget.value)}
         />

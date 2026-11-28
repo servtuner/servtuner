@@ -399,7 +399,7 @@ function KubernetesAdvanced({
           <TextInput
             label="Mirror URL"
             description={`A Hugging Face mirror ${serverName} can reach (HF_ENDPOINT)`}
-            placeholder="https://hf-mirror.example.internal"
+            placeholder="e.g. https://hf-mirror.example.internal"
             spellCheck={false}
             {...field("mirrorEndpoint")}
           />
@@ -409,14 +409,14 @@ function KubernetesAdvanced({
             <TextInput
               label="Weights location"
               description="Safetensors someone put there; vLLM streams them into GPU memory (Run:ai Model Streamer)"
-              placeholder="s3://models/qwen3-32b"
+              placeholder="e.g. s3://models/qwen3-32b"
               spellCheck={false}
               {...field("objectUri")}
             />
             <TextInput
               label="S3-compatible endpoint"
               description="Optional: for RustFS, Ceph, MinIO and the like; empty for AWS S3, GCS or Azure"
-              placeholder="https://s3.example.internal:9000"
+              placeholder="e.g. https://s3.example.internal:9000"
               spellCheck={false}
               {...field("objectEndpoint")}
             />
@@ -558,7 +558,7 @@ function HostFields({
               <TextInput
                 label="Metrics namespace label"
                 description="The namespace label your scrape config gives its series"
-                placeholder={HOST_METRICS_NAMESPACE}
+                placeholder={`Default: ${HOST_METRICS_NAMESPACE}`}
                 {...field("namespace")}
               />
               <TextInput
@@ -570,7 +570,7 @@ function HostFields({
               <TextInput
                 label="Metrics pod label"
                 description="The pod label your scrape config gives its series; the target's name if empty"
-                placeholder={state.fields.name || undefined}
+                placeholder={state.fields.name ? `Default: ${state.fields.name}` : undefined}
                 {...field("metricsPod")}
               />
               <TextInput

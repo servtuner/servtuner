@@ -163,7 +163,7 @@ export function TargetForm({
         </SimpleGrid>
         <Textarea label="Description" autosize minRows={1} {...field("description")} />
         <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-          <TextInput label="Endpoint" placeholder="http://vllm.llm.svc:8000/v1" required {...field("endpoint")} />
+          <TextInput label="Endpoint" placeholder="e.g. http://vllm.llm.svc:8000/v1" required {...field("endpoint")} />
           <TextInput label="Model" description="As the server lists it in /v1/models" required {...field("model")} />
         </SimpleGrid>
         <TlsFields value={state.tls} onChange={set("tls")} />
@@ -183,7 +183,7 @@ export function TargetForm({
             <TextInput label="Namespace" description="Where the target's pods run" required {...field("namespace")} />
             <TextInput
               label="Pod selector"
-              placeholder="app=vllm"
+              placeholder="e.g. app=vllm"
               description="key=value, comma-separated"
               required
               {...field("selector")}
