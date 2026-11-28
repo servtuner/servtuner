@@ -116,7 +116,7 @@ function AddManagedTarget() {
       initialPlacement={placement}
       submitLabel={isNextTuning ? "Save and tune it" : "Save managed target"}
       isPending={create.isPending}
-      error={create.error?.message}
+      error={create.error}
       onSubmit={(save) =>
         create.mutate(save, {
           onSuccess: (saved) => (isNextTuning ? navigate(`/tuning/new?target=${saved.id}`) : setIsOpen(false)),

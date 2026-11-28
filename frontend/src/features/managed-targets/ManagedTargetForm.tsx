@@ -1,6 +1,5 @@
 import {
   Accordion,
-  Alert,
   Anchor,
   Button,
   Group,
@@ -19,6 +18,7 @@ import { useState } from "react";
 import { type ManagedTargetSave, useHosts, useKnobCatalog, useManagedTargets, useRunDefaults } from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { QueryError } from "../../components/QueryError";
 import { unknownFlags } from "../knobs/baseFlags";
 import { generateName } from "./names";
 import {
@@ -58,7 +58,7 @@ type FormProps = {
   initialPlacement?: Placement;
   submitLabel: string;
   isPending: boolean;
-  error: string | undefined;
+  error: Error | null | undefined;
   onSubmit: (save: ManagedTargetSave) => void;
   onCancel: () => void;
 };
@@ -212,11 +212,7 @@ function FormBody({
           {problem}
         </Text>
       )}
-      {error && (
-        <Alert color="red" title="Not saved">
-          {error}
-        </Alert>
-      )}
+      {error && <QueryError title="Not saved" error={error} />}
       <Group>
         <Button
           onClick={() => onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) })}

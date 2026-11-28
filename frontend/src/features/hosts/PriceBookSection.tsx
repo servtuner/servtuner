@@ -305,11 +305,7 @@ function PriceBookForm({ existing, onDone }: { existing: PriceBookResource; onDo
           onChange={(event) => set({ datasheetUrl: event.currentTarget.value })}
         />
       )}
-      {save.error && (
-        <Alert color="red" title="Not saved">
-          {save.error.message}
-        </Alert>
-      )}
+      {save.error && <QueryError title="Not saved" error={save.error} />}
       <Group>
         <Button
           loading={save.isPending}

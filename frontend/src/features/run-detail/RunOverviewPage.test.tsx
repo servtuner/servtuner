@@ -60,6 +60,6 @@ describe("run overview", () => {
   it("shows an error when the API fails", async () => {
     server.use(http.get(`${TEST_API_BASE_URL}/runs/:runId`, () => new HttpResponse(null, { status: 500 })));
     renderApp(`/runs/${succeededRun.id}`);
-    expect(await screen.findByRole("alert")).toHaveTextContent("failed with HTTP 500");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server failed (HTTP 500).");
   });
 });

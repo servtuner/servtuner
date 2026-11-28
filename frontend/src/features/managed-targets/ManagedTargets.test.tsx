@@ -460,6 +460,33 @@ describe("managed server list", () => {
     expect(screen.queryByLabelText(/^vLLM (endpoint|API key)/)).toBeNull();
   });
 
+  it("says what the api refused in words, with the raw request under Details", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () =>
+        HttpResponse.json(
+          {
+            detail: {
+              message: "rejected",
+              violations: ["spec.kubernetes.model: String should have at least 1 character"],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Model is required.");
+    expect(alert).not.toHaveTextContent("HTTP 422");
+    await user.click(within(alert).getByText("Details"));
+    expect(alert).toHaveTextContent("POST");
+    expect(alert).toHaveTextContent("failed with HTTP 422");
+  });
+
   it("saves a host target with pasted keys, sent write-only after the target", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];

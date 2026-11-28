@@ -310,7 +310,7 @@ function Details({ target }: { target: ManagedTarget }) {
                   existing={target}
                   submitLabel="Save changes"
                   isPending={update.isPending}
-                  error={update.error?.message}
+                  error={update.error}
                   onSubmit={(save) => update.mutate(save, { onSuccess: () => setIsEditing(false) })}
                   onCancel={() => setIsEditing(false)}
                 />

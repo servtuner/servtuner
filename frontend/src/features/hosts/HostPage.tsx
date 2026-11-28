@@ -79,7 +79,7 @@ function HostView({ host }: { host: Host }) {
           existing={host}
           submitLabel="Save host"
           isPending={save.isPending}
-          error={save.error?.message}
+          error={save.error}
           onSubmit={(body) => save.mutate(body, { onSuccess: () => setIsEditing(false) })}
           onCancel={() => setIsEditing(false)}
         />
