@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Schedule, ScheduleCreate, ScheduleDetail, ScheduleUpdate } from "../../api/types";
+import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -71,10 +72,36 @@ describe("schedules", () => {
     expect(await screen.findByRole("link", { name: "nightly vllm" })).toBeInTheDocument();
     expect(screen.getByText("every day")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "weekly");
+    expect(screen.getByText("To create it, pick a run to repeat.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Or paste a RunSpec instead" }));
     await userEvent.type(screen.getByRole("textbox", { name: /RunSpec/ }), "name: weekly{enter}labels: {{}");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
     expect(created).toEqual([{ name: "weekly", spec: { name: "weekly", labels: {} }, every_hours: 24 }]);
+  });
+
+  it("creates one by picking a run to repeat", async () => {
+    const created: ScheduleCreate[] = [];
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])),
+      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.post(`${API}/schedules`, async ({ request }) => {
+        created.push((await request.json()) as ScheduleCreate);
+        return HttpResponse.json(schedule, { status: 201 });
+      }),
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+    );
+    renderApp("/schedules");
+    await userEvent.click(await screen.findByRole("combobox", { name: /Run to repeat/ }));
+    await userEvent.click(await screen.findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }));
+    // The spec comes from the run; the name is suggested from it.
+    const name = await screen.findByRole("textbox", { name: /Name/ });
+    expect(name).toHaveValue(`regression of ${succeededRun.id}`);
+    expect(screen.queryByRole("textbox", { name: /RunSpec/ })).toBeNull(); // folded: no YAML needed
+    await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
+    expect(created[0]).toMatchObject({ spec: { name: "picked", labels: {} } });
   });
 
   it("flags a regression and moves the baseline", async () => {

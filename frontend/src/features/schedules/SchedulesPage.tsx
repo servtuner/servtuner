@@ -1,4 +1,5 @@
 import {
+  Select,
   Alert,
   Anchor,
   Badge,
@@ -16,7 +17,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
-import { useCreateSchedule, useSchedules, useSubmittedSpec } from "../../api/hooks";
+import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
@@ -74,7 +75,7 @@ export function SchedulesPage() {
       )}
       {schedules.isSuccess && schedules.data.length === 0 && !from && (
         <Text c="dimmed" size="sm">
-          No schedules yet. Open a run and choose "Schedule this spec", or paste a RunSpec below.
+          No schedules yet. Pick a run to repeat below.
         </Text>
       )}
       {from && clone.isPending ? (
@@ -93,6 +94,9 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
   const [startAt, setStartAt] = useState("");
   const [specText, setSpecText] = useState(initialSpec);
+  // A run's spec is the usual start, so its YAML stays folded; without a run, the user pastes one.
+  const [isEditingSpec, setIsEditingSpec] = useState(false);
+  const runs = useRuns({ status: "succeeded" });
   const [parseError, setParseError] = useState<string | null>(null);
 
   function submit() {
@@ -119,9 +123,21 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
     );
   }
 
+  const missing = [!specText.trim() && "pick a run to repeat", !name.trim() && "name it"].filter(Boolean) as string[];
   return (
     <Stack gap="sm" maw={760}>
       <Title order={3}>New schedule</Title>
+      <Select
+        label="Run to repeat"
+        description="Its RunSpec is repeated on the schedule, and its result is the first baseline"
+        placeholder={runs.isPending ? "Loading runs" : "Choose a run"}
+        searchable
+        data={(runs.data ?? []).map((run) => ({ value: run.id, label: `${run.name} (${run.id})` }))}
+        value={from}
+        onChange={(id) => id && navigate(`/schedules?from=${encodeURIComponent(id)}`)}
+        nothingFoundMessage="No finished run matches"
+        maw={520}
+      />
       <Group align="end">
         <TextInput
           label="Name"
@@ -148,26 +164,36 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           w={240}
         />
       </Group>
-      <Textarea
-        label="RunSpec"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description={from ? `From run ${from}` : "YAML or JSON, as for a new run"}
-        required
-        autosize
-        minRows={8}
-        maxRows={24}
-        styles={{
-          input: { fontFamily: "var(--mantine-font-family-monospace)" },
-        }}
-        value={specText}
-        onChange={(event) => setSpecText(event.currentTarget.value)}
-      />
+      <Anchor component="button" type="button" size="sm" onClick={() => setIsEditingSpec((open) => !open)}>
+        {isEditingSpec ? "Hide the spec" : from ? "Edit the spec" : "Or paste a RunSpec instead"}
+      </Anchor>
+      {isEditingSpec && (
+        <Textarea
+          label="RunSpec"
+          spellCheck={false} // code-like text: no misspelling underlines
+          description={from ? `From run ${from}` : "YAML or JSON, as for a new run"}
+          required
+          autosize
+          minRows={8}
+          maxRows={24}
+          styles={{
+            input: { fontFamily: "var(--mantine-font-family-monospace)" },
+          }}
+          value={specText}
+          onChange={(event) => setSpecText(event.currentTarget.value)}
+        />
+      )}
       {parseError && <Alert color="red">{parseError}</Alert>}
       {create.isError && <QueryError title="Could not create the schedule" error={create.error} />}
       <Group>
-        <Button onClick={submit} loading={create.isPending} disabled={!name.trim() || !specText.trim()}>
+        <Button onClick={submit} loading={create.isPending} disabled={missing.length > 0}>
           Create schedule
         </Button>
+        {missing.length > 0 && (
+          <Text size="sm" c="dimmed">
+            To create it, {missing.join(" and ")}.
+          </Text>
+        )}
       </Group>
     </Stack>
   );
