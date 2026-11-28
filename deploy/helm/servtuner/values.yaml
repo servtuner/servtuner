@@ -214,6 +214,9 @@ rbac:
   create: true
   bench:
     targetNamespaces: []   # namespaces where bench may read workloads (read-only); nodes are cluster-wide read
+    # true: bench reads workloads in every namespace (one ClusterRole), so a target servtuner does not
+    # manage may live anywhere; targetNamespaces is then unused. Read-only, as above.
+    allNamespaces: false
 
 # Managed servers: the one namespace where servtuner deploys every Kubernetes managed server (vLLM or
 # SGLang), creating, patching and deleting its Deployment, Service, PVC, Certificate and PodMonitor

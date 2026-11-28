@@ -52,6 +52,27 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ include "servtuner.fullname" . }}-bench-nodes}
 subjects:
   {{- include "servtuner.benchSubjects" . | nindent 2 }}
+{{- if .Values.rbac.bench.allNamespaces }}
+{{- /* bench reads workloads in every namespace: unmanaged targets may live anywhere. */}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "servtuner.fullname" . }}-bench-read
+  labels:
+    {{- include "servtuner.labels" . | nindent 4 }}
+{{ include "servtuner.benchReadRules" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "servtuner.fullname" . }}-bench-read
+  labels:
+    {{- include "servtuner.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ include "servtuner.fullname" . }}-bench-read}
+subjects:
+  {{- include "servtuner.benchSubjects" . | nindent 2 }}
+{{- else }}
 {{- range $targetNamespace := append .Values.rbac.bench.targetNamespaces (include "servtuner.managedNamespace" .) | uniq }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -61,16 +82,7 @@ metadata:
   namespace: {{ $targetNamespace }}
   labels:
     {{- include "servtuner.labels" $ | nindent 4 }}
-rules:
-  - apiGroups: [""]
-    resources: [pods, services]
-    verbs: [get, list, watch]
-  - apiGroups: [apps]
-    resources: [deployments, replicasets, statefulsets, daemonsets]
-    verbs: [get, list, watch]
-  - apiGroups: [autoscaling]
-    resources: [horizontalpodautoscalers]
-    verbs: [get, list, watch]
+{{ include "servtuner.benchReadRules" $ }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -82,6 +94,7 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "servtuner.fullname" $ }}-bench-read}
 subjects:
   {{- include "servtuner.benchSubjects" $ | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- /* Managed targets: the api deploys a vLLM it owns. RBAC cannot check labels, so the api
        refuses to patch an object without servtuner's two ownership labels. Secrets are
