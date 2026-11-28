@@ -21,6 +21,8 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
+  useWorkloadPresets,
+  useTargets,
   useCreateRun,
   useManagedTarget,
   useRunDefaults,
@@ -29,10 +31,11 @@ import {
   useValidateSpec,
 } from "../../api/hooks";
 import { runLabelFilter } from "../managed-targets/summary";
-import { STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
+import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
-import { TARGET_LABEL, TargetPicker, type Change } from "./TargetPicker";
+import { type Change, TARGET_LABEL } from "./savedTarget";
+import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
@@ -50,21 +53,26 @@ export function NewRunPage() {
   const [searchParams] = useSearchParams();
   const managedId = searchParams.get("managed");
   if (managedId) return <ManagedTargetRun managedId={managedId} />;
-  return <CloneOrNewRun from={searchParams.get("from")} />;
+  return <CloneOrNewRun from={searchParams.get("from")} isMockExample={searchParams.get("example") === "mock"} />;
 }
 
-function CloneOrNewRun({ from }: { from: string | null }) {
+function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExample: boolean }) {
   const clone = useSubmittedSpec(from);
   const defaults = useRunDefaults();
+  const targets = useTargets();
+  const presets = useWorkloadPresets();
   if (from && clone.isPending) return <Loader size="sm" aria-label="Loading the run to clone" />;
-  if (!from && defaults.isPending) return <Loader size="sm" aria-label="Loading the run defaults" />;
+  if (!from && (defaults.isPending || targets.isPending || presets.isPending))
+    return <Loader size="sm" aria-label="Loading the run defaults" />;
+  // A new run starts from the user's own target and a preset; the bundled mock is one link away.
+  const starter = isMockExample ? STARTER_SPEC : newRunStarter(targets.data, presets.data);
   // The editor mounts once its starting text is known, so its state starts there.
   return (
     <SpecEditor
-      key={from ?? "new"}
+      key={from ?? (isMockExample ? "mock" : "new")}
       from={from}
-      // A clone keeps its own spec; the template gets the install's defaults (a failed read: none).
-      initialText={(from && clone.data) || withRunDefaults(STARTER_SPEC, defaults.data)}
+      // A clone keeps its own spec; the starter gets the install's defaults (a failed read: none).
+      initialText={(from && clone.data) || withRunDefaults(starter, defaults.data)}
       missingClone={!!from && clone.data === null}
     />
   );
@@ -122,7 +130,14 @@ function SpecEditor({
       <Anchor component={Link} to="/runs" size="sm">
         All runs
       </Anchor>
-      <Title order={2}>New run</Title>
+      <Group justify="space-between" align="baseline">
+        <Title order={2}>New run</Title>
+        {!from && (
+          <Anchor component={Link} to="/runs/new?example=mock" reloadDocument size="sm">
+            Try it against the bundled mock
+          </Anchor>
+        )}
+      </Group>
       {missingClone && (
         <Alert color="gray" title="Nothing to clone">
           Run {from} has no submitted RunSpec in its bundle yet; starting from the template.
@@ -208,11 +223,13 @@ function SpecForm({
         />
         <TextInput
           label="Endpoint"
+          placeholder="e.g. http://my-server.my-namespace.svc:8000/v1"
           value={text(["target", "endpoint"])}
           onChange={(e) => edit(["target", "endpoint"], e.currentTarget.value)}
         />
         <TextInput
           label="Model"
+          placeholder="e.g. Qwen/Qwen2.5-0.5B-Instruct"
           value={text(["target", "model"])}
           onChange={(e) => edit(["target", "model"], e.currentTarget.value)}
         />

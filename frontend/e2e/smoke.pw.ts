@@ -9,7 +9,11 @@ test.beforeEach(async ({ page }) => signIn(page));
 // runs list → the planner → deleting the run. bench's null engine offers no load, so the run's
 // analysis is degraded; the point is the wiring, not the numbers.
 test("create a run, watch it finish, and read it", async ({ page }) => {
+  // A fresh New run has no example values; the bundled mock is one link away.
   await page.goto("runs/new");
+  await expect(page.getByRole("textbox", { name: "Endpoint" })).toHaveValue("");
+  await page.getByRole("link", { name: "Try it against the bundled mock" }).click();
+  await expect(page.getByRole("textbox", { name: "Endpoint" })).toHaveValue(/openai-mock/);
   const name = page.getByRole("textbox", { name: "Name" });
   await name.fill("smoke-run");
   await page.getByRole("button", { name: "Validate" }).click();

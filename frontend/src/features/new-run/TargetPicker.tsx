@@ -4,11 +4,8 @@ import { Link } from "react-router";
 import { useCheckUnsavedTarget, useTargets } from "../../api/hooks";
 import { CheckResults } from "../../components/CheckResults";
 
-type Path = (string | number)[];
-export type Change = [Path, unknown];
+import { type Change, savedTargetChanges, TARGET_LABEL } from "./savedTarget";
 
-/** Runs made from a saved target carry its id here (api targets.TARGET_LABEL). */
-export const TARGET_LABEL = "servtuner.target";
 const CUSTOM = "custom";
 
 /**
@@ -56,15 +53,7 @@ export function TargetPicker({
               edit([[["labels", TARGET_LABEL], undefined]]);
               return;
             }
-            // Its prices come with it: its hardware in the target, its blocks in analysis.
-            const prices = picked.run_analysis ?? {};
-            edit([
-              [["target"], picked.run_target],
-              [["labels", TARGET_LABEL], picked.id],
-              ...(["infra_pricing", "token_pricing"] as const)
-                .filter((name) => prices[name] !== undefined)
-                .map((name): Change => [["analysis", name], prices[name]]),
-            ]);
+            edit(savedTargetChanges(picked));
           }}
         />
         {saved &&

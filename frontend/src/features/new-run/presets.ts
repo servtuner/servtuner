@@ -1,5 +1,5 @@
 import type { WorkloadPreset } from "../../api/types";
-import type { Change } from "./TargetPicker";
+import type { Change } from "./savedTarget";
 
 /** Offered RPS of each stage of a starting ladder, as multiples of the preset's hint. */
 export const LADDER_FACTORS = [1, 2, 4, 8];
