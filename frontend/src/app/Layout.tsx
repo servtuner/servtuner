@@ -36,17 +36,18 @@ function ColorSchemeToggle() {
 
 type NavItem = [to: string, label: string];
 
-// The main job up top: deploy and tune a vLLM, then read the runs. The rest is one menu away.
+// The two ways in up top: benchmark a target you run (Runs, Targets), or let servtuner deploy and
+// tune a server (Managed Servers, Tuning); then compare. The rest is one menu away.
 const NAV: NavItem[] = [
+  ["/runs", "Runs"],
+  ["/targets", "Targets"],
   ["/managed-targets", "Managed Servers"],
   ["/tuning", "Tuning"],
-  ["/runs", "Runs"],
   ["/experiments", "Experiments"],
 ];
 const MORE: NavItem[] = [
   ["/planner", "Planner"],
   ["/schedules", "Schedules"],
-  ["/targets", "Targets"],
 ];
 
 /** Below the sm breakpoint the header has no room for links: every page is in a drawer instead. */
