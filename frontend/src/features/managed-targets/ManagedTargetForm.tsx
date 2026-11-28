@@ -15,6 +15,7 @@ import {
   Textarea,
 } from "@mantine/core";
 import { useState } from "react";
+import { ApiError } from "../../api/client";
 import { type ManagedTargetSave, useHosts, useKnobCatalog, useManagedTargets, useRunDefaults } from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
@@ -45,6 +46,28 @@ import {
 type FieldProps = {
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  /** What the api refused about this field, shown under it. */
+  error?: string;
+};
+
+// The api's name for each form field, so a refused field shows its problem where it is typed.
+const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
+  name: "name",
+  description: "description",
+  namespace: "namespace",
+  model: "model",
+  servedModelName: "served_model_name",
+  baseFlags: "base_flags",
+  env: "env",
+  image: "image",
+  cpu: "cpu",
+  memory: "memory",
+  shmSize: "shm_size",
+  nodeSelector: "node_selector",
+  tolerations: "tolerations",
+  launcherUrl: "launcher_url",
+  endpoint: "endpoint",
+  hostId: "host_id",
 };
 type Field = (key: keyof FormFields) => FieldProps;
 
@@ -86,8 +109,10 @@ function FormBody({
 }: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
   const update = (change: Partial<FormState>) => setState((current) => ({ ...current, ...change }));
+  const refused = error instanceof ApiError ? error.fields : {};
   const field: Field = (key) => ({
     value: state.fields[key],
+    error: API_FIELDS[key] ? refused[API_FIELDS[key]] : undefined,
     onChange: (event) => {
       // Read now: React clears currentTarget before a state updater runs.
       const value = event.currentTarget.value;

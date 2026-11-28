@@ -34,8 +34,13 @@ const PHRASES: [RegExp, string][] = [
   [/^Extra inputs are not permitted$/, "isn't a setting servtuner knows"],
 ];
 
+/** The field a path ends at, as the api names it (launcher_url), or undefined for a branch. */
+export function fieldOf(path: string[]): string | undefined {
+  return [...path].reverse().find((segment) => !BRANCHES.has(segment) && !/^\d+$/.test(segment));
+}
+
 function label(path: string[]): string | undefined {
-  const field = [...path].reverse().find((segment) => !BRANCHES.has(segment) && !/^\d+$/.test(segment));
+  const field = fieldOf(path);
   if (!field) return undefined;
   const words = LABELS[field] ?? field.replace(/_/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -61,34 +66,63 @@ export function describeProblem(path: string[], message: string): string {
   return sentence(name ? `${name} ${words}` : words);
 }
 
+/** A violation's path, split, and its message: "spec.kubernetes.model: String should …". */
+function parseViolation(violation: string): { path: string[]; text: string } {
+  const match = /^([\w.[\]]+): (.+)$/s.exec(violation);
+  if (!match) return { path: [], text: violation };
+  const [, path = "", text = ""] = match;
+  return { path: path.split(/[.[\]]+/).filter(Boolean), text };
+}
+
 /** "spec.kubernetes.model: String should …", as the api's violations list writes it. */
 export function describeViolation(violation: string): string {
-  const match = /^([\w.[\]]+): (.+)$/s.exec(violation);
-  if (!match) return sentence(violation.replace(/^(Value|Assertion) error, /, ""));
-  const [, path = "", text = ""] = match;
-  return describeProblem(path.split(/[.[\]]+/).filter(Boolean), text);
+  const { path, text } = parseViolation(violation);
+  if (path.length === 0) return sentence(text.replace(/^(Value|Assertion) error, /, ""));
+  return describeProblem(path, text);
+}
+
+/** What an error body says: sentences, and the ones about a field by its api name (for forms). */
+export type BodyProblems = { problems: string[]; fields: Record<string, string>; code?: string };
+
+function byField(found: { path: string[]; problem: string }[]): BodyProblems {
+  const fields: Record<string, string> = {};
+  for (const { path, problem } of found) {
+    const field = fieldOf(path);
+    if (field && !(field in fields)) fields[field] = problem;
+  }
+  return { problems: found.map(({ problem }) => problem), fields };
 }
 
 /** What an error body says, as sentences: the api's three shapes and FastAPI's own 422. */
-export function describeBody(body: unknown): { problems: string[]; code?: string } {
-  if (!body || typeof body !== "object" || !("detail" in body)) return { problems: [] };
+export function describeBody(body: unknown): BodyProblems {
+  if (!body || typeof body !== "object" || !("detail" in body)) return { problems: [], fields: {} };
   const detail = (body as { detail: unknown }).detail;
-  if (typeof detail === "string") return { problems: [sentence(detail)] };
+  if (typeof detail === "string") return { problems: [sentence(detail)], fields: {} };
   if (Array.isArray(detail))
-    return {
-      problems: detail.map((item) => {
+    return byField(
+      detail.map((item) => {
         const { loc, msg } = (item ?? {}) as { loc?: unknown[]; msg?: unknown };
-        return describeProblem((loc ?? []).map(String), String(msg ?? item));
+        const path = (loc ?? []).map(String);
+        return { path, problem: describeProblem(path, String(msg ?? item)) };
       }),
-    };
+    );
   if (detail && typeof detail === "object") {
     const { message, violations, code } = detail as { message?: unknown; violations?: unknown; code?: unknown };
     if (Array.isArray(violations) && violations.length > 0)
-      return { problems: violations.map((violation) => describeViolation(String(violation))) };
+      return byField(
+        violations.map((violation) => ({
+          path: parseViolation(String(violation)).path,
+          problem: describeViolation(String(violation)),
+        })),
+      );
     if (message !== undefined)
-      return { problems: [sentence(String(message))], code: code === undefined ? undefined : String(code) };
+      return {
+        problems: [sentence(String(message))],
+        fields: {},
+        code: code === undefined ? undefined : String(code),
+      };
   }
-  return { problems: [JSON.stringify(detail)] };
+  return { problems: [JSON.stringify(detail)], fields: {} };
 }
 
 /** What the status alone says, when the body says nothing readable. */

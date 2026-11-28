@@ -29,13 +29,16 @@ describe("what the api refused, in words", () => {
       detail: { message: "rejected", violations: ["spec.kubernetes.model: String should have at least 1 character"] },
     };
     expect(describeBody(rejected).problems).toEqual(["Model is required."]);
+    expect(describeBody(rejected).fields).toEqual({ model: "Model is required." });
     expect(describeBody({ detail: "experiment x not found" }).problems).toEqual(["Experiment x not found."]);
     expect(describeBody({ detail: { code: "forbidden", message: "viewers cannot run" } })).toEqual({
       problems: ["Viewers cannot run."],
+      fields: {},
       code: "forbidden",
     });
     const fastapi = { detail: [{ loc: ["body", "name"], msg: "Field required", type: "missing" }] };
     expect(describeBody(fastapi).problems).toEqual(["Name is required."]);
+    expect(describeBody(fastapi).fields).toEqual({ name: "Name is required." });
     expect(describeBody("not json").problems).toEqual([]);
   });
 
