@@ -3,13 +3,24 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useApiClient, useRuns, useSaveScenario, useScenario, useScenarioPlan, useScenarios } from "../../api/hooks";
+import {
+  useApiClient,
+  useDeleteScenario,
+  useRuns,
+  useSaveScenario,
+  useScenario,
+  useScenarioPlan,
+  useScenarios,
+} from "../../api/hooks";
 import { formatNumber } from "../../components/format";
 import type { PlanCreate, PlanRequest } from "../../api/types";
 import { CalculationTree, type Overrides } from "./CalculationTree";
 import { PlanInputs } from "./PlanInputs";
 import { PlanResults } from "./PlanResults";
 import { slosFromAnalysis, slosFromQuery } from "./slos";
+import { ConfirmButton } from "../../components/ConfirmButton";
+import { QueryError } from "../../components/QueryError";
+import { Allowed } from "../auth/Allowed";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
@@ -60,6 +71,7 @@ export function PlannerPage() {
       initial={initial}
       savedName={saved.data?.name}
       savedNote={saved.data?.note ?? undefined}
+      savedId={saved.data ? scenarioId : undefined}
     />
   );
 }
@@ -79,7 +91,18 @@ function splitOverrides(request: PlanRequest): [PlanRequest, Overrides] {
   return [rest, new Map((overrides ?? []).map((override) => [override.node, override]))];
 }
 
-function Workbench({ initial, savedName, savedNote }: { initial: PlanCreate; savedName?: string; savedNote?: string }) {
+function Workbench({
+  initial,
+  savedName,
+  savedNote,
+  savedId,
+}: {
+  initial: PlanCreate;
+  savedName?: string;
+  savedNote?: string;
+  /** A saved scenario's id: it can be deleted from here. */
+  savedId?: string;
+}) {
   const [initialRequest, initialOverrides] = splitOverrides(initial.request);
   const [request, setRequest] = useState<PlanRequest>(initialRequest);
   const [runIds, setRunIds] = useState<string[]>(initial.run_ids);
@@ -103,7 +126,14 @@ function Workbench({ initial, savedName, savedNote }: { initial: PlanCreate; sav
     <Stack gap="md">
       <Group justify="space-between" align="end">
         <Title order={2}>{savedName ?? "Capacity planner"}</Title>
-        <OpenSaved />
+        <Group gap="sm">
+          {savedId && savedName && (
+            <Allowed action="runs.write">
+              <DeleteScenarioButton id={savedId} name={savedName} />
+            </Allowed>
+          )}
+          <OpenSaved />
+        </Group>
       </Group>
       {savedNote && <Text c="dimmed">{savedNote}</Text>}
       <Grid gap="xl">
@@ -227,5 +257,24 @@ function SaveScenario({ scenario, defaultName }: { scenario: PlanCreate; default
         </Text>
       )}
     </Stack>
+  );
+}
+
+/** Delete a saved scenario: only its inputs go, since its plan is recomputed from the runs. */
+function DeleteScenarioButton({ id, name }: { id: string; name: string }) {
+  const remove = useDeleteScenario(id);
+  const navigate = useNavigate();
+  return (
+    <>
+      <ConfirmButton
+        label="Delete scenario"
+        title={`Delete ${name}?`}
+        message="Its saved inputs go; the runs it plans from are kept."
+        confirmLabel="Delete"
+        isPending={remove.isPending}
+        onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate("/planner") })}
+      />
+      {remove.isError && <QueryError title="Could not delete the scenario" error={remove.error} />}
+    </>
   );
 }
