@@ -84,7 +84,8 @@ describe("schedules", () => {
     const created: ScheduleCreate[] = [];
     server.use(
       http.get(`${API}/schedules`, () => HttpResponse.json([])),
-      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])),
+      // With an SLO-max, so it can be the baseline.
+      http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 20 }])),
       http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
       http.post(`${API}/schedules`, async ({ request }) => {
         created.push((await request.json()) as ScheduleCreate);
@@ -116,6 +117,24 @@ describe("schedules", () => {
       baseline_run_id: succeededRun.id,
       regression_tolerance: 0.15,
     });
+  });
+
+  it("leaves the baseline to the schedule when the run to repeat has no SLO-max", async () => {
+    const created: ScheduleCreate[] = [];
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])), // no slo_max_rps
+      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.post(`${API}/schedules`, async ({ request }) => {
+        created.push((await request.json()) as ScheduleCreate);
+        return HttpResponse.json(schedule, { status: 201 });
+      }),
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+    );
+    renderApp(`/schedules?from=${succeededRun.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Create schedule" }));
+    await screen.findByRole("heading", { name: "nightly vllm" });
+    expect(created[0]).not.toHaveProperty("baseline_run_id");
   });
 
   it("flags a regression and moves the baseline", async () => {
