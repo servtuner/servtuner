@@ -26,6 +26,8 @@ import { PageIntro } from "../../components/PageIntro";
 const DEFAULT_EVERY_HOURS = 24;
 const MIN_EVERY_HOURS = 1;
 const MAX_EVERY_HOURS = 720; // thirty days, the api's limit
+const MIN_TOLERANCE_PERCENT = 1; // a smaller drop is within run-to-run noise
+const MAX_TOLERANCE_PERCENT = 50; // the api's limit on regression_tolerance (0.5)
 
 /** Scheduled regression runs: each re-runs one RunSpec and flags an SLO-max drop. */
 export function SchedulesPage() {
@@ -92,11 +94,18 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const create = useCreateSchedule();
   const [name, setName] = useState(from ? `regression of ${from}` : "");
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
+  // undefined until the user picks: then the run to repeat is the baseline, but only when it is listed
+  // with an SLO-max (a run without one could judge nothing); otherwise the schedule's first run.
+  const [pickedBaseline, setPickedBaseline] = useState<string | null | undefined>(undefined);
+  // Empty sends nothing: the api's default tolerance (a 10% drop) applies.
+  const [tolerancePercent, setTolerancePercent] = useState<number | "">("");
   const [startAt, setStartAt] = useState("");
   const [specText, setSpecText] = useState(initialSpec);
   // A run's spec is the usual start, so its YAML stays folded; without a run, the user pastes one.
   const [isEditingSpec, setIsEditingSpec] = useState(false);
   const runs = useRuns({ status: "succeeded" });
+  const fromRun = (runs.data ?? []).find((run) => run.id === from && run.slo_max_rps != null);
+  const baselineId = pickedBaseline === undefined ? (fromRun?.id ?? null) : pickedBaseline;
   const [parseError, setParseError] = useState<string | null>(null);
 
   function submit() {
@@ -118,6 +127,8 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
         spec: spec as Record<string, unknown>,
         every_hours: everyHours,
         start_at: startAt ? new Date(startAt).toISOString() : undefined,
+        ...(baselineId ? { baseline_run_id: baselineId } : {}),
+        ...(tolerancePercent !== "" ? { regression_tolerance: tolerancePercent / 100 } : {}),
       },
       { onSuccess: (schedule) => navigate(`/schedules/${schedule.id}`) },
     );
@@ -162,6 +173,33 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           value={startAt}
           onChange={(event) => setStartAt(event.currentTarget.value)}
           w={240}
+        />
+      </Group>
+      <Group align="end">
+        <Select
+          label="Baseline run"
+          description="Later runs are judged against its SLO-max; empty: the schedule's first run with one"
+          placeholder="The schedule's first run"
+          searchable
+          clearable
+          // Only runs with an SLO-max can be a baseline (the api refuses others).
+          data={(runs.data ?? [])
+            .filter((run) => run.slo_max_rps != null)
+            .map((run) => ({ value: run.id, label: `${run.name} (${run.id})` }))}
+          value={baselineId}
+          onChange={setPickedBaseline}
+          w={420}
+        />
+        <NumberInput
+          label="Regression tolerance"
+          description="A drop in SLO-max beyond this is a regression"
+          placeholder="Default: 10%"
+          suffix="%"
+          min={MIN_TOLERANCE_PERCENT}
+          max={MAX_TOLERANCE_PERCENT}
+          value={tolerancePercent}
+          onChange={(value) => setTolerancePercent(typeof value === "number" ? value : "")}
+          w={200}
         />
       </Group>
       <Anchor component="button" type="button" size="sm" onClick={() => setIsEditingSpec((open) => !open)}>
