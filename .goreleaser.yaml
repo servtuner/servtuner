@@ -40,7 +40,14 @@ archives:
     ids: [servtuner]
     formats: [tar.gz]
     name_template: "servtuner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, NOTICE, README.md]
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      # A host's launcher: its systemd units and example config, so the release alone sets one up.
+      - src: deploy/launcher/*
+        dst: launcher
+        strip_parent: true
   - id: servtuner-mock
     ids: [servtuner-mock]
     formats: [tar.gz]
