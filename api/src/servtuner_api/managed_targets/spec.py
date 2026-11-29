@@ -138,7 +138,7 @@ class SecretKeyRef(BaseModel):
 
 
 class Toleration(BaseModel):
-    """A pod toleration, as Kubernetes spells it."""
+    """A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -146,6 +146,27 @@ class Toleration(BaseModel):
     operator: Literal["Exists", "Equal"] = "Equal"
     value: str | None = None
     effect: Literal["NoSchedule", "PreferNoSchedule", "NoExecute"] | None = None
+    # How long a NoExecute taint is tolerated before eviction; Kubernetes' own name (a negative
+    # value means zero there, so it is taken as given).
+    tolerationSeconds: int | None = None  # noqa: N815
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_a_value_for_exists(cls, data: Any) -> Any:
+        # The API server refuses Exists with a value, and an earlier servtuner stored such
+        # tolerations without complaint: dropping the value keeps what Exists means and lets those
+        # stored servers load, deploy and be edited.
+        if isinstance(data, dict) and data.get("operator") == "Exists" and data.get("value"):
+            return {key: value for key, value in data.items() if key != "value"}
+        return data
+
+    @model_validator(mode="after")
+    def _as_kubernetes_accepts(self) -> Toleration:
+        # The API server refuses it, and would fail every pod created with it. None is stored: the
+        # field was refused until it was added.
+        if self.tolerationSeconds is not None and self.effect != "NoExecute":
+            raise ValueError("tolerationSeconds applies to effect NoExecute only")
+        return self
 
 
 class ModelCache(BaseModel):

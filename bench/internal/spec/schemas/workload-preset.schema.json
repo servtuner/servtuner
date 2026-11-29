@@ -91,6 +91,11 @@
           "description": "Offered RPS of the first ladder stage.",
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "scaled_from": {
+          "description": "When set, start_rps was read off the named class or classes (\"a\", or \"a and b\" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.",
+          "type": "string",
+          "minLength": 1
         }
       }
     }

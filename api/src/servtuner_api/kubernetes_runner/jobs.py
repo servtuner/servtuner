@@ -29,6 +29,9 @@ from lightkube.models.core_v1 import (
     VolumeMount,
     WeightedPodAffinityTerm,
 )
+from lightkube.models.core_v1 import (
+    Toleration as PodToleration,
+)
 from lightkube.models.meta_v1 import LabelSelector, ObjectMeta, OwnerReference
 from lightkube.resources.batch_v1 import Job
 from lightkube.resources.core_v1 import ConfigMap, Secret
@@ -199,6 +202,13 @@ class JobBuilder:
                 seccompProfile=SeccompProfile(type="RuntimeDefault"),
             ),
             affinity=self._affinity(spec, run_id, shards),
+            # Where the install puts load generators (bench.nodeSelector, bench.tolerations).
+            nodeSelector=dict(cluster.node_selector) or None,
+            tolerations=[
+                PodToleration(**toleration.model_dump(exclude_none=True))
+                for toleration in cluster.tolerations
+            ]
+            or None,
             containers=[
                 Container(
                     name=BENCH_CONTAINER,

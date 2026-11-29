@@ -2875,6 +2875,13 @@
             "default": null,
             "title": "Model Source"
           },
+          "node_selector": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Node Selector",
+            "type": "object"
+          },
           "placement": {
             "default": "kubernetes",
             "enum": [
@@ -2882,6 +2889,15 @@
               "host"
             ],
             "title": "Placement",
+            "type": "string"
+          },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
             "type": "string"
           },
           "tensor_parallel_size": {
@@ -2897,6 +2913,14 @@
             ],
             "default": null,
             "title": "Tensor Parallel Size"
+          },
+          "tolerations": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateRequest_Toleration"
+            },
+            "maxItems": 64,
+            "title": "Tolerations",
+            "type": "array"
           }
         },
         "required": [
@@ -2976,6 +3000,76 @@
         "title": "SecretKeyRef",
         "type": "object"
       },
+      "EstimateRequest_Toleration": {
+        "additionalProperties": false,
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
+        "properties": {
+          "effect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NoSchedule",
+                  "PreferNoSchedule",
+                  "NoExecute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effect"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "operator": {
+            "default": "Equal",
+            "enum": [
+              "Exists",
+              "Equal"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Value"
+          }
+        },
+        "title": "Toleration",
+        "type": "object"
+      },
       "EstimateView": {
         "additionalProperties": false,
         "description": "The estimate, or why there is none (``readable`` False with ``reason``).",
@@ -3046,6 +3140,17 @@
             "default": 1,
             "title": "Gpus Used",
             "type": "integer"
+          },
+          "is_tight": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Tight"
           },
           "kv_bytes_per_token": {
             "anyOf": [
@@ -6460,7 +6565,7 @@
       },
       "ManagedTargetCreate_Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -6499,6 +6604,18 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
@@ -9286,6 +9403,19 @@
             "minLength": 1,
             "title": "Gpu Class",
             "type": "string"
+          },
+          "scaled_from": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When set, start_rps was read off the named class or classes (\"a\", or \"a and b\" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.",
+            "title": "Scaled From"
           },
           "start_rps": {
             "description": "Offered RPS of the first ladder stage.",
@@ -14454,7 +14584,7 @@
       },
       "Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -14491,6 +14621,17 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
