@@ -158,6 +158,8 @@ check "networkPolicy: api and bench policies by default" "$([ "$(count '^kind: N
 check "networkPolicy: bench pods admit nothing" "$(grep -A12 'name: servtuner-bench$' <<<"$rendered" | grep -qF 'ingress: []' && echo 0 || echo 1)"
 check "networkPolicy: the api admits bench pods from the runs namespace" "$(grep -qF 'matchLabels: {app.kubernetes.io/name: servtuner, app.kubernetes.io/component: bench}' <<<"$rendered" && echo 0 || echo 1)"
 check "NOTES: how to read the setup token" "$(notes -f "$chart/ci/tls-off.yaml" | grep -qF 'get secret servtuner-setup-token' && echo 0 || echo 1)"
+check "NOTES: podmonitor without the Prometheus Operator warns (the dry run has no monitoring.coreos.com)" "$(notes -f "$chart/ci/tls-off.yaml" | grep -qF 'WARNING: tuning.monitor is podmonitor' && echo 0 || echo 1)"
+check "NOTES: scrape-annotations needs no Operator, so no warning" "$(notes -f "$chart/ci/tls-off.yaml" --set tuning.monitor=scrape-annotations | grep -qF 'WARNING: tuning.monitor' && echo 1 || echo 0)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set auth.setupToken.existingSecret=my-token --set auth.setupToken.key=value)"
 check "auth: a named setup token Secret is mounted and not created" "$(grep -qF 'secretName: "my-token"' <<<"$rendered" && grep -qF 'setup-token/value' <<<"$rendered" && [ "$(count 'name: servtuner-setup-token$')" -eq 0 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set auth.mode=none)"

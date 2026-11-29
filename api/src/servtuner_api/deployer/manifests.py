@@ -47,6 +47,9 @@ STARTUP_FAILURE_THRESHOLD = 180
 SCRAPE_INTERVAL = "5s"
 
 
+# The Prometheus Operator's resource for a managed pod's scrape (monitoring.coreos.com/v1).
+PODMONITOR_KIND = "PodMonitor"
+
 # How Prometheus finds a managed pod: the Prometheus Operator's PodMonitor, or the
 # community chart's servtuner-targets job, which keeps pods labelled servtuner.dev/scrape=true.
 Monitor = Literal["podmonitor", "scrape-annotations"]
@@ -347,7 +350,7 @@ def render_manifests(
         manifests.append(
             {
                 "apiVersion": "monitoring.coreos.com/v1",
-                "kind": "PodMonitor",
+                "kind": PODMONITOR_KIND,
                 "metadata": meta(name),
                 "spec": {
                     "selector": {"matchLabels": {MANAGED_TARGET_LABEL: name}},

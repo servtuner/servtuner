@@ -26,6 +26,7 @@ from servtuner_api.deployer.manifests import (
     CONTAINER,
     MANAGED_BY,
     MANAGED_BY_LABEL,
+    PODMONITOR_KIND,
     Monitor,
     is_owned,
     render_manifests,
@@ -80,8 +81,15 @@ class Deployer(BootProbes):
         )
         self._check_ownership(name, manifests)
         self._check_secrets(name, namespace, spec)
-        for manifest in manifests:
-            self.cluster.apply(manifest)
+        # The PodMonitor first: on a cluster without the Prometheus Operator it fails before
+        # anything else is applied, with the cause instead of a 500.
+        for manifest in sorted(manifests, key=lambda item: item["kind"] != PODMONITOR_KIND):
+            try:
+                self.cluster.apply(manifest)
+            except Exception as error:
+                if manifest["kind"] == PODMONITOR_KIND and _status_code(error) == HTTP_NOT_FOUND:
+                    raise DeployInputError([NO_PODMONITOR]) from error
+                raise
         return args
 
     @override
@@ -379,3 +387,21 @@ class LightkubeManagedCluster:
             raise
         encoded = (secret.data or {}).get(key)
         return None if encoded is None else base64.b64decode(encoded).decode()
+
+
+NO_PODMONITOR = (
+    "the cluster has no PodMonitor resource (the Prometheus Operator, monitoring.coreos.com/v1),"
+    " which tuning.monitor: podmonitor needs: install it (the helmfile's kube-prometheus-stack),"
+    " or set tuning.monitor: scrape-annotations for a Prometheus without the Operator"
+)
+
+
+def _status_code(error: Exception) -> int | None:
+    """The HTTP status of a Kubernetes API error: lightkube's ApiError, or the httpx error it raises
+    when the answer is not a Status object (an unknown resource type's 404)."""
+    status = getattr(error, "status", None)
+    code = getattr(status, "code", None)
+    if isinstance(code, int):
+        return code
+    response = getattr(error, "response", None)
+    return getattr(response, "status_code", None)
