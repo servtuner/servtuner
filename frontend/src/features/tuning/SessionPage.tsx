@@ -10,6 +10,7 @@ import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
+import { ConfirmButton } from "../../components/ConfirmButton";
 
 // The widths below which the session's tables scroll sideways inside their box (pixels): the
 // Steps table's reasons need room to read; the Pareto table is four short columns.
@@ -66,14 +67,14 @@ function SessionView({ session }: { session: TuningSession }) {
             </Button>
           )}
           {isActive(session) && (
-            <Button
-              variant="default"
-              color="red"
-              onClick={() => actions.cancel.mutate()}
-              loading={actions.cancel.isPending}
-            >
-              Cancel session
-            </Button>
+            <ConfirmButton
+              label="Cancel session"
+              title={`Cancel ${session.experiment}?`}
+              message="servtuner stops its current step and frees the server. Finished steps and their runs are kept, and it gives no recommendation."
+              confirmLabel="Cancel session"
+              isPending={actions.cancel.isPending}
+              onConfirm={() => actions.cancel.mutate()}
+            />
           )}
         </Group>
       </Group>

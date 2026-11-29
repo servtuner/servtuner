@@ -166,6 +166,7 @@ export interface ApiClient {
   evaluateScenario(body: PlanCreate): Promise<Plan>;
   listScenarios(): Promise<Scenario[]>;
   getScenario(id: string): Promise<Scenario>;
+  deleteScenario(id: string): Promise<void>;
   saveScenario(body: ScenarioCreate): Promise<Scenario>;
   listSchedules(): Promise<Schedule[]>;
   getSchedule(id: string): Promise<ScheduleDetail>;
@@ -348,6 +349,9 @@ export function createApiClient(baseUrl: string): ApiClient {
     evaluateScenario: (body) => post<Plan>("/scenarios/evaluate", body),
     listScenarios: () => get<Scenario[]>("/scenarios"),
     getScenario: (id) => get<Scenario>(`/scenarios/${encodeURIComponent(id)}`),
+    deleteScenario: async (id) => {
+      await send("DELETE", `/scenarios/${encodeURIComponent(id)}`);
+    },
     saveScenario: (body) => post<Scenario>("/scenarios", body),
     listSchedules: () => get<Schedule[]>("/schedules"),
     getSchedule: (id) => get<ScheduleDetail>(schedule(id)),

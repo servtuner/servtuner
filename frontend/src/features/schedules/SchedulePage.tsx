@@ -7,6 +7,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { formatNumber, formatPercent } from "../../components/format";
 import { VERDICT_META, describeInterval } from "./verdicts";
+import { ConfirmButton } from "../../components/ConfirmButton";
 
 export function SchedulePage() {
   const { scheduleId = "" } = useParams();
@@ -43,18 +44,14 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
           <Button variant="default" onClick={() => trigger.mutate()} loading={trigger.isPending} disabled={isBusy}>
             Run now
           </Button>
-          <Button
-            variant="subtle"
-            color="red"
-            loading={remove.isPending}
-            onClick={() =>
-              remove.mutate(undefined, {
-                onSuccess: () => navigate("/schedules"),
-              })
-            }
-          >
-            Delete
-          </Button>
+          <ConfirmButton
+            label="Delete"
+            title={`Delete ${schedule.name}?`}
+            message="It stops running on its interval, and its baseline and verdicts go. The runs it made are kept."
+            confirmLabel="Delete"
+            isPending={remove.isPending}
+            onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate("/schedules") })}
+          />
         </Group>
       </Group>
       {latest?.verdict === "regressed" && (

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -102,6 +102,26 @@ describe("schedules", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
     expect(created[0]).toMatchObject({ spec: { name: "picked", labels: {} } });
+  });
+
+  it("deletes a schedule only after asking", async () => {
+    let deleted = 0;
+    server.use(
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.delete(`${API}/schedules/${ID}`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { router } = renderApp(`/schedules/${ID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/The runs it made are kept/)).toBeInTheDocument();
+    expect(deleted).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/schedules"));
+    expect(deleted).toBe(1);
   });
 
   it("flags a regression and moves the baseline", async () => {

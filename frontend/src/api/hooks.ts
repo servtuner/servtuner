@@ -316,6 +316,18 @@ export function useScenario(id: string | undefined) {
   });
 }
 
+export function useDeleteScenario(id: string) {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.deleteScenario(id),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["scenario", id] });
+      return queryClient.invalidateQueries({ queryKey: ["scenarios"] });
+    },
+  });
+}
+
 export function useSaveScenario() {
   const client = useApiClient();
   const queryClient = useQueryClient();

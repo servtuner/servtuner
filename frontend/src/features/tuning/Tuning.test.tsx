@@ -694,3 +694,24 @@ describe("tuning", () => {
     expect(screen.queryByRole("button", { name: "Deploy this configuration" })).toBeNull();
   });
 });
+
+describe("cancelling a session", () => {
+  it("asks first", async () => {
+    const running: TuningSession = { ...session, status: "running" };
+    let cancelled = 0;
+    server.use(
+      http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(running)),
+      http.post(`${API}/tuning-sessions/:id/cancel`, () => {
+        cancelled += 1;
+        return HttpResponse.json({ ...running, status: "cancelled" });
+      }),
+    );
+    renderApp(`/tuning/${running.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel session" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Finished steps and their runs are kept/)).toBeInTheDocument();
+    expect(cancelled).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel session" }));
+    await waitFor(() => expect(cancelled).toBe(1));
+  });
+});
