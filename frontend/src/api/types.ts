@@ -121,6 +121,9 @@ export type ManagedTargetSpec = components["schemas"]["ManagedTargetSpec"];
 export type ManagedTargetReadiness = components["schemas"]["ReadinessView"];
 export type ManagedTargetLog = components["schemas"]["LogView"];
 export type LauncherCheck = components["schemas"]["LauncherCheckView"];
+/** POST /managed-targets/estimate: whether a model fits, before it is deployed. */
+export type FitEstimate = components["schemas"]["EstimateView"];
+export type FitEstimateRequest = Partial<components["schemas"]["EstimateRequest"]> & { model: string };
 export type SearchSpaceTemplate = components["schemas"]["SearchSpaceTemplate"];
 export type KnobCatalog = components["schemas"]["KnobCatalog"];
 /** The model server a knob catalog describes (GET /knobs?server=). */

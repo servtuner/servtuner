@@ -429,6 +429,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/managed-targets/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate Managed Target
+         * @description Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower
+         *     bound read with servtuner model-size from where its weights come from. Nothing is stored.
+         */
+        post: operations["estimate_managed_target_managed_targets_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/managed-targets/{target_id}": {
         parameters: {
             query?: never;
@@ -2508,6 +2529,112 @@ export interface components {
             count: number;
             /** Error Class */
             error_class: string;
+        };
+        /**
+         * EstimateRequest
+         * @description POST /managed-targets/estimate: the fields of a managed server the estimate needs.
+         */
+        EstimateRequest: {
+            /**
+             * Gpus
+             * @default 1
+             */
+            gpus: number;
+            /** @default null */
+            hf_token: components["schemas"]["EstimateRequest_SecretKeyRef"] | null;
+            /**
+             * Host Id
+             * @default null
+             */
+            host_id: string | null;
+            /** Model */
+            model: string;
+            /**
+             * Model Source
+             * @default null
+             */
+            model_source: (components["schemas"]["HubModel"] | components["schemas"]["MirrorModel"] | components["schemas"]["PvcModel"] | components["schemas"]["EstimateRequest_ObjectStoreModel"]) | null;
+            /**
+             * Placement
+             * @default kubernetes
+             * @enum {string}
+             */
+            placement: "kubernetes" | "host";
+        };
+        /**
+         * ObjectStoreModel
+         * @description Stream the weights from an object store someone else filled: vLLM's Run:ai
+         *     Model Streamer reads safetensors from s3://, gs:// or az:// straight into GPU memory
+         *     (--load-format runai_streamer, in the stock vllm-openai image). Without credentials vLLM uses
+         *     the pod's own identity (EKS Pod Identity, IRSA, GKE Workload Identity).
+         */
+        EstimateRequest_ObjectStoreModel: {
+            /** @default null */
+            credentials: components["schemas"]["ObjectStoreCredentials"] | null;
+            /**
+             * Endpoint
+             * @default null
+             */
+            endpoint: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "object_store";
+            /** Uri */
+            uri: string;
+        };
+        /**
+         * SecretKeyRef
+         * @description A key of a Secret in the managed namespace, by name only (root rule 4).
+         */
+        EstimateRequest_SecretKeyRef: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * EstimateView
+         * @description The estimate, or why there is none (``readable`` False with ``reason``).
+         */
+        EstimateView: {
+            /** Basis */
+            basis?: string[];
+            /** Dtype */
+            dtype?: string | null;
+            /** Fits */
+            fits?: boolean | null;
+            /** Gpu Memory Bytes */
+            gpu_memory_bytes?: number | null;
+            /** Gpu Memory Needed Bytes */
+            gpu_memory_needed_bytes?: number | null;
+            /** Gpu Memory Source */
+            gpu_memory_source?: string | null;
+            /** Gpus */
+            gpus: number;
+            /** Kv Bytes Per Token */
+            kv_bytes_per_token?: number | null;
+            /** Kv Cache Reason */
+            kv_cache_reason?: string | null;
+            /** Kv Is Upper Bound */
+            kv_is_upper_bound?: boolean | null;
+            /** Max Context */
+            max_context?: number | null;
+            /** Minimum Cache */
+            minimum_cache?: string | null;
+            /** Parameters */
+            parameters?: number | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Readable */
+            readable: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Spare Bytes */
+            spare_bytes?: number | null;
+            /** Weights Bytes */
+            weights_bytes?: number | null;
         };
         /** Event */
         Event: {
@@ -8050,6 +8177,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManagedTargetResource"];
+                };
+            };
+        };
+    };
+    estimate_managed_target_managed_targets_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateView"];
                 };
             };
         };

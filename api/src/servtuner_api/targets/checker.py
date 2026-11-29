@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,8 +53,20 @@ class TargetChecker:
         result: dict[str, Any] = json.loads(self._bench("boot-probe", request, None))
         return result
 
+    def model_size(self, request: dict[str, Any], secret_names: list[str]) -> dict[str, Any]:
+        """``servtuner model-size``: a model's weights and KV cache shape, read from its source.
+        Its Secrets are named by the caller (the request names them as {"secret": ...})."""
+        result: dict[str, Any] = json.loads(
+            self._bench("model-size", request, None, extra_secrets=secret_names)
+        )
+        return result
+
     def _bench(
-        self, subcommand: str, request: dict[str, Any], one_time: tuple[str, str] | None
+        self,
+        subcommand: str,
+        request: dict[str, Any],
+        one_time: tuple[str, str] | None,
+        extra_secrets: Sequence[str] = (),
     ) -> str:
         """Run a bench subcommand that reads ``--input`` and the request's Secrets."""
         if self.bench_binary is None:
@@ -65,6 +78,7 @@ class TargetChecker:
         secrets_dir = root / f"check-{new_ulid()}"
         try:
             names = [name for name in secret_names_in(request) if name != ONE_TIME_SECRET]
+            names += [name for name in extra_secrets if name not in names]
             materialize(names, secrets_dir, self.store, self.mounted_dir)
             if one_time is not None:
                 _write_one_time(secrets_dir, one_time[1])

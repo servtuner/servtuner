@@ -62,6 +62,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/specs/validate",
         "/workload-presets",
         "/managed-targets",
+        "/managed-targets/estimate",
         "/managed-targets/{target_id}",
         "/managed-targets/{target_id}/deploy",
         "/managed-targets/{target_id}/readiness",

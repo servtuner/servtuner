@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 from starlette.concurrency import run_in_threadpool
 
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, MAX_LOG_TAIL_LINES
+from servtuner_api.managed_targets.estimate import EstimateRequest, EstimateView, estimate_fit
 from servtuner_api.managed_targets.views import (
     BootProbeRequest,
     BootProbeView,
@@ -25,6 +26,7 @@ from servtuner_api.routes.common import (
     target_errors,
 )
 from servtuner_api.service import RunService
+from servtuner_api.targets.common import parse_body
 
 router = APIRouter()
 
@@ -52,6 +54,22 @@ async def create_managed_target(request: Request, service: Service) -> ManagedTa
     body = await request.body()
     with target_errors():
         return service.managed_targets.resource(service.managed_targets.create(body))
+
+
+@router.post(
+    "/managed-targets/estimate",
+    response_model_exclude_none=True,
+    openapi_extra=json_body_schema(EstimateRequest),
+)
+async def estimate_managed_target(request: Request, service: Service) -> EstimateView:
+    """Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower
+    bound read with servtuner model-size from where its weights come from. Nothing is stored."""
+    raw = await request.body()
+    with target_errors():
+        body = parse_body(raw, EstimateRequest)
+        return await run_in_threadpool(
+            estimate_fit, body, service.targets.checker, service.hosts, offline=service.offline
+        )
 
 
 @router.get("/managed-targets/{target_id}", response_model_exclude_none=True)

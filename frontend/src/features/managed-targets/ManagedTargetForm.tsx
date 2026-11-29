@@ -54,6 +54,7 @@ import {
   withLauncherUrl,
   withServer,
 } from "./form";
+import { FitEstimateLine } from "./FitEstimateLine";
 
 type FieldProps = {
   value: string;
@@ -238,6 +239,7 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
+      <FitEstimateLine state={state} />
       <Accordion
         variant="contained"
         chevronPosition="left"
