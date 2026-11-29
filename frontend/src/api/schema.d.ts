@@ -6161,7 +6161,7 @@ export interface components {
             is_excluded: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description A counted stage: its rate was measured, not limited by the client (achieved RPS, send lag and client_bound all within thresholds).
              */
             is_valid: boolean;
             /** Issues */
@@ -6181,7 +6181,7 @@ export interface components {
             is_client_bound: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description A counted stage: its rate was measured, not limited by the client (achieved RPS, send lag and client_bound all within thresholds).
              */
             is_valid: boolean;
             /** Offered Rps */

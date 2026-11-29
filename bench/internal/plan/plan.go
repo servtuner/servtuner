@@ -155,8 +155,8 @@ func (t *tierPlan) node(name string) string { return t.key + "." + name }
 
 func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 	if t.model.Identity.QualityGrade == spec.QualityGradeUnusable {
-		// A run graded unusable measured nothing trustworthy; a degraded one is planned, with a warning.
-		t.blocked = "the run it comes from is graded unusable: no stage gave a trustworthy measurement, so there is nothing to plan from"
+		// A run graded unusable has no stage measured without a client limit; a degraded one is planned, with a warning.
+		t.blocked = "the run it comes from is graded unusable: no stage was measured without a client limit, so there is nothing to plan from"
 		return
 	}
 	if t.model.ReadyReplicas < 1 {
