@@ -1,4 +1,5 @@
 import { Text } from "@mantine/core";
+import { useGate } from "../../api/auth";
 import { useRunCancel } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
@@ -6,6 +7,7 @@ import { QueryError } from "../../components/QueryError";
 /** Stop an unfinished run. bench keeps the stages it finished, so the run can still be read. */
 export function CancelRunButton({ runId, name }: { runId: string; name: string }) {
   const cancel = useRunCancel(runId);
+  const gate = useGate("runs.write");
   return (
     <>
       <ConfirmButton
@@ -18,6 +20,7 @@ export function CancelRunButton({ runId, name }: { runId: string; name: string }
         }
         confirmLabel="Cancel run"
         isPending={cancel.isPending}
+        gate={gate}
         onConfirm={() => cancel.mutate()}
       />
       {cancel.isError && <QueryError title="Could not cancel the run" error={cancel.error} />}
