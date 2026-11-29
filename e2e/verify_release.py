@@ -68,6 +68,11 @@ GATEWAY_NAMESPACE = "envoy-gateway-system"
 GATEWAY_LABEL = "gateway.envoyproxy.io/owning-gateway-name=servtuner"
 # The kind environment's Gateway answers for this host (deploy/helmfile/kind-values.yaml).
 GATEWAY_HOST = "localhost"
+# The Gateway's HTTPS listener serves this Secret, issued by the chart from servtuner-ca
+# (deploy/helmfile/env/common.yaml, gateway.tlsSecretName).
+GATEWAY_TLS_SECRET = "servtuner-gateway-tls"
+# The private CA that signs it, in the issuer's namespace (deploy/helmfile/manifests/issuer/).
+CA_SECRET = ("cert-manager", "servtuner-ca")
 DEV_VERSION = "0.0.0-dev"
 READ_BLOCK_BYTES = 1048576  # 1 MiB per read while hashing a download
 ADMIN = {"username": "verify-admin", "password": "verify-release-password-0"}
@@ -341,6 +346,56 @@ def deploy_dir(release: Release, paths: dict[str, Path], override: Path | None) 
     return deploy
 
 
+def verify_gateway_https(
+    release: Release, kubectl: list[str], deploy: Path, service: str, stack: ExitStack
+) -> None:
+    """The browser's way in: HTTPS on 443 with a certificate for the hostname that the private CA
+    verifies. The session cookie is Secure, so sign-in at any host but localhost needs this."""
+    gateway = deploy / "helmfile" / "manifests" / "gateway" / "gateway.yaml.gotmpl"
+    if not gateway.is_file() or "protocol: HTTPS" not in gateway.read_text():
+        skip("the Gateway's HTTPS listener: this release's Gateway predates it")
+        return
+    run(
+        release,
+        *kubectl,
+        "-n",
+        NAMESPACE,
+        "wait",
+        "--for=condition=Ready",
+        f"certificate/{GATEWAY_TLS_SECRET}",
+        f"--timeout={INSTALL_TIMEOUT}",
+    )
+    ca = run(
+        release,
+        *kubectl,
+        "-n",
+        CA_SECRET[0],
+        "get",
+        "secret",
+        CA_SECRET[1],
+        "-o",
+        "jsonpath={.data.ca\\.crt}",
+    )
+    ca_file = release.work / "servtuner-ca.crt"
+    ca_file.write_bytes(base64.b64decode(ca))
+    port = free_port()
+    forward = subprocess.Popen(  # noqa: S603 - fixed argument list
+        [*kubectl, "-n", GATEWAY_NAMESPACE, "port-forward", service, f"{port}:443"],
+        env=release.env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    stack.callback(stop_process, forward)
+    origin = f"https://{GATEWAY_HOST}:{port}"
+    client = stack.enter_context(httpx2.Client(base_url=origin, verify=str(ca_file)))
+    wait_for(
+        "the api over the Gateway's HTTPS listener",
+        lambda: client.get("/api/healthz").is_success,
+        ROUTE_TIMEOUT_SECONDS,
+    )
+    check(True, f"the Gateway serves HTTPS at {origin} with a certificate servtuner-ca verifies")
+
+
 def verify_cluster(
     release: Release,
     paths: dict[str, Path],
@@ -465,6 +520,7 @@ def verify_cluster(
             ROUTE_TIMEOUT_SECONDS,
         )
         check(True, f"the UI and the api answer through the Gateway at {origin}")
+        verify_gateway_https(release, kubectl, deploy, service.strip(), stack)
         token = run(
             release,
             *kubectl,

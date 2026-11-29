@@ -26,16 +26,21 @@ function useResetAfterAuthChange() {
   return () => queryClient.resetQueries();
 }
 
+// Where the docs say how to open servtuner over HTTPS (the Gateway's listener, the private CA).
+const HTTPS_DOCS = "https://docs.servtuner.dev/deployment/helm/#5-sign-in";
+const COOKIE_NEEDS = `servtuner's cookie needs HTTPS, or localhost: open servtuner over HTTPS (${HTTPS_DOCS})`;
+
 /** The browser drops servtuner's Secure session cookie over plain HTTP on any host but localhost: the
  * api says yes, but the next request has no session. Said plainly, instead of a silent return to the form. */
-export const COOKIE_REFUSED_MESSAGE =
-  "Signed in, but your browser didn't keep the session cookie: servtuner's cookie needs HTTPS, or " +
-  'localhost. Open servtuner over HTTPS (INSTALL.md, "Opening servtuner"), or at localhost.';
+export const COOKIE_REFUSED_MESSAGE = `Signed in, but your browser didn't keep the session cookie: ${COOKIE_NEEDS}, or at localhost.`;
+export const SETUP_COOKIE_REFUSED_MESSAGE = `The admin was created, but your browser didn't keep the session cookie: ${COOKIE_NEEDS}, then sign in.`;
+
+class CookieRefusedError extends Error {}
 
 /** After a sign-in the api accepted, check the browser kept the session. */
-async function expectSession(client: ReturnType<typeof useApiClient>): Promise<void> {
+async function expectSession(client: ReturnType<typeof useApiClient>, message: string): Promise<void> {
   const status = await client.getAuthStatus();
-  if (status.user === null) throw new Error(COOKIE_REFUSED_MESSAGE);
+  if (status.user === null) throw new CookieRefusedError(message);
 }
 
 export function useLogin() {
@@ -44,7 +49,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: async (body: LoginRequest) => {
       await client.login(body);
-      await expectSession(client);
+      await expectSession(client, COOKIE_REFUSED_MESSAGE);
     },
     onSuccess: reset,
   });
@@ -58,15 +63,20 @@ export function useLogout() {
 
 export function useSetup() {
   const client = useApiClient();
+  const queryClient = useQueryClient();
   const reset = useResetAfterAuthChange();
   return useMutation({
     mutationFn: async ({ body, setupToken }: { body: SetupRequest; setupToken: string }) => {
       const created = await client.setup(body, setupToken);
       // A forwarded-subject admin has no cookie to keep; a local admin does.
-      if (body.password) await expectSession(client);
+      if (body.password) await expectSession(client, SETUP_COOKIE_REFUSED_MESSAGE);
       return created;
     },
     onSuccess: reset,
+    // The admin exists although the cookie was refused: the status is refreshed, so the page no
+    // longer offers setup (a second try would get the api's 409).
+    onError: (error) =>
+      error instanceof CookieRefusedError ? queryClient.invalidateQueries({ queryKey: AUTH_STATUS_KEY }) : undefined,
   });
 }
 

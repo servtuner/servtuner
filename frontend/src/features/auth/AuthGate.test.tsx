@@ -114,7 +114,9 @@ describe("the auth gate", () => {
     await userAction.type(screen.getByLabelText(/^Password/), "correct horse battery");
     await userAction.type(screen.getByLabelText(/Repeat the password/), "correct horse battery");
     await userAction.click(screen.getByRole("button", { name: "Create admin" }));
-    expect(await screen.findByText(/your browser didn't keep the session cookie/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/The admin was created, but your browser didn.t keep the session cookie/),
+    ).toBeInTheDocument();
   });
 
   it("tells a proxy user with no account who the proxy said they are", async () => {

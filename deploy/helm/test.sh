@@ -187,7 +187,7 @@ rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_a
 check "gateway extAuth: headersToExtAuth passes chosen client headers to the auth service" "$(grep -A1 'headersToExtAuth:' <<<"$rendered" | grep -qF -- '- cookie' && echo 0 || echo 1)"
 
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set gateway.certificate.secretName=servtuner-gateway-tls)"
-check "gateway certificate: issued for the hostname into the HTTPS listener's Secret" "$(grep -A12 'name: servtuner-gateway-tls$' <<<"$rendered" | grep -qF 'dnsNames: ["servtuner.example.test"]' && grep -A4 'secretName: servtuner-gateway-tls' <<<"$rendered" | grep -qF '"server auth"' && echo 0 || echo 1)"
+check "gateway certificate: issued for the hostname into the HTTPS listener's Secret, with no commonName" "$(grep -A16 'name: servtuner-gateway-tls$' <<<"$rendered" | grep -A1 'dnsNames:' | grep -qF -- '- servtuner.example.test' && grep -A16 'name: servtuner-gateway-tls$' <<<"$rendered" | grep -qF -- '- server auth' && ! grep -A16 'name: servtuner-gateway-tls$' <<<"$rendered" | grep -q 'commonName' && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set gateway.certificate.secretName=servtuner-gateway-tls --set tls.certManager.issuerRef.name=servtuner-ca --set tls.certManager.issuerRef.kind=ClusterIssuer)"
 check "gateway certificate: issued with TLS off too (it is the browser's, not servtuner's connections')" "$(grep -qF 'secretName: servtuner-gateway-tls' <<<"$rendered" && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}")"
