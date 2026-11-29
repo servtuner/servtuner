@@ -254,16 +254,23 @@ for YAML 1.1 safety) plus the pod's fsGroup lets the non-root user read it. Pass
 
 {{/* Pass (dict "root" . "role" "api" "namespace" "ns" "commonName" ... "dnsNames" (list) "usages" (list)). */}}
 {{- define "servtuner.certificate" -}}
+{{- /* .name, when given, is the Secret (the Gateway's, named by the helmfile); else the role's. A
+       commonName is optional: a browser-facing certificate needs only dnsNames (and cert-manager
+       refuses a commonName over 64 characters). */ -}}
+{{- $name := .name }}
+{{- if not $name }}{{ $name = include "servtuner.tlsSecretName" . }}{{ end }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "servtuner.tlsSecretName" . }}
+  name: {{ $name }}
   namespace: {{ .namespace }}
   labels:
     {{- include "servtuner.labels" .root | nindent 4 }}
 spec:
-  secretName: {{ include "servtuner.tlsSecretName" . }}
-  commonName: {{ .commonName | quote }}
+  secretName: {{ $name }}
+  {{- with .commonName }}
+  commonName: {{ . | quote }}
+  {{- end }}
   {{- with .dnsNames }}
   dnsNames:
     {{- toYaml . | nindent 4 }}

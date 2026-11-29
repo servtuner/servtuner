@@ -39,7 +39,10 @@ kubectl -n cert-manager get secret servtuner-ca -o jsonpath='{.data.ca\.crt}' | 
 
 Import `servtuner-ca.crt` into your browser or system trust store. Or bring your own certificate: create a
 `kubernetes.io/tls` Secret named `servtuner-gateway-tls` in servtuner's namespace, and set
-`gateway.certificate.secretName: ""` in the site values so the chart doesn't issue one.
+`gateway.certificate.secretName: ""` in the site values so the chart doesn't issue one. With your own issuer
+(`install.issuer=false`) and the helmfile's Gateway, either create that Secret, or set
+`gateway.certificate.secretName: servtuner-gateway-tls` so the chart issues it from your issuer; without one
+of them the HTTPS listener has no certificate.
 
 Without a load balancer (kind), forward a local port to the Gateway, and use a hostname that resolves to
 this machine, such as `servtuner.localtest.me` (any `*.localtest.me` name resolves to 127.0.0.1):

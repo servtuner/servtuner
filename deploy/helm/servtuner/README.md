@@ -49,6 +49,9 @@ when `subprocess.secrets` is set under another runner.
     `auth-response-headers: X-Auth-Request-User`, and set
     `auth.forwardHeader.userHeader: X-Auth-Request-User`.
   - Client certificates: let the ingress verify them and pass the subject DN in the user header.
+- **Gateway certificate** (`gateway.certificate.secretName`): a cert-manager Certificate for
+  `gateway.hostname`, from `tls.certManager.issuerRef`, into the Secret the Gateway's HTTPS listener serves
+  (the helmfile sets it). Empty: none.
 - **Gateway API** (`gateway.*`; ingress-nginx is retired): HTTPRoutes attached to
   `gateway.parentRefs`, for `gateway.hostname`, in place of the Ingresses. With TLS, Envoy
   Gateway's `Backend` presents the chart's ingress certificate to the api and a `BackendTLSPolicy`

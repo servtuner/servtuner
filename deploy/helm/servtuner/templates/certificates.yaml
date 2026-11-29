@@ -33,26 +33,7 @@
 {{- /* The browser-facing certificate for the Gateway's HTTPS listener: the Secret the listener names, for
        gateway.hostname, from the install's issuer. Independent of tls.enabled, which is about servtuner's own
        connections. */ -}}
-{{- with .Values.gateway.certificate.secretName }}
-{{- if $.Values.gateway.enabled }}
+{{- if and .Values.gateway.enabled .Values.gateway.certificate.secretName }}
 ---
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: {{ . }}
-  namespace: {{ $.Release.Namespace }}
-  labels:
-    {{- include "servtuner.labels" $ | nindent 4 }}
-spec:
-  secretName: {{ . }}
-  commonName: {{ $.Values.gateway.hostname | quote }}
-  dnsNames: [{{ $.Values.gateway.hostname | quote }}]
-  usages: ["digital signature", "key encipherment", "server auth"]
-  privateKey:
-    algorithm: ECDSA
-    size: 256
-    rotationPolicy: Always
-  issuerRef:
-    {{- toYaml $.Values.tls.certManager.issuerRef | nindent 4 }}
-{{- end }}
+{{ include "servtuner.certificate" (dict "root" . "name" .Values.gateway.certificate.secretName "namespace" .Release.Namespace "dnsNames" (list .Values.gateway.hostname) "usages" (list "digital signature" "key encipherment" "server auth")) }}
 {{- end }}

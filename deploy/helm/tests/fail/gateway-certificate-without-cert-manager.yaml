@@ -1,0 +1,9 @@
+# expect: gateway.certificate.secretName needs cert-manager (cert-manager.io/v1) to issue the Gateway's certificate
+# api-versions: postgresql.cnpg.io/v1,gateway.networking.k8s.io/v1
+tls: {enabled: false, certManager: {issuerRef: {kind: ClusterIssuer, name: servtuner-ca}}}
+postgres: {auth: password}
+gateway:
+  enabled: true
+  hostname: servtuner.example.test
+  parentRefs: [{name: eg}]
+  certificate: {secretName: servtuner-gateway-tls}
