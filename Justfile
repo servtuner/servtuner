@@ -115,6 +115,7 @@ e2e-tuning-sglang:
 
 # The managed vLLM from the UI on kind (Playwright, needs node and Chrome): add the mock as a
 # managed vLLM, deploy, read its log, redeploy, benchmark, tune and delete it. About 30 minutes.
+# Needs `just kind-up` and `just kind-prometheus` first (its PodMonitors need the Prometheus Operator).
 e2e-managed-ui:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --ui --image-tag {{image_tag}}
 
@@ -150,6 +151,11 @@ model-archive name cache_dir license:
 # CI only: a fresh kind cluster with cert-manager, CloudNativePG, ingress-nginx and the ClusterIssuer.
 kind-up:
     deploy/kind/kind-up.sh
+
+# kube-prometheus-stack on that cluster (deploy/kind/README.md, "Prometheus"): e2e-managed-ui needs it for its
+# PodMonitors; the CI jobs don't. SERVTUNER_KIND_CLUSTER names the cluster, as for kind-up.
+kind-prometheus:
+    deploy/kind/kind-prometheus.sh
 
 # The images are defined once, in docker-bake.hcl; these build them for this machine and load them into docker.
 [private]
