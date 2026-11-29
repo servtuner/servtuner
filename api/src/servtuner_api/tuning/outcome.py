@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from servtuner_api.database import TuningSessionRow
@@ -56,7 +57,38 @@ def with_pareto(
         **outcome,
         "pareto": pareto,
         "comparison": {"analysis_id": analysis.id, "objective": objective_name},
+        **_baseline(row, comparison, objective_name),
     }
+
+
+def _baseline(
+    row: TuningSessionRow, comparison: Mapping[str, Any], objective: str
+) -> dict[str, Any]:
+    """Where the session started: its first run's configuration and what it reached on the
+    objective, from the same comparison, so the result card can say how far tuning moved it."""
+    first = next((entry for entry in row.history if entry.get("action") == "run"), None)
+    if first is None:
+        return {}
+    for configuration in comparison.get("configurations", []):
+        if configuration.get("knobs") != first.get("knobs"):
+            continue
+        value = next(
+            (
+                estimate["estimate"].get("value")
+                for estimate in configuration.get("objectives", [])
+                if estimate["objective"] == objective
+            ),
+            None,
+        )
+        if value is not None:
+            return {
+                "baseline": {
+                    "config_id": first["config_id"],
+                    "objective": objective,
+                    "value": value,
+                }
+            }
+    return {}
 
 
 def sized_runs(runs: RunOps, run_ids: list[str]) -> list[tuple[str, dict[str, Any]]]:
@@ -78,6 +110,19 @@ def sized_runs(runs: RunOps, run_ids: list[str]) -> list[tuple[str, dict[str, An
     return documents
 
 
+def host_gpus(runs: RunOps, spec: Mapping[str, Any]) -> list[tuple[str, int]]:
+    """A host server's cards from its host record (model, memory in bytes); none otherwise."""
+    host_id = spec.get("host_id") if spec.get("placement") == "host" else None
+    if not host_id:
+        return []
+    try:
+        hardware = runs.hosts.get(host_id).hardware
+    except Exception:  # noqa: BLE001 - a missing host leaves the card without GPUs, not broken
+        logger.warning("host %s: not readable for the tuning result", host_id, exc_info=True)
+        return []
+    return [(gpu.model, gpu.memory_bytes) for gpu in (hardware.gpus if hardware else [])]
+
+
 def with_recommendation(
     row: TuningSessionRow, outcome: dict[str, Any], managed: ManagedOps, runs: RunOps
 ) -> dict[str, Any]:
@@ -97,6 +142,7 @@ def with_recommendation(
             boot_results=row.boot_results,
             notes=outcome.get("notes", []),
             sized_runs=sized_runs(runs, list(best.get("run_ids", []))),
+            host_gpus=host_gpus(runs, target.spec),
         )
         recommendation["summary_markdown"] = summary_markdown(
             recommendation, row.id, row.experiment

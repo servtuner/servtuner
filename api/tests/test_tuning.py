@@ -620,3 +620,27 @@ def test_a_space_ranks_by_an_objective_the_targets_runs_can_compute() -> None:
         SessionConflictError, match="can rank by slo_max_rps, p95_ttft_at_target_rps"
     ):
         checked_space({"knobs": knobs, "objective": "slo_rps_per_gpu"}, bare_host)
+
+
+def test_the_outcome_says_where_the_session_started() -> None:
+    from servtuner_api.tuning.outcome import _baseline
+
+    row = type("Row", (), {"history": [BOOT, RUN, {**RUN, "config_id": "c-0000cccc"}]})()
+    comparison = {
+        "configurations": [
+            {
+                "knobs": {"other": 1},
+                "objectives": [{"objective": "slo_max_rps", "estimate": {"value": 9.0}}],
+            },
+            {
+                "knobs": RUN["knobs"],
+                "objectives": [{"objective": "slo_max_rps", "estimate": {"value": 4.7}}],
+            },
+        ]
+    }
+    assert _baseline(row, comparison, "slo_max_rps") == {  # type: ignore[arg-type]
+        "baseline": {"config_id": "c-0000bbbb", "objective": "slo_max_rps", "value": 4.7}
+    }
+    # No run yet, or no figure for the objective: nothing to say.
+    assert _baseline(type("Row", (), {"history": [BOOT]})(), comparison, "slo_max_rps") == {}  # type: ignore[arg-type]
+    assert _baseline(row, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]

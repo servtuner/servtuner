@@ -8,7 +8,7 @@ import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
-import { AnswerCard, type Recommendation } from "./AnswerCard";
+import { AnswerCard, type Baseline, type Recommendation } from "./AnswerCard";
 
 type HistoryEntry = {
   action: string;
@@ -37,6 +37,7 @@ function SessionView({ session }: { session: TuningSession }) {
     pareto?: ParetoConfiguration[];
     comparison?: { objective: string };
     pareto_error?: string;
+    baseline?: Baseline;
   };
   const history = session.history as HistoryEntry[];
   return (
@@ -82,6 +83,7 @@ function SessionView({ session }: { session: TuningSession }) {
         <AnswerCard
           recommendation={outcome.recommendation}
           experiment={session.experiment}
+          baseline={outcome.baseline}
           // The api refuses a deploy while the session holds the target (backlog U1).
           deployTo={isActive(session) ? undefined : session.managed_target_id}
         />
