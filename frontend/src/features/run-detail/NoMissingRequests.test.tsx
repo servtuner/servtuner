@@ -36,6 +36,28 @@ describe("a run with no analysis yet", () => {
   });
 });
 
+describe("a run that never started (no bundle)", () => {
+  it("asks for no document when its file list is a 404", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API}/runs/:runId`, () =>
+        HttpResponse.json<RunDetail>({ ...runningRunDetail, status: "awaiting_config" }),
+      ),
+      http.get(`${API}/runs/:runId/files`, () => HttpResponse.json({ detail: "no bundle" }, { status: 404 })),
+      ...["analysis", "recommendations", "capacity"].map((path) =>
+        http.get(`${API}/runs/:runId/${path}`, () => {
+          asked.push(path);
+          return HttpResponse.json({ detail: "not analysed" }, { status: 404 });
+        }),
+      ),
+    );
+    renderApp(`/runs/${runningRunDetail.id}`);
+    await screen.findByText(runningRunDetail.name);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("a document bench writes while the run keeps its status", () => {
   it("is found once the run's file listing is older than a poll", async () => {
     let files = [{ path: "spec.yaml", size_bytes: 200 }];

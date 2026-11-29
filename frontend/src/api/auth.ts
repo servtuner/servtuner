@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClient } from "./hooks";
-import type { Action, LoginRequest, PasswordChange, SetupRequest, UserCreate, UserUpdate } from "./types";
+import type { Action, AuthStatus, LoginRequest, PasswordChange, SetupRequest, UserCreate, UserUpdate } from "./types";
 
 // User auth. The server is the only authority: these hooks only decide what
 // the UI shows.
@@ -34,8 +34,17 @@ export function useLogin() {
 
 export function useLogout() {
   const client = useApiClient();
-  const reset = useResetAfterAuthChange();
-  return useMutation({ mutationFn: () => client.logout(), onSuccess: reset });
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.logout(),
+    onSuccess: () => {
+      // Signed out first, so the sign-in form replaces the open page before its queries could refetch
+      // without a session (401s); then nothing of the old session stays cached.
+      queryClient.setQueryData<AuthStatus>(AUTH_STATUS_KEY, (status) => status && { ...status, user: null });
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATUS_KEY[0] });
+      return queryClient.invalidateQueries({ queryKey: AUTH_STATUS_KEY });
+    },
+  });
 }
 
 export function useSetup() {

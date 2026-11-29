@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo } from "react";
 import { ApiError, type ApiClient } from "./client";
 import { pollIntervalFor } from "./runStatus";
@@ -134,7 +134,13 @@ export function useRunDocument<Name extends keyof RunDocuments>(
           queryFn: () => client.listFiles(runId),
           staleTime: RUN_FILES_FRESH_MS,
         })
-        .catch(() => null);
+        .catch((error: unknown) => {
+          // A cancelled listing (the status changed, the page left) ends this query too.
+          if (isCancelledError(error)) throw error;
+          // No bundle yet (a run that never started): no documents.
+          if (error instanceof ApiError && error.status === 404) return [];
+          return null;
+        });
       if (files && !files.some((file) => file.path === RUN_DOCUMENT_FILES[name])) return null;
       try {
         return (await client[name](runId)) as RunDocuments[Name];
@@ -431,7 +437,8 @@ export function useScheduleActions(id: string) {
     }),
     remove: useMutation({
       mutationFn: () => client.deleteSchedule(id),
-      onSuccess: refresh,
+      // Gone: only the list refreshes; the schedule's own query would ask for it again (a 404).
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedules"], exact: true }),
     }),
   };
 }
@@ -552,7 +559,8 @@ export function useDeleteHost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => client.deleteHost(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+    // Gone: only the list refreshes; the host's own query would ask for it again (a 404).
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"], exact: true }),
   });
 }
 

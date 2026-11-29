@@ -75,4 +75,27 @@ describe("hosts", () => {
     renderApp(`/hosts/${host.id}`);
     expect(await screen.findByRole("button", { name: "Read from the launcher" })).toBeDisabled();
   });
+
+  it("deletes an unused host, and doesn't ask for it again", async () => {
+    const unused: Host = { ...host, target_ids: [] };
+    let deleted = 0;
+    let askedAfterDelete = 0;
+    server.use(
+      http.get(`${API}/hosts/:id`, () => {
+        if (deleted > 0) askedAfterDelete += 1;
+        return HttpResponse.json<Host>(unused);
+      }),
+      http.get(`${API}/hosts`, () => HttpResponse.json<Host[]>([])),
+      http.delete(`${API}/hosts/:id`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { router } = renderApp(`/hosts/${host.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete host" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleted).toBe(1));
+    await waitFor(() => expect(router.state.location.pathname).not.toBe(`/hosts/${host.id}`));
+    expect(askedAfterDelete).toBe(0);
+  });
 });
