@@ -196,6 +196,10 @@ func TestAdvisorGuidedStepRaisesMaxNumSeqsAndCentresTheLadder(t *testing.T) {
 	if next.Ladder.Kind != LadderScreen || *next.Ladder.CentreRps != 21 || !slices.Equal(next.Ladder.Rps, []float64{14.7, 17.85, 21, 24.15, 27.3}) || *next.Repeats != 1 {
 		t.Fatalf("ladder %+v repeats %d", next.Ladder, next.Repeats)
 	}
+	// The reason a person reads starts with what the rule saw, not its id.
+	if !strings.HasPrefix(next.Rationale.Text, "Requests queued at the max_num_seqs cap") || !strings.Contains(next.Rationale.Text, "(advisor rule V1)") {
+		t.Fatalf("rationale %q", next.Rationale.Text)
+	}
 	if proposal.Leader.ConfigId != *next.Rationale.Against || proposal.Tiers[2].State != TierActive || proposal.Tiers[1].Reason == nil {
 		t.Fatalf("leader %+v tiers %+v", proposal.Leader, proposal.Tiers)
 	}
@@ -218,8 +222,20 @@ func TestAdvisorStepIsBoundedByTheSearchSpace(t *testing.T) {
 			t.Fatalf("an advisor step beyond max 128: %+v", proposed)
 		}
 	}
-	if !slices.ContainsFunc(proposal.Notes, func(note string) bool { return strings.Contains(note, "V1") && strings.Contains(note, "edge") }) {
+	if !slices.ContainsFunc(proposal.Notes, func(note string) bool {
+		return strings.HasPrefix(note, "Requests queued at the max_num_seqs cap") && strings.Contains(note, "(advisor rule V1)") && strings.Contains(note, "edge")
+	}) {
 		t.Fatalf("notes %v", proposal.Notes)
+	}
+}
+
+func TestEveryFollowedRuleSaysWhatItSaw(t *testing.T) {
+	for _, moves := range []map[string]advisorMove{advisorMoves, sglangAdvisorMoves} {
+		for rule, move := range moves {
+			if move.finding == "" || strings.Contains(move.finding, rule) {
+				t.Errorf("rule %s: finding %q should say what it saw, in words", rule, move.finding)
+			}
+		}
 	}
 }
 
@@ -614,7 +630,9 @@ func TestGridRespectsTheAdvisorsKVMaximum(t *testing.T) {
 		}
 	}
 	// The same bound steers the advisor step: it refuses, and says so.
-	if !slices.ContainsFunc(proposal.Notes, func(note string) bool { return strings.Contains(note, "V1") && strings.Contains(note, "edge") }) {
+	if !slices.ContainsFunc(proposal.Notes, func(note string) bool {
+		return strings.HasPrefix(note, "Requests queued at the max_num_seqs cap") && strings.Contains(note, "(advisor rule V1)") && strings.Contains(note, "edge")
+	}) {
 		t.Fatalf("notes %v", proposal.Notes)
 	}
 }
