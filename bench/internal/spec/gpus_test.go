@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"math"
 	"testing"
 )
 
@@ -108,5 +109,31 @@ func TestARateIsScaledByMemoryBandwidthUnlessThePresetGivesIt(t *testing.T) {
 	}
 	if len(plain.RpsHint) != 3 {
 		t.Errorf("the plain preset has %d hints, want its own 3", len(plain.RpsHint))
+	}
+}
+
+func TestRateAtEdges(t *testing.T) {
+	bandwidth := map[string]float64{"slow": 100, "fast": 400, "twin": 400}
+	one := []RpsHint{{GpuClass: "slow", StartRps: 2}}
+	// A single given class: proportional on both sides.
+	if rate, from := rateAt(one, bandwidth, 50); rate != 1 || from != "slow" {
+		t.Errorf("below one: %v from %s", rate, from)
+	}
+	if rate, _ := rateAt(one, bandwidth, 300); rate != 6 {
+		t.Errorf("above one: %v", rate)
+	}
+	// Two given classes: halfway on a log scale (200 between 100 and 400) is the geometric mean.
+	two := []RpsHint{{GpuClass: "slow", StartRps: 2}, {GpuClass: "fast", StartRps: 8}}
+	if rate, from := rateAt(two, bandwidth, 200); math.Abs(rate-4) > 1e-9 || from != "slow and fast" {
+		t.Errorf("between: %v from %s", rate, from)
+	}
+	// Exactly at a given class's bandwidth: that class's rate.
+	if rate, _ := rateAt(two, bandwidth, 400); rate != 8 {
+		t.Errorf("at the fastest: %v", rate)
+	}
+	// Two given classes with the same bandwidth: no division by zero, a rate from the fastest.
+	tied := []RpsHint{{GpuClass: "fast", StartRps: 8}, {GpuClass: "twin", StartRps: 10}}
+	if rate, _ := rateAt(tied, bandwidth, 800); math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		t.Errorf("tied: %v", rate)
 	}
 }

@@ -1,8 +1,8 @@
 # GPU classes servtuner knows: the GPUs data centres run, workstation and desktop cards people serve
 # from, and the local card servtuner is calibrated on. Memory and peak bandwidth are the vendor's
 # published figures, each with its source. servtuner presets gives every class a start rate: the
-# preset's own, else the rate of the class it gives that is nearest in bandwidth, scaled by memory
-# bandwidth (decode is bandwidth-bound).
+# preset's own, else one read off the classes it gives by memory bandwidth (decode is
+# bandwidth-bound): interpolated on a log scale between two of them, proportional beyond.
 gpus:
   # NVIDIA
   - id: t4-16gb
@@ -24,7 +24,7 @@ gpus:
     memory_gib: 24
     memory_bandwidth_gbps: 600
     source: https://aws.amazon.com/ec2/instance-types/g5/
-    note: AWS's variant of the A10 (G5 instances), with the same memory and bandwidth.
+    note: AWS's variant of the A10 (G5 instances). AWS publishes its 24 GB; the 600 GB/s is the A10's, which third-party listings give for the A10G too.
   - id: l4-24gb
     vendor: nvidia
     name: NVIDIA L4
@@ -175,7 +175,7 @@ gpus:
     name: NVIDIA GeForce RTX 3070
     memory_gib: 8
     memory_bandwidth_gbps: 448
-    source: https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3070-3070ti/
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/compare/
     note: A desktop card; the presets' start rates were measured on it.
   # AMD
   - id: mi250-128gb
@@ -183,7 +183,8 @@ gpus:
     name: AMD Instinct MI250
     memory_gib: 128
     memory_bandwidth_gbps: 3277
-    source: https://rocm.docs.amd.com/en/docs-6.4.0/reference/gpu-arch-specs.html
+    source: https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instinct-mi200-datasheet.pdf
+    note: Two dies; software sees two GPUs of 64 GB and about 1,638 GB/s each. The data sheet says up to 3.2 TB/s (3,277 GB/s from its bus and data rate).
   - id: mi300x-192gb
     vendor: amd
     name: AMD Instinct MI300X

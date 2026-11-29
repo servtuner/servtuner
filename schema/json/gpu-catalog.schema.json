@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://servtuner.dev/schema/gpu-catalog.schema.json",
   "title": "GpuCatalog",
-  "description": "The GPU classes servtuner knows: the GPUs data centres run, with the figures their vendors publish. Workload presets give a starting rate for some classes; servtuner presets scales one to every other class by memory bandwidth, since decoding is bound by it, from the class the preset gives that is nearest in bandwidth.",
+  "description": "The GPU classes servtuner knows: the GPUs data centres run, with the figures their vendors publish. Workload presets give a starting rate for some classes; servtuner presets reads one off them for every other class by memory bandwidth, since decoding is bound by it: interpolated on a log scale between two given classes, proportional beyond.",
   "type": "object",
   "additionalProperties": false,
   "required": [
