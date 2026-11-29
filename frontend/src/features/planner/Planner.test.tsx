@@ -3,16 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { PlanCreate, Scenario } from "../../api/types";
-import { plan } from "../../test/bundles";
+import { goldenAnalysis, plan } from "../../test/bundles";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const API = TEST_API_BASE_URL;
 
-/** Serves plans: with overrides, bench's answer moves replicas_peak to 9. */
+/** Serves plans: with overrides, bench's answer moves replicas_peak to 9. Runs have no analysis
+ * unless a test says so, so plans start from the default SLOs. */
 function servePlans(bodies: PlanCreate[] = []) {
   server.use(
+    http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json({ detail: "not analysed" }, { status: 404 })),
     http.get(`${API}/scenarios`, () => HttpResponse.json([])),
     http.post(`${API}/scenarios/evaluate`, async ({ request }) => {
       const body = (await request.json()) as PlanCreate;
@@ -94,7 +96,7 @@ describe("capacity planner", () => {
       ),
     );
     renderApp("/planner");
-    expect(await screen.findByText(/Choose at least one analysed run/)).toBeInTheDocument();
+    expect(await screen.findByText("To see a plan, choose an analysed run (Configurations).")).toBeInTheDocument();
     renderApp(`/planner?runs=${succeededRun.id}`);
     expect(await screen.findByText(/stricter than the lightest measured stage/)).toBeInTheDocument();
   });
@@ -121,5 +123,35 @@ describe("capacity planner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save scenario" }));
     expect(await screen.findByRole("heading", { name: "black friday" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/planner/01JSCENARIO000000000000000");
+  });
+
+  it("plans from a run's link with the run's own SLOs", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json(goldenAnalysis)));
+    renderApp(`/planner?runs=${succeededRun.id}`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    // bifrost-concurrency-bound's thresholds: TTFT p95 1 s, E2E p95 5 s, 5% errors.
+    expect(bodies.at(-1)?.request.slos).toEqual({ ttft_p95: "1s", e2e_p95: "5s", max_error_rate: 0.05 });
+    expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveValue("1s");
+  });
+
+  it("takes the SLOs a link names over the run's", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json(goldenAnalysis)));
+    renderApp(`/planner?runs=${succeededRun.id}&slos=ttft_p95:800ms,bogus:1s`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    expect(bodies.at(-1)?.request.slos).toEqual({ ttft_p95: "800ms" });
+  });
+
+  it("offers recent analysed runs to start from, one click each", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 9.5 }])));
+    const { router } = renderApp("/planner");
+    expect(await screen.findByText("Start from a recent run:")).toBeInTheDocument();
+    const start = screen.getByRole("link", { name: `${succeededRun.name} (SLO-max 9.5 RPS)` });
+    await userEvent.click(start);
+    expect(router.state.location.search).toBe(`?runs=${succeededRun.id}`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    expect(bodies.at(-1)?.run_ids).toEqual([succeededRun.id]);
   });
 });

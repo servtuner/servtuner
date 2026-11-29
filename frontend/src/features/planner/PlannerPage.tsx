@@ -2,14 +2,20 @@ import { Alert, Anchor, Button, Grid, Group, Loader, Select, Stack, Text, TextIn
 import { useDebouncedValue } from "@mantine/hooks";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { useSaveScenario, useScenario, useScenarioPlan, useScenarios } from "../../api/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { useApiClient, useRuns, useSaveScenario, useScenario, useScenarioPlan, useScenarios } from "../../api/hooks";
+import { formatNumber } from "../../components/format";
 import type { PlanCreate, PlanRequest } from "../../api/types";
 import { CalculationTree, type Overrides } from "./CalculationTree";
 import { PlanInputs } from "./PlanInputs";
 import { PlanResults } from "./PlanResults";
+import { slosFromAnalysis, slosFromQuery } from "./slos";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
+
+// The empty planner offers this many recent analysed runs to start from.
+const STARTING_RUNS = 5;
 
 const DEFAULT_REQUEST: PlanRequest = {
   peak_rps: 100,
@@ -19,13 +25,20 @@ const DEFAULT_REQUEST: PlanRequest = {
 
 /**
  * The capacity planner and the scenario workbench are one page. Every number comes from servtuner plan through
- * POST /scenarios/evaluate; the page does no plan math.
+ * POST /scenarios/evaluate; the page does no plan math. ?runs= picks the runs; their SLOs come from ?slos=
+ * (ttft_p95:500ms,…) or else from the first run's own, so a run's Plan capacity link shows a plan at once.
  */
 export function PlannerPage() {
   const { scenarioId } = useParams();
   const [searchParams] = useSearchParams();
   const saved = useScenario(scenarioId);
+  const fromRuns = (searchParams.get("runs") ?? "").split(",").filter(Boolean);
+  const slosParam = searchParams.get("slos");
+  // The first run's SLOs, when the link names runs but not SLOs.
+  const runSlosFrom = !scenarioId && slosParam === null ? fromRuns[0] : undefined;
+  const runAnalysis = useRunAnalysis(runSlosFrom);
   if (scenarioId && saved.isPending) return <Loader size="sm" aria-label="Loading the scenario" />;
+  if (runSlosFrom && runAnalysis.isPending) return <Loader size="sm" aria-label="Reading the run's SLOs" />;
   if (scenarioId && saved.isError) {
     return (
       <Alert color="red" title="No such scenario">
@@ -36,16 +49,29 @@ export function PlannerPage() {
       </Alert>
     );
   }
-  const fromRuns = (searchParams.get("runs") ?? "").split(",").filter(Boolean);
-  const initial: PlanCreate = saved.data?.scenario ?? { request: DEFAULT_REQUEST, run_ids: fromRuns };
+  const linkedSlos =
+    slosParam !== null ? slosFromQuery(slosParam) : runAnalysis.data && slosFromAnalysis(runAnalysis.data);
+  const slos = linkedSlos && Object.keys(linkedSlos).length > 0 ? linkedSlos : DEFAULT_REQUEST.slos;
+  const initial: PlanCreate = saved.data?.scenario ?? { request: { ...DEFAULT_REQUEST, slos }, run_ids: fromRuns };
   return (
     <Workbench
-      key={scenarioId ?? "new"}
+      // A new link (a starting run) starts a new plan.
+      key={scenarioId ?? `new?${searchParams.toString()}`}
       initial={initial}
       savedName={saved.data?.name}
       savedNote={saved.data?.note ?? undefined}
     />
   );
+}
+
+/** A run's analysis, for its SLOs; nothing to read without a run (a failed read: the default SLOs). */
+function useRunAnalysis(runId: string | undefined) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["planner", "run-slos", runId],
+    queryFn: () => client.getAnalysis(runId ?? ""),
+    enabled: runId !== undefined,
+  });
 }
 
 function splitOverrides(request: PlanRequest): [PlanRequest, Overrides] {
@@ -87,7 +113,7 @@ function Workbench({ initial, savedName, savedNote }: { initial: PlanCreate; sav
         <Grid.Col span={{ base: 12, md: 8 }}>
           <Stack gap="xl">
             {scenario === null ? (
-              <Text c="dimmed">Choose at least one analysed run, a peak RPS above zero and one SLO to see a plan.</Text>
+              <WhatToChoose request={request} runIds={runIds} />
             ) : plan.isError ? (
               <Alert color="red" title="servtuner could not plan this">
                 {plan.error.message}
@@ -108,6 +134,48 @@ function Workbench({ initial, savedName, savedNote }: { initial: PlanCreate; sav
           </Stack>
         </Grid.Col>
       </Grid>
+    </Stack>
+  );
+}
+
+/** What the plan still needs, and a start: the newest analysed runs, one click each. */
+function WhatToChoose({ request, runIds }: { request: PlanRequest; runIds: string[] }) {
+  const missing = [
+    runIds.length === 0 && "an analysed run (Configurations)",
+    !(request.peak_rps > 0) && "a peak RPS above zero",
+    Object.keys(request.slos ?? {}).length === 0 && "at least one SLO",
+  ].filter(Boolean);
+  return (
+    <Stack gap="sm">
+      <Text>To see a plan, choose {missing.join(", ")}.</Text>
+      {runIds.length === 0 && <StartingRuns />}
+    </Stack>
+  );
+}
+
+function StartingRuns() {
+  const runs = useRuns({ status: "succeeded", limit: STARTING_RUNS * 4 });
+  const analysed = (runs.data ?? []).filter((run) => run.slo_max_rps != null).slice(0, STARTING_RUNS);
+  if (analysed.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        No run has an SLO-max yet: run a benchmark first (
+        <Anchor component={Link} to="/runs/new" size="sm">
+          New run
+        </Anchor>
+        ).
+      </Text>
+    );
+  return (
+    <Stack gap={4}>
+      <Text size="sm" c="dimmed">
+        Start from a recent run:
+      </Text>
+      {analysed.map((run) => (
+        <Anchor key={run.id} component={Link} to={`/planner?runs=${encodeURIComponent(run.id)}`} size="sm">
+          {run.name} (SLO-max {formatNumber(run.slo_max_rps ?? 0, 3)} RPS)
+        </Anchor>
+      ))}
     </Stack>
   );
 }
