@@ -1,5 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
 import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
@@ -37,6 +38,7 @@ export function SessionPage() {
 
 function SessionView({ session }: { session: TuningSession }) {
   const actions = useTuningSessionActions(session.id);
+  const gate = useGate("tuning.write"); // approve and cancel
   const outcome = (session.outcome ?? {}) as {
     reason?: string;
     outcome?: string;
@@ -62,7 +64,7 @@ function SessionView({ session }: { session: TuningSession }) {
         </Group>
         <Group>
           {session.status === "awaiting_approval" && (
-            <Button onClick={() => actions.approve.mutate()} loading={actions.approve.isPending}>
+            <Button onClick={() => actions.approve.mutate()} loading={actions.approve.isPending} {...gate}>
               Run this step
             </Button>
           )}
@@ -73,6 +75,7 @@ function SessionView({ session }: { session: TuningSession }) {
               message="servtuner stops its current step and frees the server. Finished steps and their runs are kept, and it gives no recommendation."
               confirmLabel="Cancel session"
               isPending={actions.cancel.isPending}
+              gate={gate}
               onConfirm={() => actions.cancel.mutate()}
             />
           )}

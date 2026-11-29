@@ -17,6 +17,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
+import { useGate } from "../../api/auth";
 import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
@@ -92,6 +93,7 @@ export function SchedulesPage() {
 function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSpec: string }) {
   const navigate = useNavigate();
   const create = useCreateSchedule();
+  const gate = useGate("runs.write");
   const [name, setName] = useState(from ? `regression of ${from}` : "");
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
   // undefined until the user picks: then the run to repeat is the baseline, but only when it is listed
@@ -224,7 +226,12 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
       {parseError && <Alert color="red">{parseError}</Alert>}
       {create.isError && <QueryError title="Could not create the schedule" error={create.error} />}
       <Group>
-        <Button onClick={submit} loading={create.isPending} disabled={missing.length > 0}>
+        <Button
+          onClick={submit}
+          loading={create.isPending}
+          disabled={missing.length > 0 || gate.disabled}
+          title={gate.title}
+        >
           Create schedule
         </Button>
         {missing.length > 0 && (
