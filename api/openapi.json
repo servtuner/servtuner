@@ -11821,6 +11821,7 @@
           },
           "stage_duration": {
             "default": "90s",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$",
             "title": "Stage Duration",
             "type": "string"
           },
@@ -11831,6 +11832,7 @@
           },
           "warmup": {
             "default": "30s",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$",
             "title": "Warmup",
             "type": "string"
           }

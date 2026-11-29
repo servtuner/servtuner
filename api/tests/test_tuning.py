@@ -572,6 +572,10 @@ def test_the_api_starts_lists_and_cancels_sessions(service: RunService) -> None:
         assert client.get("/tuning-sessions/nope").status_code == 404
         bad = new_session_body(target.id) | {"preset": "chat-tiny"}
         assert client.post("/tuning-sessions", json=bad).status_code == 422
+        # A stage duration or warmup that isn't a Go duration is refused at creation.
+        for field in ("stage_duration", "warmup"):
+            untimed = new_session_body(target.id) | {field: "30"}
+            assert client.post("/tuning-sessions", json=untimed).status_code == 422
 
 
 def test_a_users_changes_to_a_target_wait_for_its_session(service: RunService) -> None:
