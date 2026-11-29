@@ -331,7 +331,7 @@ function hostSpec(fields: FormFields, kept: Record<string, unknown>, server: Mod
 }
 
 // vLLM's own default port (vllm serve --port): where the launcher starts it unless told otherwise.
-const VLLM_DEFAULT_PORT = 8000;
+export const VLLM_DEFAULT_PORT = 8000;
 
 /** The endpoint runs reach when nothing (a port proxy) sits between: the launcher's host, vLLM's port. */
 export function suggestedEndpoint(launcherUrl: string): string {
@@ -341,6 +341,31 @@ export function suggestedEndpoint(launcherUrl: string): string {
   } catch {
     return "";
   }
+}
+
+/** Whether the endpoint is the one the launcher URL suggests (it follows the URL until edited). */
+export function isSuggestedEndpoint(fields: FormFields): boolean {
+  return fields.endpoint !== "" && fields.endpoint === suggestedEndpoint(fields.launcherUrl);
+}
+
+// A host's name is a DNS label (the api's pattern): lower case letters, digits and hyphens.
+const DNS_LABEL_MAX = 63; // characters in a DNS label
+
+/** A host name from the launcher's address: "gpu-host" for http://gpu-host.lan:9123, "host-10-0-0-7" for an IP. */
+export function hostNameFrom(launcherUrl: string): string {
+  let hostname: string;
+  try {
+    hostname = new URL(launcherUrl.trim()).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  const isAddress = /^[\d.]+$/.test(hostname) || hostname.includes(":");
+  const words = isAddress ? `host-${hostname}` : (hostname.split(".")[0] ?? "");
+  return words
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, DNS_LABEL_MAX)
+    .replace(/-+$/, "");
 }
 
 /** A new launcher URL also moves the endpoint, unless the user typed their own. */

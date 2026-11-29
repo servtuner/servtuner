@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { ManagedTarget } from "../../api/types";
 import { managedTarget } from "../../test/fixtures";
-import { buildBody, formError, initialState, parseKeyValues, parseTolerations, withServer } from "./form";
+import {
+  buildBody,
+  formError,
+  hostNameFrom,
+  initialState,
+  isSuggestedEndpoint,
+  parseKeyValues,
+  parseTolerations,
+  withServer,
+} from "./form";
 
 const hostTarget: ManagedTarget = {
   ...managedTarget,
@@ -211,5 +220,21 @@ describe("managed target form body", () => {
     expect(editing.fields.shmSize).toBe("16Gi");
     editing.fields.shmSize = "";
     expect(buildBody(editing, sized).spec.shm_size).toBeNull();
+  });
+});
+
+describe("a host target's derived fields", () => {
+  it("names a new host after the launcher's address, as a DNS label", () => {
+    expect(hostNameFrom("http://gpu-host.localtest.me:9123")).toBe("gpu-host");
+    expect(hostNameFrom("https://GPU_Box.lan")).toBe("gpu-box");
+    expect(hostNameFrom("http://10.0.0.7:9123")).toBe("host-10-0-0-7");
+    expect(hostNameFrom("not a url")).toBe("");
+  });
+
+  it("knows when the endpoint is the one the launcher URL suggests", () => {
+    const fields = { ...initialState().fields, launcherUrl: "http://a:9123" };
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8000/v1" })).toBe(true);
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8080/v1" })).toBe(false);
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "" })).toBe(false);
   });
 });

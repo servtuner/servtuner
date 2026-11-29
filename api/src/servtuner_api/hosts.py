@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from servtuner_api.database import HostRow
 from servtuner_api.ids import new_ulid
@@ -149,6 +149,17 @@ class HostCreate(BaseModel):
     price: HostPrice | None = None
 
 
+class HostReadInput(BaseModel):
+    """POST /hosts/read-machine: a new host, read through a launcher no target names yet. The
+    token is used for that one call and never kept (the target keeps its own copy)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=DNS_LABEL)
+    launcher_url: str = Field(pattern=r"^https?://")
+    launcher_token: SecretStr = Field(min_length=1)
+
+
 class HostResource(HostCreate):
     id: str
     # The price per machine-hour and its basis, when the host is priced.
@@ -193,6 +204,28 @@ class HostService:
             host_id, name=body.name, updated_at=self._clock(), **self._fields(body)
         )
         assert row is not None
+        return self._resource(row)
+
+    def check_new_name(self, name: str) -> None:
+        """Refuse a taken name before anything else is done for a new host."""
+        if self._repository.host_named(name) is not None:
+            raise TargetConflictError(f"host {name} already exists")
+
+    def create_read(self, name: str, machine: HostMachine) -> HostResource:
+        """A new host whose hardware its launcher read."""
+        self.check_new_name(name)
+        hardware = HostHardware.of(machine).model_dump(mode="json", exclude_none=True)
+        now = self._clock()
+        row = HostRow(
+            id=new_ulid(),
+            name=name,
+            created_at=now,
+            updated_at=now,
+            note=None,
+            hardware=hardware,
+            price=None,
+        )
+        self._repository.insert_host(row)
         return self._resource(row)
 
     def set_hardware(self, host_id: str, machine: HostMachine) -> HostResource:
@@ -256,4 +289,4 @@ class HostService:
         )
 
 
-__all__ = ["HostInUseError", "HostResource", "HostService", "TargetInputError"]
+__all__ = ["HostInUseError", "HostReadInput", "HostResource", "HostService", "TargetInputError"]

@@ -3,9 +3,9 @@
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from starlette.concurrency import run_in_threadpool
 
-from servtuner_api.hosts import HostCreate, HostInUseError, HostResource
+from servtuner_api.hosts import HostCreate, HostInUseError, HostReadInput, HostResource
 from servtuner_api.routes.common import Service, deploy_errors, json_body_schema, target_errors
-from servtuner_api.targets.common import TargetInputError
+from servtuner_api.targets.common import TargetInputError, parse_body
 
 router = APIRouter()
 
@@ -25,6 +25,27 @@ async def create_host(request: Request, service: Service) -> HostResource:
     body = await request.body()
     with target_errors():
         return service.hosts.create(body)
+
+
+@router.post(
+    "/hosts/read-machine",
+    status_code=status.HTTP_201_CREATED,
+    response_model_exclude_none=True,
+    openapi_extra=json_body_schema(HostReadInput),
+)
+async def create_host_read(request: Request, service: Service) -> HostResource:
+    """A new host whose hardware a launcher reads (GET /machine) with a pasted token, before any
+    target names it: the add form's Add a host. The token is never kept."""
+    body = await request.body()
+    with target_errors(), deploy_errors():
+        read = parse_body(body, HostReadInput)
+        service.hosts.check_new_name(read.name)
+        machine = await run_in_threadpool(
+            service.managed_targets.machine_at,
+            read.launcher_url,
+            read.launcher_token.get_secret_value(),
+        )
+        return service.hosts.create_read(read.name, machine)
 
 
 @router.get("/hosts/{host_id}", response_model_exclude_none=True)

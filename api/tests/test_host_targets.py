@@ -512,6 +512,58 @@ def test_a_host_record_is_priced_read_from_its_launcher_and_kept_while_used(
     assert api.get(route).status_code == 404
 
 
+def test_a_new_host_is_read_through_a_launcher_no_target_names_yet(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    api, launcher = client
+    body = {
+        "name": "gpu-box",
+        "launcher_url": HOST["spec"]["launcher_url"],
+        "launcher_token": TOKEN,
+    }
+    created = api.post("/hosts/read-machine", json=body)
+    assert created.status_code == 201, created.text
+    host = created.json()
+    assert host["name"] == "gpu-box"
+    assert host["hardware"]["source"] == "launcher"
+    assert host["hardware"]["gpus"][0]["model"] == "NVIDIA GeForce RTX 3070"
+    assert host["target_ids"] == []
+    assert ("GET", "/machine", None) in launcher.requests
+    # The token was used for the call only: nothing the api serves carries it.
+    assert TOKEN not in api.get(f"/hosts/{host['id']}").text
+    assert TOKEN not in api.get("/hosts").text
+
+    # A taken name is refused before the launcher is asked.
+    asked = len(launcher.requests)
+    taken = api.post("/hosts/read-machine", json=body)
+    assert taken.status_code == 409
+    assert len(launcher.requests) == asked
+
+    wrong = api.post(
+        "/hosts/read-machine", json={**body, "name": "other", "launcher_token": "nope"}
+    )
+    assert wrong.status_code == 422
+    assert "refused the token" in wrong.text
+    assert (
+        api.post(
+            "/hosts/read-machine", json={**body, "name": "x", "launcher_token": ""}
+        ).status_code
+        == 422
+    )
+    assert (
+        api.post(
+            "/hosts/read-machine", json={**body, "name": "x", "launcher_url": "vllm-host:9123"}
+        ).status_code
+        == 422
+    )
+
+    launcher.machine = None
+    old = api.post("/hosts/read-machine", json={**body, "name": "old-box"})
+    assert old.status_code == 422
+    assert "too old" in old.text
+    assert [h["name"] for h in api.get("/hosts").json()] == ["gpu-box"]
+
+
 def test_a_host_target_names_a_host_that_exists(client: tuple[TestClient, FakeLauncher]) -> None:
     api, _ = client
     # The install's price book prices Kubernetes nodes, never a host.

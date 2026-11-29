@@ -238,6 +238,10 @@ class ManagedTargetService:
             raise TargetInputError(["only a host target has a launcher to read its machine"])
         return self._require_host_deployer().machine(spec)
 
+    def machine_at(self, launcher_url: str, token: str) -> HostMachine:
+        """What the machine behind a launcher is, before any target names it (a pasted token)."""
+        return self._require_host_deployer().machine_at(launcher_url, token)
+
     # --- a host target's credentials (write-only, like saved targets' keys)
 
     def set_credential(self, target_id: str, slot: str, raw: bytes) -> ManagedTargetRow:

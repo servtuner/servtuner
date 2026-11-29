@@ -73,6 +73,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/experiments/{name}/delete-impact",
         "/managed-targets/{target_id}/check-launcher",
         "/hosts",
+        "/hosts/read-machine",
         "/hosts/{host_id}",
         "/hosts/{host_id}/read-machine",
         "/price-book",
