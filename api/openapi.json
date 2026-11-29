@@ -3002,7 +3002,7 @@
       },
       "EstimateRequest_Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -3041,6 +3041,18 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [

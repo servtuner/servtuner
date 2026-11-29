@@ -2618,7 +2618,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         EstimateRequest_Toleration: {
             /**
@@ -2637,6 +2637,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
