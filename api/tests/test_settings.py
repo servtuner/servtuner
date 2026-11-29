@@ -441,7 +441,20 @@ def test_malformed_bench_placement_fails_at_start_with_the_setting(tmp_path: Pat
         ("SERVTUNER_BENCH_NODE_SELECTOR", '{"pool": 1}', "string values"),
         ("SERVTUNER_BENCH_TOLERATIONS", '{"key": "x"}', "JSON list"),
         ("SERVTUNER_BENCH_TOLERATIONS", '[{"operator": "Sometimes"}]', "operator"),
+        (
+            "SERVTUNER_BENCH_TOLERATIONS",
+            '[{"key": "x", "operator": "Exists", "value": "y"}]',
+            "no value",
+        ),
     ]:
         with pytest.raises(ConfigError) as error:
             Settings.from_env(kubernetes_env(tmp_path, **{name: raw}))
         assert name in str(error.value) and said in str(error.value), (name, raw)
+
+
+def test_bench_tolerations_take_toleration_seconds(tmp_path: Path) -> None:
+    raw = '[{"key": "spot", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 300}]'
+    cluster = Settings.from_env(
+        kubernetes_env(tmp_path, SERVTUNER_BENCH_TOLERATIONS=raw)
+    ).kubernetes
+    assert cluster is not None and cluster.tolerations[0].tolerationSeconds == 300

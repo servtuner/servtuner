@@ -3906,7 +3906,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         ManagedTargetCreate_Toleration: {
             /**
@@ -3925,6 +3925,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
@@ -6822,7 +6827,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         Toleration: {
             /** Effect */
@@ -6835,6 +6840,8 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /** Tolerationseconds */
+            tolerationSeconds?: number | null;
             /** Value */
             value?: string | null;
         };

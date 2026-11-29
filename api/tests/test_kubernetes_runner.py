@@ -531,6 +531,7 @@ def test_bench_runs_where_the_install_puts_load_generators() -> None:
         tolerations=(
             Toleration(key="dedicated", operator="Equal", value="load", effect="NoSchedule"),
             Toleration(operator="Exists"),
+            Toleration(key="spot", operator="Exists", effect="NoExecute", tolerationSeconds=300),
         ),
     )
     job = JobBuilder(config(cluster=placed)).job(RUN_ID, SPEC)
@@ -540,6 +541,7 @@ def test_bench_runs_where_the_install_puts_load_generators() -> None:
     assert [toleration.to_dict() for toleration in pod_spec.tolerations or []] == [
         {"key": "dedicated", "operator": "Equal", "value": "load", "effect": "NoSchedule"},
         {"operator": "Exists"},
+        {"key": "spot", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 300},
     ]
     # The anti-affinity from the targets is still there.
     assert pod_spec.affinity is not None and pod_spec.affinity.podAntiAffinity is not None

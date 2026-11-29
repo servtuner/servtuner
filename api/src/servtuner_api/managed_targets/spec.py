@@ -138,7 +138,7 @@ class SecretKeyRef(BaseModel):
 
 
 class Toleration(BaseModel):
-    """A pod toleration, as Kubernetes spells it."""
+    """A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -146,6 +146,17 @@ class Toleration(BaseModel):
     operator: Literal["Exists", "Equal"] = "Equal"
     value: str | None = None
     effect: Literal["NoSchedule", "PreferNoSchedule", "NoExecute"] | None = None
+    # How long a NoExecute taint is tolerated before eviction; Kubernetes' own name.
+    tolerationSeconds: int | None = Field(default=None, ge=0)  # noqa: N815
+
+    @model_validator(mode="after")
+    def _as_kubernetes_accepts(self) -> Toleration:
+        # The API server refuses these, and would fail every pod created with them.
+        if self.operator == "Exists" and self.value:
+            raise ValueError("operator Exists takes no value")
+        if self.tolerationSeconds is not None and self.effect != "NoExecute":
+            raise ValueError("tolerationSeconds applies to effect NoExecute only")
+        return self
 
 
 class ModelCache(BaseModel):

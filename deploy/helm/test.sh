@@ -68,6 +68,8 @@ for values in mutual-tls-cert-manager mutual-tls-secret tls-off tls-server-only 
       check "$values: database sslmode disable" "$([ "$(count 'SERVTUNER_DATABASE_SSLMODE: "disable"')" -eq 1 ] && echo 0 || echo 1)"
       check "$values: RWO warning in NOTES" "$(notes -f "$file" | grep -q 'WARNING: the data volume is ReadWriteOnce' && echo 0 || echo 1)"
       check "$values: node pinning passed to the runner" "$([ "$(count 'SERVTUNER_STORAGE_NODE_PINNED: "true"')" -eq 1 ] && echo 0 || echo 1)"
+      check "$values: bench node selector passed to the runner" "$([ "$(count 'SERVTUNER_BENCH_NODE_SELECTOR: "\{\\"pool\\":\\"load\\"\}"')" -eq 1 ] && echo 0 || echo 1)"
+      check "$values: bench tolerations passed to the runner" "$([ "$(count 'SERVTUNER_BENCH_TOLERATIONS: ".*NoSchedule.*dedicated')" -eq 1 ] && echo 0 || echo 1)"
       ;;
     tls-server-only)
       check "$values: the api asks for no client certificate" "$([ "$(count 'SERVTUNER_TLS_CLIENT_AUTH: "none"')" -eq 1 ] && [ "$(count 'SERVTUNER_TLS_CLIENT_CA_FILE|client-ca')" -eq 0 ] && echo 0 || echo 1)"
