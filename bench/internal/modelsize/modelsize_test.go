@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -346,9 +347,21 @@ func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
 		files map[string][]byte
 		want  int
 	}{
-		"tied, with its embedding twin":    {single(`"tie_word_embeddings": true`, twin), 1000},
-		"untied":                           {single(`"tie_word_embeddings": false`, twin), 1800},
-		"absent: the transformers default": {single(`"unrelated": false`, twin), 1000},
+		"tied, with its embedding twin": {single(`"tie_word_embeddings": true`, twin), 1000},
+		"untied":                        {single(`"tie_word_embeddings": false`, twin), 1800},
+		// Absent usually means the class default, untied for most language models: both are real.
+		"absent": {single(`"unrelated": false`, twin), 1800},
+		"tied, a nested head name": {single(`"tie_word_embeddings": true`, map[string]tensor{
+			"model.embed_tokens.weight": embedding, "language_model.lm_head.weight": embedding, "model.layers.0.w": layer,
+		}), 1000},
+		// A head in another dtype than the embeddings is not taken for a copy: counted (errs high).
+		"tied, a head of another dtype": {single(`"tie_word_embeddings": true`, map[string]tensor{
+			"model.embed_tokens.weight": embedding, "lm_head.weight": {dtype: "F32", shape: []int64{100, 4}, bytes: 1600}, "model.layers.0.w": layer,
+		}), 2600},
+		// The flag is the language model's: one head goes, a second (a talker's) stays.
+		"tied, two heads": {single(`"tie_word_embeddings": true`, map[string]tensor{
+			"model.embed_tokens.weight": embedding, "lm_head.weight": embedding, "talker.lm_head.weight": embedding, "model.layers.0.w": layer,
+		}), 1800},
 		// A writer that deduplicates shared tensors may keep only the head's name: the only copy stays.
 		"tied, head stored alone": {single(`"tie_word_embeddings": true`, map[string]tensor{"lm_head.weight": embedding, "model.layers.0.w": layer}), 1000},
 		// Not an output head: no dot before lm_head.
@@ -363,7 +376,7 @@ func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
 			result := read(t, testCase.files)
-			if *result.WeightsBytes != testCase.want || result.ParametersByDtype["BF16"] != testCase.want/2 {
+			if *result.WeightsBytes != testCase.want {
 				t.Errorf("weights %d bytes, %v; want %d bytes", *result.WeightsBytes, result.ParametersByDtype, testCase.want)
 			}
 		})
@@ -388,13 +401,58 @@ func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
 			t.Errorf("file bytes %d, want %d", *result.FileBytes, want)
 		}
 	})
-	t.Run("multimodal: the language model's own setting wins", func(t *testing.T) {
+	nested := func(t *testing.T, outer map[string]any, key string, inner map[string]any) []byte {
+		t.Helper()
 		text := map[string]any{}
-		_ = json.Unmarshal(fixture(t, "qwen3-8b.json"), &text) // tie_word_embeddings false inside
-		outer, _ := json.Marshal(map[string]any{"architectures": []string{"Vision"}, "tie_word_embeddings": true, "text_config": text})
-		files := map[string][]byte{"config.json": outer, SingleFile: safetensorsFile(t, twin)}
-		if result := read(t, files); *result.WeightsBytes != 1800 {
-			t.Errorf("weights %d bytes, want 1800: text_config unties the head", *result.WeightsBytes)
+		_ = json.Unmarshal(fixture(t, "qwen3-8b.json"), &text)
+		delete(text, "tie_word_embeddings")
+		maps.Copy(text, inner)
+		document := map[string]any{"architectures": []string{"Vision"}}
+		maps.Copy(document, outer)
+		if key == "thinker_config" {
+			document[key] = map[string]any{"text_config": text}
+		} else {
+			document[key] = text
+		}
+		encoded, _ := json.Marshal(document)
+		return encoded
+	}
+	for name, testCase := range map[string]struct {
+		config []byte
+		want   int
+	}{
+		"text_config unties, outer ties":    {nested(t, map[string]any{"tie_word_embeddings": true}, "text_config", map[string]any{"tie_word_embeddings": false}), 1800},
+		"outer ties, text_config says none": {nested(t, map[string]any{"tie_word_embeddings": true}, "text_config", nil), 1000},
+		// Pixtral, Qwen2-Audio: no flag anywhere, a Mistral or Qwen2 language model, untied.
+		"no flag outside or in text_config": {nested(t, nil, "text_config", nil), 1800},
+		"llm_config ties (InternVL)":        {nested(t, nil, "llm_config", map[string]any{"tie_word_embeddings": true}), 1000},
+		"llm_config unties":                 {nested(t, nil, "llm_config", map[string]any{"tie_word_embeddings": false}), 1800},
+		"thinker_config.text_config ties":   {nested(t, nil, "thinker_config", map[string]any{"tie_word_embeddings": true}), 1000},
+	} {
+		t.Run("multimodal: "+name, func(t *testing.T) {
+			result := read(t, map[string][]byte{"config.json": testCase.config, SingleFile: safetensorsFile(t, twin)})
+			if *result.WeightsBytes != testCase.want {
+				t.Errorf("weights %d bytes, want %d", *result.WeightsBytes, testCase.want)
+			}
+			if *result.Architecture != "Vision" || result.KvCache == nil || result.KvCache.BytesPerToken != 147456 {
+				t.Errorf("the nested language model was not read: %s, %+v", *result.Architecture, result.KvCache)
+			}
+		})
+	}
+	t.Run("a head that was its dtype's only tensor leaves no empty dtype", func(t *testing.T) {
+		result := read(t, single(`"tie_word_embeddings": true`, map[string]tensor{
+			"model.embed_tokens.weight": {dtype: "F16", shape: []int64{100, 4}, bytes: 800},
+			"lm_head.weight":            {dtype: "F16", shape: []int64{100, 4}, bytes: 800},
+			"model.layers.0.w":          layer,
+		}))
+		if result.ParametersByDtype["F16"] != 400 || result.ParametersByDtype["BF16"] != 100 || *result.WeightsBytes != 1000 {
+			t.Errorf("by dtype %v, weights %d", result.ParametersByDtype, *result.WeightsBytes)
+		}
+	})
+	t.Run("file bytes of a single file", func(t *testing.T) {
+		files := single(`"tie_word_embeddings": true`, twin)
+		if result := read(t, files); *result.FileBytes != len(files[SingleFile]) {
+			t.Errorf("file bytes %d, want %d", *result.FileBytes, len(files[SingleFile]))
 		}
 	})
 }
