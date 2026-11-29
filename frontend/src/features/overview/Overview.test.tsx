@@ -39,7 +39,7 @@ describe("overview", () => {
     expect(await screen.findByRole("link", { name: succeededRun.name })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add a host server" })).toHaveAttribute(
       "href",
-      "/managed-targets?add=host&next=tuning",
+      "/managed-targets/new?placement=host&next=tuning",
     );
   });
 
@@ -55,9 +55,12 @@ describe("overview", () => {
     expect(screen.getByRole("link", { name: "Add a target" })).toHaveAttribute("href", "/targets?new");
     expect(screen.getByRole("link", { name: "Add on Kubernetes" })).toHaveAttribute(
       "href",
-      "/managed-targets?add=kubernetes",
+      "/managed-targets/new?placement=kubernetes",
     );
-    expect(screen.getByRole("link", { name: "Add on a host" })).toHaveAttribute("href", "/managed-targets?add=host");
+    expect(screen.getByRole("link", { name: "Add on a host" })).toHaveAttribute(
+      "href",
+      "/managed-targets/new?placement=host",
+    );
     expect(screen.queryByText("Recent runs")).toBeNull(); // no empty panels
   });
 

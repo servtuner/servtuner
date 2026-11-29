@@ -63,7 +63,7 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
   await test.step("add the managed server", async () => {
     await page.goto("");
     await nav(page, "Managed Servers").click();
-    await page.getByRole("button", { name: "Add a managed server" }).click();
+    await page.getByRole("link", { name: "Add a managed server" }).click();
     if (ui.placement === "host") await page.getByText("A host with servtuner launcher").click();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(ui.name);
     for (const [label, value] of Object.entries(ui.fields)) {
@@ -72,8 +72,9 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
       if (!(await input.isVisible())) await page.getByRole("button", { name: /^Advanced/ }).click();
       await input.fill(value);
     }
+    // Saving opens the new server's page.
     await page.getByRole("button", { name: "Save managed target" }).click();
-    await page.getByRole("link", { name: ui.name }).click();
+    await expect(page.getByRole("heading", { name: ui.name })).toBeVisible();
   });
 
   await test.step("deploy it and read its log", async () => {

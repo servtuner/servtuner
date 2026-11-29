@@ -357,11 +357,41 @@ describe("managed target page", () => {
 });
 
 describe("managed server list", () => {
+  it("adds a server on its own page: the list holds servers only, Save opens the new one, Cancel goes back", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () => HttpResponse.json(managedTarget, { status: 201 })),
+    );
+    const { router } = renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    expect(router.state.location.pathname).toBe("/managed-targets/new");
+    expect(screen.getByRole("heading", { name: "Add a managed server" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(router.state.location.pathname).toBe("/managed-targets");
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull(); // no form on the list
+
+    await user.click(screen.getByRole("link", { name: "Add a managed server" }));
+    await user.click(await screen.findByLabelText(/^Model(?! cache| server)/));
+    await user.paste("Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/managed-targets/${managedTarget.id}`));
+  });
+
+  it("opens the add page from an older ?add= link, in that placement", async () => {
+    const { router } = renderApp("/managed-targets?add=host&next=tuning");
+    expect(await screen.findByRole("heading", { name: "Add a managed server" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/managed-targets/new");
+    expect(router.state.location.search).toBe("?placement=host&next=tuning");
+    expect(await screen.findByLabelText(/^Launcher URL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and tune it" })).toBeInTheDocument();
+  });
+
   it("points a vLLM with no GPU at the CPU build", async () => {
     const user = userEvent.setup();
     server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     expect(screen.queryByText(/No GPU: vLLM needs its CPU build/)).toBeNull();
     const gpus = screen.getByLabelText(/^GPUs/);
     await user.clear(gpus);
@@ -381,7 +411,7 @@ describe("managed server list", () => {
       ),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     expect(await screen.findByLabelText(/^Image/)).toHaveValue(
       "registry.example.internal:5000/vllm/vllm-openai:v0.34.0",
     );
@@ -418,7 +448,7 @@ describe("managed server list", () => {
       "/targets",
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Add a managed server" }));
+    await userEvent.click(screen.getByRole("link", { name: "Add a managed server" }));
     await userEvent.clear(screen.getByLabelText(/^Name(?!space)/)); // replace the generated name
     await userEvent.type(screen.getByLabelText(/^Name(?!space)/), "llama");
     expect(screen.queryByLabelText(/^Namespace/)).toBeNull(); // the api places it in the managed namespace
@@ -458,7 +488,7 @@ describe("managed server list", () => {
     const user = userEvent.setup();
     server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.click(screen.getByText("A host with servtuner launcher"));
     expect(screen.getByLabelText(/^vLLM endpoint/)).toBeInTheDocument();
     await user.click(screen.getByText("SGLang"));
@@ -484,7 +514,7 @@ describe("managed server list", () => {
       ),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     // Filled in, so the request is sent and the api's refusal is what shows.
     await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
     await user.click(screen.getByRole("button", { name: "Save managed target" }));
@@ -520,7 +550,7 @@ describe("managed server list", () => {
       }),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.click(screen.getByText("A host with servtuner launcher"));
     const fill = async (label: RegExp, value: string) => user.type(screen.getByLabelText(label), value);
     await user.clear(screen.getByLabelText(/^Name(?!space)/)); // replace the generated name
@@ -678,7 +708,7 @@ describe("saving a managed server", () => {
       }),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.click(screen.getByRole("button", { name: "Save managed target" }));
     expect(await screen.findByText("Model is required")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Model(?! cache)/)).toHaveAttribute("aria-invalid", "true");
@@ -699,7 +729,7 @@ describe("saving a managed server", () => {
       ),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
     await user.click(screen.getByRole("button", { name: "Save managed target" }));
     expect(await screen.findByText("Not saved")).toBeInTheDocument();
