@@ -61,8 +61,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 hauler store load -f servtuner-<version>.tar.zst
 ```
 
-`SHA256SUMS` also lists the deploy bundle, which is inside the archive: `--ignore-missing` skips it until you
-extract it below, where the same command checks it.
+`SHA256SUMS` also lists the deploy bundle, which is inside the archive, and the optional archives:
+`--ignore-missing` skips the files you don't have. The deploy bundle is checked once you extract it below.
 
 ### 3a. Into your registry
 
@@ -251,8 +251,9 @@ kernels are not downloadable: FlashInfer builds them on first use (fp8 KV cache 
 needs a CUDA toolkit (`nvcc`) and `ninja`.
 
 **A host target with internet access** (vLLM installed with pip, run by `servtuner launcher`): before
-tuning, install the prebuilt kernels for the host's GPU with `vllm download-kernels` (or pip's
-`flashinfer-cubin` and `flashinfer-jit-cache` at your FlashInfer's version), or install a CUDA toolkit
+tuning, install the prebuilt kernels for the host's GPU with `vllm download-kernels` (the command vLLM's own
+warning names), or install the `flashinfer-cubin` and per-GPU `flashinfer-jit-cache` wheels as in the steps
+below (from FlashInfer's own package index online), or install a CUDA toolkit
 and `ninja`. Without either, every configuration that needs a built kernel fails to boot; a tuning session
 marks those infeasible, says why, and goes on with the rest.
 

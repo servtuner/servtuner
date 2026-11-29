@@ -1,8 +1,6 @@
 # kube-prometheus-stack on the kind dev cluster (the Prometheus Operator flavour).
-# Chart 92.14.1. Install steps: deploy/kind/README.md, "Prometheus".
-#
-#   helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.14.1 \
-#     -n monitoring -f deploy/kind/kube-prometheus-stack.values.yaml
+# Installed by `just kind-prometheus` at the helmfile's version (deploy/helmfile/env/common.yaml);
+# deploy/kind/README.md, "Prometheus".
 #
 # Short names, so the Prometheus Service is kps-prometheus.monitoring.svc:9090 (servtuner's prometheus.url).
 fullnameOverride: kps

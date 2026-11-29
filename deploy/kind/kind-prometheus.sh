@@ -9,7 +9,7 @@ CLUSTER_NAME="${SERVTUNER_KIND_CLUSTER:-kind}"
 context="kind-${CLUSTER_NAME}"
 here="$(cd "$(dirname "$0")" && pwd)"
 # The chart version is the helmfile's pin, read from where it is defined.
-version="$(sed -n 's/^ *prometheus: *\([0-9.]*\).*/\1/p' "$here/../helmfile/env/common.yaml")"
+version="$(awk '/^versions:/ {inside = 1; next} /^[^ #]/ {inside = 0} inside && $1 == "prometheus:" {print $2}' "$here/../helmfile/env/common.yaml")"
 [ -n "$version" ] || { echo "kind-prometheus: no kube-prometheus-stack version in deploy/helmfile/env/common.yaml" >&2; exit 1; }
 
 kube() { kubectl --context "$context" "$@"; }
