@@ -1,6 +1,6 @@
 import { Anchor, Badge, Button, Group, Loader, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCreateTarget, useTargets } from "../../api/hooks";
 import type { SavedTarget } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
@@ -26,12 +26,13 @@ function KeyBadge({ target }: { target: SavedTarget }) {
   );
 }
 
-/** The systems a user benchmarks, saved once with their keys. */
+/** The systems a user benchmarks, saved once with their keys. ?new opens the new target form (the home page's start). */
 export function TargetsPage() {
   const targets = useTargets();
   const create = useCreateTarget();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [creating, setCreating] = useState(searchParams.has("new"));
 
   return (
     <Stack gap="md">
