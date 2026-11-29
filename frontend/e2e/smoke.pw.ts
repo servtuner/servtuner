@@ -95,6 +95,16 @@ test("save a managed server and open its page", async ({ page }) => {
   await expect(page.getByText(/^Valid/)).toBeVisible();
 });
 
+// Tune a model: the smoke api can't deploy on Kubernetes, so the page offers a host, or says why not.
+test("open Tune a model from Tuning", async ({ page }) => {
+  await page.goto("tuning");
+  await page.getByRole("link", { name: "Tune a model" }).click();
+  await expect(page.getByRole("heading", { name: "Tune a model" })).toBeVisible();
+  await expect(
+    page.getByRole("radio", { name: "Kubernetes" }).or(page.getByText("This install can't deploy servers yet")),
+  ).toBeAttached();
+});
+
 // A phone (390 px): every page fits the screen, and the menu reaches every page.
 test("fits a phone, with every page in the menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -106,6 +116,7 @@ test("fits a phone, with every page in the menu", async ({ page }) => {
     "managed-targets",
     "tuning",
     "tuning/new",
+    "tune",
     "planner",
     "schedules",
   ]) {

@@ -6,6 +6,7 @@ import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { ADD_HOST_FOR_TUNING, STATUS_BADGE } from "./session";
 import { PageIntro } from "../../components/PageIntro";
+import { Allowed } from "../auth/Allowed";
 
 /** Tuning: sessions that search a managed server's flags. */
 export function TuningPage() {
@@ -20,9 +21,14 @@ export function TuningPage() {
           <Button component={Link} variant="default" to={ADD_HOST_FOR_TUNING}>
             Add a host server
           </Button>
-          <Button component={Link} to="/tuning/new" disabled={!targets.data?.length}>
+          <Button component={Link} variant="default" to="/tuning/new" disabled={!targets.data?.length}>
             New session
           </Button>
+          <Allowed action="targets.write">
+            <Button component={Link} to="/tune">
+              Tune a model
+            </Button>
+          </Allowed>
         </Group>
       </Group>
       <PageIntro docs="guides/tuning-sessions">

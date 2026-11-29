@@ -16,6 +16,7 @@ import { RunsListPage } from "../features/runs/RunsListPage";
 import { SchedulePage } from "../features/schedules/SchedulePage";
 import { SchedulesPage } from "../features/schedules/SchedulesPage";
 import { NewSessionPage } from "../features/tuning/NewSessionPage";
+import { TuneModelPage } from "../features/tuning/TuneModelPage";
 import { SessionPage } from "../features/tuning/SessionPage";
 import { TuningPage } from "../features/tuning/TuningPage";
 import { AccountPage } from "../features/auth/AccountPage";
@@ -47,6 +48,7 @@ export const routes: RouteObject[] = [
       { path: "/hosts/:hostId", element: <HostPage /> },
       { path: "/tuning", element: <TuningPage /> },
       { path: "/tuning/new", element: <NewSessionPage /> },
+      { path: "/tune", element: <TuneModelPage /> },
       { path: "/tuning/:sessionId", element: <SessionPage /> },
       { path: "/account", element: <AccountPage /> },
       { path: "/settings", element: <SettingsPage /> },
