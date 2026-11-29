@@ -2,19 +2,24 @@ import { parseDocument, stringify } from "yaml";
 import { LADDER_FACTORS } from "../new-run/presets";
 import type { ManagedTarget, SearchSpaceTemplate } from "../../api/types";
 
+/** What a starting space is matched on: a saved managed server, or one about to be added. */
+export type SpaceFit = {
+  spec: { placement?: ManagedTarget["spec"]["placement"]; server?: ManagedTarget["spec"]["server"]; gpus?: number };
+};
+
 /** Whether a starting space suits the target: its server, its placement, and a Kubernetes target's GPUs. */
-export function fitsTarget(template: SearchSpaceTemplate, target: ManagedTarget): boolean {
+export function fitsTarget(template: SearchSpaceTemplate, target: SpaceFit): boolean {
   const { fits } = template;
   const server = target.spec.placement === "host" ? "vllm" : (target.spec.server ?? "vllm");
   if (!(fits.servers ?? ["vllm"]).includes(server)) return false;
   if (!fits.placements.includes(target.spec.placement ?? "kubernetes")) return false;
   if (target.spec.placement === "host") return true; // a host declares no GPU count
-  const gpus = target.spec.gpus;
+  const gpus = target.spec.gpus ?? 0;
   return (fits.min_gpus == null || gpus >= fits.min_gpus) && (fits.max_gpus == null || gpus <= fits.max_gpus);
 }
 
 /** The templates that fit the target first, each group in the catalog's order. */
-export function rankForTarget(templates: SearchSpaceTemplate[], target: ManagedTarget | undefined) {
+export function rankForTarget(templates: SearchSpaceTemplate[], target: SpaceFit | undefined) {
   if (!target) return { fitting: [], others: templates };
   return {
     fitting: templates.filter((template) => fitsTarget(template, target)),

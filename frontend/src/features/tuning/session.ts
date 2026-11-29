@@ -1,4 +1,4 @@
-import type { TuningSession } from "../../api/types";
+import type { TuningSession, WorkloadPreset } from "../../api/types";
 
 type Status = TuningSession["status"];
 
@@ -45,4 +45,29 @@ export function describeStep(step: Step | null | undefined): string {
     default:
       return step.phase ?? "Unknown";
   }
+}
+
+/** A new session's budget, unless the user changes it. */
+export const DEFAULT_MAX_RUNS = 40;
+export const DEFAULT_MAX_HOURS = 8;
+
+/** The SLOs a session form asks for, by the RunSpec's name. */
+export const SLO_FIELDS = [
+  ["ttft_p95", "TTFT p95"],
+  ["itl_p95", "ITL p95"],
+  ["e2e_p95", "E2E p95"],
+] as const;
+
+/** A preset's suggested SLOs, as the text fields hold them. */
+export function slosOf(preset: WorkloadPreset): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(preset.slos)
+      .filter(([, value]) => value != null)
+      .map(([key, value]) => [key, String(value)]),
+  );
+}
+
+/** The SLOs a session is sent: the fields the user filled. */
+export function filledSlos(slos: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(slos).filter(([, value]) => value.trim()));
 }

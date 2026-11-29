@@ -23,13 +23,13 @@ import {
   useSearchSpaces,
   useWorkloadPresets,
 } from "../../api/hooks";
-import type { SearchSpaceTemplate, WorkloadPreset } from "../../api/types";
+import type { SearchSpaceTemplate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
 import { KnobEditor } from "../knobs/KnobEditor";
 import { entriesOf, knobsOf } from "../knobs/knobValues";
 import { presetReference } from "../new-run/presets";
-import { ADD_HOST_FOR_TUNING } from "./session";
+import { ADD_HOST_FOR_TUNING, DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
 import { ProbeRates } from "./ProbeRates";
 import { ReuseSessions } from "./ReuseSessions";
 import { SpaceKnobEditor } from "./SpaceKnobEditor";
@@ -37,14 +37,6 @@ import { baseOf, tunedKnobsOf, tunedProblem, withBase, withTunedKnobs } from "./
 import { rankForTarget, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import type { ObjectiveName } from "../../api/types";
-
-const DEFAULT_MAX_RUNS = 40;
-const DEFAULT_MAX_HOURS = 8;
-const SLO_FIELDS = [
-  ["ttft_p95", "TTFT p95"],
-  ["itl_p95", "ITL p95"],
-  ["e2e_p95", "E2E p95"],
-] as const;
 
 /** Start a tuning session: a managed target, a preset, SLOs, a space and a budget. */
 export function NewSessionPage() {
@@ -111,7 +103,7 @@ export function NewSessionPage() {
       {
         managed_target_id: targetId,
         preset,
-        slos: Object.fromEntries(Object.entries(slos).filter(([, value]) => value.trim())),
+        slos: filledSlos(slos),
         space: parsedSpace,
         budget: { max_runs: maxRuns, max_hours: maxHours },
         mode,
@@ -310,15 +302,6 @@ export function NewSessionPage() {
         )}
       </Group>
     </Stack>
-  );
-}
-
-/** A preset's suggested SLOs, as the text fields hold them. */
-function slosOf(preset: WorkloadPreset): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(preset.slos)
-      .filter(([, value]) => value != null)
-      .map(([key, value]) => [key, String(value)]),
   );
 }
 

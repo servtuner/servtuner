@@ -107,6 +107,15 @@ function WhereToStart() {
           )}
           <Allowed action="targets.write">
             <Group gap="xs" mt="auto">
+              {cannotDeploy ? (
+                <Button disabled title={blocks.kubernetes ?? undefined}>
+                  Tune a model
+                </Button>
+              ) : (
+                <Button component={Link} to="/tune">
+                  Tune a model
+                </Button>
+              )}
               <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
                 Add on Kubernetes
               </AddButton>
