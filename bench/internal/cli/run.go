@@ -129,7 +129,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 	}
 	defer destination.cleanup()
 	if flags.shardIndex > 0 {
-		return runShard(ctx, streams, flags, runID, destination)
+		return runShard(ctx, streams, flags, runID, destination, benchLog)
 	}
 	store, bundleDir := destination.local, destination.local.Root()
 	document, err := os.ReadFile(flags.specPath)
@@ -154,7 +154,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 		APITransport: apiTransport,
 		PriceBook:    priceBook,
 		Offline:      flags.offline,
-		Logger:       logger,
+		Logger:       streams.logger(),
 		Log:          benchLog,
 		ShardStore:   destination.shared,
 	})
@@ -172,7 +172,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 // secretsDir is the flag, else $SERVTUNER_SECRETS_DIR, else the pipeline default.
 // runShard runs a follower shard. It writes no bundle of its own: its rows go
 // to the leader through the shared store, so the local copy is never uploaded.
-func runShard(ctx context.Context, streams streams, flags runFlags, runID string, destination destination) error {
+func runShard(ctx context.Context, streams streams, flags runFlags, runID string, destination destination, benchLog *bundle.LogTail) error {
 	document, err := os.ReadFile(flags.specPath)
 	if err != nil {
 		return usageError(fmt.Errorf("read spec: %w", err))
@@ -186,6 +186,7 @@ func runShard(ctx context.Context, streams streams, flags runFlags, runID string
 		NewEngine:    engineFactory(flags.engineOverride),
 		SecretsDir:   secretsDir(flags.secretsDir),
 		Logger:       streams.logger(),
+		Log:          benchLog,
 	})
 	if err != nil {
 		return failure(fmt.Errorf("run %s shard %d failed: %w", runID, flags.shardIndex, err))

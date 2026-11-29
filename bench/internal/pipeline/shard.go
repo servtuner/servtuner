@@ -9,6 +9,7 @@ package pipeline
 //	shards/<i>/ready.json      a follower's engine is prepared
 //	shards/plan.json           the leader's common start time, once every follower is ready
 //	shards/<i>/requests.parquet, shards/<i>/client/samples.parquet
+//	shards/<i>/bench.log       what the follower logged (the last 1 MiB)
 //	shards/<i>/done.json       a follower finished (its status, error and offered hits)
 //
 // The leader merges each follower's rows into requests.parquet and
@@ -292,9 +293,12 @@ func ExecuteShard(ctx context.Context, opts Options) error {
 	if runErr != nil {
 		done.Status, done.Error = spec.RunStatusFailed, runErr.Error()
 	}
+	// The follower's log goes before done.json, so the leader's bundle keeps it (recordShardFiles)
+	// after the follower's pod is gone.
+	logErr := putShardLog(context.WithoutCancel(ctx), opts)
 	// The leader waits for done.json whatever happened, so it is always written.
 	putErr := putJSON(context.WithoutCancel(ctx), opts.ShardStore, shardKey(opts.ShardIndex, "done.json"), done)
-	return errors.Join(runErr, putErr)
+	return errors.Join(runErr, logErr, putErr)
 }
 
 func (r *run) followShard(ctx context.Context, workDir string, done *shardDone) error {
@@ -379,6 +383,18 @@ func putFile(ctx context.Context, store storage.BundleStore, key, path string) e
 	defer file.Close()
 	if err := store.Put(ctx, key, file); err != nil {
 		return fmt.Errorf("%w: upload %s: %w", bundle.ErrWrite, key, err)
+	}
+	return nil
+}
+
+// putShardLog uploads what a follower logged as shards/<i>/bench.log; nothing without a Log.
+func putShardLog(ctx context.Context, opts Options) error {
+	if opts.Log == nil {
+		return nil
+	}
+	key := shardKey(opts.ShardIndex, bundle.BenchLog)
+	if err := opts.ShardStore.Put(ctx, key, bytes.NewReader(opts.Log.Bytes())); err != nil {
+		return fmt.Errorf("%w: write %s: %w", bundle.ErrWrite, key, err)
 	}
 	return nil
 }
