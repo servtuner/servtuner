@@ -52,6 +52,7 @@ var typedDocuments = map[string]func() any{
 	SchemaBootProbeRequest:   func() any { return new(BootProbeRequest) },
 	SchemaKnobCatalog:        func() any { return new(KnobCatalog) },
 	SchemaHostMachine:        func() any { return new(HostMachine) },
+	SchemaGpuCatalog:         func() any { return new(GpuCatalog) },
 	SchemaModelSizeRequest:   func() any { return new(ModelSizeRequest) },
 	SchemaModelSizeResult:    func() any { return new(ModelSizeResult) },
 	SchemaProposal:           func() any { return new(Proposal) },

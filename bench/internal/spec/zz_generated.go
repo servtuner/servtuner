@@ -2517,6 +2517,143 @@ func (j *Failure) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The GPU classes servtuner knows: the GPUs data centres run, with the figures
+// their vendors publish. Workload presets give a starting rate for some classes;
+// servtuner presets scales one to every other class by memory bandwidth, since
+// decoding is bound by it, from the class the preset gives that is nearest in
+// bandwidth.
+type GpuCatalog struct {
+	// Gpus corresponds to the JSON schema field "gpus".
+	Gpus []GpuClass `json:"gpus"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuCatalog) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["gpus"]; raw != nil && !ok {
+		return fmt.Errorf("field gpus in GpuCatalog: required")
+	}
+	type Plain GpuCatalog
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Gpus != nil && len(plain.Gpus) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "gpus", 1)
+	}
+	*j = GpuCatalog(plain)
+	return nil
+}
+
+type GpuClass struct {
+	// The class id presets and the UI use: vendor model and memory, such as
+	// a100-80gb.
+	Id string `json:"id"`
+
+	// Peak memory bandwidth in GB/s, as the vendor publishes it.
+	MemoryBandwidthGbps float64 `json:"memory_bandwidth_gbps"`
+
+	// Memory one GPU has, as the vendor publishes it (GB, read as GiB).
+	MemoryGib float64 `json:"memory_gib"`
+
+	// The product name as the vendor writes it.
+	Name string `json:"name"`
+
+	// A caveat about the figures.
+	Note *string `json:"note,omitempty,omitzero"`
+
+	// Where the memory and bandwidth figures come from: the vendor's data sheet or
+	// spec page.
+	Source string `json:"source"`
+
+	// Vendor corresponds to the JSON schema field "vendor".
+	Vendor GpuClassVendor `json:"vendor"`
+}
+
+type GpuClassVendor string
+
+const GpuClassVendorAmd GpuClassVendor = "amd"
+const GpuClassVendorNvidia GpuClassVendor = "nvidia"
+
+var enumValues_GpuClassVendor = []interface{}{
+	"nvidia",
+	"amd",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuClassVendor) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_GpuClassVendor {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_GpuClassVendor, v)
+	}
+	*j = GpuClassVendor(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuClass) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in GpuClass: required")
+	}
+	if _, ok := raw["memory_bandwidth_gbps"]; raw != nil && !ok {
+		return fmt.Errorf("field memory_bandwidth_gbps in GpuClass: required")
+	}
+	if _, ok := raw["memory_gib"]; raw != nil && !ok {
+		return fmt.Errorf("field memory_gib in GpuClass: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in GpuClass: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in GpuClass: required")
+	}
+	if _, ok := raw["vendor"]; raw != nil && !ok {
+		return fmt.Errorf("field vendor in GpuClass: required")
+	}
+	type Plain GpuClass
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9][a-z0-9-]*$`, string(plain.Id)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Id", `^[a-z0-9][a-z0-9-]*$`)
+	}
+	if 0 >= plain.MemoryBandwidthGbps {
+		return fmt.Errorf("field %s: must be > %v", "memory_bandwidth_gbps", 0)
+	}
+	if 0 >= plain.MemoryGib {
+		return fmt.Errorf("field %s: must be > %v", "memory_gib", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	if plain.Note != nil && utf8.RuneCountInString(string(*plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if matched, _ := regexp.MatchString(`^https://\S+$`, string(plain.Source)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Source", `^https://\S+$`)
+	}
+	*j = GpuClass(plain)
+	return nil
+}
+
 type GpuPrice struct {
 	// How the price was set: given, or the owned-hardware helper with its values.
 	Basis string `json:"basis"`
@@ -8883,6 +9020,11 @@ type RpsHint struct {
 	// A GPU class label such as a100-80gb.
 	GpuClass string `json:"gpu_class"`
 
+	// When set, start_rps was scaled from this class's rate by memory bandwidth
+	// (servtuner presets fills it in from the GPU catalog); absent, the preset gives
+	// the rate itself.
+	ScaledFrom *string `json:"scaled_from,omitempty,omitzero"`
+
 	// Offered RPS of the first ladder stage.
 	StartRps float64 `json:"start_rps"`
 }
@@ -8906,6 +9048,9 @@ func (j *RpsHint) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.GpuClass)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "gpu_class", 1)
+	}
+	if plain.ScaledFrom != nil && utf8.RuneCountInString(string(*plain.ScaledFrom)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "scaled_from", 1)
 	}
 	if 0 >= plain.StartRps {
 		return fmt.Errorf("field %s: must be > %v", "start_rps", 0)

@@ -4952,6 +4952,11 @@ export interface components {
              */
             gpu_class: string;
             /**
+             * Scaled From
+             * @description When set, start_rps was scaled from this class's rate by memory bandwidth (servtuner presets fills it in from the GPU catalog); absent, the preset gives the rate itself.
+             */
+            scaled_from?: string | null;
+            /**
              * Start Rps
              * @description Offered RPS of the first ladder stage.
              */

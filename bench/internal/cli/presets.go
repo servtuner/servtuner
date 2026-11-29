@@ -15,11 +15,27 @@ func newPresetsCommand(streams streams) *cobra.Command {
 		Use:   "presets",
 		Short: "Print the workload presets built into this bench, as JSON",
 		Long: "Prints every workload preset embedded in this binary as a " +
-			"JSON array of WorkloadPreset documents, sorted by name and version. The api serves " +
-			"them at GET /workload-presets, so the catalog has one source.",
+			"JSON array of WorkloadPreset documents, sorted by name and version, with a start rate " +
+			"for every GPU class in the catalog (servtuner gpus): the preset's own, else its measured " +
+			"rate scaled by memory bandwidth and marked scaled_from. The api serves them at " +
+			"GET /workload-presets, so the catalog has one source.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return printCatalog(streams, "presets", spec.WorkloadPresets)
+			return printCatalog(streams, "presets", spec.WorkloadPresetsWithHints)
+		},
+	}
+}
+
+func newGpusCommand(streams streams) *cobra.Command {
+	return &cobra.Command{
+		Use:   "gpus",
+		Short: "Print the GPU classes built into this bench, as JSON",
+		Long: "Prints the GPU catalog embedded in this binary (schema/gpus.yaml) as one GpuCatalog " +
+			"document: each class's memory and peak memory bandwidth as its vendor publishes them, " +
+			"with the source.",
+		Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return printCatalog(streams, "GPU catalog", spec.LoadGpuCatalog)
 		},
 	}
 }

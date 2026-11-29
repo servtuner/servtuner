@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://servtuner.dev/schema/gpu-catalog.schema.json",
+  "title": "GpuCatalog",
+  "description": "The GPU classes servtuner knows: the GPUs data centres run, with the figures their vendors publish. Workload presets give a starting rate for some classes; servtuner presets scales one to every other class by memory bandwidth, since decoding is bound by it, from the class the preset gives that is nearest in bandwidth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gpus"
+  ],
+  "properties": {
+    "gpus": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/gpuClass"
+      }
+    }
+  },
+  "definitions": {
+    "gpuClass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "vendor",
+        "name",
+        "memory_gib",
+        "memory_bandwidth_gbps",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "description": "The class id presets and the UI use: vendor model and memory, such as a100-80gb.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "vendor": {
+          "type": "string",
+          "enum": [
+            "nvidia",
+            "amd"
+          ]
+        },
+        "name": {
+          "description": "The product name as the vendor writes it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "memory_gib": {
+          "description": "Memory one GPU has, as the vendor publishes it (GB, read as GiB).",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "memory_bandwidth_gbps": {
+          "description": "Peak memory bandwidth in GB/s, as the vendor publishes it.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "source": {
+          "description": "Where the memory and bandwidth figures come from: the vendor's data sheet or spec page.",
+          "type": "string",
+          "pattern": "^https://\\S+$"
+        },
+        "note": {
+          "description": "A caveat about the figures.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workloadPresets } from "../../test/fixtures";
-import { customizeChanges, presetChanges, startingLadder } from "./presets";
+import { customizeChanges, presetChanges, startingLadder, hintBasis } from "./presets";
 
 const rag = workloadPresets[1]!;
 
@@ -36,5 +36,14 @@ describe("preset changes", () => {
       { rate: 2, duration: "90s" },
       { rate: 4, duration: "90s" },
     ]);
+  });
+});
+
+describe("where a GPU class's start rate comes from", () => {
+  it("says the preset's own, or the classes it was read off", () => {
+    expect(hintBasis({ gpu_class: "h100-80gb", start_rps: 20 })).toBe("the preset's own rate for this GPU");
+    expect(hintBasis({ gpu_class: "rtx-5080-16gb", start_rps: 9, scaled_from: "rtx-3070-8gb and a100-80gb" })).toMatch(
+      /^read off rtx-3070-8gb and a100-80gb by memory bandwidth/,
+    );
   });
 });
