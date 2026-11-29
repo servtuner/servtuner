@@ -1,8 +1,9 @@
 # Installing servtuner
 
-servtuner installs as five Helm releases: cert-manager, CloudNativePG, Envoy Gateway, kube-prometheus-stack
-and servtuner itself. Each is its own release, upgraded and rolled back on its own, and any prerequisite
-your cluster already runs can be skipped. `deploy/helmfile.yaml.gotmpl` declares all five.
+servtuner installs as seven Helm releases: cert-manager, CloudNativePG, Envoy Gateway, kube-prometheus-stack,
+servtuner's private CA and a Gateway (plain manifests), and servtuner itself. Each is its own release, upgraded
+and rolled back on its own, and any prerequisite your cluster already runs can be skipped.
+`deploy/helmfile.yaml.gotmpl` declares all seven.
 
 **Tools:** `helm` (3 or 4) and `helmfile` v1.8.5. For an install without internet access, also
 `hauler` v2.1.2. Nothing else is needed on site: the install uses `helmfile sync`, which needs no Helm
@@ -52,6 +53,8 @@ helmfile -f deploy/helmfile.yaml.gotmpl -e eks sync     # or -e kind for a local
 
 You receive `servtuner-<version>.tar.zst` (and optionally `servtuner-vllm-<version>.tar.zst`,
 `servtuner-sglang-<version>.tar.zst` for a managed SGLang, and `servtuner-model-<name>.tar.zst`), `SHA256SUMS`, `THIRD_PARTY_NOTICES` and this guide.
+The archive holds linux/amd64 images only: nodes of another architecture (arm64, such as AWS Graviton) can't
+run them.
 
 ```
 sha256sum -c SHA256SUMS
@@ -68,6 +71,8 @@ path and only the registry host changes, so `quay.io/jetstack/cert-manager-contr
 hauler login registry.corp:5000 -u <user> -p <password>   # if it needs one
 hauler store copy registry://registry.corp:5000
 ```
+
+For a registry without TLS (plain HTTP), add `--plain-http` to `hauler store copy`.
 
 Then unpack the deploy bundle (the helmfile, its values and every chart file) and install:
 
@@ -99,8 +104,48 @@ mirrors:
     endpoint: ["http://<this-host>:5000"]
 ```
 
-and install with `--state-values-set registry=<this-host>:5000`. On kind, `just e2e-airgap` shows the
-whole setup (containerd's `config_path` and a `hosts.toml` per registry).
+and install with `--state-values-set registry=<this-host>:5000`.
+
+On kind, run a registry on kind's network instead, and point each node's containerd at it:
+
+1. Create the cluster with containerd reading registry hosts from a directory:
+
+   ```yaml
+   # kind.yaml
+   kind: Cluster
+   apiVersion: kind.x-k8s.io/v1alpha4
+   containerdConfigPatches:
+     - |-
+       [plugins."io.containerd.cri.v1.images".registry]
+         config_path = "/etc/containerd/certs.d"
+   ```
+
+   ```
+   kind create cluster --config kind.yaml
+   ```
+
+2. Run a registry on kind's network and copy the archive into it (plain HTTP):
+
+   ```
+   docker run -d --name registry --network kind -p 127.0.0.1:5000:5000 registry:2
+   hauler store copy --plain-http registry://127.0.0.1:5000
+   ```
+
+3. Tell each node where `registry:5000` is:
+
+   ```
+   for node in $(kind get nodes); do
+     docker exec "$node" sh -c 'mkdir -p /etc/containerd/certs.d/registry:5000 && cat > /etc/containerd/certs.d/registry:5000/hosts.toml <<EOF
+   server = "http://registry:5000"
+
+   [host."http://registry:5000"]
+     capabilities = ["pull", "resolve"]
+   EOF'
+   done
+   ```
+
+4. Install with `--state-values-set registry=registry:5000,gateway.serviceType=ClusterIP`, and reach the
+   Gateway with `kubectl port-forward`.
 
 ### 3c. Amazon EKS with ECR
 
@@ -229,7 +274,7 @@ its version with `--selector name=servtuner` (only servtuner) while you upgrade 
 
 ## 9. Checking the install
 
-- `helmfile -f deploy/helmfile.yaml.gotmpl -e airgap list`: the five releases and their versions.
+- `helmfile -f deploy/helmfile.yaml.gotmpl -e airgap list`: the seven releases and their versions.
 - `kubectl get pods -A -o jsonpath='{..image}' | tr ' ' '\n' | sort -u`: every image should come from
   your registry.
 - Open servtuner, create the first admin with the setup token, and run the mock or your
