@@ -1,4 +1,4 @@
-# servtuner launcher's config (deploy/launcher/README.md). Every key matches a flag of the same name
+# servtuner launcher's config (README.md beside this file). Every key matches a flag of the same name
 # (--listen, --tls, ...), and a flag on the command line wins. Unknown keys are refused.
 # Where it is read from: --config, $SERVTUNER_LAUNCHER_CONFIG, $XDG_CONFIG_HOME/servtuner/launcher.yaml
 # (~/.config by default), then /etc/servtuner/launcher.yaml.
