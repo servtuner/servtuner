@@ -29,7 +29,8 @@ servtuner compare --bundles <bundle>,<bundle>... [--objective NAME] [--out compa
 servtuner propose --space space.yaml [--bundles <bundle>,...] [--infeasible boots.yaml] [--out proposal.json]
                                  # tuning loop: the next configurations to boot or run, or a done verdict;
                                  # pure: files in, JSON out, byte-identical for the same inputs, no clock or network
-servtuner presets                    # the embedded workload presets as a JSON array (the api serves it at GET /workload-presets)
+servtuner presets                    # the embedded workload presets as a JSON array, with a start rate for every GPU class (the api serves it at GET /workload-presets)
+servtuner gpus                       # the GPU catalog (schema/gpus.yaml): each class's memory and bandwidth with its source
 servtuner spaces                     # the embedded starting search spaces (schema/search-spaces) as a JSON array (GET /search-spaces)
 servtuner knobs [--server sglang]   # every vllm serve (or SGLang server) flag that is a knob (KnobCatalog; one value, not servtuner's own): label, kind, default, limits and vLLM's own
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)

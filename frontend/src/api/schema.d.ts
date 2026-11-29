@@ -2618,7 +2618,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         EstimateRequest_Toleration: {
             /**
@@ -2637,6 +2637,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
@@ -3947,7 +3952,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         ManagedTargetCreate_Toleration: {
             /**
@@ -3966,6 +3971,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
@@ -4992,6 +5002,11 @@ export interface components {
              * @description A GPU class label such as a100-80gb.
              */
             gpu_class: string;
+            /**
+             * Scaled From
+             * @description When set, start_rps was read off the named class or classes ("a", or "a and b" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.
+             */
+            scaled_from?: string | null;
             /**
              * Start Rps
              * @description Offered RPS of the first ladder stage.
@@ -6863,7 +6878,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         Toleration: {
             /** Effect */
@@ -6876,6 +6891,8 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /** Tolerationseconds */
+            tolerationSeconds?: number | null;
             /** Value */
             value?: string | null;
         };

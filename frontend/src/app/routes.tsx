@@ -23,11 +23,13 @@ import { AccountPage } from "../features/auth/AccountPage";
 import { UsersPage } from "../features/users/UsersPage";
 import { Layout } from "./Layout";
 import { NotFoundPage } from "./NotFoundPage";
+import { RouteError } from "./RouteError";
 
 // / is the overview (managed servers, tuning, recent runs).
 export const routes: RouteObject[] = [
   {
     element: <Layout />,
+    errorElement: <RouteError />,
     children: [
       { path: "/", element: <OverviewPage /> },
       { path: "/runs", element: <RunsListPage /> },

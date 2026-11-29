@@ -49,3 +49,13 @@ export function customizeChanges(preset: WorkloadPreset): Change[] {
 export function startingLadder(startRps: number): { rate: number; duration: string }[] {
   return LADDER_FACTORS.map((factor) => ({ rate: startRps * factor, duration: LADDER_STAGE_DURATION }));
 }
+
+type RpsHint = WorkloadPreset["rps_hint"][number];
+
+/** Where a GPU class's start rate comes from, in a phrase: the preset's own, or read off the
+ * classes it gives by memory bandwidth (servtuner presets does that from its GPU catalog). */
+export function hintBasis(hint: RpsHint): string {
+  return hint.scaled_from
+    ? `read off ${hint.scaled_from} by memory bandwidth: a rough start, which the ladder corrects`
+    : "the preset's own rate for this GPU";
+}

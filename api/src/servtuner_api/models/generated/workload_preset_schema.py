@@ -15,6 +15,13 @@ class RpsHint(BaseModel):
         str, Field(description="A GPU class label such as a100-80gb.", min_length=1)
     ]
     start_rps: Annotated[float, Field(description="Offered RPS of the first ladder stage.", gt=0.0)]
+    scaled_from: Annotated[
+        str | None,
+        Field(
+            description='When set, start_rps was read off the named class or classes ("a", or "a and b" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.',
+            min_length=1,
+        ),
+    ] = None
 
 
 class PresetWorkload(BaseModel):
