@@ -74,9 +74,8 @@ function SessionView({ session }: { session: TuningSession }) {
         Tunes <TargetLink targetId={session.managed_target_id} />.{" "}
         {describeStep(session.step as Parameters<typeof describeStep>[0])}. {session.runs_started} of{" "}
         {session.request.budget.max_runs} runs used. Started <TimeValue timestamp={session.created_at} />.{" "}
-        {/* The experiment exists once the first run has started, or from the start when the
-            session named one of its own. */}
-        {session.runs_started > 0 || session.request.experiment ? (
+        {/* The experiment exists once the first run has started (its row comes with the run). */}
+        {session.runs_started > 0 ? (
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
             Its experiment
           </Anchor>
