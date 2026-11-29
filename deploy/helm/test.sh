@@ -209,6 +209,7 @@ check "the servtuner chart carries no subcharts" "$(grep -q '^dependencies:' "$c
 # connection goes without TLS, so the run defaults the api serves agree with bench's scheme check.
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" --set prometheus.url=http://kps-prometheus.monitoring.svc:9090 --set tls.connections.benchPrometheus=false)"
 check "an http:// Prometheus with benchPrometheus false renders, its connection without TLS" "$(grep -qF 'SERVTUNER_TLS_CONNECTION_BENCH_PROMETHEUS: "false"' <<<"$rendered" && grep -qF 'SERVTUNER_TLS_CONNECTION_BENCH_API: "true"' <<<"$rendered" && echo 0 || echo 1)"
+check "an HTTPS:// Prometheus (schemes are case-insensitive) renders with TLS" "$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" --set prometheus.url=HTTPS://prometheus.example.invalid:9090 >/dev/null 2>&1 && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml")"
 check "no Prometheus by default: an empty URL" "$(grep -qF 'SERVTUNER_PROMETHEUS_URL: ""' <<<"$rendered" && echo 0 || echo 1)"
 
