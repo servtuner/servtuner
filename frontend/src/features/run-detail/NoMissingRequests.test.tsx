@@ -1,6 +1,10 @@
-import { screen } from "@testing-library/react";
+import { renderHook, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createApiClient } from "../../api/client";
+import { ApiClientContext, useRunDocument } from "../../api/hooks";
 import type { RunDetail } from "../../api/types";
 import { runningRunDetail } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
@@ -29,5 +33,33 @@ describe("a run with no analysis yet", () => {
     expect(await screen.findByText(/Still running/)).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a document bench writes while the run keeps its status", () => {
+  it("is found once the run's file listing is older than a poll", async () => {
+    let files = [{ path: "spec.yaml", size_bytes: 200 }];
+    server.use(
+      http.get(`${API}/runs/:runId/files`, () => HttpResponse.json(files)),
+      http.get(`${API}/runs/:runId/environment`, () => HttpResponse.json({ written: true })),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ApiClientContext.Provider value={createApiClient(API)}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </ApiClientContext.Provider>
+    );
+    const first = renderHook(() => useRunDocument("getEnvironment", runningRunDetail.id, "running"), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(first.result.current.data).toBeNull(); // not written yet
+    first.unmount();
+
+    files = [...files, { path: "environment.json", size_bytes: 300 }];
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 10_000); // the listing is now stale
+    queryClient.removeQueries({ queryKey: ["run", runningRunDetail.id, "getEnvironment"] });
+    const again = renderHook(() => useRunDocument("getEnvironment", runningRunDetail.id, "running"), { wrapper });
+    await waitFor(() => expect(again.result.current.data).toEqual({ written: true }));
+    vi.restoreAllMocks();
   });
 });

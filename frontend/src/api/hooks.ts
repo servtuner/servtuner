@@ -102,6 +102,9 @@ const RUN_DOCUMENT_FILES: Record<keyof RunDocuments, string> = {
   getSnapshot: "target/snapshot-pre.json",
 };
 
+// About one poll of an active run: the documents opened together share one listing.
+const RUN_FILES_FRESH_MS = 5000;
+
 export function useRunDocument<Name extends keyof RunDocuments>(
   name: Name,
   runId: string,
@@ -112,9 +115,15 @@ export function useRunDocument<Name extends keyof RunDocuments>(
   return useQuery({
     queryKey: ["run", runId, name, runStatus],
     queryFn: async () => {
-      // Unknown when the listing fails: ask for the document, as without the list.
+      // One listing serves the run's documents, refreshed once it is older than RUN_FILES_FRESH_MS:
+      // bench writes documents while a run keeps its status. Unknown when the listing fails: ask
+      // for the document, as without the list.
       const files = await queryClient
-        .ensureQueryData({ queryKey: runFilesKey(runId, runStatus), queryFn: () => client.listFiles(runId) })
+        .fetchQuery({
+          queryKey: runFilesKey(runId, runStatus),
+          queryFn: () => client.listFiles(runId),
+          staleTime: RUN_FILES_FRESH_MS,
+        })
         .catch(() => null);
       if (files && !files.some((file) => file.path === RUN_DOCUMENT_FILES[name])) return null;
       try {
@@ -440,11 +449,7 @@ export function useTargetActions(id: string) {
     }),
     remove: useMutation({
       mutationFn: () => client.deleteTarget(id),
-      onSuccess: () => {
-        // Gone: nothing may refetch it (a 404 in the console) while the page leaves.
-        queryClient.removeQueries({ queryKey: ["target", id] });
-        return queryClient.invalidateQueries({ queryKey: ["targets"] });
-      },
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ["targets"] }),
     }),
     setCredential: useMutation({
       mutationFn: ({ slot, body }: { slot: string; body: CredentialInput }) =>
