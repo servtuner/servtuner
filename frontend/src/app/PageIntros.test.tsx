@@ -12,6 +12,7 @@ const PAGES: [string, string][] = [
   ["/planner", "guides/planner"],
   ["/tuning/new", "guides/tuning-sessions"],
   ["/users", "deployment/authentication"],
+  ["/managed-targets/new", "guides/managed-servers"],
 ];
 
 describe("page introductions", () => {

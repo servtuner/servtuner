@@ -130,6 +130,9 @@ export function NewManagedTargetPage() {
         {isNextTuning ? "Tuning" : "All managed servers"}
       </Anchor>
       <Title order={2}>Add a managed server</Title>
+      <PageIntro docs="guides/managed-servers">
+        The model, where it runs and its resources; servtuner deploys it when you benchmark or tune it.
+      </PageIntro>
       <ManagedTargetForm
         initialPlacement={placement}
         submitLabel={isNextTuning ? "Save and tune it" : "Save managed server"}

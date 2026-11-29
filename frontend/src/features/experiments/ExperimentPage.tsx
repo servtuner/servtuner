@@ -1,6 +1,7 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { useAnalyzeExperiment, useExperiment } from "../../api/hooks";
 import { DeleteExperimentButton } from "./DeleteExperimentButton";
@@ -77,6 +78,7 @@ export function ExperimentPage() {
 function AnalyzeControls({ name }: { name: string }) {
   const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
   const analyze = useAnalyzeExperiment(name);
+  const gate = useGate("runs.write");
   return (
     <Stack gap={4} align="end">
       <Group gap="xs" align="end">
@@ -93,6 +95,7 @@ function AnalyzeControls({ name }: { name: string }) {
         />
         <Button
           loading={analyze.isPending}
+          {...gate}
           onClick={() =>
             analyze.mutate(objective === DEFAULT_OBJECTIVE ? {} : { objective: objective as ObjectiveName })
           }
