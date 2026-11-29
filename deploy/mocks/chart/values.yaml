@@ -1,5 +1,6 @@
-# The mock target for servtuner (deploy/mocks/README.md). Install one release per namespace:
-#   helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock -n servtuner-mock --create-namespace ...
+# The mock target for servtuner (deploy/mocks/README.md). Install one release per namespace; in servtuner-mock it
+# is the target New run's "Try it against the bundled mock" fills in (plain HTTP, the default):
+#   helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> -n servtuner-mock --create-namespace
 image:
   # The published image; the tag defaults to .Chart.AppVersion. A local build (`just images`) is servtuner-mock:<tag>:
   # set both, and push or load it where the cluster can pull it.
@@ -38,8 +39,10 @@ service:
 # service.metricsPort in plain HTTP either way, because the mock's counters are not sensitive and
 # Prometheus cannot present a client certificate per target.
 tls:
-  enabled: true                   # false serves plain HTTP: local testing, or a mesh or CNI that encrypts
-  clientAuth: required            # with enabled: required (default) | optional (verify one if sent) | none
+  # false (default) serves plain HTTP, as the New run example expects: local testing, or a mesh or CNI that
+  # encrypts. true serves TLS, with clientAuth: required (default) | optional (verify one if sent) | none.
+  enabled: false
+  clientAuth: required
   certManager:
     issuerRef: {kind: ClusterIssuer, name: servtuner-ca}   # with enabled; ca.crt in the Secret is the client CA the mock trusts
 

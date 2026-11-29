@@ -39,6 +39,9 @@ for values in client-cert client-cert-optional server-tls tls-off; do
 done
 
 # Every variable the chart sets is one the mock reads (config.go), so a misspelt knob cannot be ignored.
+# No values: plain HTTP and no certificate, the endpoint New run's mock example fills in.
+rendered="$(render)"
+check "plain HTTP by default: OPENAI_MOCK_TLS false, no Certificate" "$(grep -qF 'value: "false"' <<<"$(grep -A0 -F 'OPENAI_MOCK_TLS' <<<"$rendered")" && ! grep -q '^kind: Certificate' <<<"$rendered" && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml")"
 read_by_mock="$(grep -oE 'env\.[A-Za-z]+\("[A-Z_]+"' "$here/openai-mock/config.go" | sed -E 's/.*\("([A-Z_]+)"/OPENAI_MOCK_\1/' | sort -u)"
 unread="$(grep -oE 'OPENAI_MOCK_[A-Z_]+' <<<"$rendered" | sort -u | comm -23 - <(echo "$read_by_mock"))"
@@ -62,9 +65,9 @@ expect_failure() { # <message> <helm args...>
   elif grep -qF -- "$message" <<<"$output"; then echo "ok   fail: $message"
   else echo "FAIL expected message \"$message\""; echo "$output" | head -5; failures=$((failures + 1)); fi
 }
-expect_failure 'tls.clientAuth "sometimes" is not one of' --set tls.clientAuth=sometimes
+expect_failure 'tls.clientAuth "sometimes" is not one of' --set tls.enabled=true --set tls.clientAuth=sometimes
 expect_failure 'tls.enabled must be true or false' --set-string tls.enabled=yes
-expect_failure 'tls.enabled needs tls.certManager.issuerRef.name' --set tls.certManager.issuerRef.name=
+expect_failure 'tls.enabled needs tls.certManager.issuerRef.name' --set tls.enabled=true --set tls.certManager.issuerRef.name=
 expect_failure 'was replaced in servtuner 0.2' --set tls.mode=mtls
 
 # The published image by default, at the chart's appVersion (a release packages the chart with its version).
