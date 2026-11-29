@@ -227,6 +227,7 @@ export interface ApiClient {
   getExperiment(name: string): Promise<ExperimentDetail>;
   getRunDeleteImpact(runId: string): Promise<RunDeleteImpact>;
   deleteRun(runId: string): Promise<void>;
+  cancelRun(runId: string): Promise<RunResource>;
   getExperimentDeleteImpact(name: string): Promise<ExperimentDeleteImpact>;
   deleteExperiment(name: string, deleteScenarios: boolean): Promise<void>;
   analyzeExperiment(name: string, request: ExperimentAnalyze): Promise<ExperimentAnalysis>;
@@ -438,6 +439,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     deleteRun: async (runId) => {
       await send("DELETE", run(runId));
     },
+    cancelRun: (runId) => post<RunResource>(`/runs/${encodeURIComponent(runId)}/cancel`, {}),
     getExperimentDeleteImpact: (name) => get<ExperimentDeleteImpact>(`${experiment(name)}/delete-impact`),
     deleteExperiment: async (name, deleteScenarios) => {
       await send("DELETE", `${experiment(name)}${deleteScenarios ? "?delete_scenarios=true" : ""}`);

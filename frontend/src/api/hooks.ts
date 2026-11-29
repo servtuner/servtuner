@@ -54,6 +54,16 @@ export function useRuns(query: ListRunsQuery, isEnabled = true) {
   });
 }
 
+/** Cancel an unfinished run: the runner stops bench, which keeps what it collected. */
+export function useRunCancel(runId: string) {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.cancelRun(runId),
+    onSuccess: () => Promise.all(["run", "runs"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  });
+}
+
 export function useRun(runId: string) {
   const client = useApiClient();
   return useQuery({
