@@ -1,7 +1,8 @@
 # Mock target on a cluster
 
-`chart/` (published as `oci://ghcr.io/servtuner/charts/servtuner-mock`) is a small Helm chart that runs `openai-mock` in namespace `servtuner-mock`, with TLS (`tls.enabled`) and client
-certificates `required`, `optional` or `none` (`tls.clientAuth`), or as plain HTTP. `test.sh` renders each combination offline
+`chart/` (published as `oci://ghcr.io/servtuner/charts/servtuner-mock`) is a small Helm chart that runs `openai-mock` in namespace `servtuner-mock`, as plain HTTP by default (what
+New run's "Try it against the bundled mock" expects), or with TLS (`tls.enabled=true`) and client certificates
+`required`, `optional` or `none` (`tls.clientAuth`). `test.sh` renders each combination offline
 (`KUBECONFIG=/dev/null`, no cluster contact). `examples/` has RunSpecs for mock-direct (with a client certificate, and
 without TLS) and Bifrost to mock; all validate with `servtuner validate`.
 

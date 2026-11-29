@@ -232,5 +232,23 @@ its version with `--selector name=servtuner` (only servtuner) while you upgrade 
 - `helmfile -f deploy/helmfile.yaml.gotmpl -e airgap list`: the five releases and their versions.
 - `kubectl get pods -A -o jsonpath='{..image}' | tr ' ' '\n' | sort -u`: every image should come from
   your registry.
-- Open servtuner, create the first admin with the setup token, and run the mock or your
-  own target.
+- Open servtuner and create the first admin with the setup token. The install notes print the command that
+  reads it:
+
+  ```
+  kubectl -n servtuner get secret servtuner-setup-token -o jsonpath='{.data.token}' | base64 -d
+  ```
+- Run your own target, or the mock: installed in `servtuner-mock`, it is the target New run's **Try it against
+  the bundled mock** fills in (plain HTTP).
+
+  ```
+  helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> \
+    -n servtuner-mock --create-namespace
+  ```
+
+  Without internet access, use the deploy bundle's chart and the mock image from your registry:
+
+  ```
+  helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace \
+    --set image.repository=<registry>/servtuner/servtuner-mock
+  ```
