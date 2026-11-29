@@ -1,6 +1,7 @@
 import { Alert, Anchor, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { useDeleteHost, useHost, useManagedTargets, useReadHostMachine, useSaveHost } from "../../api/hooks";
 import type { Host } from "../../api/types";
 import { ConfirmButton } from "../../components/ConfirmButton";
@@ -31,6 +32,7 @@ function HostView({ host }: { host: Host }) {
   const save = useSaveHost(host.id);
   const read = useReadHostMachine(host.id);
   const remove = useDeleteHost();
+  const gate = useGate("targets.write"); // reading the machine, editing and deleting a host
   const navigate = useNavigate();
   const targets = useManagedTargets();
   // Whether targets use it comes from the host itself; their names from the targets list.
@@ -56,13 +58,13 @@ function HostView({ host }: { host: Host }) {
             <Button
               variant="default"
               loading={read.isPending}
-              disabled={!isUsed}
-              title={isUsed ? undefined : "No managed server runs on it yet"}
+              disabled={!isUsed || gate.disabled}
+              title={gate.title ?? (isUsed ? undefined : "No managed server runs on it yet")}
               onClick={() => read.mutate()}
             >
               Read from the launcher
             </Button>
-            <Button variant="default" onClick={() => setIsEditing(true)}>
+            <Button variant="default" {...gate} onClick={() => setIsEditing(true)}>
               Edit
             </Button>
           </Group>
@@ -145,6 +147,7 @@ function HostView({ host }: { host: Host }) {
           confirmLabel="Delete"
           isPending={remove.isPending}
           isConfirmDisabled={isUsed}
+          gate={gate}
           onConfirm={() => remove.mutate(host.id, { onSuccess: () => navigate("/settings") })}
         />
       </Group>

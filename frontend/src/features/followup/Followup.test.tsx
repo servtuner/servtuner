@@ -125,4 +125,13 @@ describe("follow-up flow", () => {
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", "Not available to you as a viewer");
   });
+
+  it("disables I've applied it for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(http.get(RUN, () => HttpResponse.json<RunDetail>({ ...succeededRunDetail, ...waitingRun })));
+    renderApp(`/runs/${waitingRun.id}`);
+    const button = await screen.findByRole("button", { name: "I've applied it" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+  });
 });
