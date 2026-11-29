@@ -124,7 +124,9 @@ def test_on_kubernetes_it_states_the_need_only() -> None:
         body(), Sizer({**SIZE, "file_bytes": 17 * GIB + 1}), Hosts(), offline=False
     )
     assert on_disk.minimum_cache == "19Gi"
-    assert "file_bytes" not in SIZE  # an older bench: the cache falls back to the weights
+    # An older bench answers no file_bytes: the cache falls back to the weights.
+    older = {key: value for key, value in SIZE.items() if key != "file_bytes"}
+    assert estimate_fit(body(), Sizer(older), Hosts(), offline=False).minimum_cache == "17Gi"
     assert any("measured by the first boot" in line for line in view.basis)
     assert any("no tensor parallelism set" in line for line in view.basis)
 

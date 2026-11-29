@@ -358,6 +358,16 @@ func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
 		"tied, a head of another dtype": {single(`"tie_word_embeddings": true`, map[string]tensor{
 			"model.embed_tokens.weight": embedding, "lm_head.weight": {dtype: "F32", shape: []int64{100, 4}, bytes: 1600}, "model.layers.0.w": layer,
 		}), 2600},
+		// Only the language model's head can go: with no twin it stays, and so does the talker's.
+		"tied, the language model's head has no twin": {single(`"tie_word_embeddings": true`, map[string]tensor{
+			"model.embed_tokens.weight": embedding, "lm_head.weight": {dtype: "F32", shape: []int64{100, 4}, bytes: 1600},
+			"talker.lm_head.weight": embedding, "model.layers.0.w": layer,
+		}), 3400},
+		// A talker's embedding is its own module's, not the language model head's twin.
+		"tied, only a talker's embedding matches": {single(`"tie_word_embeddings": true`, map[string]tensor{
+			"lm_head.weight": embedding, "talker.lm_head.weight": {dtype: "BF16", shape: []int64{50, 4}, bytes: 400},
+			"talker.model.embed_tokens.weight": embedding, "model.layers.0.w": layer,
+		}), 2200},
 		// The flag is the language model's: one head goes, a second (a talker's) stays.
 		"tied, two heads": {single(`"tie_word_embeddings": true`, map[string]tensor{
 			"model.embed_tokens.weight": embedding, "lm_head.weight": embedding, "talker.lm_head.weight": embedding, "model.layers.0.w": layer,
@@ -439,6 +449,26 @@ func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a top-level language model with the tie stated in text_config", func(t *testing.T) {
+		document := map[string]any{}
+		_ = json.Unmarshal(config(`"unrelated": false`), &document)
+		document["text_config"] = map[string]any{"tie_word_embeddings": true}
+		encoded, _ := json.Marshal(document)
+		if result := read(t, map[string][]byte{"config.json": encoded, SingleFile: safetensorsFile(t, twin)}); *result.WeightsBytes != 1000 {
+			t.Errorf("weights %d bytes, want 1000", *result.WeightsBytes)
+		}
+	})
+	t.Run("text_config null beside a real llm_config", func(t *testing.T) {
+		encoded := nested(t, nil, "llm_config", map[string]any{"tie_word_embeddings": true})
+		document := map[string]any{}
+		_ = json.Unmarshal(encoded, &document)
+		document["text_config"] = nil
+		encoded, _ = json.Marshal(document)
+		result := read(t, map[string][]byte{"config.json": encoded, SingleFile: safetensorsFile(t, twin)})
+		if *result.WeightsBytes != 1000 || result.KvCache == nil {
+			t.Errorf("weights %d bytes, kv %+v: llm_config was not read", *result.WeightsBytes, result.KvCache)
+		}
+	})
 	t.Run("a head that was its dtype's only tensor leaves no empty dtype", func(t *testing.T) {
 		result := read(t, single(`"tie_word_embeddings": true`, map[string]tensor{
 			"model.embed_tokens.weight": {dtype: "F16", shape: []int64{100, 4}, bytes: 800},
