@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Host, HostCreate } from "../../api/types";
 import { host } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
 
 describe("hosts", () => {
@@ -74,5 +75,16 @@ describe("hosts", () => {
     server.use(http.get(`${API}/hosts/:id`, () => HttpResponse.json<Host>(host)));
     renderApp(`/hosts/${host.id}`);
     expect(await screen.findByRole("button", { name: "Read from the launcher" })).toBeDisabled();
+  });
+
+  it("disables reading, editing and deleting for an operator, saying why", async () => {
+    signedInAs("operator");
+    server.use(http.get(`${API}/hosts/:id`, () => HttpResponse.json<Host>(host)));
+    renderApp(`/hosts/${host.id}`);
+    for (const name of ["Read from the launcher", "Edit", "Delete host"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as an operator");
+    }
   });
 });

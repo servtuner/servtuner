@@ -41,6 +41,13 @@ describe("pages ask only for what the role may read", () => {
     expect(requested.filter((r) => /\/(users|audit)$/.test(r))).toEqual([]);
   });
 
+  it("a viewer's Users page says it is for admins too, and asks for no users or audit log", async () => {
+    signedInAs("viewer");
+    renderApp("/users");
+    expect(await screen.findByText("Managing users and reading the audit log need an admin.")).toBeInTheDocument();
+    expect(requested.filter((r) => /\/(users|audit)$/.test(r))).toEqual([]);
+  });
+
   it("an operator's Tune a model asks for no fit estimate", async () => {
     signedInAs("operator");
     renderApp("/tune");
