@@ -145,7 +145,8 @@
               "type": "number",
               "minimum": 0
             }
-          }
+          },
+          "description": "Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler."
         },
         "per_replica": {
           "$ref": "bundle/capacity-model.schema.json#/definitions/modelPerReplica"
@@ -178,7 +179,7 @@
           "minimum": 0
         },
         "sensitivity": {
-          "description": "Replicas at +25%, +50% and +100% traffic.",
+          "description": "Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server.",
           "type": "array",
           "items": {
             "type": "object",
@@ -272,8 +273,33 @@
               "rps_per_replica",
               "is_interpolated",
               "replicas_peak",
+              "utilization_at_peak"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "is_blocked": {
+                "const": false
+              },
+              "target_type": {
+                "not": {
+                  "enum": [
+                    "vllm",
+                    "sglang"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "is_blocked",
+              "target_type"
+            ]
+          },
+          "then": {
+            "required": [
               "hpa",
-              "utilization_at_peak",
               "sensitivity"
             ]
           }

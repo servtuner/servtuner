@@ -2,6 +2,7 @@ import { MultiSelect, NumberInput, SimpleGrid, Stack, Switch, Text, TextInput, T
 import { useRuns } from "../../api/hooks";
 import type { PlanRequest } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { scalesOut } from "../../api/runStatus";
 
 type Slos = PlanRequest["slos"];
 type DurationSlo = Exclude<keyof Slos, "max_error_rate">;
@@ -34,6 +35,10 @@ export function PlanInputs({
     value: run.id,
     label: `${run.name} (…${run.id.slice(-6)})`,
   }));
+  // Replicas, zones and N+1 apply to routers; a model server is planned as one server. A run not listed
+  // (its type unknown here) keeps them shown.
+  const typeOf = new Map((runs.data ?? []).map((run) => [run.id, run.target_type]));
+  const hasRouter = runIds.length === 0 || runIds.some((id) => !typeOf.has(id) || scalesOut(typeOf.get(id) ?? ""));
   // A run named in the URL or a saved scenario stays selectable even when it is not listed.
   for (const id of runIds) if (!choices.some((choice) => choice.value === id)) choices.push({ value: id, label: id });
   const set = (patch: Partial<PlanRequest>) => onRequest({ ...request, ...patch });
@@ -63,13 +68,16 @@ export function PlanInputs({
           value={request.peak_rps}
           onChange={(value) => set({ peak_rps: Number(value) || 0 })}
         />
-        <NumberInput
-          label="Baseline RPS"
-          description="Optional, sets the HPA minimum"
-          min={0}
-          value={request.baseline_rps ?? ""}
-          onChange={(value) => set({ baseline_rps: value === "" ? undefined : Number(value) })}
-        />
+        {/* The HPA minimum: a router's; one server has no autoscaler. */}
+        {hasRouter && (
+          <NumberInput
+            label="Baseline RPS"
+            description="Optional, sets the HPA minimum"
+            min={0}
+            value={request.baseline_rps ?? ""}
+            onChange={(value) => set({ baseline_rps: value === "" ? undefined : Number(value) })}
+          />
+        )}
       </SimpleGrid>
       <Title order={5}>SLOs</Title>
       <SimpleGrid cols={2} style={FIELD_GRID_STYLE}>
@@ -86,24 +94,28 @@ export function PlanInputs({
       <Text size="xs" c="dimmed">
         Capacity is recomputed for these SLOs from the measured curves, interpolating only between measured stages.
       </Text>
-      <Title order={5}>Availability and headroom</Title>
+      <Title order={5}>{hasRouter ? "Availability and headroom" : "Headroom"}</Title>
       <SimpleGrid cols={2} style={FIELD_GRID_STYLE}>
+        {hasRouter && (
+          <>
+            <NumberInput
+              label="Minimum replicas"
+              min={1}
+              value={availability.min_replicas ?? 2}
+              onChange={(value) => set({ availability: { ...availability, min_replicas: Number(value) || 1 } })}
+            />
+            <NumberInput
+              label="Zones"
+              description="Replicas round up to a multiple"
+              min={1}
+              value={availability.zones ?? 1}
+              onChange={(value) => set({ availability: { ...availability, zones: Number(value) || 1 } })}
+            />
+          </>
+        )}
         <NumberInput
-          label="Minimum replicas"
-          min={1}
-          value={availability.min_replicas ?? 2}
-          onChange={(value) => set({ availability: { ...availability, min_replicas: Number(value) || 1 } })}
-        />
-        <NumberInput
-          label="Zones"
-          description="Replicas round up to a multiple"
-          min={1}
-          value={availability.zones ?? 1}
-          onChange={(value) => set({ availability: { ...availability, zones: Number(value) || 1 } })}
-        />
-        <NumberInput
-          label="Replica headroom"
-          description="Spare capacity per replica"
+          label="Headroom"
+          description={hasRouter ? "Spare capacity per replica" : "Capacity kept free under the SLO-max"}
           min={0}
           max={90}
           suffix="%"
@@ -121,11 +133,13 @@ export function PlanInputs({
           onChange={(value) => set({ burst_factor: value === "" ? undefined : Number(value) })}
         />
       </SimpleGrid>
-      <Switch
-        label="N+1: one replica beyond the peak"
-        checked={availability.spare ?? false}
-        onChange={(e) => set({ availability: { ...availability, spare: e.currentTarget.checked } })}
-      />
+      {hasRouter && (
+        <Switch
+          label="N+1: one replica beyond the peak"
+          checked={availability.spare ?? false}
+          onChange={(e) => set({ availability: { ...availability, spare: e.currentTarget.checked } })}
+        />
+      )}
     </Stack>
   );
 }

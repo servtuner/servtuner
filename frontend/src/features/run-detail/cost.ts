@@ -1,5 +1,6 @@
 import type { CapacityTable } from "../../api/types";
 import { formatUsd } from "../../components/format";
+import { scalesOut } from "../../api/runStatus";
 
 type CostLine = { text: string; hover?: string };
 type TokenCost = NonNullable<CapacityTable["token_cost"]>;
@@ -18,19 +19,21 @@ function pricesAsOf(token: TokenCost): string {
 }
 
 /** One line per kind of cost, with how it was worked out on hover. */
-export function costLines(table: CapacityTable): CostLine[] {
+/** The run's cost lines; a router is priced per replica, a model server per server (it is sized as one). */
+export function costLines(table: CapacityTable, targetType: string): CostLine[] {
+  const unit = scalesOut(targetType) ? "replica" : "server";
   const lines: CostLine[] = [];
   const infra = table.infra_cost;
   if (infra?.is_priced && infra.usd_per_replica_hour != null) {
     const discount = infra.discount != null && infra.discount !== 1 ? `, ×${infra.discount} discount` : "";
     lines.push({
-      text: `${formatUsd(infra.usd_per_replica_hour)} per replica-hour (${infra.source} prices${discount})`,
+      text: `${formatUsd(infra.usd_per_replica_hour)} per ${unit}-hour (${infra.source} prices${discount})`,
       hover: infra.basis ?? undefined,
     });
     if (infra.usd_per_1k_requests != null)
       lines.push({
         text: `Infrastructure at the SLO-max: ${formatUsd(infra.usd_per_1k_requests)} per 1k requests, ${formatUsd(infra.usd_per_1m_output_tokens)} per 1M output tokens`,
-        hover: "A replica's hour over what it serves in an hour at its SLO-max RPS",
+        hover: `A ${unit}'s hour over what it serves in an hour at its SLO-max RPS`,
       });
     else if (infra.unit_cost_reason) lines.push({ text: `No cost per request: ${infra.unit_cost_reason}` });
   } else if (infra) lines.push({ text: `Infrastructure unpriced: ${infra.reason ?? "no reason given"}` });

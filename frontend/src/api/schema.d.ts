@@ -4399,6 +4399,7 @@ export interface components {
             /** Blocked Reason */
             blocked_reason?: string | null;
             confidence: components["schemas"]["Confidence"];
+            /** @description Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler. */
             hpa?: components["schemas"]["servtuner_api__models__generated__plan_schema__Hpa"] | null;
             /**
              * Is Blocked
@@ -4436,7 +4437,7 @@ export interface components {
             scope: components["schemas"]["ScopeItem"][];
             /**
              * Sensitivity
-             * @description Replicas at +25%, +50% and +100% traffic.
+             * @description Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server.
              */
             sensitivity?: components["schemas"]["SensitivityItem"][] | null;
             target_type: components["schemas"]["TargetType"];

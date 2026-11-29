@@ -154,7 +154,12 @@ class PlanTier(BaseModel):
     limiting_slo: Annotated[str | None, Field(min_length=1)] = None
     replicas_peak: Annotated[int | None, Field(ge=1)] = None
     replicas_baseline: Annotated[int | None, Field(ge=1)] = None
-    hpa: Hpa | None = None
+    hpa: Annotated[
+        Hpa | None,
+        Field(
+            description="Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler."
+        ),
+    ] = None
     per_replica: capacity_model_schema.ModelPerReplica | None = None
     totals: Totals | None = None
     utilization_at_peak: Annotated[
@@ -165,7 +170,10 @@ class PlanTier(BaseModel):
         ),
     ] = None
     sensitivity: Annotated[
-        list[SensitivityItem] | None, Field(description="Replicas at +25%, +50% and +100% traffic.")
+        list[SensitivityItem] | None,
+        Field(
+            description="Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server."
+        ),
     ] = None
     queue: Annotated[
         Queue | None,

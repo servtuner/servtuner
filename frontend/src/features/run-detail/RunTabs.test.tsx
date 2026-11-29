@@ -17,11 +17,16 @@ import {
   recommendations,
   timeseries,
 } from "../../test/bundles";
-import { succeededRun } from "../../test/fixtures";
+import { succeededRun, succeededRunDetail } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const RUN = `${TEST_API_BASE_URL}/runs/:runId`;
+
+/** The run as a router's (Bifrost): routers scale out, so their capacity is a replica table. */
+function serveRouterRun() {
+  server.use(http.get(RUN, () => HttpResponse.json({ ...succeededRunDetail, target_type: "bifrost" })));
+}
 
 function serveAnalysed(analysis = degradedAnalysis) {
   server.use(
@@ -166,8 +171,9 @@ describe("run detail tabs", () => {
     expect(screen.getByText("The CPU peak is a 1-minute average.")).toBeInTheDocument();
   });
 
-  it("prices the capacity rows and shows how a replica was priced", async () => {
+  it("prices a router's capacity rows and shows how a replica was priced", async () => {
     serveAnalysed();
+    serveRouterRun();
     server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
     renderApp(`/runs/${succeededRun.id}?tab=capacity`);
     expect(await screen.findByRole("columnheader", { name: "Cost per hour" })).toBeInTheDocument();
@@ -183,7 +189,7 @@ describe("run detail tabs", () => {
     serveAnalysed();
     server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
     const { unmount } = renderApp(`/runs/${succeededRun.id}`);
-    expect(await screen.findByText("$1.40 per replica-hour (aws prices)")).toBeInTheDocument();
+    expect(await screen.findByText("$1.40 per server-hour (aws prices)")).toBeInTheDocument();
     expect(screen.getByText(/Tokens: \$0\.5 per 1k requests/)).toBeInTheDocument();
     unmount();
     server.use(
@@ -195,14 +201,55 @@ describe("run detail tabs", () => {
     expect(await screen.findByText(/Not priced: the RunSpec names no prices/)).toBeInTheDocument();
   });
 
-  it("highlights the capacity row that covers the traffic entered", async () => {
+  it("highlights the router capacity row that covers the traffic entered", async () => {
     serveAnalysed();
+    serveRouterRun();
     renderApp(`/runs/${succeededRun.id}?tab=capacity`);
     await userEvent.type(await screen.findByRole("textbox", { name: /Your traffic/ }), "90");
     const covering = screen.getByRole("row", { current: true });
     expect(within(covering).getByText(/100 RPS/)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Your traffic/ }), "0");
     expect(screen.getByText(/900 RPS is beyond the table/)).toBeInTheDocument();
+  });
+
+  it("sizes a model server as one server: what it holds, whether traffic fits, what it costs", async () => {
+    serveAnalysed();
+    server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`); // a vLLM run
+    // 50 RPS per replica with 20% headroom: one server covers 40 RPS.
+    expect(
+      await screen.findByText("One server holds 50 RPS within its SLOs, or 40 RPS keeping 20% headroom."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/takes .* with 1 GPU, at \$1\.40 per hour\./)).toBeInTheDocument();
+    expect(screen.getByText(/g5\.12xlarge at 5\.6 USD\/h ÷ 4 GPUs/)).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Replicas" })).toBeNull();
+    expect(screen.queryByText(/replica-hour/)).toBeNull();
+    const traffic = screen.getByRole("textbox", { name: /Your traffic/ });
+    await userEvent.type(traffic, "40");
+    expect(screen.getByText("40 RPS fits on one server.")).toBeInTheDocument();
+    await userEvent.type(traffic, "1");
+    expect(screen.getByText(/^401 RPS is more than one server holds/)).toBeInTheDocument();
+  });
+
+  it("reads one server's capacity with no workload sized (a server outside Kubernetes)", async () => {
+    serveAnalysed();
+    server.use(
+      http.get(`${RUN}/capacity`, () =>
+        HttpResponse.json({
+          analyzer_version: "test",
+          rows: [],
+          caveats: [],
+          rps_per_replica: 8.6,
+          replica_headroom: 0.2,
+          reason: "no container of the target workload was sized, so there are no per-replica requests to scale",
+        }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`);
+    expect(
+      await screen.findByText("One server holds 8.6 RPS within its SLOs, or 6.88 RPS keeping 20% headroom."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no per-replica requests/)).toBeNull();
   });
 
   it("shows declared against actual knobs, the transport per hop and the target", async () => {

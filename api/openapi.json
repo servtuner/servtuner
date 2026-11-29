@@ -7721,7 +7721,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler."
           },
           "is_blocked": {
             "description": "A guard rail stops this tier; blocked_reason says which and what run would unblock it.",
@@ -7850,7 +7851,7 @@
                 "type": "null"
               }
             ],
-            "description": "Replicas at +25%, +50% and +100% traffic.",
+            "description": "Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server.",
             "title": "Sensitivity"
           },
           "target_type": {

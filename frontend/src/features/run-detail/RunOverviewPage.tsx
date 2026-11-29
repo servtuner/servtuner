@@ -126,7 +126,7 @@ function RunContext({ run }: { run: RunDetail }) {
       </Field>
       {run.status === "succeeded" && (
         <Field label="Cost">
-          <RunCost runId={run.id} status={run.status} />
+          <RunCost runId={run.id} status={run.status} targetType={run.target_type} />
         </Field>
       )}
     </Stack>
@@ -288,7 +288,7 @@ export function RunOverviewPage() {
         </Tabs.Panel>
         <Tabs.Panel value="capacity">
           <RunDataGate runId={runId} status={status}>
-            <CapacityTab runId={runId} status={status} />
+            <CapacityTab runId={runId} status={status} targetType={run.data.target_type} />
           </RunDataGate>
         </Tabs.Panel>
         <Tabs.Panel value="config">

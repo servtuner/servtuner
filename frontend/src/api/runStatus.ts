@@ -42,6 +42,15 @@ export function targetTypeLabel(targetType: string): string {
   return TARGET_TYPE_LABELS[targetType as TargetType] ?? targetType;
 }
 
+// Routers scale out: several replicas share the load behind a Service. A model server is sized as one
+// server (servtuner deploys on a single server; several copies of a model have nothing balancing them).
+const ROUTER_TARGET_TYPES: ReadonlySet<string> = new Set<TargetType>(["bifrost", "litellm"]);
+
+/** Whether a target type is sized in replicas (a router), rather than as one server. */
+export function scalesOut(targetType: string): boolean {
+  return ROUTER_TARGET_TYPES.has(targetType);
+}
+
 export const RUN_STATUSES = Object.keys(RUN_STATUS_META) as RunStatus[];
 export const TARGET_TYPES = Object.keys(TARGET_TYPE_LABELS) as TargetType[];
 
