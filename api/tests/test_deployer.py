@@ -9,10 +9,16 @@ from typing import Any, override
 
 import httpx2
 import pytest
-from lightkube import codecs
+from lightkube import ApiError, codecs
+from lightkube.models.meta_v1 import Status
 from pydantic import ValidationError
 
-from servtuner_api.deployer.base import DeployInputError, ObjectRef, OwnershipError
+from servtuner_api.deployer.base import (
+    DeployInputError,
+    ObjectRef,
+    OwnershipError,
+    ResourceTypeMissingError,
+)
 from servtuner_api.deployer.boot import (
     BOOT_RULES,
     classify_boot_failure,
@@ -20,7 +26,7 @@ from servtuner_api.deployer.boot import (
     user_facing,
 )
 from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
-from servtuner_api.deployer.manifests import render_manifests, serving_args
+from servtuner_api.deployer.manifests import labels_of, render_manifests, serving_args
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from servtuner_api.resources.targets import TargetCheckView
@@ -296,18 +302,19 @@ def test_deploy_applies_every_object_with_the_rendered_args(tmp_path: Path) -> N
 
 
 class NoOperatorCluster(FakeCluster):
-    """A cluster without the Prometheus Operator: Kubernetes answers a PodMonitor with a 404
-    that is not a Status object, so lightkube raises the bare httpx error."""
+    """A cluster without the Prometheus Operator, as LightkubeManagedCluster reports it: any read or
+    write of a PodMonitor raises ResourceTypeMissingError."""
+
+    @override
+    def get(self, ref: ObjectRef) -> dict[str, Any] | None:
+        if ref.kind == "PodMonitor":
+            raise ResourceTypeMissingError("PodMonitor")
+        return super().get(ref)
 
     @override
     def apply(self, manifest: dict[str, Any]) -> None:
         if manifest["kind"] == "PodMonitor":
-            response = httpx2.Response(
-                404, request=httpx2.Request("PATCH", "https://k8s/podmonitors")
-            )
-            raise httpx2.HTTPStatusError(
-                "404 Not Found", request=response.request, response=response
-            )
+            raise ResourceTypeMissingError("PodMonitor")
         super().apply(manifest)
 
 
@@ -318,6 +325,54 @@ def test_deploy_without_the_prometheus_operator_says_so_and_applies_nothing(
     with pytest.raises(DeployInputError, match="no PodMonitor resource.*scrape-annotations"):
         deployer(cluster, tmp_path).deploy(NAME, NAMESPACE, PLAIN, {})
     assert cluster.applied == []
+
+
+def test_teardown_without_the_prometheus_operator_removes_the_rest(tmp_path: Path) -> None:
+    cluster = NoOperatorCluster()
+    service = ObjectRef("v1", "Service", NAMESPACE, NAME)
+    cluster.objects[service] = {"metadata": {"name": NAME, "labels": labels_of(NAME)}}
+    deployer(cluster, tmp_path).teardown(NAME, NAMESPACE, PLAIN)
+    assert service in cluster.deleted
+
+
+def bare_404() -> httpx2.HTTPStatusError:
+    """What lightkube raises when Kubernetes answers 404 without a Status object: an unknown path,
+    such as a CRD that is not installed."""
+    response = httpx2.Response(404, request=httpx2.Request("GET", "https://k8s/podmonitors/x"))
+    return httpx2.HTTPStatusError("404 page not found", request=response.request, response=response)
+
+
+class RaisingClient:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
+    def apply(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
+
+def test_the_cluster_reports_a_kind_it_does_not_serve() -> None:
+    cluster = LightkubeManagedCluster(client=RaisingClient(bare_404()))
+    ref = ObjectRef("monitoring.coreos.com/v1", "PodMonitor", NAMESPACE, NAME)
+    with pytest.raises(ResourceTypeMissingError, match="PodMonitor"):
+        cluster.get(ref)
+    manifest: dict[str, Any] = {
+        "apiVersion": "monitoring.coreos.com/v1",
+        "kind": "PodMonitor",
+        "metadata": {"name": NAME, "namespace": NAMESPACE},
+        "spec": {},
+    }
+    with pytest.raises(ResourceTypeMissingError):
+        cluster.apply(manifest)
+
+
+def test_a_status_404_is_not_a_missing_kind() -> None:
+    # A Status 404 (here: no such namespace) is lightkube's ApiError, an absent object, not a CRD.
+    status = Status(code=404, message='namespaces "x" not found')
+    cluster = LightkubeManagedCluster(client=RaisingClient(ApiError(status=status)))
+    assert cluster.get(ObjectRef("v1", "Service", "x", NAME)) is None
 
 
 def test_deploy_never_touches_an_object_without_servtuners_labels(tmp_path: Path) -> None:

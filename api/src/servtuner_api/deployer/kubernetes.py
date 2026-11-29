@@ -18,6 +18,7 @@ from servtuner_api.deployer.base import (
     ObjectRef,
     OwnershipError,
     Readiness,
+    ResourceTypeMissingError,
     VllmLog,
     kubernetes_spec,
 )
@@ -79,17 +80,17 @@ class Deployer(BootProbes):
         manifests = render_manifests(
             name, namespace, spec, args, self.monitor, self.image_pull_secrets, self.offline
         )
-        self._check_ownership(name, manifests)
-        self._check_secrets(name, namespace, spec)
-        # The PodMonitor first: on a cluster without the Prometheus Operator it fails before
-        # anything else is applied, with the cause instead of a 500.
-        for manifest in sorted(manifests, key=lambda item: item["kind"] != PODMONITOR_KIND):
-            try:
+        try:
+            self._check_ownership(name, manifests)
+            self._check_secrets(name, namespace, spec)
+            # The PodMonitor first: on a cluster without the Prometheus Operator it fails before
+            # anything else is applied.
+            for manifest in sorted(manifests, key=lambda item: item["kind"] != PODMONITOR_KIND):
                 self.cluster.apply(manifest)
-            except Exception as error:
-                if manifest["kind"] == PODMONITOR_KIND and _status_code(error) == HTTP_NOT_FOUND:
-                    raise DeployInputError([NO_PODMONITOR]) from error
-                raise
+        except ResourceTypeMissingError as error:
+            if error.kind == PODMONITOR_KIND:
+                raise DeployInputError([NO_PODMONITOR]) from error
+            raise
         return args
 
     @override
@@ -155,7 +156,10 @@ class Deployer(BootProbes):
             ref = ObjectRef.of(manifest)
             if ref.kind == "PersistentVolumeClaim" and keep_model_cache:
                 continue
-            existing = self.cluster.get(ref)
+            try:
+                existing = self.cluster.get(ref)
+            except ResourceTypeMissingError:
+                continue  # the cluster has no such kind, so servtuner cannot have made one
             if existing is not None and is_owned(existing, name):
                 self.cluster.delete(ref)
         if self.store is not None and tls_secret_name(name, spec) is not None:
@@ -330,12 +334,19 @@ class LightkubeManagedCluster:
             if error.status.code == HTTP_NOT_FOUND:
                 return None
             raise
+        except Exception as error:
+            _raise_if_type_missing(error, ref.kind)
+            raise
         return dict(found.to_dict())
 
     def apply(self, manifest: dict[str, Any]) -> None:
         from lightkube import codecs
 
-        self._client.apply(codecs.from_dict(manifest), field_manager=MANAGED_BY, force=True)
+        try:
+            self._client.apply(codecs.from_dict(manifest), field_manager=MANAGED_BY, force=True)
+        except Exception as error:
+            _raise_if_type_missing(error, manifest["kind"])
+            raise
 
     def delete(self, ref: ObjectRef) -> None:
         from lightkube import ApiError
@@ -396,12 +407,12 @@ NO_PODMONITOR = (
 )
 
 
-def _status_code(error: Exception) -> int | None:
-    """The HTTP status of a Kubernetes API error: lightkube's ApiError, or the httpx error it raises
-    when the answer is not a Status object (an unknown resource type's 404)."""
-    status = getattr(error, "status", None)
-    code = getattr(status, "code", None)
-    if isinstance(code, int):
-        return code
+def _raise_if_type_missing(error: Exception, kind: str) -> None:
+    """A 404 that is not a Kubernetes Status object (lightkube then raises the bare httpx error):
+    the path itself is unknown, so the cluster serves no such kind. A Status 404 (an absent object
+    or namespace) is lightkube's ApiError and is left alone."""
+    from lightkube import ApiError
+
     response = getattr(error, "response", None)
-    return getattr(response, "status_code", None)
+    if not isinstance(error, ApiError) and getattr(response, "status_code", None) == HTTP_NOT_FOUND:
+        raise ResourceTypeMissingError(kind) from error

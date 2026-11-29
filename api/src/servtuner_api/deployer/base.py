@@ -83,6 +83,15 @@ class OwnershipError(RuntimeError):
     else."""
 
 
+class ResourceTypeMissingError(LookupError):
+    """The cluster does not serve this kind at all (its CRD is not installed), as opposed to one
+    object of it being absent."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"the cluster serves no {kind} resource")
+        self.kind = kind
+
+
 class DeployInputError(ValueError):
     """The deploy cannot start: a missing Secret or key, or knobs bench cannot render."""
 
