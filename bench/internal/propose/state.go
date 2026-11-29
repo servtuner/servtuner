@@ -74,6 +74,32 @@ type state struct {
 	// every percentile lacked the samples Rule A asks for, so "no SLO met"
 	// would blame the target for a ladder too short or too slow.
 	unjudged bool
+	// shortStages counts stages that missed no SLO they could judge but left one unjudged (too few
+	// requests for its percentile): with them, "no SLO met" would blame the SLOs for stages too short.
+	shortStages int
+}
+
+// stagesShortOfSamples counts stages where every SLO with a value was met and at least one had no
+// value: too few requests for its percentile (Rule A), so the stage could not count as meeting.
+func stagesShortOfSamples(evidence []Evidence) int {
+	short := 0
+	for _, item := range evidence {
+		for _, stage := range item.Run.Analysis.Stages {
+			unjudged, missed := false, false
+			for _, result := range stage.SloResults {
+				switch {
+				case result.Observed == nil:
+					unjudged = true
+				case !result.IsMet:
+					missed = true
+				}
+			}
+			if unjudged && !missed {
+				short++
+			}
+		}
+	}
+	return short
 }
 
 // noSLOJudged is true when there are runs and none of their stages judged an SLO.
@@ -89,7 +115,7 @@ func noSLOJudged(evidence []Evidence) bool {
 }
 
 func newState(space SearchSpace, boots BootResults, evidence []Evidence) (*state, error) {
-	s := &state{space: space, boots: boots, byKey: map[string]*configuration{}, advice: map[string][]Advice{}, unjudged: noSLOJudged(evidence)}
+	s := &state{space: space, boots: boots, byKey: map[string]*configuration{}, advice: map[string][]Advice{}, unjudged: noSLOJudged(evidence), shortStages: stagesShortOfSamples(evidence)}
 	s.foldSameCapacity()
 	sorted := append([]Evidence(nil), evidence...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Run.ID < sorted[j].Run.ID })

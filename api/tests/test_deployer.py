@@ -368,6 +368,18 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "deploy_defect",
         ),
         (
+            # vLLM 0.34 from pip on a host without a CUDA toolkit, booting fp8 KV cache (seen live).
+            "(EngineCore pid=8237) ERROR 11-29 15:47:01 [core.py:1757] RuntimeError: Could not find"
+            " nvcc and default cuda_home='/usr/local/cuda' doesn't exist",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
+            "FileNotFoundError: [Errno 2] No such file or directory: 'ninja'",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
             "huggingface_hub.errors.LocalEntryNotFoundError: Cannot find the requested files in the"
             " disk cache and outgoing traffic has been disabled. To enable hf.co look-ups and"
             " downloads online, set 'local_files_only' to False.",
@@ -400,6 +412,7 @@ def test_every_rule_has_a_test_line() -> None:
     }
     tested |= {"more-gpus-than-visible", "unknown-flag", "memory-profiling-race"}
     tested |= {"model-not-in-offline-cache", "hub-unreachable", "flashinfer-kernel-missing"}
+    tested |= {"flashinfer-kernel-unbuildable"}
     untested = {rule.rule for rule in BOOT_RULES} - tested
     assert untested <= {
         "bad-flag-value",

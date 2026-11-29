@@ -500,6 +500,36 @@ func TestTooFewSamplesSayWhy(t *testing.T) {
 	}
 }
 
+// TestShortLowStagesSayWhy: the low stages missed no SLO they could judge but had too few requests
+// for the p95, and the higher stages missed on the numbers. The verdict names the short stages
+// instead of telling the user to relax the SLOs.
+func TestShortLowStagesSayWhy(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	observed := 0.02
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		for j := range evidence[i].Run.Analysis.Stages {
+			if j == 0 {
+				evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{
+					{Slo: "ttft_p95", Threshold: 0.5, IsMet: false},
+					{Slo: "itl_p95", Threshold: 0.05, Observed: &observed, IsMet: true},
+				}
+				continue
+			}
+			high := 0.2
+			evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{
+				{Slo: "itl_p95", Threshold: 0.05, Observed: &high, IsMet: false},
+			}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || proposal.Done.Outcome != OutcomeNoSLOMet ||
+		!strings.Contains(proposal.Done.Reason, "too few requests for a percentile") ||
+		!strings.Contains(proposal.Done.Reason, "lengthen the stages") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
 func TestOutputIsIndependentOfBundleOrder(t *testing.T) {
 	space := readSpace(t, "space.yaml")
 	forward := mustPropose(t, space, BootResults{}, loadBundles(t, screeningBundles...))
