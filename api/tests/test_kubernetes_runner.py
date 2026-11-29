@@ -27,6 +27,7 @@ from lightkube.resources.core_v1 import ConfigMap, Pod, Secret
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig, job_name, workloads_in
 from servtuner_api.kubernetes_runner.jobs import JobBuilder
 from servtuner_api.kubernetes_runner.runner import KubernetesJobRunner, LaunchError
+from servtuner_api.managed_targets.spec import Toleration
 from servtuner_api.runner import LaunchRequest, RunHandle, RunnerState
 from servtuner_api.secret_store import secret_names_in
 from servtuner_api.settings.models import (
@@ -521,3 +522,28 @@ def test_the_leaders_exit_code_and_log_speak_for_a_sharded_run() -> None:
     status = runner.status(handle)
     assert (status.state, status.exit_code) == (RunnerState.FAILED, 4)
     assert next(iter(runner.logs(handle))).startswith(f"{NAME}-0-")
+
+
+def test_bench_runs_where_the_install_puts_load_generators() -> None:
+    placed = replace(
+        CLUSTER,
+        node_selector={"pool": "load"},
+        tolerations=(
+            Toleration(key="dedicated", operator="Equal", value="load", effect="NoSchedule"),
+            Toleration(operator="Exists"),
+        ),
+    )
+    job = JobBuilder(config(cluster=placed)).job(RUN_ID, SPEC)
+    assert job.spec is not None and job.spec.template.spec is not None
+    pod_spec = job.spec.template.spec
+    assert pod_spec.nodeSelector == {"pool": "load"}
+    assert [toleration.to_dict() for toleration in pod_spec.tolerations or []] == [
+        {"key": "dedicated", "operator": "Equal", "value": "load", "effect": "NoSchedule"},
+        {"operator": "Exists"},
+    ]
+    # The anti-affinity from the targets is still there.
+    assert pod_spec.affinity is not None and pod_spec.affinity.podAntiAffinity is not None
+    # Unset, the pod names neither.
+    plain = JobBuilder(config()).job(RUN_ID, SPEC).spec
+    assert plain is not None and plain.template.spec is not None
+    assert (plain.template.spec.nodeSelector, plain.template.spec.tolerations) == (None, None)

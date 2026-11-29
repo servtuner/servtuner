@@ -69,6 +69,10 @@ bench:
   targetAntiAffinity: required
   jobTtlSeconds: 3600          # finished Jobs, their spec ConfigMap and token Secret are deleted after this
   startTimeoutSeconds: 300     # a bench pod that has not started by then (unschedulable, image pull) fails the run
+  # Where bench pods may run, beside the anti-affinity above: a node selector ({pool: load}) and
+  # tolerations, in Kubernetes' own shapes, for a dedicated or tainted load generator pool.
+  nodeSelector: {}
+  tolerations: []
 
 frontend:
   image: {repository: ghcr.io/servtuner/servtuner-frontend, tag: "", pullPolicy: IfNotPresent}
