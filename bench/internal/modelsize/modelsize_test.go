@@ -323,3 +323,30 @@ func TestABrokenHeaderIsNotRead(t *testing.T) {
 		}
 	}
 }
+
+// A model that ties its output head to the embeddings may still store lm_head.weight; the server
+// loads one copy, so the weights leave it out (Qwen3-0.6B: 1.40 GiB on disk, 1.12 GiB loaded).
+func TestATiedOutputHeadIsCountedOnce(t *testing.T) {
+	files := func(tie string) map[string][]byte {
+		config := strings.Replace(string(fixture(t, "qwen3-8b.json")), `"tie_word_embeddings": false`, tie, 1)
+		return map[string][]byte{
+			"config.json": []byte(config),
+			SingleFile: safetensorsFile(t, map[string]tensor{
+				"model.embed_tokens.weight": {dtype: "BF16", shape: []int64{100, 4}, bytes: 800},
+				"lm_head.weight":            {dtype: "BF16", shape: []int64{100, 4}, bytes: 800},
+				"model.layers.0.w":          {dtype: "BF16", shape: []int64{10, 10}, bytes: 200},
+			}),
+		}
+	}
+	for tie, want := range map[string]int{
+		`"tie_word_embeddings": true`:  1000,
+		`"tie_word_embeddings": false`: 1800,
+		`"unrelated": false`:           1000, // absent: the transformers default ties them
+	} {
+		server := tlstest.NewPlainServer(t, &repository{files: files(tie)})
+		result := readFrom(t, spec.ModelSizeRequest{Model: "org/tied", Source: mirror(server.URL, false)}, Options{})
+		if *result.WeightsBytes != want || result.ParametersByDtype["BF16"] != want/2 {
+			t.Errorf("%s: weights %d bytes, %v; want %d bytes", tie, *result.WeightsBytes, result.ParametersByDtype, want)
+		}
+	}
+}
