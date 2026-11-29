@@ -35,6 +35,7 @@ import { overriddenLine } from "../knobs/baseFlags";
 import { entriesOf, knobsOf, type KnobEntry } from "../knobs/knobValues";
 import { LauncherCheckPanel } from "./LauncherCheckPanel";
 import { LogPanel } from "./LogPanel";
+import { MeasuredSizesPanel } from "./MeasuredSizes";
 import { TargetRuns } from "./TargetRuns";
 import { ManagedTargetForm } from "./ManagedTargetForm";
 import { placementLine } from "./summary";
@@ -63,6 +64,8 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const cannotDeploy =
     (target.spec.placement === "host" ? capabilities?.deploy_hosts : capabilities?.deploy_kubernetes) ?? null;
   const isUp = Boolean(target.deployment) && !target.deployment?.scaled_down_at;
+  // The server being edited: itself, or with the measured sizes filled in (Use these sizes).
+  const [editing, setEditing] = useState<ManagedTarget | null>(null);
   const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
   return (
     <Stack gap="lg">
@@ -179,7 +182,11 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
 
       <TargetRuns target={target} />
 
-      <Details target={target} />
+      <MeasuredSizesPanel
+        target={target}
+        onUse={(sizes) => setEditing({ ...target, spec: { ...target.spec, ...sizes } } as ManagedTarget)}
+      />
+      <Details target={target} editing={editing} setEditing={setEditing} />
     </Stack>
   );
 }
@@ -302,9 +309,17 @@ function DeployForm({
   );
 }
 
-function Details({ target }: { target: ManagedTarget }) {
+function Details({
+  target,
+  editing,
+  setEditing,
+}: {
+  target: ManagedTarget;
+  editing: ManagedTarget | null;
+  setEditing: (target: ManagedTarget | null) => void;
+}) {
   const update = useSaveManagedTarget(target.id);
-  const [isEditing, setIsEditing] = useState(false);
+  const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
   const spec = target.spec;
   const rows: [string, React.ReactNode][] =
@@ -347,7 +362,7 @@ function Details({ target }: { target: ManagedTarget }) {
           <Stack gap="sm">
             {!isEditing && (
               <Group justify="flex-end">
-                <Button variant="default" size="xs" onClick={() => setIsEditing(true)}>
+                <Button variant="default" size="xs" onClick={() => setEditing(target)}>
                   Edit
                 </Button>
               </Group>
@@ -355,12 +370,14 @@ function Details({ target }: { target: ManagedTarget }) {
             {isEditing ? (
               <Paper withBorder p="md" radius="sm">
                 <ManagedTargetForm
-                  existing={target}
+                  // A new prefill (Use these sizes) starts the form over with it.
+                  key={JSON.stringify(editing.spec)}
+                  existing={editing}
                   submitLabel="Save changes"
                   isPending={update.isPending}
                   error={update.error}
-                  onSubmit={(save) => update.mutate(save, { onSuccess: () => setIsEditing(false) })}
-                  onCancel={() => setIsEditing(false)}
+                  onSubmit={(save) => update.mutate(save, { onSuccess: () => setEditing(null) })}
+                  onCancel={() => setEditing(null)}
                 />
                 <Text size="xs" c="dimmed" mt="sm">
                   Saving changes nothing that is running: the next deploy uses them.

@@ -153,6 +153,8 @@ export interface ApiClient {
   listFiles(runId: string): Promise<BundleFile[]>;
   /** The URL that downloads one bundle file (the API may redirect to a presigned link). */
   fileUrl(runId: string, path: string): string;
+  /** A bundle file as text, or null when the bundle has no such file. */
+  getFileText(runId: string, path: string): Promise<string | null>;
   compareRuns(runIds: string[]): Promise<RunComparison>;
   createFollowup(runId: string, request: FollowupCreate): Promise<Followup>;
   confirmApplied(runId: string): Promise<RunResource>;
@@ -227,6 +229,18 @@ export interface ApiClient {
 }
 
 export function createApiClient(baseUrl: string): ApiClient {
+  const fileUrl = (runId: string, path: string) =>
+    `${baseUrl}${run(runId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+  /** A bundle file as text, or null when the bundle has no such file. */
+  async function getFileText(runId: string, path: string) {
+    const url = fileUrl(runId, path);
+    const response = await fetch(url);
+    if (response.status === 404) return null;
+    if (!response.ok) throw await apiError(response, url, "GET");
+    return response.text();
+  }
+
   async function get<Body>(path: string, query: Record<string, string | number | null | undefined> = {}) {
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries(query)) {
@@ -409,13 +423,8 @@ export function createApiClient(baseUrl: string): ApiClient {
     validateSpec: (text) => postText<SpecValidation>("/specs/validate", text),
     listWorkloadPresets: () => get<WorkloadPreset[]>("/workload-presets"),
     createRun: (document) => post<RunResource>("/runs", document),
-    getSubmittedSpec: async (runId) => {
-      const url = `${baseUrl}${run(runId)}/files/spec.yaml`;
-      const response = await fetch(url);
-      if (response.status === 404) return null;
-      if (!response.ok) throw await apiError(response, url, "GET");
-      return response.text();
-    },
+    getSubmittedSpec: (runId) => getFileText(runId, "spec.yaml"),
+    getFileText,
     confirmApplied: (runId) => post<RunResource>(`${run(runId)}/confirm-applied`, {}),
     compareRuns: (runIds) => get<RunComparison>("/compare", { runs: runIds.join(",") }),
     listExperiments: () => get<ExperimentResource[]>("/experiments"),
@@ -429,6 +438,6 @@ export function createApiClient(baseUrl: string): ApiClient {
       await send("DELETE", `${experiment(name)}${deleteScenarios ? "?delete_scenarios=true" : ""}`);
     },
     analyzeExperiment: (name, request) => post<ExperimentAnalysis>(`${experiment(name)}/analyze`, request),
-    fileUrl: (runId, path) => `${baseUrl}${run(runId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`,
+    fileUrl,
   };
 }
