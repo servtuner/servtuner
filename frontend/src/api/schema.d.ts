@@ -2559,6 +2559,10 @@ export interface components {
              * @default null
              */
             model_source: (components["schemas"]["HubModel"] | components["schemas"]["MirrorModel"] | components["schemas"]["PvcModel"] | components["schemas"]["EstimateRequest_ObjectStoreModel"]) | null;
+            /** Node Selector */
+            node_selector?: {
+                [key: string]: string;
+            };
             /**
              * Placement
              * @default kubernetes
@@ -2576,6 +2580,8 @@ export interface components {
              * @default null
              */
             tensor_parallel_size: number | null;
+            /** Tolerations */
+            tolerations?: components["schemas"]["EstimateRequest_Toleration"][];
         };
         /**
          * ObjectStoreModel
@@ -2609,6 +2615,38 @@ export interface components {
             key: string;
             /** Name */
             name: string;
+        };
+        /**
+         * Toleration
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
+         */
+        EstimateRequest_Toleration: {
+            /**
+             * Effect
+             * @default null
+             */
+            effect: ("NoSchedule" | "PreferNoSchedule" | "NoExecute") | null;
+            /**
+             * Key
+             * @default null
+             */
+            key: string | null;
+            /**
+             * Operator
+             * @default Equal
+             * @enum {string}
+             */
+            operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
+            /**
+             * Value
+             * @default null
+             */
+            value: string | null;
         };
         /**
          * EstimateView
@@ -3914,7 +3952,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         ManagedTargetCreate_Toleration: {
             /**
@@ -3933,6 +3971,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
@@ -4959,6 +5002,11 @@ export interface components {
              * @description A GPU class label such as a100-80gb.
              */
             gpu_class: string;
+            /**
+             * Scaled From
+             * @description When set, start_rps was read off the named class or classes ("a", or "a and b" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.
+             */
+            scaled_from?: string | null;
             /**
              * Start Rps
              * @description Offered RPS of the first ladder stage.
@@ -6830,7 +6878,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         Toleration: {
             /** Effect */
@@ -6843,6 +6891,8 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /** Tolerationseconds */
+            tolerationSeconds?: number | null;
             /** Value */
             value?: string | null;
         };

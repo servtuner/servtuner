@@ -28,6 +28,8 @@ data:
   SERVTUNER_BENCH_TARGET_ANTI_AFFINITY: {{ .Values.bench.targetAntiAffinity | quote }}
   SERVTUNER_BENCH_JOB_TTL_SECONDS: {{ .Values.bench.jobTtlSeconds | quote }}
   SERVTUNER_BENCH_START_TIMEOUT_SECONDS: {{ .Values.bench.startTimeoutSeconds | quote }}
+  SERVTUNER_BENCH_NODE_SELECTOR: {{ .Values.bench.nodeSelector | toJson | quote }}
+  SERVTUNER_BENCH_TOLERATIONS: {{ .Values.bench.tolerations | toJson | quote }}
   SERVTUNER_IMAGE_PULL_SECRETS: {{ include "servtuner.imagePullSecretNames" . | quote }}
   SERVTUNER_DATA_FS_GROUP: {{ .Values.api.fsGroup | quote }}
   {{- end }}
