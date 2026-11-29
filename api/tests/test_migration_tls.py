@@ -1,4 +1,5 @@
-"""Migration 0002 rewrites the tls blocks servtuner 0.1 stored, and takes them back."""
+"""servtuner 0.2's migration (0003) rewrites the tls blocks servtuner 0.1 stored, drops the unique
+managed-target namespace, and takes both back."""
 
 import json
 from collections.abc import Iterator
@@ -97,7 +98,7 @@ def stored(engine: Engine) -> tuple[Any, Any, Any]:
 
 def test_upgrade_rewrites_and_downgrade_restores(database: Engine) -> None:
     insert_v1_rows(database, {"mode": "tls", "secret": "qwen-cert"})
-    migrate(database, "0002")
+    migrate(database, "0003")
     target, transport, schedule = stored(database)
     assert target == TARGET_V2
     assert transport == {"enabled": True, "client_auth": "none", "secret": "qwen-cert"}
@@ -113,13 +114,13 @@ def test_upgrade_rewrites_and_downgrade_restores(database: Engine) -> None:
 
 def test_plain_managed_transport(database: Engine) -> None:
     insert_v1_rows(database, {"mode": "platform"})
-    migrate(database, "0002")
+    migrate(database, "0003")
     assert stored(database)[1] == {"enabled": False}
 
 
 def test_downgrade_refuses_what_0_1_cannot_express(database: Engine) -> None:
     insert_v1_rows(database, {"mode": "platform"})
-    migrate(database, "0002")
+    migrate(database, "0003")
     with_ca = {**TARGET_V2, "tls": {**TARGET_V2["tls"], "caSecretRef": {"name": "ca"}}}
     with database.begin() as connection:
         connection.execute(
@@ -128,3 +129,23 @@ def test_downgrade_refuses_what_0_1_cannot_express(database: Engine) -> None:
         )
     with pytest.raises(RuntimeError, match="no servtuner 0.1 form"):
         migrate(database, "0001", down=True)
+
+
+def namespace_constraint(engine: Engine) -> bool:
+    with engine.connect() as connection:
+        found = connection.execute(
+            text(
+                "SELECT 1 FROM information_schema.table_constraints WHERE table_name ="
+                " 'managed_targets' AND constraint_name = 'managed_targets_namespace_key'"
+            )
+        ).first()
+    return found is not None
+
+
+def test_the_same_migration_frees_the_managed_namespace(database: Engine) -> None:
+    insert_v1_rows(database, {"mode": "platform"})
+    assert namespace_constraint(database)
+    migrate(database, "0003")
+    assert not namespace_constraint(database), "many managed servers may share a namespace"
+    migrate(database, "0001", down=True)
+    assert namespace_constraint(database)
