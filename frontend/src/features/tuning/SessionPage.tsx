@@ -1,49 +1,15 @@
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from "@mantine/core";
-import { Link, useNavigate, useParams } from "react-router";
-import { useManagedTarget, useManagedTargetActions, useTuningSession, useTuningSessionActions } from "../../api/hooks";
-import type { TuningSession, VllmKnobs } from "../../api/types";
+import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
+import { Link, useParams } from "react-router";
+import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
+import type { TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
+import { AnswerCard, type Recommendation } from "./AnswerCard";
 
-type Recommendation = {
-  command: string;
-  /** The winner's knobs, as POST /managed-targets/{id}/deploy takes them. */
-  knobs: VllmKnobs;
-  confirmed: boolean;
-  evidence: {
-    confidence?: string;
-    is_significant?: boolean;
-    objective_value?: number;
-    run_ids?: string[];
-  };
-  infeasible: { knobs: Record<string, unknown>; reason?: string }[];
-  /** servtuner propose's findings, such as utilizations that booted the same configuration. */
-  notes?: string[];
-  /** How vLLM sized the winner's KV cache, when it logged it (vLLM 0.34+). */
-  kv_sizing?: {
-    bound: "memory" | "utilization";
-    kv_cache_gib: number;
-    requested_gib: number;
-  } | null;
-};
 type HistoryEntry = {
   action: string;
   config_id: string;
@@ -113,8 +79,9 @@ function SessionView({ session }: { session: TuningSession }) {
         </Anchor>
       </Text>
       {outcome.recommendation && (
-        <RecommendationCard
+        <AnswerCard
           recommendation={outcome.recommendation}
+          experiment={session.experiment}
           // The api refuses a deploy while the session holds the target (backlog U1).
           deployTo={isActive(session) ? undefined : session.managed_target_id}
         />
@@ -174,102 +141,6 @@ function resultOf(entry: HistoryEntry): string {
   if (boot?.outcome === "feasible") return `Boots; the KV cache holds about ${Math.floor(boot.c_kv ?? 0)} requests`;
   if (entry.run_ids?.length) return `${entry.run_ids.length} run${entry.run_ids.length === 1 ? "" : "s"}`;
   return "–";
-}
-
-function RecommendationCard({
-  recommendation,
-  deployTo,
-}: {
-  recommendation: Recommendation;
-  deployTo: string | undefined;
-}) {
-  return (
-    <Paper withBorder p="lg" radius="sm" style={{ borderColor: "var(--mantine-color-teal-6)", borderWidth: 2 }}>
-      <Stack gap={8}>
-        <Group gap="xs">
-          <Text fw={600}>Recommended command line</Text>
-          <Badge variant="light" color={badgeOf(recommendation).color}>
-            {badgeOf(recommendation).label}
-          </Badge>
-        </Group>
-        <Group gap="xs" align="start" wrap="nowrap">
-          <Code block style={{ flex: 1 }}>
-            {recommendation.command}
-          </Code>
-          <CopyButton value={recommendation.command}>
-            {({ copied, copy }) => (
-              <Button variant="default" size="xs" onClick={copy}>
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            )}
-          </CopyButton>
-        </Group>
-        {deployTo && <DeployRecommendation targetId={deployTo} knobs={recommendation.knobs} />}
-        {recommendation.kv_sizing && (
-          <Text size="sm">
-            KV cache: {recommendation.kv_sizing.kv_cache_gib} GiB,{" "}
-            {recommendation.kv_sizing.bound === "memory"
-              ? `sized by the memory free after warmup, below the ${recommendation.kv_sizing.requested_gib} GiB gpu_memory_utilization allows: a higher utilization would not add any`
-              : `sized by gpu_memory_utilization (${recommendation.kv_sizing.requested_gib} GiB requested)`}
-            .
-          </Text>
-        )}
-        {(recommendation.notes ?? []).map((note) => (
-          <Text key={note} size="sm" c="dimmed">
-            {note}
-          </Text>
-        ))}
-        {recommendation.infeasible.length > 0 && (
-          <Text size="sm" c="dimmed">
-            {recommendation.infeasible.length} configuration
-            {recommendation.infeasible.length === 1 ? "" : "s"} did not boot; the steps below say why.
-          </Text>
-        )}
-      </Stack>
-    </Paper>
-  );
-}
-
-/** Repeats that ran but did not separate the top configurations are not a confirmation: the
- * command line is the best mean, and the badge says the difference was within noise. */
-function badgeOf(recommendation: Recommendation): {
-  label: string;
-  color: string;
-} {
-  if (!recommendation.confirmed) return { label: "Unconfirmed: the budget ran out first", color: "yellow" };
-  if (recommendation.evidence.is_significant === false)
-    return {
-      label: "Repeated, no significant winner: the best mean, within noise of the runner-up",
-      color: "yellow",
-    };
-  return {
-    label: `Confirmed, ${recommendation.evidence.confidence ?? "medium"} confidence`,
-    color: "teal",
-  };
-}
-
-/** Deploys the winner on the session's managed target, then opens the target to watch it boot. */
-function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: VllmKnobs }) {
-  const { deploy } = useManagedTargetActions(targetId);
-  const navigate = useNavigate();
-  return (
-    <Stack gap={4}>
-      <Group>
-        <Button
-          size="xs"
-          loading={deploy.isPending}
-          onClick={() => deploy.mutate(knobs, { onSuccess: () => navigate(`/managed-targets/${targetId}`) })}
-        >
-          Deploy this configuration
-        </Button>
-      </Group>
-      {deploy.isError && (
-        <Text size="sm" c="red" role="alert">
-          {deploy.error.message}
-        </Text>
-      )}
-    </Stack>
-  );
 }
 
 /** The managed server a session tunes, by name, linked to its page (its id while it loads). */
