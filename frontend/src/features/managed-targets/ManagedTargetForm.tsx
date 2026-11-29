@@ -55,6 +55,7 @@ import {
   withServer,
 } from "./form";
 import { FitEstimateLine } from "./FitEstimateLine";
+import { useGate } from "../../api/auth";
 
 type FieldProps = {
   value: string;
@@ -123,6 +124,7 @@ function FormBody({
   onSubmit,
   onCancel,
 }: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
+  const saveGate = useGate("targets.write");
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
   // A refused save's errors go stale once the user changes the form; required fields left empty are
   // marked on Save without a request.
@@ -305,7 +307,8 @@ function FormBody({
               onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) });
           }}
           loading={isPending}
-          disabled={!!problem}
+          disabled={!!problem || saveGate.disabled}
+          title={saveGate.title}
         >
           {submitLabel}
         </Button>

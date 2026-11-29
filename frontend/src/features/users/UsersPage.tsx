@@ -20,6 +20,7 @@ import type { Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
+import { Allowed } from "../auth/Allowed";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
@@ -292,7 +293,9 @@ export function UsersPage() {
     <Stack gap="xl">
       <Title order={2}>Users</Title>
       <UsersTable />
-      <NewUserForm />
+      <Allowed action="users.admin">
+        <NewUserForm />
+      </Allowed>
       <AuditLog />
     </Stack>
   );

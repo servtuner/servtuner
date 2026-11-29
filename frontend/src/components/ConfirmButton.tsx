@@ -14,6 +14,7 @@ export function ConfirmButton({
   confirmLabel,
   isPending,
   isConfirmDisabled = false,
+  gate,
   onOpenChange,
   onConfirm,
 }: {
@@ -23,6 +24,8 @@ export function ConfirmButton({
   confirmLabel: string;
   isPending: boolean;
   isConfirmDisabled?: boolean;
+  /** The trigger disabled, with its reason, for a user who may not do it (useGate). */
+  gate?: { disabled: boolean; title?: string };
   onOpenChange?: (isOpen: boolean) => void;
   onConfirm: () => void;
 }) {
@@ -33,7 +36,14 @@ export function ConfirmButton({
   };
   return (
     <>
-      <Button color="red" variant="light" loading={isPending} onClick={() => setIsOpen(true)}>
+      <Button
+        color="red"
+        variant="light"
+        loading={isPending}
+        disabled={gate?.disabled}
+        title={gate?.title}
+        onClick={() => setIsOpen(true)}
+      >
         {label}
       </Button>
       <Modal opened={isOpen} onClose={() => setIsOpen(false)} title={title} centered>

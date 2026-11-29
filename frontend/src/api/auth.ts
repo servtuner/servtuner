@@ -99,3 +99,17 @@ export function useAudit() {
   const client = useApiClient();
   return useQuery({ queryKey: ["audit"], queryFn: () => client.listAudit() });
 }
+
+/** A control's props for a user who may not do `action`: disabled, with a title that says why
+ * (frontend/CLAUDE.md: a disabled control says why). Spread it onto the control; combine
+ * `disabled` with the control's own reasons. Protects nothing: the api checks every request. */
+export function useGate(action: Action): { disabled: boolean; title?: string } {
+  const can = useCan(action);
+  const role = useAuthStatus().data?.user?.role;
+  if (can) return { disabled: false };
+  return { disabled: true, title: role ? `Not available to you as ${article(role)} ${role}` : "Not available to you" };
+}
+
+function article(word: string): string {
+  return /^[aeiou]/.test(word) ? "an" : "a";
+}

@@ -47,6 +47,7 @@ import { FitEstimateLine } from "../managed-targets/FitEstimateLine";
 import { presetReference } from "../new-run/presets";
 import { DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
 import { rankForTarget, templateText } from "./spaces";
+import { useGate } from "../../api/auth";
 
 /** Four questions, then servtuner adds the managed server and starts a session on it with the
  * defaults the two full forms use. */
@@ -81,6 +82,7 @@ function TuneModelForm({
   blocks: Record<Placement, string | null>;
   presets: WorkloadPreset[];
 }) {
+  const addGate = useGate("targets.write");
   const navigate = useNavigate();
   const save = useSaveManagedTarget();
   const create = useCreateTuningSession();
@@ -147,6 +149,16 @@ function TuneModelForm({
         Answer four questions: servtuner deploys the model, benchmarks it and finds the arguments and sizes to run it
         with.
       </PageIntro>
+      {addGate.disabled && (
+        <Alert color="gray" title="Adding a server needs an admin">
+          Start sets up a new managed server first, so only an admin can use this page. To tune a server an admin has
+          already added, use{" "}
+          <Anchor component={Link} to="/tuning/new">
+            New session
+          </Anchor>
+          .
+        </Alert>
+      )}
       <Question number={1} title="Which model?">
         <TextInput
           label="Model"
@@ -306,7 +318,8 @@ function TuneModelForm({
       <Group>
         <Button
           onClick={start}
-          disabled={notReady.length > 0 || Boolean(problem)}
+          disabled={notReady.length > 0 || Boolean(problem) || addGate.disabled}
+          title={addGate.title}
           loading={save.isPending || create.isPending}
         >
           {added ? "Start the session" : "Start"}
