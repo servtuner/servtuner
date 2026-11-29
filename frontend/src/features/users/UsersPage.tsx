@@ -14,9 +14,9 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { useAudit, useAuthStatus, useUsers } from "../../api/auth";
-import type { Role, UserAdmin } from "../../api/types";
+import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
@@ -253,38 +253,75 @@ function UsersTable() {
 
 function AuditLog() {
   const audit = useAudit();
+  const { users } = useUsers();
   if (audit.isError) return <QueryError title="The audit log could not be loaded" error={audit.error} />;
+  const nameOf = new Map<string, string>((users.data ?? []).map((user) => [user.id, user.username]));
   return (
     <Stack gap="sm">
       <Title order={3}>Audit log</Title>
-      <Table>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>When</Table.Th>
-            <Table.Th>What</Table.Th>
-            <Table.Th>Outcome</Table.Th>
-            <Table.Th>Identity</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {(audit.data ?? []).map((event) => (
-            <Table.Tr key={event.id}>
-              <Table.Td>
-                <TimeValue timestamp={event.at} />
-              </Table.Td>
-              <Table.Td>{event.action.replaceAll("_", " ")}</Table.Td>
-              <Table.Td>
-                <Badge color={event.outcome === "success" ? "green" : "red"} variant="light">
-                  {event.outcome}
-                </Badge>
-              </Table.Td>
-              <Table.Td>{event.subject ? <Code>{event.subject}</Code> : "-"}</Table.Td>
+      <Table.ScrollContainer minWidth={AUDIT_TABLE_MIN_WIDTH}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>When</Table.Th>
+              <Table.Th>Who</Table.Th>
+              <Table.Th>What</Table.Th>
+              <Table.Th>Outcome</Table.Th>
+              <Table.Th>Details</Table.Th>
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {(audit.data ?? []).map((event) => (
+              <Table.Tr key={event.id}>
+                <Table.Td>
+                  <TimeValue timestamp={event.at} />
+                </Table.Td>
+                <Table.Td>{actorOf(event, nameOf)}</Table.Td>
+                <Table.Td>
+                  {event.action.replaceAll("_", " ")}
+                  {event.target_id && (
+                    <Text span c="dimmed">
+                      {" "}
+                      (
+                      {event.target_kind === "user"
+                        ? (nameOf.get(event.target_id) ?? event.target_id)
+                        : `${event.target_kind} ${event.target_id}`}
+                      )
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Badge color={event.outcome === "success" ? "green" : "red"} variant="light">
+                    {event.outcome}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">{detailOf(event.detail)}</Text>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </Stack>
   );
+}
+
+// Wider than a phone: the audit log scrolls sideways inside its box, never the page.
+const AUDIT_TABLE_MIN_WIDTH = 760;
+
+/** Who did it: the signed-in user by name, else the subject a proxy named, else no one known. */
+function actorOf(event: AuditEvent, nameOf: Map<string, string>): ReactNode {
+  if (event.user_id) return nameOf.get(event.user_id) ?? event.user_id;
+  if (event.subject) return <Code>{event.subject}</Code>;
+  return "-";
+}
+
+/** An event's details as "key: value" pairs, lists joined: "role: viewer", "fields: disabled_at". */
+function detailOf(detail: AuditEvent["detail"]): string {
+  return Object.entries(detail ?? {})
+    .map(([key, value]) => `${key.replaceAll("_", " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+    .join("; ");
 }
 
 /** Users, roles, proxy identities, resets and the audit log (admins only). */
