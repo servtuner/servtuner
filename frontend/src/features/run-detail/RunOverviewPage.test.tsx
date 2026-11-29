@@ -39,10 +39,24 @@ describe("run overview", () => {
     const nodes = order.map((text) => screen.getByText(text));
     for (const [before, after] of nodes.slice(0, -1).map((node, index) => [node, nodes[index + 1]!] as const))
       expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("Max sustainable RPS: 10 req/s")).toBeInTheDocument();
+    // An analysed run's stages come from its analysis: p95s with intervals, no early-summary figure.
+    expect(screen.queryByText(/^Max sustainable RPS/)).toBeNull();
+    const lastStage = screen.getByRole("row", { name: /^3 80 / });
+    expect(within(lastStage).getByText(/^146 ms/)).toBeInTheDocument();
+    expect(within(lastStage).getByText("valid")).toBeInTheDocument();
+    expect(screen.getByText("max_num_seqs=128")).toBeVisible(); // what it measured stays in view
+  });
+
+  it("shows bench's early summary until the run is analysed", async () => {
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () =>
+        HttpResponse.json({ detail: "not yet" }, { status: 404 }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("Max sustainable RPS: 10 req/s")).toBeInTheDocument();
     const invalidStage = screen.getByRole("row", { name: /invalid, client-bound/ });
     expect(within(invalidStage).getAllByText("n/a")).toHaveLength(2);
-    expect(screen.getByText("max_num_seqs=128")).toBeVisible(); // what it measured stays in view
   });
 
   it("names the stage that missed an SLO when one brackets the SLO-max", async () => {
