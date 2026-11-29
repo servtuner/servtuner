@@ -36,7 +36,7 @@ describe("a run with no analysis yet", () => {
   });
 });
 
-describe("a run that never started (no bundle)", () => {
+describe("a run the api can't list (its files answer 404)", () => {
   it("asks for no document when its file list is a 404", async () => {
     const asked: string[] = [];
     server.use(
