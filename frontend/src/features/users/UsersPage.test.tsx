@@ -71,3 +71,45 @@ describe("the users page", () => {
     expect(await screen.findByText("temporary-secret-123")).toBeInTheDocument();
   });
 });
+
+describe("the audit log", () => {
+  it("says who did what to whom, with the details", async () => {
+    serveUsers(
+      [operator],
+      [
+        {
+          id: 1,
+          at: "2026-11-29T15:28:37Z",
+          user_id: operator.id,
+          auth_method: "session",
+          subject: null,
+          action: "user_create",
+          target_kind: "user",
+          target_id: operator.id,
+          outcome: "success",
+          detail: { role: "viewer" },
+        } as AuditEvent,
+        {
+          id: 2,
+          at: "2026-11-29T15:28:42Z",
+          user_id: null,
+          auth_method: "forward_header",
+          subject: "CN=Someone,O=Example",
+          action: "login",
+          target_kind: null,
+          target_id: null,
+          outcome: "failure",
+          detail: { fields: ["a", "b"] },
+        } as AuditEvent,
+      ],
+    );
+    renderApp("/users");
+    const created = (await screen.findByText(/user create/)).closest("tr") as HTMLElement;
+    expect(within(created).getAllByText("ops").length).toBeGreaterThan(0);
+    expect(within(created).getByText("(ops)")).toBeInTheDocument();
+    expect(within(created).getByText("role: viewer")).toBeInTheDocument();
+    const login = screen.getByText("login").closest("tr") as HTMLElement;
+    expect(within(login).getByText("CN=Someone,O=Example")).toBeInTheDocument();
+    expect(within(login).getByText("fields: a, b")).toBeInTheDocument();
+  });
+});
