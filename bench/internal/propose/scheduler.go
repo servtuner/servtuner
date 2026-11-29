@@ -25,26 +25,36 @@ type advisorMove struct {
 	useAdvised bool
 	// capByCKV: the move up is bounded by the KV cache (C_kv).
 	capByCKV bool
+	// finding is what the rule saw on the leader, in plain words for the session page.
+	finding string
 }
 
 // advisorMoves are the rules the scheduler tier follows:
 // V1 raises max_num_seqs, V2 lowers it, V3 lowers max_model_len, V4 raises
 // max_num_batched_tokens and V5 lowers it.
 var advisorMoves = map[string]advisorMove{
-	vllm.RuleSeqCapBound:   {knob: target.KnobVLLMMaxNumSeqs, direction: +1, useAdvised: true, capByCKV: true},
-	vllm.RuleKVBound:       {knob: target.KnobVLLMMaxNumSeqs, direction: -1},
-	vllm.RuleModelLenSlack: {knob: target.KnobVLLMMaxModelLen, direction: -1, useAdvised: true},
-	vllm.RulePrefillHeavy:  {knob: target.KnobVLLMMaxNumBatchedTokens, direction: +1},
-	vllm.RuleDecodeHeavy:   {knob: target.KnobVLLMMaxNumBatchedTokens, direction: -1},
+	vllm.RuleSeqCapBound: {knob: target.KnobVLLMMaxNumSeqs, direction: +1, useAdvised: true, capByCKV: true,
+		finding: "Requests queued at the max_num_seqs cap while the KV cache had room"},
+	vllm.RuleKVBound: {knob: target.KnobVLLMMaxNumSeqs, direction: -1,
+		finding: "The KV cache filled up and requests were preempted"},
+	vllm.RuleModelLenSlack: {knob: target.KnobVLLMMaxModelLen, direction: -1, useAdvised: true,
+		finding: "max_model_len reserves far more context than any request used"},
+	vllm.RulePrefillHeavy: {knob: target.KnobVLLMMaxNumBatchedTokens, direction: +1,
+		finding: "Prefill held back time to first token"},
+	vllm.RuleDecodeHeavy: {knob: target.KnobVLLMMaxNumBatchedTokens, direction: -1,
+		finding: "Long prefills slowed the tokens of running requests"},
 }
 
 // sglangAdvisorMoves are the SGLang rules the scheduler tier follows: S3 raises
 // max_running_requests (bounded by the KV cache), S2 lowers it, and S1 gives the
 // KV pool more memory. None names a value, only a direction.
 var sglangAdvisorMoves = map[string]advisorMove{
-	sglang.RuleRunningCap: {knob: target.KnobSGLangMaxRunningRequests, direction: +1, capByCKV: true},
-	sglang.RuleRetraction: {knob: target.KnobSGLangMaxRunningRequests, direction: -1},
-	sglang.RuleKVBound:    {knob: target.KnobSGLangMemFractionStatic, direction: +1},
+	sglang.RuleRunningCap: {knob: target.KnobSGLangMaxRunningRequests, direction: +1, capByCKV: true,
+		finding: "Requests queued at the max_running_requests cap while the KV pool had room"},
+	sglang.RuleRetraction: {knob: target.KnobSGLangMaxRunningRequests, direction: -1,
+		finding: "The KV pool ran out and requests were retracted"},
+	sglang.RuleKVBound: {knob: target.KnobSGLangMemFractionStatic, direction: +1,
+		finding: "The KV pool was full"},
 }
 
 // serverProfile is what the scheduler tier knows of a model server: the knob
@@ -108,12 +118,12 @@ func (s *state) followAdvisors(b *batch) {
 		}
 		knob, inSpace := s.space.knob(move.knob)
 		if !inSpace {
-			b.note("%s fired on the leader but %s is not in the search space", advice.Rule, move.knob)
+			b.note("%s (advisor rule %s), but %s is not in the search space: add it to tune it", move.finding, advice.Rule, move.knob)
 			continue
 		}
 		current, ok := s.currentValue(leader, knob)
 		if !ok {
-			b.note("%s fired on the leader but %s has no current value: set it in base or give it a default", advice.Rule, move.knob)
+			b.note("%s (advisor rule %s), but %s has no current value: set it in base or give it a default", move.finding, advice.Rule, move.knob)
 			continue
 		}
 		var advised *float64
@@ -126,17 +136,17 @@ func (s *state) followAdvisors(b *batch) {
 		}
 		next, ok := knob.step(current, move.direction, advised, ceiling)
 		if !ok {
-			b.note("%s fired on the leader but %s is already at the edge of what the search space allows", advice.Rule, move.knob)
+			b.note("%s (advisor rule %s), but %s is already at the edge of what the search space allows", move.finding, advice.Rule, move.knob)
 			continue
 		}
 		moved := leader.knobs.with(move.knob, next)
 		if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
-			b.note("%s fired on the leader: %s to %s, but %s", advice.Rule, move.knob, formatValue(next), why)
+			b.note("%s (advisor rule %s): %s to %s would follow, but %s", move.finding, advice.Rule, move.knob, formatValue(next), why)
 			continue
 		}
 		b.admit(moved, Rationale{
 			Kind: KindAdvisor, Tier: ptr(TierScheduler), Advisor: ptr(advice.Rule), Against: ptr(leader.id), BasedOnRuns: screeningIDs(leader),
-			Text: fmt.Sprintf("%s fired on the leader: move %s from %s to %s", advice.Rule, move.knob, formatValue(current), formatValue(next)),
+			Text: fmt.Sprintf("%s on the leader (advisor rule %s): move %s from %s to %s", move.finding, advice.Rule, move.knob, formatValue(current), formatValue(next)),
 		})
 	}
 }
