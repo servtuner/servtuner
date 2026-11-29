@@ -26,8 +26,10 @@ describe("a run's cost", () => {
     );
   });
 
-  it("prices a model server per server-hour: it is sized as one server", () => {
+  it("prices a model server per server-hour, and anything else per replica-hour, as bench sizes them", () => {
     expect(costLines(priced, "vllm")[0]?.text).toBe("$0.05 per server-hour (static prices)");
+    expect(costLines(priced, "sglang")[0]?.text).toBe("$0.05 per server-hour (static prices)");
+    expect(costLines(priced, "openai-compatible")[0]?.text).toBe("$0.05 per replica-hour (static prices)");
   });
 
   it("says why a priced replica has no cost per request, and never shows $0", () => {

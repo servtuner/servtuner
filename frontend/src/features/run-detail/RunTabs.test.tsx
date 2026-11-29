@@ -231,6 +231,14 @@ describe("run detail tabs", () => {
     expect(screen.getByText(/^401 RPS is more than one server holds/)).toBeInTheDocument();
   });
 
+  it("keeps the replica table for an OpenAI-compatible endpoint, which bench sizes in replicas", async () => {
+    serveAnalysed();
+    server.use(http.get(RUN, () => HttpResponse.json({ ...succeededRunDetail, target_type: "openai-compatible" })));
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`);
+    expect(await screen.findByRole("columnheader", { name: "Replicas" })).toBeInTheDocument();
+    expect(screen.queryByText(/^One server holds/)).toBeNull();
+  });
+
   it("reads one server's capacity with no workload sized (a server outside Kubernetes)", async () => {
     serveAnalysed();
     server.use(
