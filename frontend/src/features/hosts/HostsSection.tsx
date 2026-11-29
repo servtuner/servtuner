@@ -5,9 +5,11 @@ import { useHosts, useSaveHost } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
+import { useGate } from "../../api/auth";
 
 /** The machines managed servers run on: each recorded once, with its hardware and price. */
 export function HostsSection() {
+  const addGate = useGate("targets.write");
   const hosts = useHosts();
   const create = useSaveHost();
   const [isAdding, setIsAdding] = useState(false);
@@ -55,7 +57,7 @@ export function HostsSection() {
         />
       ) : (
         <Group>
-          <Button variant="default" onClick={() => setIsAdding(true)}>
+          <Button variant="default" {...addGate} onClick={() => setIsAdding(true)}>
             Add a host
           </Button>
         </Group>

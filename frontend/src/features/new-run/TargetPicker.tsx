@@ -5,6 +5,7 @@ import { useCheckUnsavedTarget, useTargets } from "../../api/hooks";
 import { CheckResults } from "../../components/CheckResults";
 
 import { type Change, savedTargetChanges, TARGET_LABEL } from "./savedTarget";
+import { useGate } from "../../api/auth";
 
 const CUSTOM = "custom";
 
@@ -23,6 +24,7 @@ export function TargetPicker({
   prometheus: unknown;
   edit: (changes: Change[]) => void;
 }) {
+  const checkGate = useGate("targets.check");
   const targets = useTargets();
   const check = useCheckUnsavedTarget();
   const [generate, setGenerate] = useState(false);
@@ -71,7 +73,8 @@ export function TargetPicker({
         <Button
           variant="default"
           loading={check.isPending}
-          disabled={!target || typeof target !== "object"}
+          disabled={!target || typeof target !== "object" || checkGate.disabled}
+          title={checkGate.title}
           onClick={() =>
             check.mutate({
               target: target as Record<string, unknown>,

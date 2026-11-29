@@ -20,6 +20,7 @@ from servtuner_api.auth.principal import (
     UNCHECKED_PRINCIPAL,
     AuthMethod,
     Principal,
+    refused_because,
     run_token_principal,
 )
 from servtuner_api.settings.models import AuthMode, AuthSettings
@@ -130,7 +131,7 @@ class AuthGuard:
         raise refusal(
             status.HTTP_403_FORBIDDEN,
             "forbidden",
-            f"this needs the {access.value} permission, which the {principal.role} role lacks",
+            refused_because(access, principal.role),
         )
 
     def _run_token_channel(self, request: Request) -> Principal:

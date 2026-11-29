@@ -29,6 +29,7 @@ import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
+import { useGate } from "../../api/auth";
 import { KnobEditor } from "../knobs/KnobEditor";
 import { hardwareLine, priceLine } from "../hosts/summary";
 import { overriddenLine } from "../knobs/baseFlags";
@@ -67,6 +68,9 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   // The server being edited: itself, or with the measured sizes filled in (Use these sizes).
   const [editing, setEditing] = useState<ManagedTarget | null>(null);
   const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
+  const runsGate = useGate("runs.write");
+  const tuningGate = useGate("tuning.write");
+  const writeGate = useGate("targets.write");
   return (
     <Stack gap="lg">
       <Anchor component={Link} to="/managed-targets" size="sm">
@@ -91,8 +95,8 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           {target.description && <Text size="sm">{target.description}</Text>}
         </div>
         <Group gap="xs">
-          {benchmarkBlocked ? (
-            <Button disabled title={benchmarkBlocked}>
+          {benchmarkBlocked || runsGate.disabled ? (
+            <Button disabled title={runsGate.title ?? benchmarkBlocked ?? undefined}>
               Benchmark
             </Button>
           ) : (
@@ -100,8 +104,8 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
               Benchmark
             </Button>
           )}
-          {cannotDeploy ? (
-            <Button variant="light" disabled title="This install can't deploy it">
+          {cannotDeploy || tuningGate.disabled ? (
+            <Button variant="light" disabled title={tuningGate.title ?? "This install can't deploy it"}>
               Tune
             </Button>
           ) : (
@@ -111,7 +115,8 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           )}
           <Button
             variant="default"
-            disabled={!target.deployment}
+            disabled={!target.deployment || writeGate.disabled}
+            title={writeGate.title}
             loading={actions.scaleDown.isPending}
             onClick={() => actions.scaleDown.mutate()}
           >
@@ -126,6 +131,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
             }
             confirmLabel="Delete"
             isPending={actions.remove.isPending}
+            gate={writeGate}
             onConfirm={() => actions.remove.mutate(undefined, { onSuccess: () => navigate("/managed-targets") })}
           />
         </Group>
@@ -262,6 +268,7 @@ function DeployForm({
   cannotDeploy: string | null;
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
+  const deployGate = useGate("targets.write");
   const { query: knobCatalog, catalog } = useKnobsByName(target.spec.server ?? "vllm");
   const serverName = serverLabel(target.spec.server ?? "vllm");
   const knobs = knobsOf(entries, catalog);
@@ -290,8 +297,8 @@ function DeployForm({
       <Group>
         <Button
           loading={isPending}
-          disabled={knobs === null || cannotDeploy !== null}
-          title={cannotDeploy ? "This install can't deploy it" : undefined}
+          disabled={knobs === null || cannotDeploy !== null || deployGate.disabled}
+          title={deployGate.title ?? (cannotDeploy ? "This install can't deploy it" : undefined)}
           onClick={() => knobs && onDeploy(knobs)}
         >
           {target.deployment ? "Redeploy" : "Deploy"}
@@ -319,6 +326,7 @@ function Details({
   setEditing: (target: ManagedTarget | null) => void;
 }) {
   const update = useSaveManagedTarget(target.id);
+  const editGate = useGate("targets.write");
   const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
   const spec = target.spec;
@@ -362,7 +370,7 @@ function Details({
           <Stack gap="sm">
             {!isEditing && (
               <Group justify="flex-end">
-                <Button variant="default" size="xs" onClick={() => setEditing(target)}>
+                <Button variant="default" size="xs" {...editGate} onClick={() => setEditing(target)}>
                   Edit
                 </Button>
               </Group>

@@ -42,6 +42,7 @@ import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
 import { ExperimentInput } from "../../components/ExperimentInput";
+import { useGate } from "../../api/auth";
 
 type Path = (string | number)[];
 
@@ -438,6 +439,7 @@ function Actions({
   refused: BodyProblems;
   onRefused: (problems: BodyProblems) => void;
 }) {
+  const runsGate = useGate("runs.write");
   const validate = useValidateSpec();
   const create = useCreateRun();
   const navigate = useNavigate();
@@ -467,7 +469,12 @@ function Actions({
             Check YAML
           </Button>
         )}
-        <Button loading={isChecking} disabled={!parses} onClick={checkAndCreate}>
+        <Button
+          loading={isChecking}
+          disabled={!parses || runsGate.disabled}
+          title={runsGate.title}
+          onClick={checkAndCreate}
+        >
           Create run
         </Button>
       </Group>

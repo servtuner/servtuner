@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { useManagedTargetActions } from "../../api/hooks";
 import { formatBytes, formatNumber } from "../../components/format";
 import type { ObjectiveName, VllmKnobs } from "../../api/types";
+import { useGate } from "../../api/auth";
 
 /** A request and a limit, as Kubernetes quantities; either may be missing. */
 type Bounds = { request?: string; limit?: string };
@@ -306,6 +307,7 @@ function badgeOf(recommendation: Recommendation): {
 
 /** Deploys the winner on the session's managed server, then opens the server to watch it boot. */
 function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: VllmKnobs }) {
+  const deployGate = useGate("targets.write");
   const { deploy } = useManagedTargetActions(targetId);
   const navigate = useNavigate();
   return (
@@ -314,6 +316,7 @@ function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: Vl
         <Button
           size="xs"
           loading={deploy.isPending}
+          {...deployGate}
           onClick={() => deploy.mutate(knobs, { onSuccess: () => navigate(`/managed-targets/${targetId}`) })}
         >
           Deploy this configuration
