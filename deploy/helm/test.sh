@@ -205,6 +205,12 @@ check "no registry: the published images, offline false, no pull secrets" "$(gre
 postgres_image="$(sed -n 's/^ *imageName: //p' "$here/../helmfile/values/servtuner.yaml.gotmpl")"
 check "the helmfile's Postgres image is in deploy/release/images.lock" "$(grep -q "^${postgres_image}@sha256:" "$here/../release/images.lock" && echo 0 || echo 1)"
 check "the servtuner chart carries no subcharts" "$(grep -q '^dependencies:' "$chart/Chart.yaml" && echo 1 || echo 0)"
+# A plain-HTTP Prometheus on an install with TLS (the helmfile's kube-prometheus-stack): only that
+# connection goes without TLS, so the run defaults the api serves agree with bench's scheme check.
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" --set prometheus.url=http://kps-prometheus.monitoring.svc:9090 --set tls.connections.benchPrometheus=false)"
+check "an http:// Prometheus with benchPrometheus false renders, its connection without TLS" "$(grep -qF 'SERVTUNER_TLS_CONNECTION_BENCH_PROMETHEUS: "false"' <<<"$rendered" && grep -qF 'SERVTUNER_TLS_CONNECTION_BENCH_API: "true"' <<<"$rendered" && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml")"
+check "no Prometheus by default: an empty URL" "$(grep -qF 'SERVTUNER_PROMETHEUS_URL: ""' <<<"$rendered" && echo 0 || echo 1)"
 
 # Each failure case must fail, and with its message. Header lines: "# expect: <text>" and
 # optionally "# api-versions: <comma list>" to replace the default simulated capabilities.

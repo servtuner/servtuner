@@ -1,0 +1,3 @@
+# expect: is not https:// but the bench → Prometheus connection uses TLS
+tls: {enabled: true}
+prometheus: {url: http://kps-prometheus.monitoring.svc:9090}

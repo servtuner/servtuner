@@ -1,0 +1,4 @@
+# expect: is not http:// but the bench → Prometheus connection has no TLS
+tls: {enabled: false}
+postgres: {auth: password}
+prometheus: {url: https://prometheus.example.svc:9090}

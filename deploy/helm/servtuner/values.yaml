@@ -121,8 +121,11 @@ gateway:
       headersToExtAuth: []
 
 # Passed to the api and into RunSpec defaults. Scrape intervals are discovered, not assumed.
+# Empty: no Prometheus, and runs collect no server-side series. Its scheme must match the bench →
+# Prometheus connection's TLS (tls.connections.benchPrometheus, else tls.enabled): https:// with TLS,
+# http:// without; a Prometheus that serves plain HTTP needs tls.connections.benchPrometheus: false.
 prometheus:
-  url: http://prometheus.example.svc:9090
+  url: ""
 
 postgres:
   mode: cnpg               # cnpg | external
