@@ -25,7 +25,9 @@ const LABELS: Record<string, string> = {
 // Path segments that name a branch of the spec, not a field: a placement tag or a list index.
 const BRANCHES = new Set(["body", "spec", "kubernetes", "host", "target", "transport", "model_source"]);
 
-// What a duration field wants, in the examples the schema's description gives.
+// What a duration field wants (Go durations, as common.schema.json's duration pattern accepts). The
+// patterns below spot that pattern by its unit group; if the schema's units ever change, the message
+// falls back to the generic "isn't in the expected format", never to a wrong one.
 const DURATION_PHRASE = "must be a duration such as 90s or 1m30s";
 
 const PHRASES: [RegExp, string][] = [

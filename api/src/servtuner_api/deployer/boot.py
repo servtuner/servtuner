@@ -164,9 +164,10 @@ BOOT_RULES: tuple[BootRule, ...] = (
             r"|Ninja build failed)"
         ),
         "this configuration needs a FlashInfer kernel built on first use, and the host or image"
-        " has no CUDA toolkit (nvcc, ninja) to build it: install flashinfer-cubin and"
-        " flashinfer-jit-cache for this GPU, run vllm download-kernels, or install a CUDA"
-        " toolkit; the other configurations go on",
+        " could not build it (no CUDA toolkit with nvcc and ninja, or the build failed): install"
+        " flashinfer-cubin and flashinfer-jit-cache for this GPU or run vllm download-kernels, or"
+        " fix the CUDA toolkit; then start a new session without reusing this one, which keeps"
+        " the configuration infeasible",
     ),
     BootRule(
         "certificate-files",

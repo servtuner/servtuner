@@ -79,8 +79,10 @@ type state struct {
 	shortStages int
 }
 
-// stagesShortOfSamples counts stages where every SLO with a value was met and at least one had no
-// value: too few requests for its percentile (Rule A), so the stage could not count as meeting.
+// stagesShortOfSamples counts, in each run's ladder order, the stages before its first judged miss
+// that left an SLO unjudged (too few requests for its percentile, Rule A): low rates that could not
+// count as meeting. Stages after a miss are the target's limit, not a short ladder, so they never
+// count: a collapsed target is not told to lengthen its stages.
 func stagesShortOfSamples(evidence []Evidence) int {
 	short := 0
 	for _, item := range evidence {
@@ -94,7 +96,10 @@ func stagesShortOfSamples(evidence []Evidence) int {
 					missed = true
 				}
 			}
-			if unjudged && !missed {
+			if missed {
+				break
+			}
+			if unjudged {
 				short++
 			}
 		}
@@ -102,12 +107,15 @@ func stagesShortOfSamples(evidence []Evidence) int {
 	return short
 }
 
-// noSLOJudged is true when there are runs and none of their stages judged an SLO.
+// noSLOJudged is true when there are runs and none of their stages judged an SLO: every result
+// lacks an observed value (the analysis writes one per configured SLO, observed or not).
 func noSLOJudged(evidence []Evidence) bool {
 	for _, item := range evidence {
 		for _, stage := range item.Run.Analysis.Stages {
-			if len(stage.SloResults) > 0 {
-				return false
+			for _, result := range stage.SloResults {
+				if result.Observed != nil {
+					return false
+				}
 			}
 		}
 	}
