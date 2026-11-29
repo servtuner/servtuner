@@ -262,6 +262,29 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
   };
 }
 
+/** Where a Kubernetes server's weights come from, as the form holds it; undefined for Hugging
+ * Face (the api's default). */
+export function modelSourceOf(fields: FormFields): Record<string, unknown> | undefined {
+  switch (fields.modelSource) {
+    case "mirror":
+      return { kind: "mirror", endpoint: trimmed(fields.mirrorEndpoint) };
+    case "pvc":
+      return { kind: "pvc", claim: trimmed(fields.modelClaim) };
+    case "object_store":
+      return dropUndefined({
+        kind: "object_store",
+        uri: trimmed(fields.objectUri),
+        endpoint: fields.objectEndpoint.trim() || undefined,
+        credentials: fields.objectSecret.trim() ? { name: trimmed(fields.objectSecret) } : undefined,
+      });
+    default:
+      return undefined;
+  }
+}
+
+/** The Hugging Face token Secret a new server names, if any. */
+export const hfTokenOf = (fields: FormFields) => optionalSecretRef(fields.hfSecret, undefined);
+
 function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record<string, unknown> {
   const { fields } = state;
   const keptCache = (kept.model_cache ?? {}) as Record<string, unknown>;
@@ -280,21 +303,9 @@ function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record
         ? { ...keptCache, size: trimmed(fields.cache) }
         : null,
     model_source:
-      fields.modelSource === "mirror"
-        ? { kind: "mirror", endpoint: trimmed(fields.mirrorEndpoint) }
-        : fields.modelSource === "pvc"
-          ? { kind: "pvc", claim: trimmed(fields.modelClaim) }
-          : fields.modelSource === "object_store"
-            ? dropUndefined({
-                kind: "object_store",
-                uri: trimmed(fields.objectUri),
-                endpoint: fields.objectEndpoint.trim() || undefined,
-                credentials: fields.objectSecret.trim() ? { name: trimmed(fields.objectSecret) } : undefined,
-              })
-            : // Hub is the api's default: sent only when an edit replaces a stored mirror or claim.
-              kept.model_source
-              ? { kind: "hub" }
-              : undefined,
+      modelSourceOf(fields) ??
+      // Hub is the api's default: sent only when an edit replaces a stored mirror or claim.
+      (kept.model_source ? { kind: "hub" } : undefined),
     // Cleared on an edit: null, so the stored limit goes (an absent field would keep it).
     shm_size: fields.shmSize.trim() || (kept.shm_size ? null : undefined),
     hf_token: optionalSecretRef(fields.hfSecret, kept.hf_token),

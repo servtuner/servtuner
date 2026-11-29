@@ -5,7 +5,10 @@ Face, a mirror, an S3-compatible store). From that the estimate states a **lower
 the GPU memory the server needs: the weights plus the KV cache of one request at the model's
 longest context. The server's own overhead (CUDA context, activations, CUDA graphs) comes on
 top and is measured by the first boot, so the estimate never claims a fit it cannot know:
-"does not fit" is certain, "fits" says how much is left for that overhead and more KV cache.
+"does not fit" is said only when certain (the weights alone, or the weights and an exact KV
+cache for one request, exceed the GPUs used), "may not fit" when the KV figure is an upper
+bound, and "fits" says how much is left for that overhead and more KV cache. The GPUs used are
+the server's tensor-parallel size, else one: vLLM loads onto one GPU unless told otherwise.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from __future__ import annotations
 import math
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from servtuner_api.hosts import HostResource
 from servtuner_api.managed_targets.spec import (
@@ -25,13 +28,19 @@ from servtuner_api.managed_targets.spec import (
     PvcModel,
     SecretKeyRef,
 )
+from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
+from servtuner_api.targets.common import CheckUnavailableError
 
 GIB = 1024**3
 # Why an offline install gives no estimate for weights from Hugging Face.
 OFFLINE_HUB = (
     "This install is offline, so the model is not read from Hugging Face: choose a mirror or an "
-    "object store as the weights' source to get an estimate. The first boot measures it either way."
+    "object store as the weights' source to get an estimate."
 )
+# Why a Kubernetes server with no GPU request has no estimate.
+NO_GPU = "No GPU is requested, so there is no GPU memory to estimate."
+# The model cache holds the tokenizer, config and other repository files beside the weights.
+CACHE_MARGIN_GIB = 1
 # What every estimate leaves out, said once.
 OVERHEAD_NOTE = (
     "The server also needs memory of its own (CUDA context, activations, CUDA graphs), measured "
@@ -50,6 +59,13 @@ class EstimateRequest(BaseModel):
     model_source: ModelSource | None = None
     hf_token: SecretKeyRef | None = None
     host_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # From the server's flags or knobs, as the UI reads them with the knob catalog. Without a
+    # tensor-parallel size the server loads onto one GPU, so one GPU is what counts.
+    tensor_parallel_size: int | None = Field(default=None, ge=1, le=MAX_GPUS)
+    max_model_len: int | None = Field(default=None, ge=1)
+
+
+Verdict = Literal["fits", "may_not_fit", "does_not_fit"]
 
 
 class EstimateView(BaseModel):
@@ -64,20 +80,25 @@ class EstimateView(BaseModel):
     dtype: str | None = None
     quantization: str | None = None
     max_context: int | None = None
+    # The context one request is sized for: --max-model-len when set, else the model's longest.
+    context_tokens: int | None = None
     kv_bytes_per_token: int | None = None
     # Some layers use sliding-window or linear attention: the real cache is smaller.
     kv_is_upper_bound: bool | None = None
     kv_cache_reason: str | None = None
-    # Weights plus one request at max_context: the least the server needs, before its overhead.
+    # Weights plus one request at context_tokens: the least the server needs, before its overhead.
     gpu_memory_needed_bytes: int | None = None
-    gpus: int
-    # The GPUs' memory in total, when servtuner knows it (a host's record), and where it came from.
+    # The GPUs the server's weights spread over: its tensor-parallel size, else one.
+    gpus_used: int = 1
+    # Their memory in total, when servtuner knows it (a host's record), and where it came from.
     gpu_memory_bytes: int | None = None
     gpu_memory_source: str | None = None
-    fits: bool | None = None
-    # What is left for the server's overhead and more KV cache when it fits.
+    # does_not_fit is certain; may_not_fit when the KV figure is an upper bound; absent when the
+    # GPUs' memory is unknown.
+    verdict: Verdict | None = None
+    # What is left for the server's overhead and more requests when it fits.
     spare_bytes: int | None = None
-    # The model cache must hold the weights' files (a Kubernetes server with a cache).
+    # The model cache must hold the model's files (a Kubernetes server with a cache).
     minimum_cache: str | None = None
     basis: list[str] = Field(default_factory=list)
 
@@ -133,80 +154,121 @@ def estimate_fit(
     body: EstimateRequest, sizer: ModelSizer, hosts: HostLookup, *, offline: bool
 ) -> EstimateView:
     """Read the model's size and compare its lower bound with the GPUs' memory, when known."""
-    gpus, gpu_memory, gpu_source = _gpu_memory(body, hosts)
-    known = {"gpus": gpus, "gpu_memory_bytes": gpu_memory, "gpu_memory_source": gpu_source}
+    gpus_used = body.tensor_parallel_size or 1
+    if body.placement == "kubernetes" and body.gpus == 0:
+        return EstimateView(readable=False, reason=NO_GPU, gpus_used=0)
     if offline and isinstance(body.model_source or HubModel(), HubModel):
-        return EstimateView(readable=False, reason=OFFLINE_HUB, **known)
+        return EstimateView(readable=False, reason=OFFLINE_HUB, gpus_used=gpus_used)
     request, secrets = model_size_request(body)
-    size = sizer.model_size(request, secrets)
-    if not size["readable"]:
-        return EstimateView(readable=False, reason=size["reason"], **known)
-    return _from_size(body, size, **known)
-
-
-def _gpu_memory(body: EstimateRequest, hosts: HostLookup) -> tuple[int, int | None, str | None]:
-    """The GPU count and their memory in total: a host's record gives both; on Kubernetes only
-    the count is known."""
-    if body.placement == "host" and body.host_id:
-        host = hosts.get(body.host_id)
-        if host.hardware and host.hardware.gpus:
-            cards = host.hardware.gpus
-            # The smallest card bounds a tensor-parallel server: each holds an equal share.
-            return len(cards), min(card.memory_bytes for card in cards) * len(cards), host.name
-    return body.gpus, None, None
+    try:
+        size = ModelSizeResult.model_validate(sizer.model_size(request, secrets))
+    except ValidationError as error:
+        raise CheckUnavailableError(
+            f"servtuner model-size answered out of contract: {error}"
+        ) from None
+    if not size.readable or size.weights_bytes is None:
+        reason = size.reason or "servtuner model-size read no weights."
+        return EstimateView(readable=False, reason=reason, gpus_used=gpus_used)
+    return _from_size(body, size, gpus_used, hosts)
 
 
 def _from_size(
-    body: EstimateRequest,
-    size: dict[str, Any],
-    *,
-    gpus: int,
-    gpu_memory_bytes: int | None,
-    gpu_memory_source: str | None,
+    body: EstimateRequest, size: ModelSizeResult, gpus_used: int, hosts: HostLookup
 ) -> EstimateView:
-    weights = int(size["weights_bytes"])
-    kv = size.get("kv_cache")
-    max_context = size.get("max_context")
+    weights = size.weights_bytes or 0
+    kv = size.kv_cache
+    context = min(body.max_model_len or size.max_context or 0, size.max_context or 0) or None
     basis = [f"Weights {_gib(weights)}, read from the model's safetensors headers."]
-    needed = weights
-    if kv and max_context:
-        one_request = kv["bytes_per_token"] * max_context
-        needed += one_request
-        bound = ", an upper bound: some layers keep less" if kv["is_upper_bound"] else ""
+    one_request = None
+    if kv and context:
+        one_request = kv.bytes_per_token * context
+        bound = ", an upper bound: some layers keep less" if kv.is_upper_bound else ""
+        limit = " (--max-model-len)" if body.max_model_len else ""
         basis.append(
-            f"One {max_context:,}-token request's KV cache {_gib(one_request)} "
-            f"({kv['bytes_per_token']:,} bytes a token{bound})."
+            f"One {context:,}-token request{limit}: KV cache {_gib(one_request)} "
+            f"({kv.bytes_per_token:,} bytes a token{bound})."
         )
     else:
-        basis.append(f"KV cache not included: {size.get('kv_cache_reason', 'no max context')}.")
+        reason = size.kv_cache_reason or "the model states no max context"
+        basis.append(f"KV cache not included: {reason}.")
+    needed = weights + (one_request or 0)
+    basis.append(
+        f"Spread over {gpus_used} GPU{'s' if gpus_used > 1 else ''}: "
+        + (
+            "the tensor-parallel size."
+            if body.tensor_parallel_size
+            else "no tensor parallelism set."
+        )
+    )
     basis.append(OVERHEAD_NOTE)
-    fits = spare = None
-    if gpu_memory_bytes is not None:
-        fits = needed <= gpu_memory_bytes
-        spare = gpu_memory_bytes - needed if fits else None
+    memory, source, problem = _gpu_memory(body, gpus_used, hosts)
+    verdict: Verdict | None = None
+    spare = None
+    if problem:
+        verdict = "does_not_fit"
+        basis.append(problem)
+    elif memory is not None:
+        if weights > memory:
+            verdict = "does_not_fit"
+            basis.append(f"The weights alone are more than the {_gib(memory)} of the GPUs used.")
+        elif needed > memory:
+            # vLLM refuses to start when the KV cache cannot hold one request at its context,
+            # so an exact figure over the memory is certain; an upper bound may still fit.
+            verdict = "may_not_fit" if kv and kv.is_upper_bound else "does_not_fit"
+            basis.append(
+                f"The weights fit, but one {context:,}-token request's KV cache does not fit "
+                f"after them: a shorter --max-model-len may."
+            )
+        elif one_request is not None:
+            verdict, spare = "fits", memory - needed
     has_cache = body.placement == "kubernetes" and isinstance(
         body.model_source or HubModel(), HubModel | MirrorModel
     )
     return EstimateView(
         readable=True,
         weights_bytes=weights,
-        parameters=size.get("parameters"),
-        dtype=size.get("dtype"),
-        quantization=size.get("quantization"),
-        max_context=max_context,
-        kv_bytes_per_token=kv["bytes_per_token"] if kv else None,
-        kv_is_upper_bound=kv["is_upper_bound"] if kv else None,
-        kv_cache_reason=size.get("kv_cache_reason"),
+        parameters=size.parameters,
+        dtype=size.dtype,
+        quantization=size.quantization,
+        max_context=size.max_context,
+        context_tokens=context,
+        kv_bytes_per_token=kv.bytes_per_token if kv else None,
+        kv_is_upper_bound=kv.is_upper_bound if kv else None,
+        kv_cache_reason=size.kv_cache_reason,
         gpu_memory_needed_bytes=needed,
-        gpus=gpus,
-        gpu_memory_bytes=gpu_memory_bytes,
-        gpu_memory_source=gpu_memory_source,
-        fits=fits,
+        gpus_used=gpus_used,
+        gpu_memory_bytes=memory,
+        gpu_memory_source=source,
+        verdict=verdict,
         spare_bytes=spare,
-        # Whole GiB, at least the weights' files.
-        minimum_cache=f"{math.ceil(weights / GIB)}Gi" if has_cache else None,
+        minimum_cache=f"{math.ceil(weights / GIB) + CACHE_MARGIN_GIB}Gi" if has_cache else None,
         basis=basis,
     )
+
+
+def _gpu_memory(
+    body: EstimateRequest, gpus_used: int, hosts: HostLookup
+) -> tuple[int | None, str | None, str | None]:
+    """The memory of the GPUs the server uses, where it came from, and a problem that rules it
+    out. A host's record gives its cards; on Kubernetes only their count is known."""
+    if body.placement == "kubernetes":
+        if gpus_used > body.gpus:
+            return None, None, _too_few(gpus_used, f"the server asks for {body.gpus}")
+        return None, None, None
+    if not body.host_id:
+        return None, None, None
+    host = hosts.get(body.host_id)
+    cards = host.hardware.gpus if host.hardware else []
+    if not cards:
+        return None, None, None
+    if gpus_used > len(cards):
+        return None, host.name, _too_few(gpus_used, f"{host.name} has {len(cards)}")
+    # Which cards the server takes is not known: the smallest bounds each one's share.
+    return min(card.memory_bytes for card in cards) * gpus_used, host.name, None
+
+
+def _too_few(gpus_used: int, available: str) -> str:
+    return f"Tensor parallel {gpus_used} needs {gpus_used} GPUs; {available}."
 
 
 def _gib(size: int) -> str:

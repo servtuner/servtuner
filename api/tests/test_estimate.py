@@ -14,12 +14,14 @@ from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
 from servtuner_api.managed_targets.estimate import (
+    NO_GPU,
     OFFLINE_HUB,
     EstimateRequest,
     estimate_fit,
     model_size_request,
 )
 from servtuner_api.targets.checker import TargetChecker
+from servtuner_api.targets.common import CheckUnavailableError
 from servtuner_api.targets.service import TargetService
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -113,32 +115,79 @@ def test_the_request_follows_the_weights_source() -> None:
 
 def test_on_kubernetes_it_states_the_need_only() -> None:
     view = estimate_fit(body(gpus=2), Sizer(SIZE), Hosts(), offline=False)
-    assert view.readable and view.gpus == 2
+    assert view.readable and view.gpus_used == 1  # no tensor parallelism: one GPU
     assert view.gpu_memory_needed_bytes == 16 * GIB + ONE_REQUEST
-    assert (view.fits, view.gpu_memory_bytes) == (None, None)
-    assert view.minimum_cache == "16Gi"
+    assert (view.verdict, view.gpu_memory_bytes) == (None, None)
+    assert view.minimum_cache == "17Gi"  # the weights and a GiB for the rest of the repository
     assert any("measured by the first boot" in line for line in view.basis)
+    assert any("no tensor parallelism set" in line for line in view.basis)
 
 
 def test_a_host_says_whether_it_fits() -> None:
     host = {"placement": "host", "host_id": "01HOST"}
     roomy = estimate_fit(body(**host), Sizer(SIZE), Hosts(48), offline=False)
-    assert roomy.fits is True and roomy.gpu_memory_source == "rtx-box"
+    assert roomy.verdict == "fits" and roomy.gpu_memory_source == "rtx-box"
     assert roomy.spare_bytes == 48 * GIB - 16 * GIB - ONE_REQUEST
     assert roomy.minimum_cache is None  # a host has no model cache to size
     small = estimate_fit(body(**host), Sizer(SIZE), Hosts(8), offline=False)
-    assert (small.fits, small.spare_bytes) == (False, None)
-    # Tensor parallel: two cards hold equal shares, so the smaller one bounds the total.
-    pair = estimate_fit(body(**host), Sizer(SIZE), Hosts(24, 12), offline=False)
-    assert pair.gpus == 2 and pair.gpu_memory_bytes == 24 * GIB and pair.fits is True
+    assert (small.verdict, small.spare_bytes) == ("does_not_fit", None)
+    assert any("weights alone" in line for line in small.basis)
+
+
+def test_a_host_counts_one_gpu_unless_tensor_parallel_is_set() -> None:
+    host = {"placement": "host", "host_id": "01HOST"}
+    # 16 GiB of weights and 5.6 GiB for one request on two 12 GiB cards: one card is too small.
+    one = estimate_fit(body(**host), Sizer(SIZE), Hosts(12, 12), offline=False)
+    assert (one.gpus_used, one.gpu_memory_bytes, one.verdict) == (1, 12 * GIB, "does_not_fit")
+    both = estimate_fit(
+        body(**host, tensor_parallel_size=2), Sizer(SIZE), Hosts(12, 12), offline=False
+    )
+    assert (both.gpus_used, both.gpu_memory_bytes, both.verdict) == (2, 24 * GIB, "fits")
+    # Which cards the server takes is not known: the smallest bounds each share.
+    uneven = estimate_fit(
+        body(**host, tensor_parallel_size=2), Sizer(SIZE), Hosts(24, 12), offline=False
+    )
+    assert uneven.gpu_memory_bytes == 24 * GIB
+    too_many = estimate_fit(
+        body(**host, tensor_parallel_size=4), Sizer(SIZE), Hosts(24, 24), offline=False
+    )
+    assert too_many.verdict == "does_not_fit"
+    assert any("rtx-box has 2" in line for line in too_many.basis)
+    kube = estimate_fit(body(gpus=1, tensor_parallel_size=2), Sizer(SIZE), Hosts(), offline=False)
+    assert kube.verdict == "does_not_fit"
+    assert any("the server asks for 1" in line for line in kube.basis)
+
+
+def test_a_full_context_that_does_not_fit_and_a_shorter_one() -> None:
+    host = {"placement": "host", "host_id": "01HOST"}
+    # 16 GiB of weights fit 20 GiB, but not with 5.6 GiB for one 40,960-token request.
+    full = estimate_fit(body(**host), Sizer(SIZE), Hosts(20), offline=False)
+    assert full.verdict == "does_not_fit"
+    assert any("a shorter --max-model-len may" in line for line in full.basis)
+    shorter = estimate_fit(body(**host, max_model_len=8192), Sizer(SIZE), Hosts(20), offline=False)
+    assert (shorter.verdict, shorter.context_tokens) == ("fits", 8192)
+    assert shorter.gpu_memory_needed_bytes == 16 * GIB + 147456 * 8192
+    # Sliding-window layers keep less, so the figure is an upper bound: it may still fit.
+    windowed = {**SIZE, "kv_cache": {**SIZE["kv_cache"], "is_upper_bound": True}}
+    maybe = estimate_fit(body(**host), Sizer(windowed), Hosts(20), offline=False)
+    assert maybe.verdict == "may_not_fit"
 
 
 def test_without_a_kv_shape_it_counts_the_weights_and_says_so() -> None:
-    size = {**SIZE, "kv_cache": None, "kv_cache_reason": "config.json has no num_hidden_layers"}
-    del size["kv_cache"]
-    view = estimate_fit(body(), Sizer(size), Hosts(), offline=False)
+    size = {k: v for k, v in SIZE.items() if k != "kv_cache"}
+    size["kv_cache_reason"] = "config.json has no num_hidden_layers"
+    view = estimate_fit(
+        body(placement="host", host_id="01HOST"), Sizer(size), Hosts(48), offline=False
+    )
     assert view.gpu_memory_needed_bytes == 16 * GIB
+    assert view.verdict is None  # the weights fit, but without the KV cache that is no answer
     assert any("num_hidden_layers" in line for line in view.basis)
+
+
+def test_no_gpu_no_estimate() -> None:
+    sizer = Sizer(SIZE)
+    view = estimate_fit(body(gpus=0), sizer, Hosts(), offline=False)
+    assert (view.readable, view.reason, sizer.calls) == (False, NO_GPU, [])
 
 
 def test_an_unreadable_source_and_an_offline_hub_give_a_reason() -> None:
@@ -151,6 +200,14 @@ def test_an_unreadable_source_and_an_offline_hub_give_a_reason() -> None:
     # Offline with a mirror is how an air-gapped install gets an estimate.
     mirror = body(model_source={"kind": "mirror", "endpoint": "http://mirror.internal"})
     assert estimate_fit(mirror, sizer, Hosts(), offline=True).readable
+
+
+def test_an_answer_out_of_contract_is_not_a_crash() -> None:
+    no_reason = {k: v for k, v in SIZE.items() if k not in ("weights_bytes", "reason")}
+    view = estimate_fit(body(), Sizer(no_reason), Hosts(), offline=False)
+    assert view.readable is False and view.reason
+    with pytest.raises(CheckUnavailableError, match="out of contract"):
+        estimate_fit(body(), Sizer({"readable": True}), Hosts(), offline=False)
 
 
 # --- the route, with the real bench and a local mirror
