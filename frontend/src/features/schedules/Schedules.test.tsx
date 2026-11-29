@@ -84,7 +84,8 @@ describe("schedules", () => {
     const created: ScheduleCreate[] = [];
     server.use(
       http.get(`${API}/schedules`, () => HttpResponse.json([])),
-      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])),
+      // With an SLO-max, so it can be the baseline.
+      http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 20 }])),
       http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
       http.post(`${API}/schedules`, async ({ request }) => {
         created.push((await request.json()) as ScheduleCreate);
@@ -93,15 +94,47 @@ describe("schedules", () => {
       http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
     );
     renderApp("/schedules");
-    await userEvent.click(await screen.findByRole("combobox", { name: /Run to repeat/ }));
-    await userEvent.click(await screen.findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }));
+    const repeat = await screen.findByRole("combobox", { name: /Run to repeat/ });
+    await userEvent.click(repeat);
+    // Baseline run lists the same runs: pick from Run to repeat's own list.
+    const list = document.getElementById(repeat.getAttribute("aria-controls")!)!;
+    await userEvent.click(
+      await within(list).findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }),
+    );
     // The spec comes from the run; the name is suggested from it.
     const name = await screen.findByRole("textbox", { name: /Name/ });
     expect(name).toHaveValue(`regression of ${succeededRun.id}`);
     expect(screen.queryByRole("textbox", { name: /RunSpec/ })).toBeNull(); // folded: no YAML needed
+    // The run to repeat is the baseline unless another is picked; a tolerance in percent.
+    expect(screen.getByRole("combobox", { name: /^Baseline run/ })).toHaveValue(
+      `${succeededRun.name} (${succeededRun.id})`,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "15");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
-    expect(created[0]).toMatchObject({ spec: { name: "picked", labels: {} } });
+    expect(created[0]).toMatchObject({
+      spec: { name: "picked", labels: {} },
+      baseline_run_id: succeededRun.id,
+      regression_tolerance: 0.15,
+    });
+  });
+
+  it("leaves the baseline to the schedule when the run to repeat has no SLO-max", async () => {
+    const created: ScheduleCreate[] = [];
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])), // no slo_max_rps
+      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.post(`${API}/schedules`, async ({ request }) => {
+        created.push((await request.json()) as ScheduleCreate);
+        return HttpResponse.json(schedule, { status: 201 });
+      }),
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+    );
+    renderApp(`/schedules?from=${succeededRun.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Create schedule" }));
+    await screen.findByRole("heading", { name: "nightly vllm" });
+    expect(created[0]).not.toHaveProperty("baseline_run_id");
   });
 
   it("deletes a schedule only after asking", async () => {

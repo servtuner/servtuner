@@ -109,3 +109,11 @@ def bench_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ["go", "build", "-o", str(binary), "./cmd/servtuner"], cwd=BENCH_MODULE, check=True
     )  # noqa: S607
     return binary
+
+
+@pytest.fixture
+def service(engine: Engine, fake_runner: FakeRunner, data_dir: Path) -> Iterator[RunService]:
+    """A second service over the same database, driven with explicit clocks."""
+    service = build_service(engine, fake_runner, data_dir)
+    yield service
+    service.stop()

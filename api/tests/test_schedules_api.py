@@ -2,7 +2,6 @@
 
 import copy
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,7 +23,6 @@ from servtuner_api.schedules import (
     verdict,
 )
 from servtuner_api.service import RunService
-from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import example_bytes, run_spec_bytes
 from tests.support.waiting import wait_until
@@ -72,14 +70,6 @@ def test_runs_without_a_measurement_are_not_judged() -> None:
     )
     assert verdict("succeeded", True, usable, None, False, 0.1)[0] is Verdict.NO_BASELINE
     assert verdict("succeeded", True, usable, 100.0, True, 0.1)[0] is Verdict.BASELINE
-
-
-@pytest.fixture
-def service(engine: Engine, fake_runner: FakeRunner, data_dir: Path) -> Iterator[RunService]:
-    """A second service over the same database, driven with explicit clocks."""
-    service = build_service(engine, fake_runner, data_dir)
-    yield service
-    service.stop()
 
 
 def create(client: TestClient, **changes: object) -> dict[str, Any]:
@@ -155,6 +145,10 @@ def test_the_history_flags_a_regression_against_the_first_measured_run(
     assert verdicts == ["unmeasured", "baseline", "steady", "regressed", "improved"]
     assert detail["runs"][3]["change"] == pytest.approx(-0.2)
 
+    # A run with no SLO-max can't be a baseline: nothing could be judged against it.
+    refused = client.patch(f"/schedules/{schedule['id']}", json={"baseline_run_id": run_ids[0]})
+    assert refused.status_code == 422, refused.text
+    assert "has no usable SLO-max" in refused.text
     # An explicit baseline replaces the first measured run.
     response = client.patch(f"/schedules/{schedule['id']}", json={"baseline_run_id": run_ids[3]})
     assert response.status_code == 200, response.text

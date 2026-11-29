@@ -18,10 +18,12 @@ from servtuner_api.database import (
 from servtuner_api.datadir import run_bundle_dir
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.runner import RunnerState
+from servtuner_api.service import RunService
 from servtuner_api.tuning.models import SESSION_LABEL
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import example_bytes, run_spec_bytes
 from tests.support.waiting import wait_until
+from tests.test_schedules_api import finish as finish_with_slo_max
 
 T0 = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 PLAN_REQUEST = json.loads(example_bytes("plan-request", "valid", "minimal"))
@@ -134,9 +136,14 @@ def test_an_unfinished_run_must_be_cancelled_first(client: TestClient) -> None:
 
 
 def test_a_schedule_baseline_and_a_saved_scenario_block_the_delete(
-    client: TestClient, fake_runner: FakeRunner, data_dir: Path, engine: Engine
+    client: TestClient, fake_runner: FakeRunner, data_dir: Path, engine: Engine, service: RunService
 ) -> None:
-    run_id = finished_run(client, fake_runner, data_dir)
+    # A baseline needs an SLO-max, so this run is analysed with one.
+    response = client.post("/runs", content=run_spec_bytes())
+    assert response.status_code == 201, response.text
+    run_id = str(response.json()["id"])
+    finish_with_slo_max(service, fake_runner, data_dir, run_id, 100.0)
+    wait_until(lambda: client.get(f"/runs/{run_id}").json()["status"] == "succeeded", "final")
     spec = json.loads(run_spec_bytes())
     schedule = client.post(
         "/schedules",

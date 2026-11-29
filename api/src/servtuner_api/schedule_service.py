@@ -105,8 +105,20 @@ class ScheduleService:
         return self._repository.update_schedule(schedule_id, **changes)
 
     def _check_baseline(self, run_id: str | None) -> None:
-        if run_id is not None and self._repository.get(run_id) is None:
+        """A baseline must exist and have a usable SLO-max: against one without, every later run
+        reads "no baseline" and the schedule never flags a regression."""
+        if run_id is None:
+            return
+        if self._repository.get(run_id) is None:
             raise UnknownRunsError([run_id])
+        measured = measurements(self._repository, [run_id])[run_id]
+        if not measured.is_usable or measured.slo_max_rps is None:
+            raise InvalidDocumentError(
+                [
+                    f"baseline_run_id: run {run_id} has no usable SLO-max, so nothing could be "
+                    "judged against it: pick a succeeded run that measured one, or leave it empty"
+                ]
+            )
 
     def trigger(self, schedule_id: str) -> RunRow | None:
         """Launch the schedule now, outside its slots; None when there is no such schedule."""
