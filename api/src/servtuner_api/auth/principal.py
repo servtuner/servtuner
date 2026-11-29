@@ -118,7 +118,9 @@ def refused_because(action: Action, role: Role | None) -> str:
     names = {Role.VIEWER: "viewers", Role.OPERATOR: "operators", Role.ADMIN: "admins"}
     if not allowed:
         return "only a run's own bench job can do this, with its run token"
-    who = " and ".join(names[held] for held in allowed)
+    if len(allowed) == len(Role):
+        return "only signed-in users can do this"  # every role may: a run token asked
+    who = " and ".join(names[held] for held in allowed)  # at most two roles here
     if role is None:
         return f"only {who} can do this"
     article = "an" if role.value[0] in "aeiou" else "a"
