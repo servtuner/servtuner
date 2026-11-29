@@ -17,6 +17,12 @@ describe("what the api refused, in words", () => {
     );
   });
 
+  it("says what a duration field wants", () => {
+    expect(
+      describeViolation("body.stage_duration: String should match pattern '^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$'"),
+    ).toBe("Stage duration must be a duration such as 90s or 1m30s.");
+  });
+
   it("keeps a check's own words", () => {
     expect(describeViolation("spec.kubernetes: Value error, servtuner sets --model-path itself")).toBe(
       "servtuner sets --model-path itself.",
@@ -58,12 +64,12 @@ describe("servtuner validate's problems", () => {
       ]),
     ).toEqual({
       problems: [
-        "TTFT p95 isn't in the expected format.",
+        "TTFT p95 must be a duration such as 90s or 1m30s.",
         "Model is required.",
         'Endpoint: tls disabled needs an http:// url, got "https://x:8000/v1".',
       ],
       fields: {
-        "slos.ttft_p95": "TTFT p95 isn't in the expected format.",
+        "slos.ttft_p95": "TTFT p95 must be a duration such as 90s or 1m30s.",
         "target.model": "Model is required.",
         "target.endpoint": 'Endpoint: tls disabled needs an http:// url, got "https://x:8000/v1".',
       },

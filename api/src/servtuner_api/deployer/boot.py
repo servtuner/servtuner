@@ -151,6 +151,23 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " vllm-openai image runs flashinfer download-kernels), or mirror FlashInfer's kernel"
         " repository and set FLASHINFER_CUBINS_REPOSITORY in the target's env",
     ),
+    # FlashInfer 0.7.3 builds some kernels on first use (flashinfer/jit/cpp_ext.py), e.g. fp8
+    # KV cache prefill, and needs nvcc and ninja for it. Seen live on a host whose vLLM came from
+    # pip, with no CUDA toolkit: the configurations that need no build booted, so this one is
+    # infeasible on that host, not a broken deploy. Before certificate-files: a missing ninja is
+    # a FileNotFoundError too.
+    BootRule(
+        "flashinfer-kernel-unbuildable",
+        "infeasible",
+        re.compile(
+            r"(Could not find nvcc and default cuda_home|No such file or directory: 'ninja'"
+            r"|Ninja build failed)"
+        ),
+        "this configuration needs a FlashInfer kernel built on first use, and the host or image"
+        " has no CUDA toolkit (nvcc, ninja) to build it: install flashinfer-cubin and"
+        " flashinfer-jit-cache for this GPU, run vllm download-kernels, or install a CUDA"
+        " toolkit; the other configurations go on",
+    ),
     BootRule(
         "certificate-files",
         "deploy_defect",

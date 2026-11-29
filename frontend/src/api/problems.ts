@@ -25,11 +25,16 @@ const LABELS: Record<string, string> = {
 // Path segments that name a branch of the spec, not a field: a placement tag or a list index.
 const BRANCHES = new Set(["body", "spec", "kubernetes", "host", "target", "transport", "model_source"]);
 
+// What a duration field wants, in the examples the schema's description gives.
+const DURATION_PHRASE = "must be a duration such as 90s or 1m30s";
+
 const PHRASES: [RegExp, string][] = [
   [/^String should have at least 1 character$/, "is required"],
   [/^Field required$/i, "is required"],
   [/^String should have at least (\d+) characters$/, "needs at least $1 characters"],
   [/^String should have at most (\d+) characters$/, "is too long (at most $1 characters)"],
+  // The schema's one duration pattern (common.schema.json), recognised by its units: say what it wants.
+  [/^String should match pattern .*\(ns\|us\|ms\|s\|m\|h\).*$/, DURATION_PHRASE],
   [/^String should match pattern .*$/, "isn't in the expected format"],
   [/^Input should be greater than or equal to (\S+)$/, "must be at least $1"],
   [/^Input should be greater than (\S+)$/, "must be more than $1"],
@@ -43,6 +48,7 @@ const PHRASES: [RegExp, string][] = [
   [/^minLength: got \d+, want (\d+)$/, "needs at least $1 characters"],
   [/^maxLength: got \d+, want (\d+)$/, "is too long (at most $1 characters)"],
   [/^'' does not match pattern .*$/s, "is required"],
+  [/^'.*' does not match pattern .*\(ns\|us\|ms\|s\|m\|h\).*$/s, DURATION_PHRASE],
   [/^'.*' does not match pattern .*$/s, "isn't in the expected format"],
   [/^minimum: got \S+, want (\S+)$/, "must be at least $1"],
   [/^maximum: got \S+, want (\S+)$/, "must be at most $1"],

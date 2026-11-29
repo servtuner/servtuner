@@ -94,7 +94,7 @@ describe("new run", () => {
     expect(model).toHaveAttribute("aria-invalid", "true");
     expect(model).toHaveAccessibleDescription("Model is required.");
     expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveAccessibleDescription(
-      "TTFT p95 isn't in the expected format.",
+      "TTFT p95 must be a duration such as 90s or 1m30s.",
     );
     await userEvent.type(model, "Qwen/Qwen2.5-0.5B-Instruct");
     expect(model).not.toHaveAttribute("aria-invalid", "true");
