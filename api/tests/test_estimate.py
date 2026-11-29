@@ -119,6 +119,11 @@ def test_on_kubernetes_it_states_the_need_only() -> None:
     assert view.gpu_memory_needed_bytes == 16 * GIB + ONE_REQUEST
     assert (view.verdict, view.gpu_memory_bytes) == (None, None)
     assert view.minimum_cache == "17Gi"  # the weights and a GiB for the rest of the repository
+    # The cache holds the files: a tied head stored twice counts there, not in GPU memory.
+    on_disk = estimate_fit(
+        body(), Sizer({**SIZE, "file_bytes": 17 * GIB + 1}), Hosts(), offline=False
+    )
+    assert on_disk.minimum_cache == "19Gi"
     assert any("measured by the first boot" in line for line in view.basis)
     assert any("no tensor parallelism set" in line for line in view.basis)
 

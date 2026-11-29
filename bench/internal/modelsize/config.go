@@ -58,7 +58,8 @@ func parseConfig(body []byte) (modelConfig, error) {
 		}
 		text.Architectures = config.Architectures
 		text.QuantizationConfig = firstNonNil(config.QuantizationConfig, text.QuantizationConfig)
-		text.TieWordEmbeddings = firstNonNil(config.TieWordEmbeddings, text.TieWordEmbeddings)
+		// The language model's own setting governs its head; the outer one only when it has none.
+		text.TieWordEmbeddings = firstNonNil(text.TieWordEmbeddings, config.TieWordEmbeddings)
 		if text.TorchDtype == "" && text.Dtype == "" {
 			text.TorchDtype, text.Dtype = config.TorchDtype, config.Dtype
 		}
@@ -77,7 +78,9 @@ func firstNonNil[T any](values ...*T) *T {
 }
 
 // tiesEmbeddings says whether the output head shares the input embeddings' weights. Absent
-// means yes: that is the transformers default, which vLLM follows.
+// means yes: transformers' PretrainedConfig defaults it to true and vLLM reads it from there.
+// An architecture whose class defaults it to false writes false into config.json, and a wrong
+// "yes" costs little here: a head is only left out when its embedding twin is stored too.
 func (c modelConfig) tiesEmbeddings() bool {
 	return c.TieWordEmbeddings == nil || *c.TieWordEmbeddings
 }
