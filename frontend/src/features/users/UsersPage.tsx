@@ -18,6 +18,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { useAudit, useAuthStatus, useUsers } from "../../api/auth";
 import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
+import { PageIntro } from "../../components/PageIntro";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
 import { Allowed } from "../auth/Allowed";
@@ -336,6 +337,9 @@ export function UsersPage() {
   return (
     <Stack gap="xl">
       <Title order={2}>Users</Title>
+      <PageIntro docs="deployment/authentication">
+        Who can sign in and with which role, and the audit log of sign-ins and changes.
+      </PageIntro>
       <UsersTable />
       <Allowed action="users.admin">
         <NewUserForm />

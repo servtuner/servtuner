@@ -3,6 +3,7 @@ import { useAuthStatus, useMySessions } from "../../api/auth";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { ChangePasswordForm } from "./ChangePasswordForm";
+import { PageIntro } from "../../components/PageIntro";
 
 function Sessions() {
   const { sessions, revoke, revokeOthers } = useMySessions();
@@ -73,6 +74,7 @@ export function AccountPage() {
           {user.username} · {user.role} · {isLocal ? "signed in with a password" : "signed in through the proxy"}
         </Text>
       </Stack>
+      <PageIntro docs="deployment/authentication">Your password, and where you are signed in.</PageIntro>
       {isLocal ? (
         <>
           <Stack gap="sm">

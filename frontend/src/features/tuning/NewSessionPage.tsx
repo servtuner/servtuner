@@ -37,6 +37,7 @@ import { baseOf, tunedKnobsOf, tunedProblem, withBase, withTunedKnobs } from "./
 import { rankForTarget, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import type { ObjectiveName } from "../../api/types";
+import { PageIntro } from "../../components/PageIntro";
 
 /** Start a tuning session: a managed target, a preset, SLOs, a space and a budget. */
 export function NewSessionPage() {
@@ -122,6 +123,10 @@ export function NewSessionPage() {
         Tuning
       </Anchor>
       <Title order={2}>New tuning session</Title>
+      <PageIntro docs="guides/tuning-sessions">
+        A session searches a managed server's flags for one workload and its SLOs, and ends with the command line and
+        sizes to run it with.
+      </PageIntro>
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <Select
           description={

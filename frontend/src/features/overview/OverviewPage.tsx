@@ -9,6 +9,7 @@ import { TimeValue } from "../../components/TimeValue";
 import { deploymentState, placementLine } from "../managed-targets/summary";
 import { ADD_HOST_FOR_TUNING, describeStep, isActive, STATUS_BADGE } from "../tuning/session";
 import { Allowed } from "../auth/Allowed";
+import { PageIntro } from "../../components/PageIntro";
 
 // The newest runs and sessions the home page shows; the full lists are a click away.
 const RECENT_RUNS = 5;
@@ -34,6 +35,9 @@ export function OverviewPage() {
   return (
     <Stack gap="lg">
       <Title order={2}>Overview</Title>
+      <PageIntro docs="overview/what-is-servtuner">
+        Where to start: benchmark an endpoint you run, or have servtuner deploy a model server and tune it.
+      </PageIntro>
       {isEmpty ? (
         <WhereToStart />
       ) : (

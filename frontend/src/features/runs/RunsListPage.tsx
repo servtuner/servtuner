@@ -7,6 +7,7 @@ import { QueryError } from "../../components/QueryError";
 import { RunsFilters } from "./RunsFilters";
 import { RunsTable } from "./RunsTable";
 import { Allowed } from "../auth/Allowed";
+import { PageIntro } from "../../components/PageIntro";
 
 // The filter names are the API's query parameters, so the URL is shareable.
 const FILTER_NAMES = ["experiment", "target_type", "status"] as const;
@@ -47,6 +48,9 @@ export function RunsListPage() {
           </Button>
         </Allowed>
       </Group>
+      <PageIntro docs="guides/inspect-runs">
+        Every benchmark run and the most load it held within its SLOs; select two or more to compare them.
+      </PageIntro>
       <RunsFilters filters={filters} onChange={changeFilters} />
       {runs.isPending && <Loader aria-label="Loading runs" />}
       {runs.isError && <QueryError title="Could not load runs" error={runs.error} />}

@@ -14,6 +14,7 @@ import {
 } from "../../api/hooks";
 import { formatNumber } from "../../components/format";
 import type { PlanCreate, PlanRequest } from "../../api/types";
+import { PageIntro } from "../../components/PageIntro";
 import { CalculationTree, type Overrides } from "./CalculationTree";
 import { PlanInputs } from "./PlanInputs";
 import { PlanResults } from "./PlanResults";
@@ -135,6 +136,9 @@ function Workbench({
           <OpenSaved />
         </Group>
       </Group>
+      <PageIntro docs="guides/planner">
+        How many servers or replicas your traffic needs, worked out from analysed runs and your SLOs.
+      </PageIntro>
       {savedNote && <Text c="dimmed">{savedNote}</Text>}
       <Grid gap="xl">
         <Grid.Col span={{ base: 12, md: 4 }}>

@@ -80,8 +80,11 @@ function SessionView({ session }: { session: TuningSession }) {
       </Group>
       <Text size="sm">
         Tunes <TargetLink targetId={session.managed_target_id} />.{" "}
-        {describeStep(session.step as Parameters<typeof describeStep>[0])}. {session.runs_started} of{" "}
-        {session.request.budget.max_runs} runs used. Started <TimeValue timestamp={session.created_at} />.{" "}
+        {isActive(session)
+          ? describeStep(session.step as Parameters<typeof describeStep>[0])
+          : STATUS_BADGE[session.status].label}
+        . {session.runs_started} of {session.request.budget.max_runs} runs used. Started{" "}
+        <TimeValue timestamp={session.created_at} />.{" "}
         {/* The experiment exists once the first run has started (its row comes with the run). */}
         {session.runs_started > 0 ? (
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
@@ -110,7 +113,8 @@ function SessionView({ session }: { session: TuningSession }) {
           experiment={session.experiment}
         />
       )}
-      {!outcome.recommendation && outcome.reason && (
+      {/* A cancelled session's reason is just "cancelled": the badge already says it. */}
+      {!outcome.recommendation && outcome.reason && outcome.reason !== session.status && (
         <Alert
           color={session.status === "failed" ? "red" : "gray"}
           title={session.status === "failed" ? "The session failed" : "Ended"}
@@ -121,7 +125,17 @@ function SessionView({ session }: { session: TuningSession }) {
       <Title order={4}>Steps</Title>
       {history.length === 0 ? (
         <Text size="sm" c="dimmed">
-          No step finished yet.
+          {!isActive(session) && session.runs_started > 0 ? (
+            <>
+              No step finished. The run it started is in{" "}
+              <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
+                its experiment
+              </Anchor>
+              .
+            </>
+          ) : (
+            "No step finished yet."
+          )}
         </Text>
       ) : (
         // Wider than a phone: it scrolls sideways inside its box, never the page.

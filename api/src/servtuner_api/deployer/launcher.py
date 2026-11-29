@@ -173,10 +173,9 @@ class LauncherDeployer(BootProbes):
         state = str(status.get("state", "unknown"))
         # The launcher names the server it started; one from before SGLang support ran only vLLM.
         server_name = SERVER_NAMES.get(str(status.get("server", "vllm")), "the server")
-        running = f"running {server_name}" if state == "running" else f"{server_name} {state}"
         return LauncherCheck(
             "ok",
-            f"reached, token accepted: {running}",
+            f"token accepted; {_server_state(server_name, state)}",
             vllm_state=state,
             vllm_args=status.get("args"),
         )
@@ -281,3 +280,13 @@ class LauncherDeployer(BootProbes):
             raise LauncherError(
                 f"the launcher answered {response.status_code}: {response.text.strip()[:200]}"
             )
+
+
+def _server_state(server_name: str, state: str) -> str:
+    """What the launcher says its server is doing, as a sentence ("vLLM is running"); "none" is a
+    launcher that has started nothing yet."""
+    if state == "none":
+        return f"no {server_name} started yet"
+    if state == "exited":
+        return f"{server_name} exited on its own"
+    return f"{server_name} is {state}"

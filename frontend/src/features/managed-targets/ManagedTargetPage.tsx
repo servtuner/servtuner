@@ -159,7 +159,18 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
       <Stack gap="sm">
         <Title order={4}>Status</Title>
         {target.spec.placement === "host" && <LauncherCheckPanel check={actions.checkLauncher} />}
-        {target.deployment ? (
+        {target.deployment?.scaled_down_at ? (
+          // Stopped on purpose (Scale to zero, Stop, or a finished session): not a failure.
+          <Group gap="sm">
+            <Badge variant="light" color="gray">
+              Stopped
+            </Badge>
+            <Text size="sm">
+              {target.spec.placement === "host" ? `${serverName} stopped` : "Scaled to zero"}{" "}
+              <TimeValue timestamp={target.deployment.scaled_down_at} />: deploy it to run it again.
+            </Text>
+          </Group>
+        ) : target.deployment ? (
           <ReadinessPanel
             readiness={readiness.data}
             isChecking={readiness.isFetching}
