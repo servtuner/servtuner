@@ -1,7 +1,7 @@
 import { renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../../api/client";
 import { ApiClientContext, useRunDocument } from "../../api/hooks";
@@ -83,5 +83,36 @@ describe("a document bench writes while the run keeps its status", () => {
     const again = renderHook(() => useRunDocument("getEnvironment", runningRunDetail.id, "running"), { wrapper });
     await waitFor(() => expect(again.result.current.data).toEqual({ written: true }));
     vi.restoreAllMocks();
+  });
+});
+
+// Long enough for the test to cancel the listing while it is in flight.
+const LISTING_DELAY_MS = 200;
+
+describe("a file listing cancelled mid-flight (the run's status changed)", () => {
+  it("cancels the document's query too, instead of asking for the document anyway", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API}/runs/:runId/files`, async () => {
+        await delay(LISTING_DELAY_MS);
+        return HttpResponse.json([]);
+      }),
+      http.get(`${API}/runs/:runId/recommendations`, () => {
+        asked.push("recommendations");
+        return HttpResponse.json({ detail: "not analysed" }, { status: 404 });
+      }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ApiClientContext.Provider value={createApiClient(API)}>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </ApiClientContext.Provider>
+    );
+    renderHook(() => useRunDocument("getRecommendations", runningRunDetail.id, "running"), { wrapper });
+    // The run's file listing, as useRunDocument keys it, cancelled while it is still on the wire.
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: ["run", runningRunDetail.id, "files"] })).toBe(1));
+    await queryClient.cancelQueries({ queryKey: ["run", runningRunDetail.id, "files"] });
+    await new Promise((resolve) => setTimeout(resolve, LISTING_DELAY_MS * 2));
+    expect(asked).toEqual([]);
   });
 });
