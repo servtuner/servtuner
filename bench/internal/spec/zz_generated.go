@@ -4540,7 +4540,8 @@ func (j *MetricName) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// What the model is valid for: a plan inherits this scope (Guard rails 3).
+// What the model is valid for: a plan inherits this scope (its hardware, workload
+// and traffic).
 type ModelIdentity struct {
 	// ArrivalProcess corresponds to the JSON schema field "arrival_process".
 	ArrivalProcess Pacing `json:"arrival_process"`

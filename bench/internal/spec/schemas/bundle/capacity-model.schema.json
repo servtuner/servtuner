@@ -70,7 +70,7 @@
       }
     },
     "modelIdentity": {
-      "description": "What the model is valid for: a plan inherits this scope (Guard rails 3).",
+      "description": "What the model is valid for: a plan inherits this scope (its hardware, workload and traffic).",
       "type": "object",
       "additionalProperties": false,
       "required": ["target_type", "knobs", "workload_hash", "arrival_process", "quality_grade"],
