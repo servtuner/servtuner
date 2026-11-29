@@ -17,7 +17,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
@@ -30,6 +30,8 @@ import {
   useSubmittedSpec,
   useValidateSpec,
 } from "../../api/hooks";
+import { ApiError } from "../../api/client";
+import { type BodyProblems, describeSpecErrors } from "../../api/problems";
 import { runLabelFilter } from "../managed-targets/summary";
 import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
 import { tlsBlock, tlsChoice } from "../../api/tls";
@@ -43,11 +45,23 @@ import { ExperimentInput } from "../../components/ExperimentInput";
 
 type Path = (string | number)[];
 
+// What servtuner validate refused, by the spec path of each field ("target.endpoint"); the form's
+// fields show theirs.
+const ProblemsContext = createContext<Record<string, string>>({});
+
+function useProblem() {
+  const problems = useContext(ProblemsContext);
+  return (path: Path) => problems[path.join(".")];
+}
+
+const NO_PROBLEMS: BodyProblems = { problems: [], fields: {} };
+
 /**
  * New run. The form and the YAML tab edit one document: the form
  * writes into the parsed YAML (keeping its comments), so switching tabs never
- * loses a field. Validate is a dry run of servtuner validate, the authoritative
- * rules; Create run submits the document as JSON.
+ * loses a field. Create run first runs servtuner validate (the authoritative rules)
+ * and creates nothing while it finds a problem; each shows by its field. The YAML tab
+ * can check the document on its own (Check YAML).
  */
 export function NewRunPage() {
   const [searchParams] = useSearchParams();
@@ -112,6 +126,8 @@ function SpecEditor({
   missingClone: boolean;
 }) {
   const [text, setText] = useState(initialText);
+  const [tab, setTab] = useState<string | null>("form");
+  const [refused, setRefused] = useState<BodyProblems>(NO_PROBLEMS);
   const document = useMemo(() => parseDocument(text), [text]);
   const parseErrors = document.errors.map((error) => error.message);
   const editAll = (changes: Change[]) => {
@@ -122,6 +138,16 @@ function SpecEditor({
       else next.setIn(path, value);
     }
     setText(next.toString());
+    // An edited field's problem goes away (and any under it: a replaced stage list).
+    const edited = changes.map(([path]) => path.join("."));
+    setRefused((current) => ({
+      ...current,
+      fields: Object.fromEntries(
+        Object.entries(current.fields).filter(
+          ([key]) => !edited.some((prefix) => key === prefix || key.startsWith(`${prefix}.`)),
+        ),
+      ),
+    }));
   };
   const edit = (path: Path, value: unknown) => editAll([[path, value]]);
 
@@ -143,7 +169,7 @@ function SpecEditor({
           Run {from} has no submitted RunSpec in its bundle yet; starting from the template.
         </Alert>
       )}
-      <Tabs defaultValue="form" keepMounted={false}>
+      <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="form">Form</Tabs.Tab>
           <Tabs.Tab value="yaml">YAML</Tabs.Tab>
@@ -154,7 +180,9 @@ function SpecEditor({
               Fix it on the YAML tab first: {parseErrors[0]}
             </Alert>
           ) : (
-            <SpecForm document={document} edit={edit} editAll={editAll} />
+            <ProblemsContext.Provider value={refused.fields}>
+              <SpecForm document={document} edit={edit} editAll={editAll} />
+            </ProblemsContext.Provider>
           )}
         </Tabs.Panel>
         <Tabs.Panel value="yaml">
@@ -174,7 +202,7 @@ function SpecEditor({
           ))}
         </Tabs.Panel>
       </Tabs>
-      <Actions text={text} document={document} />
+      <Actions text={text} document={document} isYaml={tab === "yaml"} refused={refused} onRefused={setRefused} />
     </Stack>
   );
 }
@@ -197,10 +225,16 @@ function SpecForm({
     const value = get(document, path);
     return value === undefined || value === null ? "" : String(value);
   };
+  const problem = useProblem();
   return (
     <Stack gap="lg">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-        <TextInput label="Name" value={text(["name"])} onChange={(e) => edit(["name"], e.currentTarget.value)} />
+        <TextInput
+          label="Name"
+          value={text(["name"])}
+          error={problem(["name"])}
+          onChange={(e) => edit(["name"], e.currentTarget.value)}
+        />
         <ExperimentInput
           description="Runs with the same experiment are compared together"
           value={text(["experiment"])}
@@ -218,18 +252,21 @@ function SpecForm({
         <Select
           label="Type"
           data={["vllm", "sglang", "bifrost", "litellm", "openai-compatible"]}
+          error={problem(["target", "type"])}
           value={text(["target", "type"])}
           onChange={(value) => value && edit(["target", "type"], value)}
         />
         <TextInput
           label="Endpoint"
           placeholder="e.g. http://my-server.my-namespace.svc:8000/v1"
+          error={problem(["target", "endpoint"])}
           value={text(["target", "endpoint"])}
           onChange={(e) => edit(["target", "endpoint"], e.currentTarget.value)}
         />
         <TextInput
           label="Model"
           placeholder="e.g. Qwen/Qwen2.5-0.5B-Instruct"
+          error={problem(["target", "model"])}
           value={text(["target", "model"])}
           onChange={(e) => edit(["target", "model"], e.currentTarget.value)}
         />
@@ -249,6 +286,7 @@ function SpecForm({
         <Select
           label="Engine"
           data={["loadgen", "inference-perf"]}
+          error={problem(["engine", "type"])}
           value={text(["engine", "type"])}
           onChange={(value) => value && edit(["engine", "type"], value)}
           w={200}
@@ -256,12 +294,14 @@ function SpecForm({
         <Select
           label="Arrivals"
           data={["constant", "poisson", "linear", "sine"]}
+          error={problem(["load", "pacing"])}
           value={text(["load", "pacing"]) || "constant"}
           onChange={(value) => value && edit(["load", "pacing"], value)}
           w={200}
         />
         <TextInput
           label="Warmup"
+          error={problem(["load", "warmup"])}
           value={text(["load", "warmup"])}
           onChange={(e) => edit(["load", "warmup"], e.currentTarget.value)}
           w={140}
@@ -276,6 +316,7 @@ function SpecForm({
         <TextInput
           label="TTFT p95"
           placeholder="e.g. 500ms"
+          error={problem(["slos", "ttft_p95"])}
           value={text(["slos", "ttft_p95"])}
           onChange={(e) => edit(["slos", "ttft_p95"], e.currentTarget.value)}
           w={160}
@@ -283,6 +324,7 @@ function SpecForm({
         <TextInput
           label="ITL p95"
           placeholder="e.g. 50ms"
+          error={problem(["slos", "itl_p95"])}
           value={text(["slos", "itl_p95"])}
           onChange={(e) => edit(["slos", "itl_p95"], e.currentTarget.value)}
           w={160}
@@ -290,6 +332,7 @@ function SpecForm({
         <TextInput
           label="E2E p95"
           placeholder="e.g. 2s"
+          error={problem(["slos", "e2e_p95"])}
           value={text(["slos", "e2e_p95"])}
           onChange={(e) => edit(["slos", "e2e_p95"], e.currentTarget.value)}
           w={160}
@@ -311,12 +354,14 @@ function Stages({
   edit: (path: Path, value: unknown) => void;
 }) {
   const set = (next: { rate: number; duration: string }[]) => edit(["load", "stages"], next);
+  const problem = useProblem();
   return (
-    <Stack gap={4}>
+    // Only as wide as its inputs: RPS and duration side by side, not at the page's two ends.
+    <Stack gap={4} align="flex-start">
       <Text size="sm" fw={500}>
         Stages
       </Text>
-      <Table verticalSpacing={4} withRowBorders={false}>
+      <Table verticalSpacing={4} withRowBorders={false} w="auto">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>RPS</Table.Th>
@@ -332,6 +377,7 @@ function Stages({
                   aria-label={`Stage ${index} RPS`}
                   min={0}
                   value={stage.rate}
+                  error={problem(["load", "stages", index, "rate"])}
                   onChange={(value) =>
                     set(stages.map((s, i) => (i === index ? { ...s, rate: Number(value) || 0 } : s)))
                   }
@@ -342,6 +388,7 @@ function Stages({
                 <TextInput
                   aria-label={`Stage ${index} duration`}
                   value={stage.duration}
+                  error={problem(["load", "stages", index, "duration"])}
                   onChange={(e) => {
                     const duration = e.currentTarget.value;
                     set(stages.map((s, i) => (i === index ? { ...s, duration } : s)));
@@ -378,47 +425,84 @@ function Stages({
   );
 }
 
-function Actions({ text, document }: { text: string; document: Document }) {
+function Actions({
+  text,
+  document,
+  isYaml,
+  refused,
+  onRefused,
+}: {
+  text: string;
+  document: Document;
+  isYaml: boolean;
+  refused: BodyProblems;
+  onRefused: (problems: BodyProblems) => void;
+}) {
   const validate = useValidateSpec();
   const create = useCreateRun();
   const navigate = useNavigate();
   const parses = document.errors.length === 0;
   const report = validate.data;
+  const createRun = () => create.mutate(document.toJSON(), { onSuccess: (run) => navigate(`/runs/${run.id}`) });
+  // Create checks first: a refused spec creates nothing. An install without servtuner validate (503)
+  // still creates, and the api checks the schema.
+  const checkAndCreate = () => {
+    onRefused(NO_PROBLEMS);
+    validate.mutate(text, {
+      onSuccess: (checked) => (checked.valid ? createRun() : onRefused(describeSpecErrors(checked.errors))),
+      onError: (error) => error instanceof ApiError && error.status === 503 && createRun(),
+    });
+  };
+  const isChecking = validate.isPending || create.isPending;
   return (
     <Stack gap="sm">
       <Group>
-        <Button variant="default" loading={validate.isPending} disabled={!parses} onClick={() => validate.mutate(text)}>
-          Validate
-        </Button>
-        <Button
-          loading={create.isPending}
-          disabled={!parses}
-          onClick={() => create.mutate(document.toJSON(), { onSuccess: (run) => navigate(`/runs/${run.id}`) })}
-        >
+        {isYaml && (
+          <Button
+            variant="default"
+            loading={validate.isPending}
+            disabled={!parses}
+            onClick={() => validate.mutate(text)}
+          >
+            Check YAML
+          </Button>
+        )}
+        <Button loading={isChecking} disabled={!parses} onClick={checkAndCreate}>
           Create run
         </Button>
       </Group>
-      {validate.isError && (
+      {validate.isError && !(validate.error instanceof ApiError && validate.error.status === 503) && (
         <Text size="sm" c="red" role="alert">
           {validate.error.message}
         </Text>
       )}
-      {report && (
-        <Alert
-          color={!report.valid ? "red" : report.warnings.length ? "yellow" : "teal"}
-          title={report.valid ? (report.warnings.length ? "Valid, with warnings" : "Valid") : "Not valid"}
-        >
-          {[...report.errors, ...report.warnings].length > 0 && (
-            <List size="sm">
-              {report.errors.map((problem) => (
-                <List.Item key={problem}>{problem}</List.Item>
-              ))}
-              {report.warnings.map((warning) => (
-                <List.Item key={warning}>Warning: {warning}</List.Item>
-              ))}
-            </List>
-          )}
+      {refused.problems.length > 0 ? (
+        <Alert color="red" title="Not created: fix these first">
+          <List size="sm">
+            {refused.problems.map((problem) => (
+              <List.Item key={problem}>{problem}</List.Item>
+            ))}
+          </List>
         </Alert>
+      ) : (
+        report &&
+        !create.isPending && (
+          <Alert
+            color={!report.valid ? "red" : report.warnings.length ? "yellow" : "teal"}
+            title={report.valid ? (report.warnings.length ? "Valid, with warnings" : "Valid") : "Not valid"}
+          >
+            {[...report.errors, ...report.warnings].length > 0 && (
+              <List size="sm">
+                {describeSpecErrors(report.errors).problems.map((problem) => (
+                  <List.Item key={problem}>{problem}</List.Item>
+                ))}
+                {report.warnings.map((warning) => (
+                  <List.Item key={warning}>Warning: {warning}</List.Item>
+                ))}
+              </List>
+            )}
+          </Alert>
+        )
       )}
       {create.isError && (
         <Text size="sm" c="red" role="alert">
