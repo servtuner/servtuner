@@ -13,3 +13,5 @@ def test_a_refusal_names_the_roles_that_may_not_the_action() -> None:
     assert refused_because(Action.EVENTS_WRITE, Role.ADMIN) == (
         "only a run's own bench job can do this, with its run token"
     )
+    # Every role may read: only a run token is refused it.
+    assert refused_because(Action.READ, None) == "only signed-in users can do this"

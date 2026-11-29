@@ -11,6 +11,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useState } from "react";
+import { useGate } from "../../api/auth";
 import type { CredentialInput, CredentialStatus } from "../../api/types";
 import { TimeValue } from "../../components/TimeValue";
 
@@ -83,6 +84,8 @@ export function CredentialCard({
   isTesting: boolean;
   error?: string;
 }) {
+  const writeGate = useGate("secrets.write");
+  const checkGate = useGate("targets.check");
   const [form, setForm] = useState<Form>("managed");
   const [value, setValue] = useState("");
   const [username, setUsername] = useState("");
@@ -169,15 +172,26 @@ export function CredentialCard({
         )}
         <Group>
           {onTest && form === "managed" && (
-            <Button variant="default" disabled={value === ""} loading={isTesting} onClick={() => onTest(value)}>
+            <Button
+              variant="default"
+              disabled={value === "" || checkGate.disabled}
+              title={checkGate.title}
+              loading={isTesting}
+              onClick={() => onTest(value)}
+            >
               Test key
             </Button>
           )}
-          <Button disabled={!ready} loading={isSetting} onClick={() => onSet(body(), clear)}>
+          <Button
+            disabled={!ready || writeGate.disabled}
+            title={writeGate.title}
+            loading={isSetting}
+            onClick={() => onSet(body(), clear)}
+          >
             {status.is_set ? "Replace" : "Set"} {form === "external" ? "Secret" : "key"}
           </Button>
           {status.is_set && (
-            <Button variant="subtle" color="red" onClick={onClear}>
+            <Button variant="subtle" color="red" {...writeGate} onClick={onClear}>
               Remove
             </Button>
           )}

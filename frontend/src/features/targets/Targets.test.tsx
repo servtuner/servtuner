@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import type { CredentialInput, SavedTarget, TargetCheckView, TargetCreate } from "../../api/types";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -165,6 +166,19 @@ describe("targets", () => {
     expect(screen.getByLabelText(/^New api key/)).toHaveValue("");
     expect(document.body.textContent).not.toContain(KEY);
     expect(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
+  });
+
+  it("leaves an operator the key test but not setting or removing a key", async () => {
+    signedInAs("operator");
+    server.use(http.get(`${API}/targets/${ID}`, () => HttpResponse.json(withKey)));
+    renderApp(`/targets/${ID}`);
+    await userEvent.type(await screen.findByLabelText(/^New api key/), KEY);
+    expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
+    for (const name of ["Replace key", "Remove"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as an operator");
+    }
   });
 
   it("tests a typed key once before setting it", async () => {
