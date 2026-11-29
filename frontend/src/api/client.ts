@@ -35,6 +35,8 @@ import type {
   KnobServer,
   LatencyHistograms,
   LauncherCheck,
+  FitEstimate,
+  FitEstimateRequest,
   ListRunEventsResponse,
   ListRunsQuery,
   ListRunsResponse,
@@ -205,6 +207,8 @@ export interface ApiClient {
   getManagedTargetReadiness(id: string): Promise<ManagedTargetReadiness>;
   getManagedTargetLogs(id: string, tailLines: number): Promise<ManagedTargetLog>;
   checkManagedTargetLauncher(id: string): Promise<LauncherCheck>;
+  /** Whether a model fits a managed server's GPUs: a lower bound, read from the model's files. */
+  estimateManagedTarget(body: FitEstimateRequest): Promise<FitEstimate>;
   scaleDownManagedTarget(id: string): Promise<void>;
   listTuningSessions(): Promise<TuningSession[]>;
   getTuningSession(id: string): Promise<TuningSession>;
@@ -400,6 +404,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     getManagedTargetLogs: (id, tailLines) =>
       get<ManagedTargetLog>(`${managedTarget(id)}/logs`, { tail_lines: tailLines }),
     checkManagedTargetLauncher: (id) => post<LauncherCheck>(`${managedTarget(id)}/check-launcher`, {}),
+    estimateManagedTarget: (body) => post<FitEstimate>("/managed-targets/estimate", body),
     scaleDownManagedTarget: async (id) => {
       await send("POST", `${managedTarget(id)}/scale-down`);
     },

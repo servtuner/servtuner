@@ -58,6 +58,11 @@ class TargetService:
         self._default_prometheus = default_prometheus
         self._clock = clock
 
+    @property
+    def checker(self) -> TargetChecker:
+        """Runs bench's check commands (check-target, boot-probe, model-size)."""
+        return self._checker
+
     # --- targets
 
     def list_targets(self) -> list[TargetRow]:

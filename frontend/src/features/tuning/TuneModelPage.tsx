@@ -43,6 +43,7 @@ import {
   type ModelServer,
   type Placement,
 } from "../managed-targets/form";
+import { FitEstimateLine } from "../managed-targets/FitEstimateLine";
 import { presetReference } from "../new-run/presets";
 import { DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
 import { rankForTarget, templateText } from "./spaces";
@@ -217,6 +218,7 @@ function TuneModelForm({
           />
         )}
       </Question>
+      <FitEstimateLine state={state} />
       <Question number={3} title="What traffic?">
         <Select
           label="Workload preset"
