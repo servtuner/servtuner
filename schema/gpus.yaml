@@ -1,0 +1,199 @@
+# GPU classes servtuner knows: the GPUs data centres run, workstation and desktop cards people serve
+# from, and the local card servtuner is calibrated on. Memory and peak bandwidth are the vendor's
+# published figures, each with its source. servtuner presets gives every class a start rate: the
+# preset's own, else the rate of the class it gives that is nearest in bandwidth, scaled by memory
+# bandwidth (decode is bandwidth-bound).
+gpus:
+  # NVIDIA
+  - id: t4-16gb
+    vendor: nvidia
+    name: NVIDIA T4
+    memory_gib: 16
+    memory_bandwidth_gbps: 320
+    source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-product-brief.pdf
+    note: The T4 datasheet's table says 300 GB/s; the product brief and the Turing whitepaper give 320 GB/s peak.
+  - id: a10-24gb
+    vendor: nvidia
+    name: NVIDIA A10
+    memory_gib: 24
+    memory_bandwidth_gbps: 600
+    source: https://www.nvidia.com/en-us/data-center/products/a10-gpu/
+  - id: a10g-24gb
+    vendor: nvidia
+    name: NVIDIA A10G
+    memory_gib: 24
+    memory_bandwidth_gbps: 600
+    source: https://aws.amazon.com/ec2/instance-types/g5/
+    note: AWS's variant of the A10 (G5 instances), with the same memory and bandwidth.
+  - id: l4-24gb
+    vendor: nvidia
+    name: NVIDIA L4
+    memory_gib: 24
+    memory_bandwidth_gbps: 300
+    source: https://www.nvidia.com/en-us/data-center/l4/
+  - id: l40-48gb
+    vendor: nvidia
+    name: NVIDIA L40
+    memory_gib: 48
+    memory_bandwidth_gbps: 864
+    source: https://www.nvidia.com/en-us/data-center/l40/
+  - id: l40s-48gb
+    vendor: nvidia
+    name: NVIDIA L40S
+    memory_gib: 48
+    memory_bandwidth_gbps: 864
+    source: https://www.nvidia.com/en-us/data-center/l40s/
+  - id: rtx-6000-ada-48gb
+    vendor: nvidia
+    name: NVIDIA RTX 6000 Ada Generation
+    memory_gib: 48
+    memory_bandwidth_gbps: 960
+    source: https://www.nvidia.com/en-us/design-visualization/rtx-6000/
+  - id: a100-40gb
+    vendor: nvidia
+    name: NVIDIA A100 40GB
+    memory_gib: 40
+    memory_bandwidth_gbps: 1555
+    source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf
+  - id: a100-80gb
+    vendor: nvidia
+    name: NVIDIA A100 80GB
+    memory_gib: 80
+    memory_bandwidth_gbps: 2039
+    source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf
+    note: SXM; the 80GB PCIe card has 1,935 GB/s.
+  - id: h100-pcie-80gb
+    vendor: nvidia
+    name: NVIDIA H100 PCIe
+    memory_gib: 80
+    memory_bandwidth_gbps: 2000
+    source: https://www.nvidia.com/content/dam/en-zz/Solutions/gtcs22/data-center/h100/PB-11133-001_v01.pdf
+  - id: h100-80gb
+    vendor: nvidia
+    name: NVIDIA H100 SXM
+    memory_gib: 80
+    memory_bandwidth_gbps: 3350
+    source: https://www.nvidia.com/en-us/data-center/h100/
+  - id: h100-nvl-94gb
+    vendor: nvidia
+    name: NVIDIA H100 NVL
+    memory_gib: 94
+    memory_bandwidth_gbps: 3938
+    source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/h100/PB-11773-001_v01.pdf
+  - id: h200-141gb
+    vendor: nvidia
+    name: NVIDIA H200
+    memory_gib: 141
+    memory_bandwidth_gbps: 4800
+    source: https://www.nvidia.com/en-us/data-center/h200/
+  - id: gh200-96gb
+    vendor: nvidia
+    name: NVIDIA GH200 (96GB HBM3)
+    memory_gib: 96
+    memory_bandwidth_gbps: 4000
+    source: https://www.nvidia.com/en-us/data-center/grace-hopper-superchip/
+  - id: gh200-144gb
+    vendor: nvidia
+    name: NVIDIA GH200 (144GB HBM3e)
+    memory_gib: 141
+    memory_bandwidth_gbps: 4900
+    source: https://www.nvidia.com/en-us/data-center/grace-hopper-superchip/
+    note: 144 GB installed, 141 GB usable.
+  - id: b200-192gb
+    vendor: nvidia
+    name: NVIDIA B200
+    memory_gib: 192
+    memory_bandwidth_gbps: 8000
+    source: https://docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/components.html
+    note: Some listings give 180 GB usable and 7.7 TB/s.
+  # NVIDIA GeForce RTX 50 series (desktop cards; laptop parts differ)
+  - id: rtx-5090-32gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5090
+    memory_gib: 32
+    memory_bandwidth_gbps: 1792
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5080-16gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5080
+    memory_gib: 16
+    memory_bandwidth_gbps: 960
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5070-ti-16gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5070 Ti
+    memory_gib: 16
+    memory_bandwidth_gbps: 896
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5070-12gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5070
+    memory_gib: 12
+    memory_bandwidth_gbps: 672
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5060-ti-16gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5060 Ti 16GB
+    memory_gib: 16
+    memory_bandwidth_gbps: 448
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5060-ti-8gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5060 Ti 8GB
+    memory_gib: 8
+    memory_bandwidth_gbps: 448
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5060-8gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5060
+    memory_gib: 8
+    memory_bandwidth_gbps: 448
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+  - id: rtx-5050-8gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 5050
+    memory_gib: 8
+    memory_bandwidth_gbps: 320
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
+    note: GDDR6, unlike the rest of the 50 series (GDDR7).
+  # NVIDIA RTX PRO (Blackwell)
+  - id: rtx-pro-6000-96gb
+    vendor: nvidia
+    name: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+    memory_gib: 96
+    memory_bandwidth_gbps: 1792
+    source: https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/
+    note: The Max-Q Workstation Edition has the same memory and bandwidth at 300 W.
+  - id: rtx-pro-6000-server-96gb
+    vendor: nvidia
+    name: NVIDIA RTX PRO 6000 Blackwell Server Edition
+    memory_gib: 96
+    memory_bandwidth_gbps: 1597
+    source: https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/
+  - id: rtx-3070-8gb
+    vendor: nvidia
+    name: NVIDIA GeForce RTX 3070
+    memory_gib: 8
+    memory_bandwidth_gbps: 448
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3070-3070ti/
+    note: A desktop card; the presets' start rates were measured on it.
+  # AMD
+  - id: mi250-128gb
+    vendor: amd
+    name: AMD Instinct MI250
+    memory_gib: 128
+    memory_bandwidth_gbps: 3277
+    source: https://rocm.docs.amd.com/en/docs-6.4.0/reference/gpu-arch-specs.html
+  - id: mi300x-192gb
+    vendor: amd
+    name: AMD Instinct MI300X
+    memory_gib: 192
+    memory_bandwidth_gbps: 5300
+    source: https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/data-sheets/amd-instinct-mi300x-data-sheet.pdf
+  - id: mi325x-256gb
+    vendor: amd
+    name: AMD Instinct MI325X
+    memory_gib: 256
+    memory_bandwidth_gbps: 6000
+    source: https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/product-briefs/instinct-mi325x-datasheet.pdf
+    note: Announced with 288 GB; launched with 256 GB.

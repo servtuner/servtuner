@@ -9380,6 +9380,19 @@
             "title": "Gpu Class",
             "type": "string"
           },
+          "scaled_from": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When set, start_rps was scaled from this class's rate by memory bandwidth (servtuner presets fills it in from the GPU catalog); absent, the preset gives the rate itself.",
+            "title": "Scaled From"
+          },
           "start_rps": {
             "description": "Offered RPS of the first ladder stage.",
             "exclusiveMinimum": 0.0,

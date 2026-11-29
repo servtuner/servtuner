@@ -6,6 +6,7 @@ import type { ManagedTarget, WorkloadPreset } from "../../api/types";
 import { formatNumber } from "../../components/format";
 import { runLabelFilter } from "../managed-targets/summary";
 import { hintProbeRates, measuredProbeRates } from "./spaces";
+import { hintBasis } from "../new-run/presets";
 
 /**
  * Where the session's probe ladder starts: the target's newest SLO-max for this preset, from
@@ -48,7 +49,7 @@ export function ProbeRates({
   return (
     <Stack gap={4}>
       <Text size="sm" c="dimmed">
-        No run of {target.name} measured {reference} yet. Start from the preset&apos;s hand-written hint for its GPU:
+        No run of {target.name} measured {reference} yet. Start from the preset&apos;s hint for its GPU:
       </Text>
       <Group gap="sm" align="end">
         <Select
@@ -68,6 +69,11 @@ export function ProbeRates({
           {hint ? `Probe at ${hintProbeRates(hint.start_rps).join(", ")} RPS` : "Use the hint"}
         </Button>
       </Group>
+      {hint && (
+        <Text size="xs" c="dimmed">
+          {hint.start_rps} RPS to start: {hintBasis(hint)}.
+        </Text>
+      )}
     </Stack>
   );
 }
