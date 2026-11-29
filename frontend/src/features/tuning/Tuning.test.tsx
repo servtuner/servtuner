@@ -187,6 +187,9 @@ describe("tuning", () => {
     );
     expect(screen.getByLabelText("TTFT p95")).toHaveValue("2s");
     await userEvent.click(screen.getByText("Wait for my approval"));
+    // A quick check: short stages and warmup.
+    await userEvent.type(screen.getByRole("textbox", { name: /^Stage duration/ }), "30s");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Warmup/ }), "15s");
     await userEvent.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/tuning/${session.id}`));
     expect(created).toMatchObject({
@@ -195,6 +198,8 @@ describe("tuning", () => {
       slos: { ttft_p95: "2s", itl_p95: "60ms" },
       mode: "manual",
       budget: { max_runs: 40, max_hours: 8 },
+      stage_duration: "30s",
+      warmup: "15s",
     });
     // No fixture space fits a 2-GPU target, so the first of the catalog starts it.
     expect(created?.space).toEqual(searchSpaces[0]!.space);
@@ -311,6 +316,9 @@ describe("tuning", () => {
     await user.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(created).toBeDefined());
     expect(created?.space).toMatchObject({ objective: "infra_cost_per_1k_requests" });
+    // Left empty, stage duration and warmup are not sent: the api's defaults apply.
+    expect(created).not.toHaveProperty("stage_duration");
+    expect(created).not.toHaveProperty("warmup");
   }, 15_000);
 
   it("starts the probes from the target's own SLO-max for the preset, else the preset's hint", async () => {

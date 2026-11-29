@@ -68,6 +68,9 @@ export function NewSessionPage() {
   const [reused, setReused] = useState<string[]>([]);
   const [maxRuns, setMaxRuns] = useState<number>(DEFAULT_MAX_RUNS);
   const [maxHours, setMaxHours] = useState<number>(DEFAULT_MAX_HOURS);
+  // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
+  const [stageDuration, setStageDuration] = useState("");
+  const [warmup, setWarmup] = useState("");
   const [mode, setMode] = useState<"auto" | "manual">("auto");
   let spaceError: string | null = null;
   let parsedSpace: Record<string, unknown> = {};
@@ -106,6 +109,8 @@ export function NewSessionPage() {
         slos: filledSlos(slos),
         space: parsedSpace,
         budget: { max_runs: maxRuns, max_hours: maxHours },
+        ...(stageDuration.trim() ? { stage_duration: stageDuration.trim() } : {}),
+        ...(warmup.trim() ? { warmup: warmup.trim() } : {}),
         mode,
         ...(reused.length > 0 ? { reuse_from: reused } : {}),
       },
@@ -271,6 +276,22 @@ export function NewSessionPage() {
           value={maxHours}
           onChange={(value) => setMaxHours(Number(value) || 1)}
           w={140}
+        />
+        <TextInput
+          label="Stage duration"
+          description="Each ladder stage; shorter for a quick check"
+          placeholder="Default: 90s"
+          value={stageDuration}
+          onChange={(event) => setStageDuration(event.currentTarget.value)}
+          w={170}
+        />
+        <TextInput
+          label="Warmup"
+          description="Before the first stage"
+          placeholder="Default: 30s"
+          value={warmup}
+          onChange={(event) => setWarmup(event.currentTarget.value)}
+          w={170}
         />
         <Stack gap={4}>
           <Text size="sm" fw={500}>
