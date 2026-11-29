@@ -2566,6 +2566,12 @@ export interface components {
              */
             placement: "kubernetes" | "host";
             /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
+            /**
              * Tensor Parallel Size
              * @default null
              */
@@ -2626,6 +2632,8 @@ export interface components {
              * @default 1
              */
             gpus_used: number;
+            /** Is Tight */
+            is_tight?: boolean | null;
             /** Kv Bytes Per Token */
             kv_bytes_per_token?: number | null;
             /** Kv Cache Reason */

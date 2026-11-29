@@ -61,6 +61,11 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
           estimate.verdict === "fits" &&
           ` Fits ${where}, leaving ${formatBytes(estimate.spare_bytes)} for that overhead and more requests.`}
       </Text>
+      {estimate.is_tight && (
+        <Text size="sm" c="orange.8">
+          Tight: that is less than vLLM itself used on the smallest models measured, so the first boot will tell.
+        </Text>
+      )}
       {estimate.verdict === "does_not_fit" && (
         <Text size="sm" c="orange.8">
           Does not fit{where ? ` ${where}` : ""}: {why}

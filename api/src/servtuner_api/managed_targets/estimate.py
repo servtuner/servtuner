@@ -41,6 +41,11 @@ OFFLINE_HUB = (
 NO_GPU = "No GPU is requested, so there is no GPU memory to estimate."
 # The model cache holds the tokenizer, config and other repository files beside the weights.
 CACHE_MARGIN_GIB = 1
+# The least memory vLLM used besides the weights and the KV cache on real boots (vLLM 0.34,
+# RTX 3070: Qwen2.5-0.5B 0.87 GiB, Qwen3-0.6B 0.94, Qwen2.5-1.5B 1.09, Qwen3-1.7B 1.25; about
+# 0.25 GiB non-torch and 0.4 GiB of CUDA graphs, activations growing with the model). A floor
+# from small models: it only marks a fit as tight, never decides that a model does not fit.
+VLLM_OVERHEAD_FLOOR_BYTES = int(0.87 * 1024**3)
 # What every estimate leaves out, said once.
 OVERHEAD_NOTE = (
     "The server also needs memory of its own (CUDA context, activations, CUDA graphs), measured "
@@ -54,6 +59,7 @@ class EstimateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str = Field(min_length=1, max_length=256)
+    server: Literal["vllm", "sglang"] = "vllm"
     placement: Literal["kubernetes", "host"] = "kubernetes"
     gpus: int = Field(default=1, ge=0, le=MAX_GPUS)
     model_source: ModelSource | None = None
@@ -98,6 +104,8 @@ class EstimateView(BaseModel):
     verdict: Verdict | None = None
     # What is left for the server's overhead and more requests when it fits.
     spare_bytes: int | None = None
+    # It fits, but leaves less than vLLM's own overhead measured on small models.
+    is_tight: bool | None = None
     # The model cache must hold the model's files (a Kubernetes server with a cache).
     minimum_cache: str | None = None
     basis: list[str] = Field(default_factory=list)
@@ -204,6 +212,7 @@ def _from_size(
     memory, source, problem = _gpu_memory(body, gpus_used, hosts)
     verdict: Verdict | None = None
     spare = None
+    is_tight = None
     if problem:
         verdict = "does_not_fit"
         basis.append(problem)
@@ -221,6 +230,12 @@ def _from_size(
             )
         elif one_request is not None:
             verdict, spare = "fits", memory - needed
+            if body.server == "vllm" and spare < VLLM_OVERHEAD_FLOOR_BYTES:
+                is_tight = True
+                basis.append(
+                    f"Tight: {_gib(spare)} left, less than the {_gib(VLLM_OVERHEAD_FLOOR_BYTES)} "
+                    "vLLM itself used on the smallest models measured."
+                )
     has_cache = body.placement == "kubernetes" and isinstance(
         body.model_source or HubModel(), HubModel | MirrorModel
     )
@@ -241,6 +256,7 @@ def _from_size(
         gpu_memory_source=source,
         verdict=verdict,
         spare_bytes=spare,
+        is_tight=is_tight,
         # The files on disk, a tied head the server skips included, plus the repository's rest.
         minimum_cache=(
             f"{math.ceil((size.file_bytes or weights) / GIB) + CACHE_MARGIN_GIB}Gi"

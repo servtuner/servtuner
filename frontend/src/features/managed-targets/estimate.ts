@@ -36,6 +36,7 @@ export function estimateRequest(
   const token = isKubernetes ? hfTokenOf(state.fields) : undefined;
   return {
     model,
+    server: state.server,
     placement: state.placement,
     gpus: state.gpus,
     ...(source ? { model_source: source as FitEstimateRequest["model_source"] } : {}),
