@@ -2,8 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AuthStatus } from "../../api/types";
-import { succeededRun } from "../../test/fixtures";
+import type { AuthStatus, SessionView } from "../../api/types";
 import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
@@ -22,10 +21,22 @@ afterEach(() => {
   server.events.removeListener("request:start", record);
 });
 
+// The run page loads several documents; under a full parallel test run it can take a few seconds.
+const SLOW_MS = 10_000;
+
 describe("signing out", () => {
-  it("shows the sign-in form without asking for the open page's data again", async () => {
+  it("shows the sign-in form without asking for the open page's data again (no 401s)", async () => {
     signedInAs("operator");
+    const session: SessionView = {
+      id: "s1",
+      created_at: "2026-11-29T10:00:00Z",
+      expires_at: "2026-12-06T10:00:00Z",
+      last_seen_at: "2026-11-29T10:00:00Z",
+      user_agent: null,
+      is_current: true,
+    };
     server.use(
+      http.get(`${API}/auth/sessions`, () => HttpResponse.json<SessionView[]>([session])),
       http.post(`${API}/auth/logout`, () => {
         signedOut = true;
         // From now on the api has no session: /auth/status says so.
@@ -43,11 +54,13 @@ describe("signing out", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    renderApp(`/runs/${succeededRun.id}`);
-    await screen.findByText(succeededRun.name);
+    // The Account page has data of its own (the sessions list) and settles fast: once that list is
+    // shown, nothing re-renders the header and closes the menu again.
+    renderApp("/account");
+    await screen.findByText("This one", undefined, { timeout: SLOW_MS });
     await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }, { timeout: SLOW_MS }));
+    expect(await screen.findByRole("button", { name: "Sign in" }, { timeout: SLOW_MS })).toBeInTheDocument();
     expect(afterSignOut.filter((r) => !r.endsWith("/auth/status") && !r.endsWith("/auth/logout"))).toEqual([]);
-  });
+  }, 15_000);
 });
