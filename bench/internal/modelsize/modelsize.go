@@ -290,15 +290,13 @@ func fill(result *spec.ModelSizeResult, config modelConfig, files []string, tota
 	result.FileBytes = &fileBytes
 	if config.tiesEmbeddings() {
 		// The files may store the head beside its embedding twin; the server loads one matrix.
-		totals = totals.withoutTiedHeads()
+		totals = totals.withoutTiedHead()
 	}
 	weights, parameters := int(totals.bytes), int(totals.parameters)
 	result.WeightsBytes, result.Parameters, result.WeightFiles = &weights, &parameters, files
 	result.ParametersByDtype = spec.ModelSizeResultParametersByDtype{}
 	for dtype, count := range totals.byDtype {
-		if count > 0 {
-			result.ParametersByDtype[dtype] = int(count)
-		}
+		result.ParametersByDtype[dtype] = int(count)
 	}
 	if len(config.Architectures) > 0 {
 		result.Architecture = &config.Architectures[0]

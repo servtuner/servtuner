@@ -1,6 +1,7 @@
 package modelsize
 
 import (
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -84,26 +85,36 @@ func isInputEmbedding(name string) bool {
 	return false
 }
 
-// withoutTiedHeads leaves out each output head that is a second copy of an input embedding stored
-// beside it (the same shape and dtype): the server loads one matrix for both. A head stored alone
-// is the only copy of the tied matrix and stays.
-func (t tensorTotals) withoutTiedHeads() tensorTotals {
-	out := t
-	out.byDtype = maps.Clone(t.byDtype)
-	unpaired := slices.Clone(t.embeddings)
-	for _, head := range t.heads {
-		index := slices.IndexFunc(unpaired, func(embedding namedTensor) bool {
+// withoutTiedHead leaves out the language model's output head when it is a second copy of an
+// input embedding stored beside it (the same shape and dtype): the server loads one matrix for
+// both. A head stored alone is the only copy of the tied matrix and stays. The tie flag is the
+// language model's, so at most one head goes: the shortest name (lm_head.weight before
+// language_model.lm_head.weight, then by name), and another head (a talker's) is counted.
+// Left counted, so the figure errs high there: a tied head stored in another dtype than its
+// embedding, or beside an embedding named otherwise (shared.weight, tok_embeddings.weight).
+func (t tensorTotals) withoutTiedHead() tensorTotals {
+	heads := slices.Clone(t.heads)
+	slices.SortFunc(heads, func(a, b namedTensor) int {
+		return cmp.Or(cmp.Compare(len(a.name), len(b.name)), cmp.Compare(a.name, b.name))
+	})
+	for _, head := range heads {
+		twin := slices.ContainsFunc(t.embeddings, func(embedding namedTensor) bool {
 			return embedding.dtype == head.dtype && slices.Equal(embedding.shape, head.shape)
 		})
-		if index < 0 {
+		if !twin {
 			continue
 		}
-		unpaired = slices.Delete(unpaired, index, index+1)
+		out := t
+		out.byDtype = maps.Clone(t.byDtype)
 		out.bytes -= head.bytes
 		out.parameters -= head.elements
 		out.byDtype[head.dtype] -= head.elements
+		if out.byDtype[head.dtype] == 0 {
+			delete(out.byDtype, head.dtype) // the head was this dtype's only tensor
+		}
+		return out
 	}
-	return out
+	return t
 }
 
 // readHeader reads one file's header from the start of its stream, and nothing
