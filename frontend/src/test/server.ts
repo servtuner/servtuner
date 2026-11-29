@@ -62,6 +62,22 @@ export const defaultHandlers = [
       ? HttpResponse.json<RunDetail>(detail)
       : HttpResponse.json({ detail: "run not found" }, { status: 404 });
   }),
+  // A finished, analysed run's bundle: every document's file is there (a test that wants fewer serves its own).
+  http.get(`${TEST_API_BASE_URL}/runs/:runId/files`, () =>
+    HttpResponse.json(
+      [
+        "analysis.json",
+        "recommendations.json",
+        "capacity.json",
+        "charts/client_timeseries.json",
+        "charts/histograms.json",
+        "charts/inflight.json",
+        "charts/server.json",
+        "environment.json",
+        "target/snapshot-pre.json",
+      ].map((path) => ({ path, size_bytes: 1 })),
+    ),
+  ),
   http.get(`${TEST_API_BASE_URL}/runs/:runId/events`, ({ params }) =>
     HttpResponse.json<ListRunEventsResponse>(params.runId === succeededRun.id ? succeededRunEvents : []),
   ),
