@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { RunDetail } from "../../api/types";
 import { failedRun, runningRunDetail, succeededRun } from "../../test/fixtures";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
 
@@ -14,6 +15,7 @@ describe("a run's bench log", () => {
         HttpResponse.json({ source: "bench", lines: ["stage 1 started", "stage 1 done"] }),
       ),
     );
+    signedInAs("viewer"); // read is enough, as for bench.log in the bundle
     renderApp(`/runs/${runningRunDetail.id}`);
     const log = await screen.findByLabelText("Bench log");
     expect(log).toHaveTextContent("stage 1 started");

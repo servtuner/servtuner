@@ -52,7 +52,9 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("GET", "/runs"): READ,
     ("GET", "/runs/{run_id}"): READ,
     ("POST", "/runs/{run_id}/cancel"): RUNS_WRITE,
-    ("GET", "/runs/{run_id}/logs"): LOGS_READ,
+    # read, as bench.log in the bundle is: bench logs no secrets. A managed server's log needs
+    # logs.read, since a server's own log may hold more.
+    ("GET", "/runs/{run_id}/logs"): READ,
     ("GET", "/runs/{run_id}/delete-impact"): READ,
     ("DELETE", "/runs/{run_id}"): RUNS_DELETE,
     ("GET", "/runs/{run_id}/files"): READ,

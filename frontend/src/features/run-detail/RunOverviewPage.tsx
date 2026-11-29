@@ -299,9 +299,7 @@ export function RunOverviewPage() {
           <FilesTab runId={runId} status={status} />
         </Tabs.Panel>
       </Tabs>
-      <Allowed action="logs.read">
-        <BenchLogPanel runId={runId} status={status} />
-      </Allowed>
+      <BenchLogPanel runId={runId} status={status} />
       <Group>
         <Allowed action="runs.delete">
           <DeleteRunButton runId={runId} name={run.data.name} />
