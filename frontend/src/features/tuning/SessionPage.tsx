@@ -1,14 +1,20 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link, useParams } from "react-router";
 import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
-import type { TuningSession } from "../../api/types";
+import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
+import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
+
+// The widths below which the session's tables scroll sideways inside their box (pixels): the
+// Steps table's reasons need room to read; the Pareto table is four short columns.
+const STEPS_TABLE_MIN_WIDTH = 720;
+const PARETO_TABLE_MIN_WIDTH = 480;
 
 type HistoryEntry = {
   action: string;
@@ -117,28 +123,31 @@ function SessionView({ session }: { session: TuningSession }) {
           No step finished yet.
         </Text>
       ) : (
-        <Table verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Configuration</Table.Th>
-              <Table.Th>Knobs</Table.Th>
-              <Table.Th>Why</Table.Th>
-              <Table.Th>Result</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {history.map((entry, index) => (
-              <Table.Tr key={index}>
-                <Table.Td ff="monospace">{entry.config_id}</Table.Td>
-                <Table.Td fz="xs">
-                  <KnobValues knobs={entry.knobs} />
-                </Table.Td>
-                <Table.Td fz="sm">{entry.rationale?.text ?? entry.rationale?.kind ?? "–"}</Table.Td>
-                <Table.Td fz="sm">{resultOf(entry)}</Table.Td>
+        // Wider than a phone: it scrolls sideways inside its box, never the page.
+        <Table.ScrollContainer minWidth={STEPS_TABLE_MIN_WIDTH}>
+          <Table verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Configuration</Table.Th>
+                <Table.Th>Knobs</Table.Th>
+                <Table.Th>Why</Table.Th>
+                <Table.Th>Result</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {history.map((entry, index) => (
+                <Table.Tr key={index}>
+                  <Table.Td ff="monospace">{entry.config_id}</Table.Td>
+                  <Table.Td fz="xs">
+                    <KnobValues knobs={entry.knobs} />
+                  </Table.Td>
+                  <Table.Td fz="sm">{entry.rationale?.text ?? entry.rationale?.kind ?? "–"}</Table.Td>
+                  <Table.Td fz="sm">{resultOf(entry)}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
     </Stack>
   );
@@ -181,6 +190,7 @@ function ParetoCard({
   error: string | undefined;
   experiment: string;
 }) {
+  const label = objective ? (OBJECTIVE_LABELS[objective as ObjectiveName] ?? objective) : "the objective";
   const fullComparison = (
     <Anchor component={Link} to={`/experiments/${encodeURIComponent(experiment)}`}>
       the full comparison
@@ -193,33 +203,43 @@ function ParetoCard({
         <Text size="sm" c="dimmed">
           No comparison of this session&apos;s runs ({error}); its experiment page can run one.
         </Text>
+      ) : pareto.length === 0 ? (
+        // The comparison places configurations only when every one has both figures: the objective,
+        // and a p95 TTFT at the highest stage valid in every run. A figure can be missing, or no
+        // run kept a usable stage at all; the outcome does not say which.
+        <Text size="sm" c="dimmed">
+          No Pareto set: the configurations cannot all be placed on both {label} and p95 TTFT at a stage valid in every
+          run (a figure is missing, or no run kept a usable stage); see {fullComparison}.
+        </Text>
       ) : (
         <>
           <Text size="sm" c="dimmed">
-            No other configuration was better on both {objective ?? "the objective"} and p95 TTFT; see {fullComparison}.
+            No other configuration was better on both {label} and p95 TTFT; see {fullComparison}.
           </Text>
-          <Table maw={900} verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Knobs</Table.Th>
-                <Table.Th>{objective ?? "Objective"}</Table.Th>
-                <Table.Th>p95 TTFT</Table.Th>
-                <Table.Th>Runs</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {pareto.map((configuration) => (
-                <Table.Tr key={configuration.run_ids.join(",")}>
-                  <Table.Td>
-                    <KnobValues knobs={configuration.knobs} />
-                  </Table.Td>
-                  <Table.Td>{formatNumber(configuration.objective_value)}</Table.Td>
-                  <Table.Td>{formatSeconds(configuration.ttft_p95_seconds)}</Table.Td>
-                  <Table.Td>{configuration.run_ids.length}</Table.Td>
+          <Table.ScrollContainer minWidth={PARETO_TABLE_MIN_WIDTH}>
+            <Table maw={900} verticalSpacing={6}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Knobs</Table.Th>
+                  <Table.Th>{objective ?? "Objective"}</Table.Th>
+                  <Table.Th>p95 TTFT</Table.Th>
+                  <Table.Th>Runs</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {pareto.map((configuration) => (
+                  <Table.Tr key={configuration.run_ids.join(",")}>
+                    <Table.Td>
+                      <KnobValues knobs={configuration.knobs} />
+                    </Table.Td>
+                    <Table.Td>{formatNumber(configuration.objective_value)}</Table.Td>
+                    <Table.Td>{formatSeconds(configuration.ttft_p95_seconds)}</Table.Td>
+                    <Table.Td>{configuration.run_ids.length}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </>
       )}
     </Stack>

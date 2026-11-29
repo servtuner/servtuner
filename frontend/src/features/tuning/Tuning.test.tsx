@@ -357,6 +357,29 @@ describe("tuning", () => {
     expect(await screen.findByText(/No run of qwen measured rag-prefill@1 yet/)).toBeInTheDocument();
   });
 
+  it("says why a comparison placed no configuration on the Pareto set, with no empty table", async () => {
+    const empty: TuningSession = {
+      ...done,
+      outcome: { ...(done.outcome as object), comparison: { analysis_id: "a1", objective: "slo_max_rps" }, pareto: [] },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(empty)));
+    renderApp(`/tuning/${done.id}`);
+    expect(
+      await screen.findByText(
+        /No Pareto set: the configurations cannot all be placed on both SLO-max RPS and p95 TTFT at a stage valid in every run/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "p95 TTFT" })).toBeNull();
+    expect(screen.queryByText(/No other configuration was better/)).toBeNull();
+  });
+
+  it("keeps the steps table inside its own scrolling box, so a phone page never scrolls sideways", async () => {
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(done)));
+    renderApp(`/tuning/${done.id}`);
+    const why = await screen.findByRole("columnheader", { name: "Why" });
+    expect(why.closest('[class*="scrollContainer"]')).not.toBeNull();
+  });
+
   it("shows the session's Pareto set, or why there is none", async () => {
     const withPareto: TuningSession = {
       ...done,
