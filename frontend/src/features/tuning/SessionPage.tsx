@@ -193,10 +193,12 @@ function ParetoCard({
           No comparison of this session&apos;s runs ({error}); its experiment page can run one.
         </Text>
       ) : pareto.length === 0 ? (
-        // No configuration has a p95 TTFT at a stage they share, so none can be placed.
+        // The comparison places configurations only when every one has both figures: the objective,
+        // and a p95 TTFT at the highest load every run kept. Either can be missing; the outcome
+        // does not say which.
         <Text size="sm" c="dimmed">
-          No Pareto set: the configurations have no p95 TTFT at a load they all ran, so they compare on{" "}
-          {objective ?? "the objective"} alone; see {fullComparison}.
+          No Pareto set: at least one configuration lacks {objective ?? "the objective"} or a p95 TTFT at a load every
+          run kept, so the configurations cannot be placed on both; see {fullComparison}.
         </Text>
       ) : (
         <>

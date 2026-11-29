@@ -364,7 +364,11 @@ describe("tuning", () => {
     };
     server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(empty)));
     renderApp(`/tuning/${done.id}`);
-    expect(await screen.findByText(/No Pareto set: the configurations have no p95 TTFT at a load/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /No Pareto set: at least one configuration lacks .* or a p95 TTFT at a load every run kept/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "p95 TTFT" })).toBeNull();
     expect(screen.queryByText(/No other configuration was better/)).toBeNull();
   });
