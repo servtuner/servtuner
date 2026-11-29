@@ -154,4 +154,29 @@ describe("capacity planner", () => {
     expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
     expect(bodies.at(-1)?.run_ids).toEqual([succeededRun.id]);
   });
+
+  it("plans a model server as one server: no replica rows, no availability inputs", async () => {
+    const bodies = servePlans();
+    const [first] = plan.tiers;
+    const oneServer = { ...first!, target_type: "vllm" as const, replicas_peak: 1 };
+    delete oneServer.hpa;
+    delete oneServer.sensitivity;
+    delete oneServer.replicas_baseline;
+    server.use(
+      http.post(`${API}/scenarios/evaluate`, async ({ request }) => {
+        bodies.push((await request.json()) as PlanCreate);
+        return HttpResponse.json({ ...plan, tiers: [oneServer] });
+      }),
+    );
+    renderApp(`/planner?runs=${succeededRun.id}`); // a vLLM run
+    const card = (await screen.findByText("RPS per server at the SLO")).closest("table")!;
+    for (const row of ["Replicas at peak", "Replicas at baseline", "HPA", "Totals"])
+      expect(within(card).queryByText(row)).toBeNull();
+    expect(within(card).getByText("Per server")).toBeInTheDocument();
+    expect(screen.queryByText(/If traffic grows/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Headroom" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Minimum replicas" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Baseline RPS/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /N\+1/ })).toBeNull();
+  });
 });

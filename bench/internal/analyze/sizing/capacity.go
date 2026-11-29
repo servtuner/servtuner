@@ -146,6 +146,11 @@ func (p capacityPlan) table(result *derive.Result, analyzerVersion string) (spec
 	if p.perReplica == nil || p.target == nil {
 		reason := p.noTableReason()
 		document.Reason = &reason
+		if p.perReplica != nil {
+			// No workload to size (a server outside Kubernetes), but what one replica holds is
+			// known: a model server's capacity is that one server's, with or without rows.
+			document.RpsPerReplica, document.ReplicaHeadroom = &p.perReplica.RpsPerReplica, &p.headroom
+		}
 		return document, nil
 	}
 	cpu, memory := p.perReplicaRequests(result)

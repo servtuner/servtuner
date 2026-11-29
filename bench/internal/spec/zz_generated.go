@@ -6029,7 +6029,8 @@ type PlanTier struct {
 	// Confidence corresponds to the JSON schema field "confidence".
 	Confidence PlanTierConfidence `json:"confidence"`
 
-	// Hpa corresponds to the JSON schema field "hpa".
+	// Absent for a model server (vllm, sglang): it is planned as one server, with no
+	// autoscaler.
 	Hpa *PlanTierHpa `json:"hpa,omitempty,omitzero"`
 
 	// A guard rail stops this tier; blocked_reason says which and what run would
@@ -6071,7 +6072,8 @@ type PlanTier struct {
 	// scale-out.
 	Scope []string `json:"scope"`
 
-	// Replicas at +25%, +50% and +100% traffic.
+	// Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm,
+	// sglang): it is planned as one server.
 	Sensitivity []PlanTierSensitivityElem `json:"sensitivity,omitempty,omitzero"`
 
 	// TargetType corresponds to the JSON schema field "target_type".
@@ -6119,6 +6121,8 @@ func (j *PlanTierConfidence) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Absent for a model server (vllm, sglang): it is planned as one server, with no
+// autoscaler.
 type PlanTierHpa struct {
 	// CpuUtilizationPercent corresponds to the JSON schema field
 	// "cpu_utilization_percent".

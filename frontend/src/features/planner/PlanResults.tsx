@@ -2,6 +2,7 @@ import { Badge, Group, List, Stack, Table, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 import type { Plan } from "../../api/types";
 import { formatBytes, formatCores, formatNumber, formatPercent } from "../../components/format";
+import { scalesOut } from "../../api/runStatus";
 
 type Tier = Plan["tiers"][number];
 type Check = Plan["checks"][number];
@@ -74,9 +75,17 @@ function Delta({
   );
 }
 
+// Rows only a tier sized in replicas has, and the one-server names of the rest.
+const REPLICA_ONLY_ROWS = new Set(["Replicas at peak", "Replicas at baseline", "HPA", "Totals"]);
+const ONE_SERVER_LABELS: Record<string, string> = {
+  "RPS per replica at the SLO": "RPS per server at the SLO",
+  "Per replica": "Per server",
+  "Router queue per replica": "Concurrency at peak",
+};
+
 function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
   const count = (n: number) => n.toLocaleString("en-US");
-  const rows: [string, ReactNode][] = [
+  const all: [string, ReactNode][] = [
     ["Replicas at peak", <Delta key="peak" value={tier.replicas_peak} before={before?.replicas_peak} format={count} />],
     [
       "Replicas at baseline",
@@ -168,6 +177,14 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
       ),
     ],
   ];
+  // A model server is planned as one server (bench leaves out its replica counts, autoscaler and totals):
+  // its figures are that server's.
+  const isRouter = scalesOut(tier.target_type);
+  const rows = isRouter
+    ? all
+    : all
+        .filter(([label]) => !REPLICA_ONLY_ROWS.has(label))
+        .map(([label, value]): [string, ReactNode] => [ONE_SERVER_LABELS[label] ?? label, value]);
   return (
     <Stack gap="xs">
       <Group justify="space-between">

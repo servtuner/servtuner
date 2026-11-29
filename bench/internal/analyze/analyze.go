@@ -107,6 +107,11 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 		// A target outside Kubernetes declares its machine: servtuner launcher runs at
 		// most one vLLM there, so it is one replica holding the declared GPUs.
 		readyReplicas, gpusPerReplica = 1, declared.GpuCount
+	} else if readyReplicas == 0 && run.Spec.Target.Type.IsModelServer() {
+		// A model server outside Kubernetes is one server: servtuner sizes model servers on a single
+		// server (copies of a model behind no balancer are not a deployment it plans), so its
+		// SLO-max is one server's, whether or not its machine was declared.
+		readyReplicas = 1
 	}
 	result.Capacity, err = capacity.Build(capacity.Input{
 		Stages: capacityStages, Series: series, Interval: interval,

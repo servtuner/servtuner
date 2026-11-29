@@ -2,16 +2,25 @@ import { Alert, Anchor, Group, NumberInput, Stack, Table, Text } from "@mantine/
 import { useState } from "react";
 import { Link } from "react-router";
 import { useRunDocument } from "../../../api/hooks";
+import { scalesOut } from "../../../api/runStatus";
 import type { CapacityTable, RunStatus } from "../../../api/types";
 import { formatBytes, formatCores, formatNumber, formatUsd } from "../../../components/format";
 import { WithDocument } from "./NotAnalysed";
 
-export function CapacityTab({ runId, status }: { runId: string; status: RunStatus | undefined }) {
+export function CapacityTab({
+  runId,
+  status,
+  targetType,
+}: {
+  runId: string;
+  status: RunStatus | undefined;
+  targetType: string;
+}) {
   const capacity = useRunDocument("getCapacity", runId, status);
   return (
     <Stack gap="md">
       <WithDocument query={capacity} what="capacity table">
-        {(table) => <Capacity table={table} />}
+        {(table) => (scalesOut(targetType) ? <Capacity table={table} /> : <OneServer table={table} />)}
       </WithDocument>
       {capacity.data && (
         <Anchor component={Link} to={`/planner?runs=${encodeURIComponent(runId)}`} size="sm">
@@ -96,6 +105,84 @@ function Capacity({ table }: { table: CapacityTable }) {
         </Text>
       )}
       {table.infra_cost && <InfraCostNote cost={table.infra_cost} />}
+      {table.token_cost && <TokenCostNote cost={table.token_cost} />}
+      {table.caveats.map((caveat, index) => (
+        <Text key={index} size="xs" c="dimmed">
+          {String(caveat)}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
+/**
+ * A model server's capacity: what one server holds within its SLOs, whether a traffic level fits, and what the
+ * server takes and costs. servtuner sizes model servers as one server, so the table's replica rows are not shown.
+ */
+function OneServer({ table }: { table: CapacityTable }) {
+  const [traffic, setTraffic] = useState<number | null>(null);
+  // A server outside Kubernetes has no rows (no workload to size), but what it holds is known.
+  if (table.rps_per_replica == null) {
+    return (
+      <Alert variant="light" color="gray" title="No capacity">
+        {table.reason ?? "No stage was valid and met the SLOs, so there is no capacity to read."}
+      </Alert>
+    );
+  }
+  // What one server covers with the replica headroom kept free: bench sizes one replica exactly while
+  // traffic ≤ rps_per_replica × (1 − headroom) (its replicas formula, analyze/sizing).
+  const headroom = table.replica_headroom ?? 0;
+  const covers = table.rps_per_replica * (1 - headroom);
+  const price = table.infra_cost?.is_priced ? table.infra_cost : null;
+  const resources = table.per_replica;
+  return (
+    <Stack gap="md">
+      <Group justify="space-between" align="end">
+        <Stack gap={2} maw={620}>
+          <Text size="sm">
+            One server holds {formatNumber(table.rps_per_replica)} RPS within its SLOs
+            {headroom > 0 && `, or ${formatNumber(covers)} RPS keeping ${formatNumber(headroom * 100)}% headroom`}.
+          </Text>
+          {resources && (
+            <Text size="sm" c="dimmed">
+              It takes {formatCores(resources.cpu_request_cores)} and {formatBytes(resources.memory_request_bytes)}
+              {table.gpus_per_replica ? ` with ${table.gpus_per_replica} GPU` : ""}
+              {price && `, at ${formatUsd(price.usd_per_replica_hour)} per hour`}.
+            </Text>
+          )}
+        </Stack>
+        <NumberInput
+          label="Your traffic"
+          description="Whether one server holds it"
+          suffix=" RPS"
+          min={0}
+          w={200}
+          value={traffic ?? ""}
+          onChange={(value) => setTraffic(typeof value === "number" ? value : null)}
+        />
+      </Group>
+      {traffic != null &&
+        (traffic <= covers ? (
+          <Text size="sm" c="teal.8">
+            {formatNumber(traffic)} RPS fits on one server.
+          </Text>
+        ) : (
+          <Text size="sm" c="orange.8">
+            {formatNumber(traffic)} RPS is more than one server holds: servtuner sizes model servers as one server, so
+            tune it for more (a tuning session) or plan the extra servers yourself.
+          </Text>
+        ))}
+      {table.infra_cost &&
+        (price ? (
+          <Text size="xs" c="dimmed">
+            The price, from {price.source} prices:{" "}
+            <Text span size="xs" ff="monospace">
+              {price.basis}
+            </Text>
+          </Text>
+        ) : (
+          <InfraCostNote cost={table.infra_cost} />
+        ))}
       {table.token_cost && <TokenCostNote cost={table.token_cost} />}
       {table.caveats.map((caveat, index) => (
         <Text key={index} size="xs" c="dimmed">
