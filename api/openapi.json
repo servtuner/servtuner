@@ -6553,7 +6553,7 @@
       },
       "ManagedTargetCreate_Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -6592,6 +6592,19 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
@@ -14560,7 +14573,7 @@
       },
       "Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -14597,6 +14610,18 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
