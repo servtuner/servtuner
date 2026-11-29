@@ -18,9 +18,9 @@ import { type FormEvent, useState } from "react";
 import { useAudit, useAuthStatus, useUsers } from "../../api/auth";
 import type { Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
+import { PageIntro } from "../../components/PageIntro";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
-import { PageIntro } from "../../components/PageIntro";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
