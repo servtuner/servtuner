@@ -78,7 +78,8 @@ describe("the fit estimate on the managed server form", () => {
     expect(await screen.findByText(/at least 22 GiB of GPU memory/)).toBeInTheDocument();
     expect(screen.getByText(/one 40,960-token request, plus the server's own overhead/)).toBeInTheDocument();
     await waitFor(() => expect(sent).toHaveLength(1)); // once, after typing stopped
-    expect(screen.queryByText(/can't hold the weights/)).toBeNull(); // 200Gi by default
+    expect(screen.queryByText(/can't hold the/)).toBeNull(); // 200Gi by default
+    expect(screen.queryByText(/^Tight:/)).toBeNull(); // not tight: no line
   });
 
   it("warns when a host's GPUs are too small, without blocking Save", async () => {

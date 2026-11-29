@@ -45,7 +45,8 @@ CACHE_MARGIN_GIB = 1
 # RTX 3070: Qwen2.5-0.5B 0.87 GiB, Qwen3-0.6B 0.94, Qwen2.5-1.5B 1.09, Qwen3-1.7B 1.25; about
 # 0.25 GiB non-torch and 0.4 GiB of CUDA graphs, activations growing with the model). A floor
 # from small models: it only marks a fit as tight, never decides that a model does not fit.
-VLLM_OVERHEAD_FLOOR_BYTES = int(0.87 * 1024**3)
+# Per GPU: under tensor parallelism every card holds its own context and graphs.
+VLLM_OVERHEAD_FLOOR_BYTES = int(0.87 * GIB)
 # What every estimate leaves out, said once.
 OVERHEAD_NOTE = (
     "The server also needs memory of its own (CUDA context, activations, CUDA graphs), measured "
@@ -230,11 +231,15 @@ def _from_size(
             )
         elif one_request is not None:
             verdict, spare = "fits", memory - needed
-            if body.server == "vllm" and spare < VLLM_OVERHEAD_FLOOR_BYTES:
+            floor = VLLM_OVERHEAD_FLOOR_BYTES * gpus_used
+            if body.server == "vllm" and spare < floor:
                 is_tight = True
+                # An upper-bound KV figure means at least this much is left, maybe more.
+                left = f"at least {_gib(spare)}" if kv and kv.is_upper_bound else _gib(spare)
+                per_gpu = f" ({_gib(VLLM_OVERHEAD_FLOOR_BYTES)} a GPU)" if gpus_used > 1 else ""
                 basis.append(
-                    f"Tight: {_gib(spare)} left, less than the {_gib(VLLM_OVERHEAD_FLOOR_BYTES)} "
-                    "vLLM itself used on the smallest models measured."
+                    f"Tight: {left} left, less than the {_gib(floor)}{per_gpu} vLLM itself used "
+                    "on the smallest models measured."
                 )
     has_cache = body.placement == "kubernetes" and isinstance(
         body.model_source or HubModel(), HubModel | MirrorModel
