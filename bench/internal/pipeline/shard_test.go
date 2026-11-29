@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -42,6 +43,8 @@ func TestALeaderWhoseFollowersNeverComeFailsTheLoadSaying(t *testing.T) {
 func TestAFollowerWithoutALeaderReportsDoneAsFailed(t *testing.T) {
 	options, store, _ := newOptions(t, readExample(t, "valid", "sharded-loadgen.json"))
 	options.ShardIndex = 2
+	options.Log = &bundle.LogTail{}
+	_, _ = options.Log.Write([]byte("follower 2 says why\n"))
 	err := ExecuteShard(context.Background(), withFakeClock(options))
 	if err == nil || !strings.Contains(err.Error(), "published no start time") {
 		t.Fatalf("err = %v", err)
@@ -58,6 +61,15 @@ func TestAFollowerWithoutALeaderReportsDoneAsFailed(t *testing.T) {
 	var done shardDone
 	if err := json.Unmarshal(raw, &done); err != nil || done.Status != spec.RunStatusFailed {
 		t.Errorf("done.json = %s (%v)", raw, err)
+	}
+	// Its log reaches the shared store too, so the leader's bundle keeps it after the pod is gone.
+	logged, err := store.Get(context.Background(), shardKey(2, bundle.BenchLog))
+	if err != nil {
+		t.Fatalf("bench.log: %v", err)
+	}
+	defer logged.Close()
+	if text, _ := io.ReadAll(logged); string(text) != "follower 2 says why\n" {
+		t.Errorf("bench.log = %q", text)
 	}
 }
 

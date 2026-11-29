@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/version"
 )
@@ -33,6 +34,11 @@ func (r *run) finalize(ctx context.Context) (string, error) {
 		manifest.Status = spec.RunStatusFailed
 		manifest.Error = &spec.Failure{Step: spec.PipelineStepFinalize, Message: streamErr.Error()}
 	}
+	// The log goes in before the manifest, so the manifest checksums it like every other file.
+	var logErr error
+	if r.opts.Log != nil {
+		logErr = r.writer.WriteFile(ctx, bundle.BenchLog, r.opts.Log.Bytes())
+	}
 	manifestErr := r.writer.WriteManifest(ctx, manifest)
-	return "", errors.Join(streamErr, manifestErr)
+	return "", errors.Join(streamErr, logErr, manifestErr)
 }

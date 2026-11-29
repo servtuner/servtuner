@@ -642,6 +642,21 @@ export function useManagedTargetLogs(id: string, tailLines: number, isBooting: b
   });
 }
 
+/** A run's bench log from its runner, refreshed while the run is active. */
+export function useRunLog(
+  runId: string,
+  tailLines: number,
+  { enabled, isActive }: { enabled: boolean; isActive: boolean },
+) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["run-log", runId, tailLines],
+    queryFn: () => client.getRunLog(runId, tailLines),
+    enabled,
+    refetchInterval: isActive ? BOOTING_POLL_MS : false,
+  });
+}
+
 /** Deploy, scale down, check the launcher of and delete one managed target; each refreshes it, its readiness and the list. */
 export function useManagedTargetActions(id: string) {
   const client = useApiClient();

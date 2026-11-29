@@ -6,9 +6,11 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 
+from lightkube.core.exceptions import ApiError
 from lightkube.resources.batch_v1 import Job
 from lightkube.resources.core_v1 import Pod
 
+from servtuner_api.deployer.base import HTTP_BAD_REQUEST
 from servtuner_api.kubernetes_runner.cluster import Cluster
 from servtuner_api.kubernetes_runner.config import (
     BENCH_CONTAINER,
@@ -95,13 +97,19 @@ class KubernetesJobRunner:
             self._cancelled.add(handle.run_id)
         self._cluster.delete_job(job_name(handle.run_id))
 
-    def logs(self, handle: RunHandle) -> Iterator[str]:
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         pods = _leader_first(self._cluster.list_pods(handle.run_id))
-        if not pods:
-            return
+        if not pods or not _has_started(pods[0]):
+            return  # kubelet has no log for a container that never started (pulling, unschedulable)
         leader = pods[0]  # the leader's log tells the run's story
         assert leader.metadata is not None and leader.metadata.name is not None
-        yield from (line.rstrip("\n") for line in self._cluster.pod_log(leader.metadata.name))
+        try:
+            lines = list(self._cluster.pod_log(leader.metadata.name, tail_lines))
+        except ApiError as error:
+            if error.status.code == HTTP_BAD_REQUEST:
+                return  # it started after the check above, or is being replaced
+            raise
+        yield from (line.rstrip("\n") for line in lines)
 
     def _check_secrets(self, spec: object) -> None:
         cluster = self._config.cluster
@@ -181,6 +189,14 @@ def _completion_index(pod: Pod) -> int:
     annotations = (pod.metadata.annotations if pod.metadata else None) or {}
     index = annotations.get(COMPLETION_INDEX_ANNOTATION, "0")
     return int(index) if index.isdigit() else 0
+
+
+def _has_started(pod: Pod) -> bool:
+    """Whether the bench container has run, so kubelet has a log for it."""
+    for container in (pod.status.containerStatuses or []) if pod.status else []:
+        if container.name == BENCH_CONTAINER and container.state is not None:
+            return container.state.running is not None or container.state.terminated is not None
+    return False
 
 
 def _leader_first(pods: list[Pod]) -> list[Pod]:

@@ -207,6 +207,7 @@ export interface ApiClient {
   deployManagedTarget(id: string, knobs: VllmKnobs): Promise<ManagedTarget>;
   getManagedTargetReadiness(id: string): Promise<ManagedTargetReadiness>;
   getManagedTargetLogs(id: string, tailLines: number): Promise<ManagedTargetLog>;
+  getRunLog(runId: string, tailLines: number): Promise<ManagedTargetLog>;
   checkManagedTargetLauncher(id: string): Promise<LauncherCheck>;
   /** Whether a model fits a managed server's GPUs: a lower bound, read from the model's files. */
   estimateManagedTarget(body: FitEstimateRequest): Promise<FitEstimate>;
@@ -408,6 +409,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     getManagedTargetReadiness: (id) => get<ManagedTargetReadiness>(`${managedTarget(id)}/readiness`),
     getManagedTargetLogs: (id, tailLines) =>
       get<ManagedTargetLog>(`${managedTarget(id)}/logs`, { tail_lines: tailLines }),
+    getRunLog: (runId, tailLines) => get<ManagedTargetLog>(`${run(runId)}/logs`, { tail_lines: tailLines }),
     checkManagedTargetLauncher: (id) => post<LauncherCheck>(`${managedTarget(id)}/check-launcher`, {}),
     estimateManagedTarget: (body) => post<FitEstimate>("/managed-targets/estimate", body),
     scaleDownManagedTarget: async (id) => {

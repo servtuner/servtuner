@@ -38,6 +38,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/runs/{run_id}/cancel",
         "/runs/{run_id}/files",
         "/runs/{run_id}/files/{path}",
+        "/runs/{run_id}/logs",
         "/plans",
         "/targets",
         "/targets/check",

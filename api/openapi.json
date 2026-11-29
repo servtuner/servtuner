@@ -18890,6 +18890,58 @@
         "summary": "Create Followup"
       }
     },
+    "/runs/{run_id}/logs": {
+      "get": {
+        "description": "The end of bench's log while its runner has it: a running run's live log. After the Job\nis gone the lines are empty; the bundle's bench.log keeps the log.",
+        "operationId": "run_logs_runs__run_id__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tail_lines",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Tail Lines",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Logs"
+      }
+    },
     "/runs/{run_id}/recommendations": {
       "get": {
         "operationId": "get_recommendations_runs__run_id__recommendations_get",

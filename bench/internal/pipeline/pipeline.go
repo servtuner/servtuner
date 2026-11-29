@@ -99,6 +99,8 @@ type Options struct {
 	// Now supplies timestamps, so tests can fix them. Nil means time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
+	// Log is what Logger writes, kept to be written as bench.log at finalize. Nil writes none.
+	Log *bundle.LogTail
 }
 
 // PriceBookSource is the api's datasheet endpoint and a client that carries
