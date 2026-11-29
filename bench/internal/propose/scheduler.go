@@ -54,7 +54,7 @@ var sglangAdvisorMoves = map[string]advisorMove{
 	sglang.RuleRetraction: {knob: target.KnobSGLangMaxRunningRequests, direction: -1,
 		finding: "Requests were retracted"},
 	sglang.RuleKVBound: {knob: target.KnobSGLangMemFractionStatic, direction: +1,
-		finding: "The KV pool was full"},
+		finding: "The KV pool was nearly full while requests waited"},
 }
 
 // serverProfile is what the scheduler tier knows of a model server: the knob
