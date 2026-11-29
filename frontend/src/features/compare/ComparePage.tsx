@@ -11,6 +11,7 @@ import { QueryError } from "../../components/QueryError";
 import { KnobName, KnobValues } from "../knobs/KnobValues";
 import { useKnobText } from "../knobs/knobText";
 import { separatedLowest } from "./separation";
+import { PageIntro } from "../../components/PageIntro";
 
 type Metric = RunComparison["metrics"][number];
 type Cells = Map<string, Metric>;
@@ -49,6 +50,9 @@ function Comparison({ comparison }: { comparison: RunComparison }) {
   return (
     <Stack gap="lg">
       <Title order={2}>Comparing {comparison.runs.length} runs</Title>
+      <PageIntro docs="guides/experiments">
+        Runs side by side by stage and knob, without a winner; an experiment ranks configurations.
+      </PageIntro>
       <GuardRails comparison={comparison} />
       <KnobDiff comparison={comparison} />
       <RunLevel comparison={comparison} cells={cells} />

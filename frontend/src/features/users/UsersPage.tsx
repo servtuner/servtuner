@@ -20,6 +20,7 @@ import type { Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
+import { PageIntro } from "../../components/PageIntro";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
@@ -291,6 +292,9 @@ export function UsersPage() {
   return (
     <Stack gap="xl">
       <Title order={2}>Users</Title>
+      <PageIntro docs="deployment/authentication">
+        Who can sign in and with which role, and the audit log of sign-ins and changes.
+      </PageIntro>
       <UsersTable />
       <NewUserForm />
       <AuditLog />

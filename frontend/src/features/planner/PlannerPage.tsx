@@ -10,6 +10,7 @@ import { CalculationTree, type Overrides } from "./CalculationTree";
 import { PlanInputs } from "./PlanInputs";
 import { PlanResults } from "./PlanResults";
 import { slosFromAnalysis, slosFromQuery } from "./slos";
+import { PageIntro } from "../../components/PageIntro";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
@@ -105,6 +106,9 @@ function Workbench({ initial, savedName, savedNote }: { initial: PlanCreate; sav
         <Title order={2}>{savedName ?? "Capacity planner"}</Title>
         <OpenSaved />
       </Group>
+      <PageIntro docs="guides/planner">
+        How many servers or replicas your traffic needs, worked out from analysed runs and your SLOs.
+      </PageIntro>
       {savedNote && <Text c="dimmed">{savedNote}</Text>}
       <Grid gap="xl">
         <Grid.Col span={{ base: 12, md: 4 }}>

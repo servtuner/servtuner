@@ -42,6 +42,7 @@ import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
 import { ExperimentInput } from "../../components/ExperimentInput";
+import { PageIntro } from "../../components/PageIntro";
 
 type Path = (string | number)[];
 
@@ -164,6 +165,9 @@ function SpecEditor({
           </Anchor>
         )}
       </Group>
+      <PageIntro docs="guides/runspecs">
+        A run sends a ladder of load at a target and measures the most it holds within your SLOs.
+      </PageIntro>
       {missingClone && (
         <Alert color="gray" title="Nothing to clone">
           Run {from} has no submitted RunSpec in its bundle yet; starting from the template.

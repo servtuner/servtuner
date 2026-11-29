@@ -363,7 +363,7 @@ def test_check_launcher_explains_what_is_wrong(
     launcher.status = {"state": "running", "args": ["Qwen/Qwen2.5-0.5B-Instruct"]}
     assert api.post(check).json() == {
         "status": "ok",
-        "message": "reached, token accepted: running vLLM",
+        "message": "token accepted; vLLM is running",
         "vllm_state": "running",
         "vllm_args": ["Qwen/Qwen2.5-0.5B-Instruct"],
     }
@@ -598,3 +598,11 @@ def test_a_cpu_vllm_ranks_by_slo_max_rps_and_never_per_gpu() -> None:
     assert "slo_rps_per_gpu" not in cpu and "tokens_per_s_per_gpu" not in cpu
     gpu = session_objectives(ManagedTargetSpec.model_validate({**base, "gpus": 1}), None, False)
     assert gpu[0] == "slo_rps_per_gpu"
+
+
+def test_the_launcher_check_says_what_its_server_is_doing() -> None:
+    from servtuner_api.deployer.launcher import _server_state
+
+    assert _server_state("vLLM", "running") == "vLLM is running"
+    assert _server_state("vLLM", "stopped") == "vLLM is stopped"
+    assert _server_state("SGLang", "none") == "no SGLang started yet"
