@@ -25,10 +25,7 @@ describe("run overview", () => {
     expect(screen.getByText(/^Stage \d+ \(.* RPS\) met every SLO and was the heaviest stage/)).toBeInTheDocument();
     expect(await screen.findByText(/^(Top recommendation|Urgent):$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: `Compare in ${succeededRun.experiment}` })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Plan capacity" })).toHaveAttribute(
-      "href",
-      `/planner?runs=${succeededRun.id}`,
-    );
+    expect(screen.queryByRole("link", { name: "Plan capacity" })).toBeNull(); // single-server deployments
     expect(screen.queryByRole("link", { name: "Tune this server" })).toBeNull(); // not a managed server's run
     // The answer comes before the stages, which come before the record.
     const order = [
