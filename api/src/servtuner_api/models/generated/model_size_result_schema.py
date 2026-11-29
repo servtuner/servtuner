@@ -65,7 +65,14 @@ class ModelSizeResult(BaseModel):
     weights_bytes: Annotated[
         int | None,
         Field(
-            description="The tensors' total size in bytes, summed from the safetensors headers: what the weights take in GPU memory when loaded as stored.",
+            description="The tensors' total size in bytes, from the safetensors headers: what the weights take in GPU memory when loaded as stored. When config.json states tie_word_embeddings true and the output head is stored beside its embedding twin, the head is counted once, as the server loads it.",
+            ge=0,
+        ),
+    ] = None
+    file_bytes: Annotated[
+        int | None,
+        Field(
+            description="The weight files' size on disk, headers included: what a model cache must hold for the weights (a tied head the server skips is still stored).",
             ge=0,
         ),
     ] = None

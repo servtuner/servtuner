@@ -36,33 +36,79 @@ type modelConfig struct {
 	UseSlidingWindow      *bool           `json:"use_sliding_window"`
 	LayerTypes            []string        `json:"layer_types"`
 	QuantizationConfig    *quantization   `json:"quantization_config"`
+	TieWordEmbeddings     *bool           `json:"tie_word_embeddings"`
 	TextConfig            json.RawMessage `json:"text_config"`
+	LlmConfig             json.RawMessage `json:"llm_config"`
+	ThinkerConfig         json.RawMessage `json:"thinker_config"`
 }
 
 type quantization struct {
 	QuantMethod string `json:"quant_method"`
 }
 
-// parseConfig reads config.json, with a multimodal model's text_config
-// filling the fields the top level lacks.
+// parseConfig reads config.json. A multimodal model nests its language model's fields: under
+// text_config (LLaVA, Pixtral, Qwen2-Audio), llm_config (InternVL) or thinker_config.text_config
+// (Qwen2.5-Omni); the nested one fills the fields the top level lacks.
 func parseConfig(body []byte) (modelConfig, error) {
 	var config modelConfig
 	if err := json.Unmarshal(body, &config); err != nil {
 		return modelConfig{}, fmt.Errorf("config.json is not JSON: %w", err)
 	}
-	if config.NumHiddenLayers == 0 && len(config.TextConfig) > 0 {
-		var text modelConfig
-		if err := json.Unmarshal(config.TextConfig, &text); err != nil {
-			return modelConfig{}, fmt.Errorf("config.json's text_config is not an object: %w", err)
-		}
-		text.Architectures = config.Architectures
-		text.QuantizationConfig = firstNonNil(config.QuantizationConfig, text.QuantizationConfig)
-		if text.TorchDtype == "" && text.Dtype == "" {
-			text.TorchDtype, text.Dtype = config.TorchDtype, config.Dtype
-		}
-		config = text
+	nested, where, err := languageModelConfig(config)
+	if err != nil {
+		return modelConfig{}, err
 	}
-	return config, nil
+	if config.NumHiddenLayers > 0 || nested == nil {
+		// The top level is the language model; a nested one may still state the head's tie.
+		if nested != nil && config.TieWordEmbeddings == nil {
+			var text struct {
+				TieWordEmbeddings *bool `json:"tie_word_embeddings"`
+			}
+			if json.Unmarshal(nested, &text) == nil {
+				config.TieWordEmbeddings = text.TieWordEmbeddings
+			}
+		}
+		return config, nil
+	}
+	var text modelConfig
+	if err := json.Unmarshal(nested, &text); err != nil {
+		return modelConfig{}, fmt.Errorf("config.json's %s is not an object: %w", where, err)
+	}
+	text.Architectures = config.Architectures
+	text.QuantizationConfig = firstNonNil(config.QuantizationConfig, text.QuantizationConfig)
+	// The language model's own setting governs its head; the outer one only when it has none.
+	text.TieWordEmbeddings = firstNonNil(text.TieWordEmbeddings, config.TieWordEmbeddings)
+	if text.TorchDtype == "" && text.Dtype == "" {
+		text.TorchDtype, text.Dtype = config.TorchDtype, config.Dtype
+	}
+	return text, nil
+}
+
+// languageModelConfig is the nested language model config, and where it was found.
+func languageModelConfig(config modelConfig) (json.RawMessage, string, error) {
+	if present(config.TextConfig) {
+		return config.TextConfig, "text_config", nil
+	}
+	if present(config.LlmConfig) {
+		return config.LlmConfig, "llm_config", nil
+	}
+	if present(config.ThinkerConfig) {
+		var thinker struct {
+			TextConfig json.RawMessage `json:"text_config"`
+		}
+		if err := json.Unmarshal(config.ThinkerConfig, &thinker); err != nil {
+			return nil, "", fmt.Errorf("config.json's thinker_config is not an object: %w", err)
+		}
+		if present(thinker.TextConfig) {
+			return thinker.TextConfig, "thinker_config.text_config", nil
+		}
+	}
+	return nil, "", nil
+}
+
+// present says whether a nested config is there: "text_config": null is not.
+func present(raw json.RawMessage) bool {
+	return len(raw) > 0 && string(raw) != "null"
 }
 
 func firstNonNil[T any](values ...*T) *T {
@@ -72,6 +118,16 @@ func firstNonNil[T any](values ...*T) *T {
 		}
 	}
 	return nil
+}
+
+// tiesEmbeddings says whether the config states that the output head shares the input
+// embeddings' weights. Only an explicit true counts: transformers writes a config as a diff
+// against its model class's defaults, and most language models (Llama, Mistral, Qwen2) default
+// to untied, so an absent flag usually means two real matrices. Leaving a real head out would
+// understate the weights by a whole matrix (pixtral-12b: 1.3 GB); keeping a tied one whose class
+// defaults to tied (rare: such models usually store only the embeddings) overstates by one.
+func (c modelConfig) tiesEmbeddings() bool {
+	return c.TieWordEmbeddings != nil && *c.TieWordEmbeddings
 }
 
 // dtype is the weights' default dtype: torch_dtype, or dtype in newer configs.

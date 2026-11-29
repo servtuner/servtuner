@@ -286,6 +286,12 @@ func readHeaders(ctx context.Context, reader fileReader, files []string) (tensor
 }
 
 func fill(result *spec.ModelSizeResult, config modelConfig, files []string, totals tensorTotals) {
+	fileBytes := int(totals.fileBytes)
+	result.FileBytes = &fileBytes
+	if config.tiesEmbeddings() {
+		// The files may store the head beside its embedding twin; the server loads one matrix.
+		totals = totals.withoutTiedHead()
+	}
 	weights, parameters := int(totals.bytes), int(totals.parameters)
 	result.WeightsBytes, result.Parameters, result.WeightFiles = &weights, &parameters, files
 	result.ParametersByDtype = spec.ModelSizeResultParametersByDtype{}

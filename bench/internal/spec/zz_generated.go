@@ -4971,6 +4971,10 @@ type ModelSizeResult struct {
 	// default.
 	Dtype *string `json:"dtype,omitempty,omitzero"`
 
+	// The weight files' size on disk, headers included: what a model cache must hold
+	// for the weights (a tied head the server skips is still stored).
+	FileBytes *int `json:"file_bytes,omitempty,omitzero"`
+
 	// KvCache corresponds to the JSON schema field "kv_cache".
 	KvCache *ModelSizeKvCache `json:"kv_cache,omitempty,omitzero"`
 
@@ -5005,8 +5009,10 @@ type ModelSizeResult struct {
 	// The safetensors files read.
 	WeightFiles []string `json:"weight_files,omitempty,omitzero"`
 
-	// The tensors' total size in bytes, summed from the safetensors headers: what the
-	// weights take in GPU memory when loaded as stored.
+	// The tensors' total size in bytes, from the safetensors headers: what the
+	// weights take in GPU memory when loaded as stored. When config.json states
+	// tie_word_embeddings true and the output head is stored beside its embedding
+	// twin, the head is counted once, as the server loads it.
 	WeightsBytes *int `json:"weights_bytes,omitempty,omitzero"`
 }
 
@@ -5038,6 +5044,9 @@ func (j *ModelSizeResult) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Dtype != nil && utf8.RuneCountInString(string(*plain.Dtype)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "dtype", 1)
+	}
+	if plain.FileBytes != nil && 0 > *plain.FileBytes {
+		return fmt.Errorf("field %s: must be >= %v", "file_bytes", 0)
 	}
 	if plain.KvCacheReason != nil && utf8.RuneCountInString(string(*plain.KvCacheReason)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "kv_cache_reason", 1)

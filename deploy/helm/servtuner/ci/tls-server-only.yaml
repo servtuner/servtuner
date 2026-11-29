@@ -10,3 +10,8 @@ postgres:
 storage:
   file:
     pvc: {create: true, accessMode: ReadWriteMany}
+
+# The api reads nodes for the fit estimate (one ClusterRole), so lint renders it.
+rbac:
+  api:
+    readNodes: true

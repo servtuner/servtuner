@@ -3,6 +3,7 @@
   "source": { "kind": "hub", "location": "https://huggingface.co" },
   "readable": true,
   "weights_bytes": 16381470720,
+  "file_bytes": 16381521512,
   "parameters": 8190735360,
   "parameters_by_dtype": { "BF16": 8190735360 },
   "weight_files": ["model-00001-of-00005.safetensors", "model-00002-of-00005.safetensors"],

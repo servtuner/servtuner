@@ -16,6 +16,7 @@ from servtuner_api.app import create_app
 from servtuner_api.managed_targets.estimate import (
     NO_GPU,
     OFFLINE_HUB,
+    VLLM_OVERHEAD_FLOOR_BYTES,
     EstimateRequest,
     estimate_fit,
     model_size_request,
@@ -119,6 +120,14 @@ def test_on_kubernetes_it_states_the_need_only() -> None:
     assert view.gpu_memory_needed_bytes == 16 * GIB + ONE_REQUEST
     assert (view.verdict, view.gpu_memory_bytes) == (None, None)
     assert view.minimum_cache == "17Gi"  # the weights and a GiB for the rest of the repository
+    # The cache holds the files: a tied head stored twice counts there, not in GPU memory.
+    on_disk = estimate_fit(
+        body(), Sizer({**SIZE, "file_bytes": 17 * GIB + 1}), Hosts(), offline=False
+    )
+    assert on_disk.minimum_cache == "19Gi"
+    # An older bench answers no file_bytes: the cache falls back to the weights.
+    older = {key: value for key, value in SIZE.items() if key != "file_bytes"}
+    assert estimate_fit(body(), Sizer(older), Hosts(), offline=False).minimum_cache == "17Gi"
     assert any("measured by the first boot" in line for line in view.basis)
     assert any("no tensor parallelism set" in line for line in view.basis)
 
@@ -305,3 +314,66 @@ def test_the_route_refuses_a_bad_body_and_needs_bench(client: TestClient) -> Non
     response = client.post("/managed-targets/estimate", json={"model": "org/tiny"})
     assert response.status_code == 503
     assert "SERVTUNER_BENCH_BINARY" in response.json()["detail"]
+
+
+def test_a_fit_that_leaves_less_than_vllms_own_overhead_is_tight() -> None:
+    host = {"placement": "host", "host_id": "01HOST"}
+    # 16 GiB of weights and 5.6 GiB for one request leave 0.4 GiB of 22 GiB: less than vLLM used.
+    tight = estimate_fit(body(**host), Sizer(SIZE), Hosts(22), offline=False)
+    assert (tight.verdict, tight.is_tight) == ("fits", True)
+    assert any(line.startswith("Tight:") for line in tight.basis)
+    roomy = estimate_fit(body(**host), Sizer(SIZE), Hosts(24), offline=False)
+    assert (roomy.verdict, roomy.is_tight) == ("fits", None)
+    # Measured on vLLM only: SGLang is not marked.
+    sglang = estimate_fit(body(**host, server="sglang"), Sizer(SIZE), Hosts(22), offline=False)
+    assert sglang.is_tight is None
+
+
+def test_tight_is_per_gpu_and_at_the_floor() -> None:
+    host = {"placement": "host", "host_id": "01HOST"}
+    # Two 11 GiB cards: 16 GiB of weights and one 8,192-token request (1.125 GiB) leave 4.875 GiB,
+    # over the 1.74 GiB two cards' overhead takes: not tight.
+    roomy = estimate_fit(
+        body(**host, tensor_parallel_size=2, max_model_len=8192),
+        Sizer(SIZE),
+        Hosts(11, 11),
+        offline=False,
+    )
+    assert (roomy.verdict, roomy.is_tight) == ("fits", None)
+    # One 32,768-token request (4.5 GiB) leaves 1.5 GiB on two cards: 0.75 a card, under the floor.
+    tight = estimate_fit(
+        body(**host, tensor_parallel_size=2, max_model_len=32768),
+        Sizer(SIZE),
+        Hosts(11, 11),
+        offline=False,
+    )
+    assert (tight.verdict, tight.is_tight) == ("fits", True)
+    assert any("a GPU" in line for line in tight.basis)
+
+
+def test_an_upper_bound_kv_figure_says_at_least() -> None:
+    windowed = {**SIZE, "kv_cache": {**SIZE["kv_cache"], "is_upper_bound": True}}
+    view = estimate_fit(
+        body(placement="host", host_id="01HOST"), Sizer(windowed), Hosts(22), offline=False
+    )
+    assert view.is_tight is True
+    assert any(line.startswith("Tight: at least") for line in view.basis)
+
+
+def test_spare_equal_to_the_floor_is_not_tight() -> None:
+    needed = 16 * GIB + ONE_REQUEST
+    card = needed + VLLM_OVERHEAD_FLOOR_BYTES
+
+    class Exact(Hosts):
+        def __init__(self) -> None:
+            super().__init__(1)
+            self.host.hardware.gpus[0].memory_bytes = card
+
+    view = estimate_fit(
+        body(placement="host", host_id="01HOST"), Sizer(SIZE), Exact(), offline=False
+    )
+    assert (view.verdict, view.spare_bytes, view.is_tight) == (
+        "fits",
+        VLLM_OVERHEAD_FLOOR_BYTES,
+        None,
+    )
