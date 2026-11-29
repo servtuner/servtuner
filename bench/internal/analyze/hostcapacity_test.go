@@ -13,9 +13,15 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
-// outsideKubernetes analyzes a scenario with no Kubernetes snapshot (nothing to count replicas from),
-// after setting its target's type and declared hardware (nil: none) in spec.resolved.json.
+// outsideKubernetes analyzes a scenario with no Kubernetes snapshot and no target.workload (a target
+// outside a cluster), after setting its target's type and declared hardware (nil: none).
 func outsideKubernetes(t *testing.T, targetType string, hardware map[string]any) spec.AnalysisResult {
+	return uncounted(t, targetType, hardware, false)
+}
+
+// uncounted analyzes a scenario whose replicas cannot be counted (no snapshot), with its target's
+// type and declared hardware set, and target.workload kept (inKubernetes) or removed.
+func uncounted(t *testing.T, targetType string, hardware map[string]any, inKubernetes bool) spec.AnalysisResult {
 	t.Helper()
 	scenario := analyzetest.ScenarioNamed("send-lag-high")
 	scenario.Pre, scenario.Post = nil, nil
@@ -31,6 +37,9 @@ func outsideKubernetes(t *testing.T, targetType string, hardware map[string]any)
 	}
 	target := document["target"].(map[string]any)
 	target["type"] = targetType
+	if !inKubernetes {
+		delete(target, "workload")
+	}
 	if hardware != nil {
 		target["hardware"] = hardware
 	}
@@ -86,5 +95,13 @@ func TestAModelServerOutsideKubernetesIsOneServer(t *testing.T) {
 				t.Errorf("total GPUs = %v, want none (no machine declared)", *per.TotalGpus)
 			}
 		})
+	}
+}
+
+// A model server named in Kubernetes (target.workload) whose replicas could not be counted is not
+// assumed to be one server: its SLO-max may be several replicas', so it is not divided.
+func TestAModelServerInKubernetesWithUncountedReplicasIsNotAssumedOne(t *testing.T) {
+	if per := uncounted(t, "vllm", nil, true).Capacity.PerReplica; per != nil {
+		t.Errorf("per replica = %+v, want none", per)
 	}
 }

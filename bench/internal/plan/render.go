@@ -22,7 +22,7 @@ type tierValues struct {
 	RunID      string            `yaml:"run_id"`
 	TargetType string            `yaml:"target_type"`
 	Replicas   int               `yaml:"replicas"`
-	HPA        hpaValues         `yaml:"hpa"`
+	HPA        *hpaValues        `yaml:"hpa,omitempty"` // none for a model server: one server, no autoscaler
 	Requests   map[string]string `yaml:"requests,omitempty"`
 	Limits     map[string]string `yaml:"limits,omitempty"`
 }
@@ -49,20 +49,21 @@ func header(title string, request spec.PlanRequest, result spec.Plan) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// RenderValues writes patches/plan-values.yaml; blocked tiers are left out.
+// RenderValues writes patches/plan-values.yaml; blocked tiers are left out. A model server's tier has
+// one replica and its resources, with no HPA (it is planned as one server).
 func RenderValues(request spec.PlanRequest, result spec.Plan) ([]byte, error) {
 	var values planValues
 	for _, tier := range result.Tiers {
-		if tier.IsBlocked || tier.ReplicasPeak == nil || tier.Hpa == nil {
+		if tier.IsBlocked || tier.ReplicasPeak == nil {
 			continue
 		}
-		entry := tierValues{
-			Key: tier.Key, RunID: tier.RunId, TargetType: string(tier.TargetType), Replicas: *tier.ReplicasPeak,
-			HPA: hpaValues{MinReplicas: tier.Hpa.MinReplicas, MaxReplicas: tier.Hpa.MaxReplicas},
-		}
-		if utilization := tier.Hpa.CpuUtilizationPercent; utilization != nil {
-			percent := int(*utilization)
-			entry.HPA.TargetCPUUtilizationPercent = &percent
+		entry := tierValues{Key: tier.Key, RunID: tier.RunId, TargetType: string(tier.TargetType), Replicas: *tier.ReplicasPeak}
+		if hpa := tier.Hpa; hpa != nil {
+			entry.HPA = &hpaValues{MinReplicas: hpa.MinReplicas, MaxReplicas: hpa.MaxReplicas}
+			if utilization := hpa.CpuUtilizationPercent; utilization != nil {
+				percent := int(*utilization)
+				entry.HPA.TargetCPUUtilizationPercent = &percent
+			}
 		}
 		if perReplica := tier.PerReplica; perReplica != nil {
 			entry.Requests = map[string]string{"cpu": sizing.CPUQuantity(perReplica.CpuRequestCores), "memory": sizing.MemoryQuantity(perReplica.MemoryRequestBytes)}
@@ -94,17 +95,26 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 			continue
 		}
 		fmt.Fprintf(&out, "| | |\n|---|---|\n")
-		fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
-		fmt.Fprintf(&out, "| Replicas at peak | %d (%.0f%% of the SLO-max each) |\n", *tier.ReplicasPeak, 100**tier.UtilizationAtPeak)
+		// A model server's tier is one server: no replica counts or autoscaler (Hpa is nil).
+		oneServer := tier.TargetType.IsModelServer()
+		if oneServer {
+			fmt.Fprintf(&out, "| SLO-max of the server | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| Load at peak | %.0f%% of the SLO-max, on one server |\n", 100**tier.UtilizationAtPeak)
+		} else {
+			fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| Replicas at peak | %d (%.0f%% of the SLO-max each) |\n", *tier.ReplicasPeak, 100**tier.UtilizationAtPeak)
+		}
 		if tier.ReplicasBaseline != nil {
 			fmt.Fprintf(&out, "| Replicas at baseline | %d |\n", *tier.ReplicasBaseline)
 		}
-		fmt.Fprintf(&out, "| HPA | min %d, max %d |\n", tier.Hpa.MinReplicas, tier.Hpa.MaxReplicas)
-		if totals := tier.Totals; totals != nil {
+		if hpa := tier.Hpa; hpa != nil {
+			fmt.Fprintf(&out, "| HPA | min %d, max %d |\n", hpa.MinReplicas, hpa.MaxReplicas)
+		}
+		if totals := tier.Totals; totals != nil && !oneServer {
 			fmt.Fprintf(&out, "| Requests in total | %s CPU, %s memory |\n", sizing.CPUQuantity(totals.CpuRequestCores), readableBytes(totals.MemoryRequestBytes))
 		}
 		if memory := tier.Memory; memory != nil {
-			fmt.Fprintf(&out, "| Memory at C + B, per replica | %s (%s) |\n", memoryText(*memory), memory.Basis)
+			fmt.Fprintf(&out, "| Memory at C + B, per %s | %s (%s) |\n", map[bool]string{true: "server", false: "replica"}[oneServer], memoryText(*memory), memory.Basis)
 		}
 		for _, row := range tier.Sensitivity {
 			fmt.Fprintf(&out, "| At %s RPS (×%s) | %d replicas |\n", derive.FormatNumber(row.Rps), derive.FormatNumber(row.TrafficFactor), row.Replicas)

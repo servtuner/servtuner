@@ -178,8 +178,8 @@ func modelServer() spec.RunCapacityModel {
 	return m
 }
 
-// A model server is planned as one server: no availability replicas, zones, HPA or sensitivity,
-// whatever the request asks, and its totals are that one server's.
+// A model server is planned as one server: no availability replicas, zones, HPA, sensitivity or
+// totals (they would repeat its per-server requests), whatever the request asks.
 func TestAModelServerIsPlannedAsOneServer(t *testing.T) {
 	// 100 RPS at a TTFT p95 of 5 s: 150 RPS per server × (1 − 0.2) = 120 holds it.
 	plan := makePlan(t, `{"peak_rps": 100, "baseline_rps": 30, "slos": {"ttft_p95": "5s"}, "availability": {"min_replicas": 3, "spare": true, "zones": 3}}`, modelServer())
@@ -187,8 +187,8 @@ func TestAModelServerIsPlannedAsOneServer(t *testing.T) {
 	if tier.IsBlocked || *tier.ReplicasPeak != 1 || tier.ReplicasBaseline != nil || tier.Hpa != nil || tier.Sensitivity != nil {
 		t.Fatalf("tier = %+v", tier)
 	}
-	if tier.Totals.CpuRequestCores != 0.5 || tier.Totals.MemoryRequestBytes != 1<<28 {
-		t.Errorf("totals = %+v, want one server's", tier.Totals)
+	if tier.Totals != nil || tier.PerReplica == nil || tier.PerReplica.CpuRequestCores != 0.5 {
+		t.Errorf("totals %+v, per server %+v: want no totals and the server's requests", tier.Totals, tier.PerReplica)
 	}
 	for _, scope := range tier.Scope {
 		if strings.Contains(scope, "scale-out") {
@@ -260,3 +260,27 @@ func TestPlanTextCitesNoInternalNotes(t *testing.T) {
 		}
 	}
 }
+
+// A one-server plan renders for people and as values: no HPA row or key, one replica with its requests.
+func TestAOneServerPlanRenders(t *testing.T) {
+	raw := `{"peak_rps": 100, "slos": {"ttft_p95": "5s"}}`
+	plan := makePlan(t, raw, modelServer())
+	markdown := string(RenderMarkdown(request(t, raw), plan))
+	if !strings.Contains(markdown, "| SLO-max of the server | 150 RPS |") || !strings.Contains(markdown, "on one server") {
+		t.Errorf("markdown:\n%s", markdown)
+	}
+	for _, absent := range []string{"HPA", "Replicas at peak", "Requests in total"} {
+		if strings.Contains(markdown, absent) {
+			t.Errorf("markdown has %q:\n%s", absent, markdown)
+		}
+	}
+	values, err := RenderValues(request(t, raw), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(values)
+	if !strings.Contains(text, "replicas: 1") || !strings.Contains(text, "cpu: 500m") || strings.Contains(text, "hpa:") {
+		t.Errorf("values:\n%s", text)
+	}
+}
+

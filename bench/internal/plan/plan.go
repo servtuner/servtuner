@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
@@ -185,8 +184,8 @@ func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 		// A model server is sized as one server: no availability replicas, zones or spares; the
 		// servers the peak needs say whether one is enough (checks).
 		graph.AddDerived(t.node(nodeNeeded), "Servers the peak needs", "servers", needed)
-		graph.AddDerived(t.node(nodeReplicasPeak), "Servers at peak (a model server is sized as one)", "servers",
-			fmt.Sprintf("min(1, %s)", t.node(nodeNeeded)))
+		graph.AddParameter(t.node(nodeReplicasPeak), "Servers at peak", "servers", 1, &derive.Bounds{Min: &one, Max: &one},
+			"a model server is sized as one server")
 	} else {
 		graph.AddParameter(t.node(nodeMinimum), "Minimum replicas for availability", "replicas", float64(availability.MinReplicas), &derive.Bounds{Min: &one}, "availability policy")
 		graph.AddParameter(t.node(nodeSpare), "Spare replicas (N+1)", "replicas", boolNumber(availability.Spare), &derive.Bounds{Min: &zero}, "availability policy")
@@ -245,13 +244,22 @@ func (t *tierPlan) result(evaluated *derive.Result) (spec.PlanTier, []spec.PlanC
 	if t.capacity.limitingSLO != "" {
 		tier.LimitingSlo = &t.capacity.limitingSLO
 	}
+	tier.PerReplica = t.model.PerReplica
+	if concurrency, ok := evaluated.Value(t.node(nodeConcurrency)); ok {
+		tier.Queue = &spec.PlanTierQueue{Concurrency: int(concurrency)}
+	}
+	if t.isOneServer() {
+		// One server: no autoscaler, totals (they would equal the server's own) or sensitivity.
+		checks := t.checks(evaluated, utilization, &tier)
+		tier.Confidence = t.confidence(evaluated)
+		return tier, checks, nil
+	}
 	hpa := &spec.PlanTierHpa{MinReplicas: int(value(nodeMinimum)), MaxReplicas: peakReplicas}
-	if t.request.BaselineRps != nil && !t.isOneServer() {
+	if t.request.BaselineRps != nil {
 		baseline := int(value(nodeReplicasBase))
 		tier.ReplicasBaseline, hpa.MinReplicas = &baseline, baseline
 	}
 	if perReplica := t.model.PerReplica; perReplica != nil {
-		tier.PerReplica = perReplica
 		hpa.CpuUtilizationPercent = perReplica.HpaCpuUtilizationPercent
 		totals := &spec.PlanTierTotals{
 			CpuRequestCores: math.Round(float64(peakReplicas)*perReplica.CpuRequestCores*1e9) / 1e9, MemoryRequestBytes: float64(peakReplicas) * perReplica.MemoryRequestBytes,
@@ -262,18 +270,12 @@ func (t *tierPlan) result(evaluated *derive.Result) (spec.PlanTier, []spec.PlanC
 		}
 		tier.Totals = totals
 	}
-	if !t.isOneServer() {
-		// One server has no autoscaler, and more traffic needs a better server, not more of them.
-		tier.Hpa = hpa
-		sensitivity, err := t.sensitivity(evaluated)
-		if err != nil {
-			return spec.PlanTier{}, nil, err
-		}
-		tier.Sensitivity = sensitivity
+	tier.Hpa = hpa
+	sensitivity, err := t.sensitivity(evaluated)
+	if err != nil {
+		return spec.PlanTier{}, nil, err
 	}
-	if concurrency, ok := evaluated.Value(t.node(nodeConcurrency)); ok {
-		tier.Queue = &spec.PlanTierQueue{Concurrency: int(concurrency)}
-	}
+	tier.Sensitivity = sensitivity
 	checks := t.checks(evaluated, utilization, &tier)
 	tier.Confidence = t.confidence(evaluated)
 	return tier, checks, nil
@@ -349,7 +351,7 @@ func (t *tierPlan) oneServerCheck(evaluated *derive.Result, utilization float64,
 	holds := t.capacity.rps * (1 - headroom)
 	add(spec.PlanCheckStatusBlocked, fmt.Sprintf(
 		"%s RPS takes %s of these servers: one holds %s RPS keeping %.0f%% headroom, and servtuner sizes a model server as one server. Tune it to hold more, or plan the extra servers yourself.",
-		derive.FormatNumber(peak), derive.FormatNumber(needed), strconv.FormatFloat(holds, 'g', 3, 64), 100*headroom))
+		derive.FormatNumber(peak), derive.FormatNumber(needed), derive.FormatNumber(math.Round(holds*100)/100), 100*headroom))
 	tier.IsBlocked = true
 	reason := "one server does not hold the peak, and servtuner sizes a model server as one server"
 	tier.BlockedReason = &reason

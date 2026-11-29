@@ -133,7 +133,8 @@ function OneServer({ table }: { table: CapacityTable }) {
   // traffic ≤ rps_per_replica × (1 − headroom) (its replicas formula, analyze/sizing).
   const headroom = table.replica_headroom ?? 0;
   const covers = table.rps_per_replica * (1 - headroom);
-  const price = table.infra_cost?.is_priced ? table.infra_cost : null;
+  const price = table.infra_cost?.is_priced && table.infra_cost.usd_per_replica_hour != null ? table.infra_cost : null;
+  const gpus = table.gpus_per_replica;
   const resources = table.per_replica;
   return (
     <Stack gap="md">
@@ -146,7 +147,7 @@ function OneServer({ table }: { table: CapacityTable }) {
           {resources && (
             <Text size="sm" c="dimmed">
               It takes {formatCores(resources.cpu_request_cores)} and {formatBytes(resources.memory_request_bytes)}
-              {table.gpus_per_replica ? ` with ${table.gpus_per_replica} GPU` : ""}
+              {gpus ? ` with ${gpus} ${gpus === 1 ? "GPU" : "GPUs"}` : ""}
               {price && `, at ${formatUsd(price.usd_per_replica_hour)} per hour`}.
             </Text>
           )}

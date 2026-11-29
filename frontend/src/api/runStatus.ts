@@ -42,13 +42,14 @@ export function targetTypeLabel(targetType: string): string {
   return TARGET_TYPE_LABELS[targetType as TargetType] ?? targetType;
 }
 
-// Routers scale out: several replicas share the load behind a Service. A model server is sized as one
-// server (servtuner deploys on a single server; several copies of a model have nothing balancing them).
-const ROUTER_TARGET_TYPES: ReadonlySet<string> = new Set<TargetType>(["bifrost", "litellm"]);
+// A model server is sized as one server: servtuner deploys on a single server, and several copies of a
+// model have nothing balancing between them. Every other target (routers, APIs) scales out behind a
+// Service. The same rule as bench's spec.TargetType.IsModelServer and the plan schema's tier rule.
+const MODEL_SERVER_TYPES: ReadonlySet<string> = new Set<TargetType>(["vllm", "sglang"]);
 
-/** Whether a target type is sized in replicas (a router), rather than as one server. */
+/** Whether a target type is sized in replicas (anything but a model server), rather than as one server. */
 export function scalesOut(targetType: string): boolean {
-  return ROUTER_TARGET_TYPES.has(targetType);
+  return !MODEL_SERVER_TYPES.has(targetType);
 }
 
 export const RUN_STATUSES = Object.keys(RUN_STATUS_META) as RunStatus[];

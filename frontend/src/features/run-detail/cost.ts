@@ -18,8 +18,10 @@ function pricesAsOf(token: TokenCost): string {
   return ` (prices as of ${token.datasheet_fetched_at.slice(0, 10)}${from})`;
 }
 
-/** One line per kind of cost, with how it was worked out on hover. */
-/** The run's cost lines; a router is priced per replica, a model server per server (it is sized as one). */
+/**
+ * One line per kind of cost, with how it was worked out on hover. A model server is priced per server (it
+ * is sized as one); anything that scales out, per replica.
+ */
 export function costLines(table: CapacityTable, targetType: string): CostLine[] {
   const unit = scalesOut(targetType) ? "replica" : "server";
   const lines: CostLine[] = [];

@@ -179,4 +179,19 @@ describe("capacity planner", () => {
     expect(screen.queryByRole("textbox", { name: /^Baseline RPS/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /N\+1/ })).toBeNull();
   });
+
+  it("keeps the availability inputs for an endpoint that scales out, and for a run it cannot classify", async () => {
+    servePlans();
+    server.use(
+      http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, target_type: "openai-compatible" }])),
+    );
+    const { unmount } = renderApp(`/planner?runs=${succeededRun.id}`);
+    expect(await screen.findByRole("textbox", { name: "Minimum replicas" })).toBeInTheDocument();
+    unmount();
+    // A vLLM run plus one the list does not hold (its type unknown): replicas may apply, so they show.
+    server.use(http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])));
+    renderApp(`/planner?runs=${succeededRun.id},01JUNLISTED000000000000000`);
+    expect(await screen.findByRole("textbox", { name: "Minimum replicas" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Baseline RPS/ })).toBeInTheDocument();
+  });
 });
