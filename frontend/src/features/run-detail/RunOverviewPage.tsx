@@ -223,7 +223,7 @@ export function RunOverviewPage() {
       {hasNoUsableResult(status, run.data.quality_grade) && (
         <Text c="orange.8" size="sm">
           {NO_USABLE_RESULT}
-          {reason ? `: ${reason}` : ": no stage was measured without a client limit."}
+          {reason ? `: ${reason}` : ": no stage gave a usable measurement."}
         </Text>
       )}
       <AwaitingConfigBanner run={run.data} />

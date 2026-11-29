@@ -18,7 +18,7 @@ class StageSummary(BaseModel):
     is_valid: Annotated[
         bool,
         Field(
-            description="A counted stage: its rate was measured, not limited by the client (achieved RPS, send lag and client_bound all within thresholds)."
+            description="The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request."
         ),
     ]
     is_client_bound: bool
