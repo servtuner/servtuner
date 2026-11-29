@@ -1,25 +1,99 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { managedTarget, runningRun, succeededRun, succeededRunDetail } from "../../test/fixtures";
-import { unusableAnalysis } from "../../test/bundles";
+import { goldenAnalysis, recommendations, unusableAnalysis } from "../../test/bundles";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
+// The analysis documents the overview's answer reads.
+function serveAnalysis(analysis = goldenAnalysis) {
+  server.use(
+    http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () => HttpResponse.json(analysis)),
+    http.get(`${TEST_API_BASE_URL}/runs/:runId/recommendations`, () => HttpResponse.json(recommendations)),
+  );
+}
+
 describe("run overview", () => {
-  it("renders metadata, the ordered status timeline and the summary", async () => {
+  it("answers first: the verdict, the top recommendation and what next, then the stages", async () => {
+    serveAnalysis();
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByRole("heading", { name: succeededRun.name })).toBeInTheDocument();
-    expect(screen.getByText("max_num_seqs=128")).toBeInTheDocument();
-    expect(screen.getByText("team=serving")).toBeInTheDocument();
-
-    const titles = (await screen.findAllByText(/^(resolve|load|finalize): /)).map((node) => node.textContent);
-    expect(titles).toEqual(["resolve: running", "load: running (stage-1)", "finalize: succeeded"]);
-    expect(screen.getByText("bundle written")).toBeInTheDocument();
-
+    const verdict = await screen.findByText("the most load it held within its SLOs");
+    expect(verdict.previousElementSibling).toHaveTextContent(/^\d[\d.]* RPS$/);
+    expect(screen.getByText(/^Stage \d+ \(.* RPS\) met every SLO and was the heaviest stage/)).toBeInTheDocument();
+    expect(await screen.findByText(/^(Top recommendation|Urgent):$/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `Compare in ${succeededRun.experiment}` })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Plan capacity" })).toHaveAttribute(
+      "href",
+      `/planner?runs=${succeededRun.id}`,
+    );
+    expect(screen.queryByRole("link", { name: "Tune this server" })).toBeNull(); // not a managed server's run
+    // The answer comes before the stages, which come before the record.
+    const order = [
+      "the most load it held within its SLOs",
+      "Stages",
+      "Run details: ID, spec hash, labels, times and status timeline",
+    ];
+    const nodes = order.map((text) => screen.getByText(text));
+    for (const [before, after] of nodes.slice(0, -1).map((node, index) => [node, nodes[index + 1]!] as const))
+      expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Max sustainable RPS: 10 req/s")).toBeInTheDocument();
     const invalidStage = screen.getByRole("row", { name: /invalid, client-bound/ });
     expect(within(invalidStage).getAllByText("n/a")).toHaveLength(2);
+    expect(screen.getByText("max_num_seqs=128")).toBeVisible(); // what it measured stays in view
+  });
+
+  it("names the stage that missed an SLO when one brackets the SLO-max", async () => {
+    const [held, missed] = goldenAnalysis.stages.slice(-2);
+    serveAnalysis({
+      ...goldenAnalysis,
+      capacity: {
+        ...goldenAnalysis.capacity,
+        slo_max: {
+          rps: 7.8,
+          is_interpolated: true,
+          valid_stage_index: held!.stage_index,
+          failed_stage_index: missed!.stage_index,
+          limiting_slo: "ttft_p95",
+        },
+      },
+    });
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("7.8 RPS")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Stage ${held!.stage_index} (${held!.offered_rps} RPS) met every SLO; stage ${missed!.stage_index} (${missed!.offered_rps} RPS) missed TTFT p95.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says a run's answer is still to come, or why a failed run has none", async () => {
+    renderApp(`/runs/${runningRun.id}`);
+    expect(
+      await screen.findByText(/^Still running.*: the answer appears here when it finishes\.$/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Plan capacity" })).toBeNull();
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({ ...succeededRunDetail, status: "failed", failure_message: "bench exited", exit_code: 2 }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("Failed: bench exited (exit code 2)")).toBeInTheDocument();
+  });
+
+  it("keeps the ID, labels and status timeline under Run details until opened", async () => {
+    renderApp(`/runs/${succeededRun.id}`);
+    const details = await screen.findByRole("button", { name: /^Run details/ });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("team=serving")).toBeInTheDocument();
+    const titles = (await screen.findAllByText(/^(resolve|load|finalize): /)).map((node) => node.textContent);
+    expect(titles).toEqual(["resolve: running", "load: running (stage-1)", "finalize: succeeded"]);
+    expect(screen.getByText("bundle written")).toBeInTheDocument();
   });
 
   it("links the run to its managed server and tuning session, from its labels", async () => {
@@ -39,6 +113,10 @@ describe("run overview", () => {
     expect(screen.getByRole("link", { name: "01JSESSION0000000000000000A" })).toHaveAttribute(
       "href",
       "/tuning/01JSESSION0000000000000000A",
+    );
+    expect(screen.getByRole("link", { name: "Tune this server" })).toHaveAttribute(
+      "href",
+      `/tuning/new?target=${managedTarget.id}`,
     );
     expect(screen.getByRole("link", { name: succeededRun.experiment! })).toHaveAttribute(
       "href",
@@ -75,5 +153,9 @@ describe("run overview", () => {
     expect(await screen.findByText("No usable result: bench CPU at its limit")).toBeInTheDocument();
     expect(screen.getAllByText("No usable result").length).toBeGreaterThan(0); // the badges
     expect(screen.queryByText("Succeeded")).toBeNull();
+    // The verdict doesn't repeat the reason, and there is nothing to plan capacity from.
+    expect(await screen.findByText("No stage held every SLO, so there is no SLO-max.")).toBeInTheDocument();
+    expect(screen.getAllByText(/bench CPU at its limit/)).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "Plan capacity" })).toBeNull();
   });
 });
