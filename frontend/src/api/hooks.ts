@@ -137,7 +137,8 @@ export function useRunDocument<Name extends keyof RunDocuments>(
         .catch((error: unknown) => {
           // A cancelled listing (the status changed, the page left) ends this query too.
           if (isCancelledError(error)) throw error;
-          // No bundle yet (a run that never started): no documents.
+          // The api answers 404 for a run it can't list (unknown here, or in another store), and the
+          // document routes would answer 404 too: ask for none.
           if (error instanceof ApiError && error.status === 404) return [];
           return null;
         });
@@ -417,7 +418,7 @@ export function useCreateSchedule() {
   });
 }
 
-/** PATCH, trigger and delete of one schedule; each refreshes it and the list. */
+/** PATCH, trigger and delete of one schedule: a change refreshes it and the list; a delete only the list. */
 export function useScheduleActions(id: string) {
   const client = useApiClient();
   const queryClient = useQueryClient();
