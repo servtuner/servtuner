@@ -1,10 +1,17 @@
 import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { useNavigate } from "react-router";
 import { useManagedTargetActions } from "../../api/hooks";
-import type { VllmKnobs } from "../../api/types";
+import { formatBytes, formatNumber } from "../../components/format";
+import type { ObjectiveName, VllmKnobs } from "../../api/types";
 
 /** A request and a limit, as Kubernetes quantities; either may be missing. */
 type Bounds = { request?: string; limit?: string };
+
+/** One configuration's figure on the objective; a lower bound when the ladder never found its limit. */
+type Figure = { value: number; is_lower_bound: boolean };
+
+/** How far tuning moved the objective: the answer's figure and the first run's, from one comparison. */
+export type Progress = { objective: string; reached: Figure; baseline?: Figure & { config_id: string } };
 
 /** The tuning session's answer (`recommendation` in its outcome, built by the api). */
 export type Recommendation = {
@@ -41,6 +48,11 @@ export type Recommendation = {
    * winner's runs (sessions that finished before servtuner sized them have none). */
   resources?: {
     gpus: number | null;
+    /** A host server's cards, from its host record. */
+    gpu_model?: string | null;
+    gpu_memory_bytes?: number | null;
+    /** The command uses more GPUs than the host's record lists. */
+    gpu_warning?: string | null;
     shm_size: string | null;
     cpu: Bounds | null;
     memory: Bounds | null;
@@ -60,10 +72,12 @@ export function AnswerCard({
   recommendation,
   experiment,
   deployTo,
+  progress,
 }: {
   recommendation: Recommendation;
   experiment: string;
   deployTo: string | undefined;
+  progress?: Progress;
 }) {
   const badge = badgeOf(recommendation);
   return (
@@ -75,6 +89,7 @@ export function AnswerCard({
             {badge.label}
           </Badge>
         </Group>
+        <Reached progress={progress} />
         <Stack gap={4}>
           <Text size="sm" fw={600}>
             Run it with
@@ -138,7 +153,16 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
   const { resources, kv_sizing: kv } = recommendation;
   const rows: { name: string; request: string; limit: string; note?: string }[] = [];
   if (resources?.gpus != null)
-    rows.push({ name: "GPUs", request: String(resources.gpus), limit: String(resources.gpus) });
+    rows.push({
+      name: "GPUs",
+      request: resources.gpu_model ? `${resources.gpus} × ${resources.gpu_model}` : String(resources.gpus),
+      limit: String(resources.gpus),
+      note:
+        resources.gpu_memory_bytes != null
+          ? // Mixed cards name no model; the figure is then the smallest card's.
+            `${formatBytes(resources.gpu_memory_bytes)} ${resources.gpu_model ? "each" : "on the smallest card"}, from the host's record`
+          : undefined,
+    });
   if (kv)
     rows.push({
       name: "GPU memory",
@@ -198,6 +222,11 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {resources?.gpu_warning && (
+        <Text size="sm" c="red" fw={600}>
+          {resources.gpu_warning}
+        </Text>
+      )}
       {resources?.reason ? (
         <Text size="sm" c="dimmed">
           {resources.reason}
@@ -211,6 +240,30 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
         )
       )}
     </Stack>
+  );
+}
+
+// The one objective whose figure reads as requests a second at the SLOs.
+const SLO_MAX: ObjectiveName = "slo_max_rps";
+
+/** What the configuration reached at the SLOs, and where the session started. */
+function Reached({ progress }: { progress?: Progress }) {
+  // Only SLO-max RPS reads as "RPS at the SLOs"; other objectives keep their own figures below.
+  if (progress?.objective !== SLO_MAX) return null;
+  const { reached, baseline } = progress;
+  const rps = (figure: Figure) => `${figure.is_lower_bound ? "at least " : ""}${formatNumber(figure.value, 3)} RPS`;
+  // A ratio over a lower-bound baseline would overstate the gain, so it is left out.
+  const ratio = baseline && !baseline.is_lower_bound && baseline.value > 0 ? reached.value / baseline.value : null;
+  return (
+    <Text size="sm">
+      <Text span fw={600}>
+        Reached {rps(reached)}
+      </Text>{" "}
+      at the SLOs
+      {baseline &&
+        `, from ${rps(baseline)} for the first configuration run${ratio != null ? ` (${formatNumber(ratio, 2)}×)` : ""}`}
+      .
+    </Text>
   );
 }
 

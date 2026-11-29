@@ -10,7 +10,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from pydantic import BaseModel
 
 from servtuner_api.database import ManagedTargetRow, RunRow
+from servtuner_api.hosts import HostResource
 from servtuner_api.managed_targets.views import ManagedTargetResource
+from servtuner_api.models import KnobCatalog
+from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.records.base import RunFilters
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 
@@ -46,11 +49,22 @@ class ExperimentAnalyzer(Protocol):
     ) -> ExperimentAnalysisResource | None: ...
 
 
+class HostReader(Protocol):
+    """What a session's result needs of the hosts (hosts.HostService)."""
+
+    def get(self, host_id: str) -> HostResource: ...
+
+
 class RunOps(Protocol):
     """What a session needs of the runs (service.RunService)."""
 
     @property
     def experiments(self) -> ExperimentAnalyzer: ...
+
+    @property
+    def hosts(self) -> HostReader: ...
+
+    def knob_catalog(self, server: KnobServer = ...) -> KnobCatalog: ...
 
     def create_run(self, spec_raw: bytes) -> RunRow: ...
 

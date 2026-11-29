@@ -246,3 +246,119 @@ def test_sized_runs_reads_each_analysed_run() -> None:
     documents = sized_runs(Runs(), ["r1", "r2", "r3", "r4"])  # type: ignore[arg-type]
     assert [run_id for run_id, _ in documents] == ["r1"]
     assert resources_of(KUBE, documents)["cpu"]["request"] == "1500m"
+
+
+# vLLM's parallel knobs' spellings, as the knob catalog gives them (checked against the real bench
+# below).
+VLLM_PARALLEL = [
+    ["--tensor-parallel-size", "-tp"],
+    ["--data-parallel-size", "-dp"],
+    ["--pipeline-parallel-size", "-pp"],
+]
+
+
+def test_a_host_servers_gpus_come_from_its_host_record() -> None:
+    card = ("NVIDIA GeForce RTX 3070", 8 * 1024**3)
+    recommendation = recommend(
+        SPEC,
+        REQUEST,
+        BEST,
+        confirmed=False,
+        knob_args=["--max-num-seqs=128"],
+        history=[],
+        boot_results=[],
+        host_gpus=[card],
+        parallel_flags=VLLM_PARALLEL,
+        progress={
+            "objective": "slo_max_rps",
+            "reached": {"value": 24.42, "is_lower_bound": False},
+            "baseline": {"config_id": "c-1", "value": 4.68, "is_lower_bound": False},
+        },
+    )
+    resources = recommendation["resources"]
+    assert (resources["gpus"], resources["gpu_model"], resources["gpu_memory_bytes"]) == (
+        1,
+        "NVIDIA GeForce RTX 3070",
+        8 * 1024**3,
+    )
+    text = summary_markdown(recommendation, "01S", "tune")
+    assert "| GPUs | 1 × NVIDIA GeForce RTX 3070 | 1 |" in text
+    assert "| GPU memory | 8 GiB each, from the host's record | |" in text
+    # The Markdown says what the card says the answer reached.
+    assert (
+        "Reached 24.4 RPS at the SLOs, from 4.68 RPS for the first configuration run (5.2×)."
+        in text
+    )
+
+
+def test_a_host_server_gets_the_gpus_its_command_line_uses() -> None:
+    from servtuner_api.recommendation import resources_of
+
+    two = [("NVIDIA RTX 4090", 24 * 1024**3), ("NVIDIA RTX 4090", 24 * 1024**3)]
+
+    def gpus(*args: str) -> int | None:
+        return resources_of(SPEC, [], two, list(args), VLLM_PARALLEL)["gpus"]
+
+    assert gpus("--max-num-seqs=128") == 1
+    assert gpus("--tensor-parallel-size", "2") == 2
+    assert gpus("-tp=2") == 2
+    assert gpus("--tensor_parallel_size=2") == 2  # vLLM takes underscores too
+    assert gpus("-tp=4", "--tensor-parallel-size=2") == 2  # the last one wins
+    assert gpus("-tp", "2", "--pipeline-parallel-size=2") == 4  # parallel sizes multiply
+    assert gpus("--data-parallel-size", "2") == 2
+    # More than the host has: the size the command asks for, and a warning, never rounded down.
+    over = resources_of(SPEC, [], two, ["-tp=2", "-pp=2"], VLLM_PARALLEL)
+    assert over["gpus"] == 4 and "uses 4 GPUs" in over["gpu_warning"]
+    assert "lists 2" in over["gpu_warning"]
+    over_text = summary_markdown(
+        recommend(
+            SPEC,
+            REQUEST,
+            BEST,
+            confirmed=False,
+            knob_args=["-tp=2"],
+            history=[],
+            boot_results=[],
+            host_gpus=two[:1],
+            parallel_flags=VLLM_PARALLEL,
+        ),
+        "01S",
+        "tune",
+    )
+    assert (
+        "**The command uses 2 GPUs (its parallel sizes) but the host's record lists 1" in over_text
+    )
+    # Mixed cards: no single model to name; the smallest card's memory, said as such.
+    mixed = recommend(
+        SPEC,
+        REQUEST,
+        BEST,
+        confirmed=False,
+        knob_args=[],
+        history=[],
+        boot_results=[],
+        host_gpus=[("NVIDIA GeForce RTX 3070", 8 * 1024**3), two[0]],
+        parallel_flags=VLLM_PARALLEL,
+    )
+    assert (mixed["resources"]["gpu_model"], mixed["resources"]["gpu_memory_bytes"]) == (
+        None,
+        8 * 1024**3,
+    )
+    assert "8 GiB the smallest card" in summary_markdown(mixed, "01S", "tune")
+    # No host record, or no spellings to read the command with: no count said.
+    assert resources_of(SPEC, [], [], [], VLLM_PARALLEL)["gpus"] is None
+    assert resources_of(SPEC, [], two, ["-tp=2"], [])["gpus"] is None
+
+
+def test_the_parallel_spellings_come_from_the_knob_catalog(bench_binary: Path) -> None:
+    from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+    from servtuner_api.specs import SpecValidator
+    from servtuner_api.tuning.outcome import parallel_flags
+
+    validator = SpecValidator(bench_binary)
+    runs = type("Runs", (), {"knob_catalog": lambda self, server: validator.knob_catalog(server)})()
+    vllm = parallel_flags(runs, {"server": "vllm"})  # type: ignore[arg-type]
+    assert [spellings[:2] for spellings in vllm] == [pair[:2] for pair in VLLM_PARALLEL]
+    sglang = parallel_flags(runs, {"server": "sglang"})  # type: ignore[arg-type]
+    assert sglang[0][0] == "--tp-size" and "--tensor-parallel-size" in sglang[0]
+    assert KnobServer("sglang")

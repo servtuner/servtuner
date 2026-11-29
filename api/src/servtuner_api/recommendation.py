@@ -67,16 +67,82 @@ SIZED_RESOURCES = {"cpu": cpu_quantity, "memory": memory_quantity}
 CONFIDENCE_ORDER = ("low", "medium", "high")
 
 
+# The knobs whose sizes multiply into the GPUs one server uses: tensor, data and pipeline
+# parallelism, by their names in bench's knob tables. Their spellings (long flag and aliases) come
+# from the knob catalog, so they are defined once.
+# The objective whose figure is requests a second at the SLOs (the comparison's name for it).
+SLO_MAX_OBJECTIVE = "slo_max_rps"
+
+PARALLEL_KNOBS = {
+    "vllm": (
+        "vllm.tensor_parallel_size",
+        "vllm.data_parallel_size",
+        "vllm.pipeline_parallel_size",
+    ),
+    "sglang": ("sglang.tp_size", "sglang.dp_size", "sglang.pp_size"),
+}
+
+
+def gpus_used(args: Sequence[str], parallel_flags: Sequence[Sequence[str]]) -> int:
+    """The GPUs a server's command line uses: the product of its parallel sizes, each the last
+    value its spellings set (as the servers' parsers keep), else one. ``parallel_flags`` is each
+    parallel knob's spellings; vLLM also takes them with underscores."""
+    used = 1
+    for spellings in parallel_flags:
+        size = 1
+        for index, arg in enumerate(args):
+            flag, equals, value = arg.partition("=")
+            if flag.replace("_", "-") not in spellings:
+                continue
+            if not equals:
+                value = args[index + 1] if index + 1 < len(args) else ""
+            if value.isdigit() and int(value) > 0:
+                size = int(value)
+        used *= size
+    return used
+
+
+def _host_resources(
+    args: Sequence[str],
+    host_gpus: Sequence[tuple[str, int]],
+    parallel_flags: Sequence[Sequence[str]],
+) -> dict[str, Any]:
+    """A host server's GPUs: as many as its command line uses, of the cards its host record
+    names (the model only when every card is the same; the smallest card's memory). A command
+    that asks for more GPUs than the host has is said, never rounded down to what fits. Without
+    the knob catalog's spellings the count is not said: guessing one could hide a mismatch."""
+    if not host_gpus or not parallel_flags:
+        return {"gpus": None, "gpu_model": None, "gpu_memory_bytes": None, "gpu_warning": None}
+    models = {model for model, _ in host_gpus}
+    used = gpus_used(args, parallel_flags)
+    return {
+        "gpus": used,
+        "gpu_model": next(iter(models)) if len(models) == 1 else None,
+        "gpu_memory_bytes": min(memory for _, memory in host_gpus),
+        "gpu_warning": (
+            f"The command uses {used} GPUs (its parallel sizes) but the host's record lists "
+            f"{len(host_gpus)}: the server will not start there."
+            if used > len(host_gpus)
+            else None
+        ),
+    }
+
+
 def resources_of(
     spec: ManagedTargetSpec | HostTargetSpec,
     documents: Sequence[tuple[str, Mapping[str, Any]]],
+    host_gpus: Sequence[tuple[str, int]] = (),
+    args: Sequence[str] = (),
+    parallel_flags: Sequence[Sequence[str]] = (),
 ) -> dict[str, Any]:
     """What to give the server: GPUs and /dev/shm from its spec, CPU and memory from the
     winner's runs (each run's recommendations.json, by run id). A size must hold for every
-    repeat, so the largest of each wins, with the lowest confidence."""
+    repeat, so the largest of each wins, with the lowest confidence. A host server's GPUs come
+    from its host record (``host_gpus``: each card's model and memory in bytes) and its
+    command line (``args``)."""
     if isinstance(spec, HostTargetSpec):
         return {
-            "gpus": None,
+            **_host_resources(args, host_gpus, parallel_flags),
             "shm_size": None,
             "cpu": None,
             "memory": None,
@@ -165,6 +231,9 @@ def recommend(
     boot_results: list[dict[str, Any]],
     notes: list[str] | None = None,
     sized_runs: Sequence[tuple[str, Mapping[str, Any]]] = (),
+    host_gpus: Sequence[tuple[str, int]] = (),
+    parallel_flags: Sequence[Sequence[str]] = (),
+    progress: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The recommendation: a literal command line, the evidence for it, and a patch.
 
@@ -172,7 +241,7 @@ def recommend(
     (``confirmed`` False: the leader never had its confirmation repeats).
     """
     args = user_args(spec, knob_args)
-    resources = resources_of(spec, sized_runs)
+    resources = resources_of(spec, sized_runs, host_gpus, args, parallel_flags)
     container: dict[str, Any] = {"name": PATCH_CONTAINER, "args": args}
     if patch_resources := _patch_resources(resources):
         container["resources"] = patch_resources
@@ -199,6 +268,8 @@ def recommend(
         "evidence": evidence,
         # Results hold only for what they were measured on.
         "measured_for": measured_for(spec, request),
+        # How far tuning moved the objective (the session's comparison), when it says.
+        **({"progress": dict(progress)} if progress else {}),
         "steps": [
             {
                 key: entry[key]
@@ -237,6 +308,23 @@ def _kv_sizing_of(
     return None
 
 
+def _reached_sentence(progress: Mapping[str, Any] | None) -> str | None:
+    """What the answer reached at the SLOs and from where, as the card says it; only for SLO-max
+    RPS, the one objective that reads as RPS at the SLOs."""
+    if not progress or progress.get("objective") != SLO_MAX_OBJECTIVE:
+        return None
+
+    def rps(figure: Mapping[str, Any]) -> str:
+        return f"{'at least ' if figure.get('is_lower_bound') else ''}{figure['value']:.3g} RPS"
+
+    sentence = f"Reached {rps(progress['reached'])} at the SLOs"
+    if baseline := progress.get("baseline"):
+        sentence += f", from {rps(baseline)} for the first configuration run"
+        if not baseline.get("is_lower_bound") and baseline["value"] > 0:
+            sentence += f" ({progress['reached']['value'] / baseline['value']:.2g}×)"
+    return sentence + "."
+
+
 def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experiment: str) -> str:
     """The answer as Markdown, to paste into an issue or a pull request: the command line, the
     sizes, what it was measured on and how sure it is."""
@@ -264,7 +352,14 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
         "|---|---|---|",
     ]
     if resources.get("gpus") is not None:
-        lines.append(f"| GPUs | {resources['gpus']} | {resources['gpus']} |")
+        model = f" × {resources['gpu_model']}" if resources.get("gpu_model") else ""
+        lines.append(f"| GPUs | {resources['gpus']}{model} | {resources['gpus']} |")
+    if resources.get("gpu_memory_bytes") is not None:
+        each = "each" if resources.get("gpu_model") else "the smallest card"
+        lines.append(
+            f"| GPU memory | {resources['gpu_memory_bytes'] / 1024**3:.3g} GiB {each}, "
+            "from the host's record | |"
+        )
     if kv := recommendation.get("kv_sizing"):
         lines.append(
             f"| GPU memory the server takes | {kv['requested_gib']} GiB "
@@ -277,6 +372,8 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
         lines.append(f"| {name} | {cells[0]} | {cells[1]} |")
     if resources.get("shm_size"):
         lines.append(f"| /dev/shm | {resources['shm_size']} (as set, not measured) | |")
+    if resources.get("gpu_warning"):
+        lines += ["", f"**{resources['gpu_warning']}**"]
     if resources.get("reason"):
         lines += ["", resources["reason"]]
     elif resources.get("confidence"):
@@ -291,7 +388,9 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
         "",
         f"Measured on: {measured['model']}, {where}, workload {measured['preset']}, SLOs {slos}.",
     ]
-    if (rps := evidence.get("slo_max_rps")) is not None:
+    if reached := _reached_sentence(recommendation.get("progress")):
+        lines.append(reached)
+    elif (rps := evidence.get("slo_max_rps")) is not None:
         lines.append(f"SLO-max: {rps:.4g} RPS.")
     lines.append(f"servtuner tuning session {session_id} (experiment {experiment}).")
     return "\n".join(lines) + "\n"

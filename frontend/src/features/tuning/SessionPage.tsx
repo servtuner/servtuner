@@ -9,7 +9,7 @@ import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
-import { AnswerCard, type Recommendation } from "./AnswerCard";
+import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
 
 // The widths below which the session's tables scroll sideways inside their box (pixels): the
 // Steps table's reasons need room to read; the Pareto table is four short columns.
@@ -43,6 +43,7 @@ function SessionView({ session }: { session: TuningSession }) {
     pareto?: ParetoConfiguration[];
     comparison?: { objective: string };
     pareto_error?: string;
+    progress?: Progress;
   };
   const history = session.history as HistoryEntry[];
   return (
@@ -95,6 +96,7 @@ function SessionView({ session }: { session: TuningSession }) {
         <AnswerCard
           recommendation={outcome.recommendation}
           experiment={session.experiment}
+          progress={outcome.progress}
           // The api refuses a deploy while the session holds the target (backlog U1).
           deployTo={isActive(session) ? undefined : session.managed_target_id}
         />
