@@ -107,10 +107,10 @@ function WhereToStart() {
           )}
           <Allowed action="targets.write">
             <Group gap="xs" mt="auto">
-              <AddButton to="/managed-targets?add=kubernetes" blocked={blocks.kubernetes}>
+              <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
                 Add on Kubernetes
               </AddButton>
-              <AddButton to="/managed-targets?add=host" blocked={blocks.host}>
+              <AddButton to="/managed-targets/new?placement=host" blocked={blocks.host}>
                 Add on a host
               </AddButton>
             </Group>
@@ -157,7 +157,7 @@ function ManagedServers() {
       to="/managed-targets"
       action={
         <Group gap="xs">
-          <AddButton to="/managed-targets?add=kubernetes" blocked={blocks.kubernetes}>
+          <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
             Add on Kubernetes
           </AddButton>
           <AddButton to={ADD_HOST_FOR_TUNING} blocked={blocks.host}>

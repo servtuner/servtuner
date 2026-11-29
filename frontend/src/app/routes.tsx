@@ -6,7 +6,7 @@ import { LazyComparePage } from "../features/compare/LazyComparePage";
 import { PlannerPage } from "../features/planner/PlannerPage";
 import { HostPage } from "../features/hosts/HostPage";
 import { ManagedTargetPage } from "../features/managed-targets/ManagedTargetPage";
-import { ManagedTargetsPage } from "../features/managed-targets/ManagedTargetsPage";
+import { ManagedTargetsPage, NewManagedTargetPage } from "../features/managed-targets/ManagedTargetsPage";
 import { NewRunPage } from "../features/new-run/NewRunPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ExperimentsListPage } from "../features/experiments/ExperimentsListPage";
@@ -42,6 +42,7 @@ export const routes: RouteObject[] = [
       { path: "/targets", element: <TargetsPage /> },
       { path: "/targets/:targetId", element: <TargetPage /> },
       { path: "/managed-targets", element: <ManagedTargetsPage /> },
+      { path: "/managed-targets/new", element: <NewManagedTargetPage /> },
       { path: "/managed-targets/:targetId", element: <ManagedTargetPage /> },
       { path: "/hosts/:hostId", element: <HostPage /> },
       { path: "/tuning", element: <TuningPage /> },

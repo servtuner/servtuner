@@ -31,7 +31,7 @@ describe("placeholders", () => {
   it("are examples or defaults on the managed server form, in each placement and weights source", async () => {
     const user = userEvent.setup();
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed server" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.click(screen.getByRole("button", { name: /^Advanced:/ }));
     expect(expectExamplesOnly()).toContain("e.g. Qwen/Qwen3-32B");
     // Each weights source shows its own fields.

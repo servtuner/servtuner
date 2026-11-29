@@ -12,7 +12,7 @@ export const STATUS_BADGE: Record<Status, { label: string; color: string }> = {
 };
 
 /** A host running servtuner launcher, added in host mode, then on to New session with it picked. */
-export const ADD_HOST_FOR_TUNING = "/managed-targets?add=host&next=tuning";
+export const ADD_HOST_FOR_TUNING = "/managed-targets/new?placement=host&next=tuning";
 
 export function isActive(session: Pick<TuningSession, "status">): boolean {
   return session.status === "running" || session.status === "awaiting_approval";

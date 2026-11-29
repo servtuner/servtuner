@@ -58,14 +58,13 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
 test("save a managed server and open its page", async ({ page }) => {
   await page.goto("runs");
   await page.getByRole("link", { name: "Managed Servers" }).click();
-  await page.getByRole("button", { name: "Add a managed server" }).click();
+  await page.getByRole("link", { name: "Add a managed server" }).click();
   await page.getByRole("textbox", { name: /^Name(?!space)/ }).fill("smoke-vllm");
   // No namespace to type: the api puts it in the managed namespace (SERVTUNER_MANAGED_NAMESPACE).
   await page.getByRole("textbox", { name: /^Image/ }).fill("vllm/vllm-openai:v0.34.0");
   await page.getByRole("textbox", { name: /^Model$/ }).fill("Qwen/Qwen3-0.6B");
+  // Saving opens the new server's page.
   await page.getByRole("button", { name: "Save managed target" }).click();
-
-  await page.getByRole("link", { name: "smoke-vllm" }).click();
   await expect(page.getByRole("heading", { name: "smoke-vllm" })).toBeVisible();
   await expect(page.getByText("Not deployed yet.")).toBeVisible();
   await expect(page.getByText("http://smoke-vllm.servtuner-smoke.svc:8000/v1")).toBeVisible();
