@@ -202,6 +202,14 @@ connection and are never inferred.
   {{- if and (include "servtuner.connectionTls" (dict "root" $root "connection" "ingressApi")) (not ($root.Capabilities.APIVersions.Has "gateway.envoyproxy.io/v1alpha1")) -}}
     {{- $errors = append $errors "gateway.enabled with TLS to the api needs Envoy Gateway's gateway.envoyproxy.io/v1alpha1 (its Backend carries the TLS settings and the gateway's client certificate)" -}}
   {{- end -}}
+  {{- if $gateway.certificate.secretName -}}
+    {{- if not (($values.tls.certManager).issuerRef).name -}}
+      {{- $errors = append $errors "gateway.certificate.secretName needs tls.certManager.issuerRef to issue it: name the issuer, or leave the Secret to the site and secretName empty" -}}
+    {{- end -}}
+    {{- if not ($root.Capabilities.APIVersions.Has "cert-manager.io/v1") -}}
+      {{- $errors = append $errors "gateway.certificate.secretName needs cert-manager (cert-manager.io/v1) to issue the Gateway's certificate" -}}
+    {{- end -}}
+  {{- end -}}
   {{- with $gateway.envoy.extAuth -}}
   {{- if and .enabled (or (not .service.name) (not .service.port)) -}}
     {{- $errors = append $errors "gateway.envoy.extAuth.enabled needs service.name and service.port" -}}

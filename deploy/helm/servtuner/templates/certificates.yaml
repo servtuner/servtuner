@@ -30,3 +30,29 @@
 {{ include "servtuner.certificate" (dict "root" . "role" "postgresReplication" "namespace" $ns "commonName" "streaming_replica" "usages" $client) }}
 {{- end }}
 {{- end }}
+{{- /* The browser-facing certificate for the Gateway's HTTPS listener: the Secret the listener names, for
+       gateway.hostname, from the install's issuer. Independent of tls.enabled, which is about servtuner's own
+       connections. */ -}}
+{{- with .Values.gateway.certificate.secretName }}
+{{- if $.Values.gateway.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ . }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "servtuner.labels" $ | nindent 4 }}
+spec:
+  secretName: {{ . }}
+  commonName: {{ $.Values.gateway.hostname | quote }}
+  dnsNames: [{{ $.Values.gateway.hostname | quote }}]
+  usages: ["digital signature", "key encipherment", "server auth"]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    {{- toYaml $.Values.tls.certManager.issuerRef | nindent 4 }}
+{{- end }}
+{{- end }}

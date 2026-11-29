@@ -26,10 +26,28 @@ function useResetAfterAuthChange() {
   return () => queryClient.resetQueries();
 }
 
+/** The browser drops servtuner's Secure session cookie over plain HTTP on any host but localhost: the
+ * api says yes, but the next request has no session. Said plainly, instead of a silent return to the form. */
+export const COOKIE_REFUSED_MESSAGE =
+  "Signed in, but your browser didn't keep the session cookie: servtuner's cookie needs HTTPS, or " +
+  'localhost. Open servtuner over HTTPS (INSTALL.md, "Opening servtuner"), or at localhost.';
+
+/** After a sign-in the api accepted, check the browser kept the session. */
+async function expectSession(client: ReturnType<typeof useApiClient>): Promise<void> {
+  const status = await client.getAuthStatus();
+  if (status.user === null) throw new Error(COOKIE_REFUSED_MESSAGE);
+}
+
 export function useLogin() {
   const client = useApiClient();
   const reset = useResetAfterAuthChange();
-  return useMutation({ mutationFn: (body: LoginRequest) => client.login(body), onSuccess: reset });
+  return useMutation({
+    mutationFn: async (body: LoginRequest) => {
+      await client.login(body);
+      await expectSession(client);
+    },
+    onSuccess: reset,
+  });
 }
 
 export function useLogout() {
@@ -42,7 +60,12 @@ export function useSetup() {
   const client = useApiClient();
   const reset = useResetAfterAuthChange();
   return useMutation({
-    mutationFn: ({ body, setupToken }: { body: SetupRequest; setupToken: string }) => client.setup(body, setupToken),
+    mutationFn: async ({ body, setupToken }: { body: SetupRequest; setupToken: string }) => {
+      const created = await client.setup(body, setupToken);
+      // A forwarded-subject admin has no cookie to keep; a local admin does.
+      if (body.password) await expectSession(client);
+      return created;
+    },
     onSuccess: reset,
   });
 }

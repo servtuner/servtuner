@@ -106,6 +106,10 @@ gateway:
   enabled: false
   parentRefs: []           # required: the Gateway(s), e.g. [{name: eg, namespace: gateways}]
   hostname: ""             # required: the host the routes answer for
+  # A cert-manager Certificate for hostname, from tls.certManager.issuerRef, written to this Secret for
+  # the Gateway's HTTPS listener. Empty: none (the Gateway's certificate is someone else's).
+  certificate:
+    secretName: ""
   # Envoy Gateway extensions.
   envoy:
     # forward_header through Envoy's external authorization: a SecurityPolicy on

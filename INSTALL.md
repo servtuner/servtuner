@@ -23,8 +23,36 @@ ClusterIssuer) and a Gateway (release `servtuner-gateway`), and points the chart
 manifests in `deploy/helmfile/manifests/`, its own release, and optional: with your own issuer or Gateway,
 add `--state-values-set install.issuer=false,install.gateway=false` and name yours in the site values. On a
 cluster without a load balancer, add `gateway.serviceType=ClusterIP` and reach the Gateway with
-`kubectl port-forward`. If your own class names an `EnvoyProxy`, give it `mergeType: StrategicMerge`:
-without it, it replaces Envoy Gateway's default, which is where the proxy image under your registry is set.
+`kubectl port-forward` (see "Opening servtuner" below). If your own class names an `EnvoyProxy`, give it
+`mergeType: StrategicMerge`: without it, it replaces Envoy Gateway's default, which is where the proxy image
+under your registry is set.
+
+### Opening servtuner
+
+The Gateway serves servtuner over HTTPS on port 443 for `gateway.hostname`, with a certificate the
+`servtuner-ca` issuer signs. Browsers need HTTPS to keep servtuner's session cookie, so open it at
+`https://<hostname>/`. The CA is private, so trust it first:
+
+```
+kubectl -n cert-manager get secret servtuner-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > servtuner-ca.crt
+```
+
+Import `servtuner-ca.crt` into your browser or system trust store. Or bring your own certificate: create a
+`kubernetes.io/tls` Secret named `servtuner-gateway-tls` in servtuner's namespace, and set
+`gateway.certificate.secretName: ""` in the site values so the chart doesn't issue one.
+
+Without a load balancer (kind), forward a local port to the Gateway, and use a hostname that resolves to
+this machine, such as `servtuner.localtest.me` (any `*.localtest.me` name resolves to 127.0.0.1):
+
+```
+kubectl -n envoy-gateway-system port-forward \
+  "$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=servtuner -o name)" 8443:443
+```
+
+then open `https://servtuner.localtest.me:8443/`. Plain HTTP on port 80 works only at `localhost` (kind's
+default hostname, `http://localhost:8080/` with `8080:80`). Anywhere else the browser drops the cookie and
+sign-in fails. `auth.cookie.secure: false` makes plain HTTP work at any hostname, but then anyone on the
+network can read the session cookie: use it only on a network you trust.
 
 ### Secrets come first
 
