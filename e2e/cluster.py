@@ -1307,8 +1307,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         )
                     else:
                         ui_target = kubernetes_ui_target(
-                            image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}",
-                            target_namespace=deployment.target_namespace,
+                            image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}"
                         )
                     run_id = exercise_managed_ui(
                         api,

@@ -285,14 +285,14 @@ UI_MOCK_SPACE: dict[str, Any] = {
 }
 
 
-def kubernetes_ui_target(*, image: str, target_namespace: str) -> dict[str, Any]:
+def kubernetes_ui_target(*, image: str) -> dict[str, Any]:
     """The mock as a managed vLLM, typed into the form (managed.pw.ts's UiTarget), with the
-    api-driven session's TARGET_ENV in its Environment field."""
+    api-driven session's TARGET_ENV in its Environment field. The form asks no namespace: a
+    Kubernetes managed server goes in the install's managed namespace (managedServers.namespace)."""
     return {
         "name": "vllm-ui",
         "placement": "kubernetes",
         "fields": {
-            "Namespace": target_namespace,
             "Image": image,
             "Model": "mock/vllm",
             "GPUs": "0",
