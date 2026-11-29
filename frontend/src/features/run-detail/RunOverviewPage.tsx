@@ -317,6 +317,7 @@ function Overview({
   events: ReturnType<typeof useRunEvents>;
   reason: string | undefined;
 }) {
+  const analysis = useRunDocument("getAnalysis", run.id, run.status);
   return (
     <Stack>
       <Verdict run={run} reason={reason} />
@@ -325,7 +326,7 @@ function Overview({
       {run.summary && (
         <>
           <Title order={3}>Stages</Title>
-          <StageSummaryTable summary={run.summary} />
+          <StageSummaryTable summary={run.summary} analysis={analysis.data} />
         </>
       )}
       <RunContext run={run} />
