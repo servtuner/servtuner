@@ -175,7 +175,7 @@ gpus:
     name: NVIDIA GeForce RTX 3070
     memory_gib: 8
     memory_bandwidth_gbps: 448
-    source: https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/compare/
+    source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
     note: A desktop card; the presets' start rates were measured on it.
   # AMD
   - id: mi250-128gb
