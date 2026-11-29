@@ -8,13 +8,19 @@ The flags come from bench's knob table (``servtuner vllm-args``), like the deplo
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
+from servtuner_api.deployer.manifests import CONTAINER, GPU_RESOURCE
+from servtuner_api.managed_targets.spec import (
+    HostTargetSpec,
+    ManagedTargetSpec,
+    cpu_quantity,
+    memory_quantity,
+)
 
 # The container name the deployment patch addresses; the user renames it to theirs.
-PATCH_CONTAINER = "vllm"
+PATCH_CONTAINER = CONTAINER
 
 
 # How the user starts each server: the command before its args.
@@ -54,6 +60,100 @@ def measured_for(
     }
 
 
+# The resources a run sizes for the model server's container, as Kubernetes names them.
+SIZED_RESOURCES = {"cpu": cpu_quantity, "memory": memory_quantity}
+
+# Weakest first: sizes from several runs are as sure as the least sure of them.
+CONFIDENCE_ORDER = ("low", "medium", "high")
+
+
+def resources_of(
+    spec: ManagedTargetSpec | HostTargetSpec,
+    documents: Sequence[tuple[str, Mapping[str, Any]]],
+) -> dict[str, Any]:
+    """What to give the server: GPUs and /dev/shm from its spec, CPU and memory from the
+    winner's runs (each run's recommendations.json, by run id). A size must hold for every
+    repeat, so the largest of each wins, with the lowest confidence."""
+    if isinstance(spec, HostTargetSpec):
+        return {
+            "gpus": None,
+            "shm_size": None,
+            "cpu": None,
+            "memory": None,
+            "confidence": None,
+            "sized_from": [],
+            "reason": "CPU and memory are not measured on a host server: its runs have no "
+            "container to measure.",
+        }
+    largest: dict[str, dict[str, float]] = {}
+    confidences: list[str] = []
+    sized_from: list[str] = []
+    for run_id, document in documents:
+        found = False
+        for recommendation in document.get("recommendations", []):
+            target, subject = recommendation["target"], recommendation["subject"]
+            resource, _, bound = subject["name"].partition(".")
+            value = recommendation.get("recommended")
+            if (
+                subject["kind"] != "resource"
+                or target["role"] != "target"
+                or target.get("container") != CONTAINER
+                or resource not in SIZED_RESOURCES
+                or isinstance(value, bool)
+                or not isinstance(value, int | float)
+            ):
+                continue
+            bounds = largest.setdefault(resource, {})
+            bounds[bound] = max(bounds.get(bound, 0.0), float(value))
+            confidences.append(recommendation["confidence"])
+            found = True
+        if found:
+            sized_from.append(run_id)
+    sizes = {
+        resource: (
+            {bound: SIZED_RESOURCES[resource](value) for bound, value in largest[resource].items()}
+            if resource in largest
+            else None
+        )
+        for resource in SIZED_RESOURCES
+    }
+    return {
+        "gpus": spec.gpus,
+        "shm_size": spec.shm_size,
+        **sizes,
+        "confidence": min(confidences, key=CONFIDENCE_ORDER.index) if confidences else None,
+        "sized_from": sized_from,
+        "reason": None if sized_from else _unsized_reason(documents),
+    }
+
+
+def _unsized_reason(documents: Sequence[tuple[str, Mapping[str, Any]]]) -> str:
+    if not documents:
+        return "No run of the winning configuration has sizing to read."
+    if all((document.get("operating_point") or {}).get("rps") is None for _, document in documents):
+        return (
+            "No run of the winning configuration had a stage that was valid and met the SLOs, "
+            "so nothing was sized."
+        )
+    return (
+        "The winning configuration's runs recorded no CPU or memory use for the server's "
+        "container (from Prometheus), so CPU and memory are not sized."
+    )
+
+
+def _patch_resources(resources: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """The container's resources block: the measured CPU and memory, and the GPUs it ran on."""
+    block: dict[str, dict[str, str]] = {}
+    for resource in SIZED_RESOURCES:
+        for bound, quantity in (resources.get(resource) or {}).items():
+            block.setdefault(f"{bound}s", {})[resource] = quantity
+    if resources.get("cpu") or resources.get("memory"):
+        if resources.get("gpus"):
+            for bound in ("requests", "limits"):
+                block.setdefault(bound, {})[GPU_RESOURCE] = str(resources["gpus"])
+    return block
+
+
 def recommend(
     spec: ManagedTargetSpec | HostTargetSpec,
     request: Mapping[str, Any],
@@ -64,6 +164,7 @@ def recommend(
     history: list[dict[str, Any]],
     boot_results: list[dict[str, Any]],
     notes: list[str] | None = None,
+    sized_runs: Sequence[tuple[str, Mapping[str, Any]]] = (),
 ) -> dict[str, Any]:
     """The recommendation: a literal command line, the evidence for it, and a patch.
 
@@ -71,6 +172,10 @@ def recommend(
     (``confirmed`` False: the leader never had its confirmation repeats).
     """
     args = user_args(spec, knob_args)
+    resources = resources_of(spec, sized_runs)
+    container: dict[str, Any] = {"name": PATCH_CONTAINER, "args": args}
+    if patch_resources := _patch_resources(resources):
+        container["resources"] = patch_resources
     config_id = str(best["config_id"])
     evidence = {
         key: best[key]
@@ -109,12 +214,11 @@ def recommend(
         "notes": list(notes or []),
         # How the winner's KV cache was sized, when vLLM logged it (vLLM 0.34+).
         "kv_sizing": _kv_sizing_of(best["knobs"], boot_results),
-        # A strategic merge patch replaces the whole args list, so it carries all of them.
-        "deployment_patch": {
-            "spec": {
-                "template": {"spec": {"containers": [{"name": PATCH_CONTAINER, "args": args}]}}
-            }
-        },
+        # What to give the server, from its spec and the winner's runs.
+        "resources": resources,
+        # A strategic merge patch replaces the whole args list, so it carries all of them; the
+        # resources merge into the container's own.
+        "deployment_patch": {"spec": {"template": {"spec": {"containers": [container]}}}},
     }
 
 
@@ -131,3 +235,63 @@ def _kv_sizing_of(
         ):
             return dict(result["kv_sizing"])
     return None
+
+
+def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experiment: str) -> str:
+    """The answer as Markdown, to paste into an issue or a pull request: the command line, the
+    sizes, what it was measured on and how sure it is."""
+    evidence = recommendation["evidence"]
+    resources = recommendation.get("resources") or {}
+    measured = recommendation["measured_for"]
+    if not recommendation["confirmed"]:
+        status = "unconfirmed: the budget ran out before the confirmation repeats"
+    elif evidence.get("is_significant") is False:
+        status = "repeated, but within noise of the runner-up"
+    else:
+        status = f"confirmed, {evidence.get('confidence', 'medium')} confidence"
+    lines = [
+        f"## Tuned configuration ({status})",
+        "",
+        "Run it with:",
+        "",
+        "```sh",
+        recommendation["command"],
+        "```",
+        "",
+        "Give it:",
+        "",
+        "| Resource | Request | Limit |",
+        "|---|---|---|",
+    ]
+    if resources.get("gpus") is not None:
+        lines.append(f"| GPUs | {resources['gpus']} | {resources['gpus']} |")
+    if kv := recommendation.get("kv_sizing"):
+        lines.append(
+            f"| GPU memory the server takes | {kv['requested_gib']} GiB "
+            f"(KV cache {kv['kv_cache_gib']} GiB) | |"
+        )
+    for name, resource in (("CPU", "cpu"), ("Memory", "memory")):
+        # A bound the runs did not size (no CPU limit on the measured server) is left blank.
+        size = resources.get(resource)
+        cells = (size.get("request", ""), size.get("limit", "")) if size else ("not sized", "")
+        lines.append(f"| {name} | {cells[0]} | {cells[1]} |")
+    if resources.get("shm_size"):
+        lines.append(f"| /dev/shm | {resources['shm_size']} (as set, not measured) | |")
+    if resources.get("reason"):
+        lines += ["", resources["reason"]]
+    elif resources.get("confidence"):
+        lines += ["", f"Sizes: {resources['confidence']} confidence."]
+    where = (
+        f"host {measured['host_endpoint']}"
+        if "host_endpoint" in measured
+        else f"{measured['gpus']} GPU(s), image {measured['image']}"
+    )
+    slos = ", ".join(f"{name} {value}" for name, value in measured["slos"].items()) or "none"
+    lines += [
+        "",
+        f"Measured on: {measured['model']}, {where}, workload {measured['preset']}, SLOs {slos}.",
+    ]
+    if (rps := evidence.get("slo_max_rps")) is not None:
+        lines.append(f"SLO-max: {rps:.4g} RPS.")
+    lines.append(f"servtuner tuning session {session_id} (experiment {experiment}).")
+    return "\n".join(lines) + "\n"

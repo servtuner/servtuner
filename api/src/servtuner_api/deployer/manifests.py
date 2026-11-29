@@ -25,6 +25,10 @@ MANAGED_BY = "servtuner"
 CONTAINER = "vllm"
 
 
+# The extended resource a managed server's GPUs are requested as (the NVIDIA device plugin's).
+GPU_RESOURCE = "nvidia.com/gpu"
+
+
 MODEL_CACHE_MOUNT = "/models"
 
 
@@ -249,7 +253,7 @@ def render_manifests(
     requests: dict[str, str] = {"cpu": spec.cpu, "memory": spec.memory}
     limits: dict[str, str] = {"memory": spec.memory}
     if spec.gpus:
-        requests["nvidia.com/gpu"] = limits["nvidia.com/gpu"] = str(spec.gpus)
+        requests[GPU_RESOURCE] = limits[GPU_RESOURCE] = str(spec.gpus)
     pod_spec: dict[str, Any] = {
         "containers": [
             {

@@ -7,9 +7,10 @@ from typing import Any
 
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.spec import parse_spec
-from servtuner_api.recommendation import recommend
+from servtuner_api.models import Recommendations
+from servtuner_api.recommendation import recommend, summary_markdown
 from servtuner_api.resources.experiments import ExperimentAnalyze
-from servtuner_api.tuning.ports import ExperimentAnalyzer, ManagedOps
+from servtuner_api.tuning.ports import ExperimentAnalyzer, ManagedOps, RunOps
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +59,27 @@ def with_pareto(
     }
 
 
+def sized_runs(runs: RunOps, run_ids: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    """Each run's recommendations.json, by run id; a run that is gone or unanalysed is left out."""
+    documents = []
+    for run_id in run_ids:
+        run = runs.get_run(run_id)
+        if run is None:
+            continue
+        try:
+            document = runs.read_document(
+                run, "recommendations.json", "recommendations", Recommendations
+            )
+        except Exception:  # noqa: BLE001 - one unreadable run leaves the others' sizes
+            logger.warning("run %s: unreadable recommendations.json", run_id, exc_info=True)
+            continue
+        if document is not None:
+            documents.append((run_id, document.model_dump(mode="json")))
+    return documents
+
+
 def with_recommendation(
-    row: TuningSessionRow, outcome: dict[str, Any], managed: ManagedOps
+    row: TuningSessionRow, outcome: dict[str, Any], managed: ManagedOps, runs: RunOps
 ) -> dict[str, Any]:
     """Attach the recommended command line: the winner, else the unconfirmed leader."""
     best = outcome.get("winner") or outcome.get("leader")
@@ -76,6 +96,10 @@ def with_recommendation(
             history=row.history,
             boot_results=row.boot_results,
             notes=outcome.get("notes", []),
+            sized_runs=sized_runs(runs, list(best.get("run_ids", []))),
+        )
+        recommendation["summary_markdown"] = summary_markdown(
+            recommendation, row.id, row.experiment
         )
     except Exception as error:  # the session's result stands without its command line
         logger.exception("tuning session %s: no recommendation", row.id)
