@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import threading
+from collections import deque
 from collections.abc import Iterator
 from typing import Any
 
@@ -406,6 +407,13 @@ class RunService:
         """A user's delete: raises DeleteBlockedError while anything needs it."""
         return delete_experiment(
             self._repository, self._store, name, delete_scenarios=delete_scenarios
+        )
+
+    def run_log(self, run: RunRow, tail_lines: int) -> list[str]:
+        """The end of bench's log while the runner still has it (a Job's leader pod, or the
+        subprocess runner's file); empty once it is gone. bench.log in the bundle keeps it after."""
+        return list(
+            deque(self._runner.logs(RunHandle(run.id, run.id), tail_lines), maxlen=tail_lines)
         )
 
     def cancel_run(self, run_id: str) -> RunRow | None:

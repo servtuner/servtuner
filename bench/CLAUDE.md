@@ -117,7 +117,8 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
    record, so this step is a pass-through for it.
 6. **Summarize.** Compute `summary.json` from the raw files only, never from
    in-memory state, so that `servtuner analyze` gives the same answer.
-7. **Finalize.** Write `manifest.json` with checksums and the final status.
+7. **Finalize.** Write `bench.log` (the last 1 MiB of what bench logged, so the log outlives
+   the Job), then `manifest.json` with checksums and the final status.
 
 Each step emits a status event. A failure in any step still
 finalizes the bundle with whatever was collected and the error.

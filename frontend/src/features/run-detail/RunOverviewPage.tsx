@@ -18,6 +18,7 @@ import { StatusTimeline } from "./StatusTimeline";
 import { RunCost } from "./RunCost";
 import { CapacityTab } from "./tabs/CapacityTab";
 import { ChartTabLabel, RunDataGate } from "./tabs/RunDataGate";
+import { BenchLogPanel } from "./BenchLogPanel";
 import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
@@ -300,6 +301,7 @@ export function RunOverviewPage() {
           <FilesTab runId={runId} status={status} />
         </Tabs.Panel>
       </Tabs>
+      <BenchLogPanel runId={runId} status={status} />
       <Group>
         <Allowed action="runs.delete">
           <DeleteRunButton runId={runId} name={run.data.name} />

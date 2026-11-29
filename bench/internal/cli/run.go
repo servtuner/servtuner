@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -99,7 +101,14 @@ func newRunCommand(streams streams) *cobra.Command {
 func runBench(ctx context.Context, streams streams, flags runFlags) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// What bench logs also goes to the bundle as bench.log, so the log outlives the Job.
+	benchLog := &bundle.LogTail{}
+	streams.err = io.MultiWriter(streams.err, benchLog)
 	logger := streams.logger()
+	// Code that logs through the default slog (the loadgen engine) reaches bench.log too.
+	previous := slog.Default()
+	slog.SetDefault(logger)
+	defer slog.SetDefault(previous)
 
 	if flags.engineOverride != "" && flags.engineOverride != engineOverrideNull {
 		return usageError(fmt.Errorf("--engine-override %q is not supported (only %q)", flags.engineOverride, engineOverrideNull))
@@ -120,7 +129,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 	}
 	defer destination.cleanup()
 	if flags.shardIndex > 0 {
-		return runShard(ctx, streams, flags, runID, destination)
+		return runShard(ctx, streams, flags, runID, destination, benchLog)
 	}
 	store, bundleDir := destination.local, destination.local.Root()
 	document, err := os.ReadFile(flags.specPath)
@@ -145,7 +154,8 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 		APITransport: apiTransport,
 		PriceBook:    priceBook,
 		Offline:      flags.offline,
-		Logger:       logger,
+		Logger:       streams.logger(),
+		Log:          benchLog,
 		ShardStore:   destination.shared,
 	})
 	// A failed run's bundle is uploaded too: its manifest says why it failed.
@@ -162,7 +172,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 // secretsDir is the flag, else $SERVTUNER_SECRETS_DIR, else the pipeline default.
 // runShard runs a follower shard. It writes no bundle of its own: its rows go
 // to the leader through the shared store, so the local copy is never uploaded.
-func runShard(ctx context.Context, streams streams, flags runFlags, runID string, destination destination) error {
+func runShard(ctx context.Context, streams streams, flags runFlags, runID string, destination destination, benchLog *bundle.LogTail) error {
 	document, err := os.ReadFile(flags.specPath)
 	if err != nil {
 		return usageError(fmt.Errorf("read spec: %w", err))
@@ -176,6 +186,7 @@ func runShard(ctx context.Context, streams streams, flags runFlags, runID string
 		NewEngine:    engineFactory(flags.engineOverride),
 		SecretsDir:   secretsDir(flags.secretsDir),
 		Logger:       streams.logger(),
+		Log:          benchLog,
 	})
 	if err != nil {
 		return failure(fmt.Errorf("run %s shard %d failed: %w", runID, flags.shardIndex, err))

@@ -16,6 +16,7 @@ code decides ``succeeded`` or ``failed``, whatever bench managed to report.
 import json
 import os
 import subprocess
+from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
@@ -104,7 +105,9 @@ class Runner(Protocol):
 
     def cancel(self, handle: RunHandle) -> None: ...
 
-    def logs(self, handle: RunHandle) -> Iterator[str]: ...
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
+        """bench's log (the leader's), or its last ``tail_lines`` lines; empty before it starts."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -329,12 +332,13 @@ class SubprocessRunner:
         for one in [*self._followers.get(handle.run_id, []), process]:
             _stop(one)
 
-    def logs(self, handle: RunHandle) -> Iterator[str]:
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         log_path = self._log_path(handle.run_id)
         if not log_path.is_file():
             return
         with log_path.open(encoding="utf-8", errors="replace") as log_file:
-            yield from (line.rstrip("\n") for line in log_file)
+            lines = (line.rstrip("\n") for line in log_file)
+            yield from lines if tail_lines is None else deque(lines, maxlen=tail_lines)
 
     def _write_private(self, directory_name: str, run_id: str, content: bytes) -> Path:
         directory = self._config.data_dir / directory_name

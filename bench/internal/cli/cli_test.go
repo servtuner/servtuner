@@ -211,12 +211,16 @@ func TestRunWithNullEngineWritesAValidBundle(t *testing.T) {
 	// skipped, queries.json records why nothing was collected, and the analysis
 	// is still written from the raw files.
 	want := []string{
-		"analysis.json", "capacity.csv", "capacity.json", "capacity_model.json", "charts/client_timeseries.json", "charts/histograms.json", "charts/inflight.json", "charts/server.json", "client/samples.parquet", "environment.json",
+		"analysis.json", "bench.log", "capacity.csv", "capacity.json", "capacity_model.json", "charts/client_timeseries.json", "charts/histograms.json", "charts/inflight.json", "charts/server.json", "client/samples.parquet", "environment.json",
 		"patches/resources.yaml", "phases.json", "prometheus/queries.json", "recommendations.json", "requests.parquet", "spec.resolved.json", "spec.yaml", "summary.json",
 		"target/snapshot-post.json", "target/snapshot-pre.json",
 	}
 	if !slices.Equal(listed, want) {
 		t.Errorf("manifest files = %v, want %v", listed, want)
+	}
+	// What bench logged is kept with the run.
+	if log := readBundleFile(t, out, bundle.BenchLog); len(log) == 0 {
+		t.Error("bench.log is empty")
 	}
 	original, _ := os.ReadFile(specFile)
 	if !bytes.Equal(readBundleFile(t, out, bundle.SpecYAML), original) {
