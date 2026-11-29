@@ -140,8 +140,12 @@ describe("schedules", () => {
 
   it("deletes a schedule only after asking", async () => {
     let deleted = 0;
+    let askedAfterDelete = 0;
     server.use(
-      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+      http.get(`${API}/schedules/${ID}`, () => {
+        if (deleted > 0) askedAfterDelete += 1;
+        return HttpResponse.json(detail);
+      }),
       http.get(`${API}/schedules`, () => HttpResponse.json([])),
       http.delete(`${API}/schedules/${ID}`, () => {
         deleted += 1;
@@ -156,6 +160,7 @@ describe("schedules", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/schedules"));
     expect(deleted).toBe(1);
+    expect(askedAfterDelete).toBe(0); // the deleted schedule isn't asked for again (a 404)
   });
 
   it("disables every change for a viewer, saying why", async () => {
