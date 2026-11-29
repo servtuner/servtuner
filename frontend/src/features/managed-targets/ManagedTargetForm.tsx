@@ -16,7 +16,14 @@ import {
 } from "@mantine/core";
 import { useState } from "react";
 import { ApiError } from "../../api/client";
-import { type ManagedTargetSave, useHosts, useKnobCatalog, useManagedTargets, useRunDefaults } from "../../api/hooks";
+import {
+  type ManagedTargetSave,
+  useCreateHostRead,
+  useHosts,
+  useKnobCatalog,
+  useManagedTargets,
+  useRunDefaults,
+} from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
@@ -34,12 +41,15 @@ import {
   type FormState,
   initialState,
   HOST_METRICS_NAMESPACE,
+  hostNameFrom,
+  isSuggestedEndpoint,
   MAX_GPUS,
   needsCpuImage,
   pastedCredentials,
   formError,
   type Placement,
   VLLM_CPU_IMAGE,
+  VLLM_DEFAULT_PORT,
   withRegistry,
   withLauncherUrl,
   withServer,
@@ -501,23 +511,26 @@ function HostFields({
   setHostId: (hostId: string) => void;
 }) {
   const hosts = useHosts();
+  const readHost = useCreateHostRead();
   const serverName = serverLabel(state.server);
+  // Add this host reads the machine through the launcher, so it needs the URL and a pasted token.
+  const newHostName = hostNameFrom(state.fields.launcherUrl);
+  const token = state.fields.launcherToken.trim();
+  const cannotRead = !newHostName || !token ? "Set the launcher URL and token first" : null;
+  const addHost = () =>
+    readHost.mutate(
+      { name: newHostName, launcher_url: state.fields.launcherUrl.trim(), launcher_token: token },
+      { onSuccess: (host) => setHostId(host.id) },
+    );
+  const endpointHint = isSuggestedEndpoint(state.fields)
+    ? `Same host as the launcher, port ${VLLM_DEFAULT_PORT}. Change it if a port proxy is between.`
+    : `The base URL runs reach, ending in /v1: the launcher's host and ${serverName}'s port unless a port proxy is between`;
   const isSet = (slot: HostCredentialSlot) => existing?.credentials?.[slot]?.is_set ?? false;
   const credentialHint = (slot: HostCredentialSlot, what: string) =>
     isSet(slot) ? `Set. Paste a new one to replace it; servtuner never shows it.` : what;
   return (
     <Stack gap="sm">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-        <Select
-          label="Host"
-          description="The machine it runs on: its hardware and price (Settings, Hosts)"
-          placeholder={hosts.data?.length ? "None" : "No host saved yet"}
-          clearable
-          data={(hosts.data ?? []).map((host) => ({ value: host.id, label: host.name }))}
-          value={state.fields.hostId || null}
-          onChange={(hostId) => setHostId(hostId ?? "")}
-          comboboxProps={{ withinPortal: false }}
-        />
         <TextInput
           label="Launcher URL"
           description="Where servtuner launcher listens, e.g. http://gpu-host.localtest.me:9123"
@@ -534,12 +547,38 @@ function HostFields({
           autoComplete="off"
           {...field("launcherToken")}
         />
-        <TextInput
-          label={`${serverName} endpoint`}
-          description={`The base URL runs reach, ending in /v1: the launcher's host and ${serverName}'s port unless a port proxy is between`}
-          required
-          {...field("endpoint")}
-        />
+        <Stack gap={4}>
+          <Group gap="xs" align="end" wrap="nowrap">
+            <Select
+              label="Host"
+              description="The machine it runs on: its hardware and price (Settings, Hosts)"
+              placeholder={hosts.data?.length ? "None" : "No host saved yet"}
+              clearable
+              data={(hosts.data ?? []).map((host) => ({ value: host.id, label: host.name }))}
+              value={state.fields.hostId || null}
+              onChange={(hostId) => setHostId(hostId ?? "")}
+              comboboxProps={{ withinPortal: false }}
+              style={{ flex: 1 }}
+            />
+            {!state.fields.hostId && (
+              <Button
+                variant="default"
+                onClick={addHost}
+                loading={readHost.isPending}
+                disabled={cannotRead !== null}
+                title={cannotRead ?? `Reads ${newHostName}'s GPUs, CPU and memory through the launcher`}
+              >
+                Add this host
+              </Button>
+            )}
+          </Group>
+          {readHost.isError && (
+            <Text size="xs" c="red" role="alert">
+              {readHost.error.message}
+            </Text>
+          )}
+        </Stack>
+        <TextInput label={`${serverName} endpoint`} description={endpointHint} required {...field("endpoint")} />
         <PasswordInput
           label={`${serverName} API key`}
           description={credentialHint(

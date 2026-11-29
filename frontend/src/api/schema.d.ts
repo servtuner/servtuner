@@ -321,6 +321,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/read-machine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Host Read
+         * @description A new host whose hardware a launcher reads (GET /machine) with a pasted token, before any
+         *     target names it: the add form's Add a host. The token is never kept.
+         */
+        post: operations["create_host_read_hosts_read_machine_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{host_id}": {
         parameters: {
             query?: never;
@@ -2962,6 +2983,22 @@ export interface components {
              * @enum {string}
              */
             kind: "host";
+        };
+        /**
+         * HostReadInput
+         * @description POST /hosts/read-machine: a new host, read through a launcher no target names yet. The
+         *     token is used for that one call and never kept (the target keeps its own copy).
+         */
+        HostReadInput: {
+            /**
+             * Launcher Token
+             * Format: password
+             */
+            launcher_token: string;
+            /** Launcher Url */
+            launcher_url: string;
+            /** Name */
+            name: string;
         };
         /** HostResource */
         HostResource: {
@@ -7777,6 +7814,30 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HostCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostResource"];
+                };
+            };
+        };
+    };
+    create_host_read_hosts_read_machine_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostReadInput"];
             };
         };
         responses: {

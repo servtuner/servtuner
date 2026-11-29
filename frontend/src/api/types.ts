@@ -115,6 +115,7 @@ export type ManagedTarget = components["schemas"]["ManagedTargetResource"];
 /** A machine servtuner runs vLLM on, its hardware and price. */
 export type Host = components["schemas"]["HostResource"];
 export type HostCreate = components["schemas"]["HostCreate"];
+export type HostReadInput = components["schemas"]["HostReadInput"];
 export type HostPrice = NonNullable<HostCreate["price"]>;
 export type ManagedTargetSpec = components["schemas"]["ManagedTargetSpec"];
 export type ManagedTargetReadiness = components["schemas"]["ReadinessView"];

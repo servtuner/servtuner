@@ -122,6 +122,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     # Hosts
     ("GET", "/hosts"): READ,
     ("POST", "/hosts"): TARGETS_WRITE,
+    ("POST", "/hosts/read-machine"): TARGETS_WRITE,
     ("GET", "/hosts/{host_id}"): READ,
     ("PUT", "/hosts/{host_id}"): TARGETS_WRITE,
     ("DELETE", "/hosts/{host_id}"): TARGETS_WRITE,

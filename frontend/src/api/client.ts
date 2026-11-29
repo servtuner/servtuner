@@ -26,6 +26,7 @@ import type {
   FollowupCreate,
   Host,
   HostCreate,
+  HostReadInput,
   HostCredentialSlot,
   PriceBook,
   PriceBookResource,
@@ -181,6 +182,8 @@ export interface ApiClient {
   deleteHost(id: string): Promise<void>;
   /** Read the machine through the launcher of a target on it, and keep it as the host's hardware. */
   readHostMachine(id: string): Promise<Host>;
+  /** A new host read through a launcher no target names yet (the token is never kept). */
+  createHostRead(body: HostReadInput): Promise<Host>;
   getPriceBook(): Promise<PriceBookResource>;
   /** Replace the install's price book; runs already made keep their prices. */
   savePriceBook(body: PriceBook): Promise<PriceBookResource>;
@@ -349,6 +352,7 @@ export function createApiClient(baseUrl: string): ApiClient {
       await send("DELETE", `/hosts/${encodeURIComponent(id)}`);
     },
     readHostMachine: (id) => post<Host>(`/hosts/${encodeURIComponent(id)}/read-machine`, {}),
+    createHostRead: (body) => post<Host>("/hosts/read-machine", body),
     listSearchSpaces: () => get<SearchSpaceTemplate[]>("/search-spaces"),
     getKnobCatalog: (server = "vllm") => get<KnobCatalog>(`/knobs?server=${server}`),
     getRunDefaults: () => get<RunDefaults>("/run-defaults"),

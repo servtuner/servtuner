@@ -6,6 +6,7 @@ import type {
   HostCredentialSlot,
   ManagedTargetCreate,
   HostCreate,
+  HostReadInput,
   PriceBook,
   KnobDescription,
   KnobServer,
@@ -504,6 +505,16 @@ export function useReadHostMachine(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => client.readHostMachine(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+  });
+}
+
+/** Add a host by reading its machine through a launcher the add form names (Add this host). */
+export function useCreateHostRead() {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: HostReadInput) => client.createHostRead(body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
   });
 }

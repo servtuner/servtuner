@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  Host,
   LauncherCheck,
   ManagedTarget,
   ManagedTargetCreate,
@@ -559,6 +560,83 @@ describe("managed server list", () => {
     expect(withLauncherUrl(fields, "http://b:9123").endpoint).toBe("http://a:8080/v1");
     const suggested = withLauncherUrl({ ...fields, endpoint: "" }, "http://a:9123");
     expect(withLauncherUrl(suggested, "http://b:9123").endpoint).toBe("http://b:8000/v1");
+  });
+
+  it("needs only the launcher URL, its token and the model: the endpoint follows, and Add this host reads the host", async () => {
+    const user = userEvent.setup();
+    const hosts: Host[] = [];
+    let read: unknown;
+    let created: ManagedTargetCreate | undefined;
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/hosts`, () => HttpResponse.json(hosts)),
+      http.post(`${API}/hosts/read-machine`, async ({ request }) => {
+        read = await request.json();
+        const added = { ...host, id: "01JHOSTREAD000000000000000", name: "gpu-host" };
+        hosts.push(added);
+        return HttpResponse.json(added, { status: 201 });
+      }),
+      http.post(`${API}/managed-targets`, async ({ request }) => {
+        created = (await request.json()) as ManagedTargetCreate;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+      http.put(`${API}/managed-targets/:id/credentials/:slot`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderApp("/managed-targets?add=host");
+    const addHost = await screen.findByRole("button", { name: "Add this host" });
+    expect(addHost).toBeDisabled();
+    expect(addHost).toHaveAttribute("title", "Set the launcher URL and token first");
+
+    await user.click(screen.getByLabelText(/^Launcher URL/));
+    await user.paste("http://gpu-host.localtest.me:9123");
+    const endpoint = screen.getByLabelText(/^vLLM endpoint/);
+    expect(endpoint).toHaveValue("http://gpu-host.localtest.me:8000/v1");
+    expect(endpoint).toHaveAccessibleDescription(/^Same host as the launcher, port 8000\./);
+    await user.click(screen.getByLabelText(/^Launcher token$/));
+    await user.paste("launcher-secret-value");
+    expect(addHost).toBeEnabled();
+    await user.click(addHost);
+    await waitFor(() =>
+      expect(read).toEqual({
+        name: "gpu-host",
+        launcher_url: "http://gpu-host.localtest.me:9123",
+        launcher_token: "launcher-secret-value",
+      }),
+    );
+    // The new host is chosen, so the button goes.
+    await waitFor(() => expect(screen.getByLabelText(/^Host/, { selector: "input" })).toHaveValue("gpu-host"));
+    expect(screen.queryByRole("button", { name: "Add this host" })).toBeNull();
+
+    await user.click(screen.getByLabelText(/^Model/));
+    await user.paste("Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(created).toBeDefined());
+    expect(created?.spec).toMatchObject({
+      placement: "host",
+      host_id: "01JHOSTREAD000000000000000",
+      launcher_url: "http://gpu-host.localtest.me:9123",
+      endpoint: "http://gpu-host.localtest.me:8000/v1",
+    });
+  });
+
+  it("says why the host was not added", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/hosts/read-machine`, () =>
+        HttpResponse.json(
+          { detail: { message: "cannot deploy", violations: ["the launcher refused the token"] } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets?add=host");
+    await user.click(await screen.findByLabelText(/^Launcher URL/));
+    await user.paste("http://gpu-host.localtest.me:9123");
+    await user.click(screen.getByLabelText(/^Launcher token$/));
+    await user.paste("wrong");
+    await user.click(screen.getByRole("button", { name: "Add this host" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The launcher refused the token.");
   });
 });
 

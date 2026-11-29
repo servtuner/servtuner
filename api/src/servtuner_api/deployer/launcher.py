@@ -127,7 +127,18 @@ class LauncherDeployer(BootProbes):
 
     def machine(self, any_spec: AnySpec) -> HostMachine:
         """The host's GPUs, CPU and memory as its launcher reads them (GET /machine)."""
-        response = self._call(host_spec(any_spec), "GET", "/machine")
+        return self._read_machine(self._call(host_spec(any_spec), "GET", "/machine"))
+
+    def machine_at(self, launcher_url: str, token: str) -> HostMachine:
+        """The same, through a launcher no target names yet, with a pasted token (used for this
+        one call, never kept): the add form's Add a host."""
+        return self._read_machine(self._request(launcher_url, token, "GET", "/machine"))
+
+    def _read_machine(self, response: httpx2.Response) -> HostMachine:
+        if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+            raise DeployInputError(
+                ["the launcher refused the token: it is not the one it was started with"]
+            )
         if response.status_code == HTTP_NOT_FOUND:
             raise DeployInputError(
                 [
@@ -225,9 +236,13 @@ class LauncherDeployer(BootProbes):
         self.scale_to_zero(name, namespace, any_spec)
 
     def _call(self, spec: HostTargetSpec, method: str, path: str, **kwargs: Any) -> httpx2.Response:
-        token = self._token(spec)
+        return self._request(spec.launcher_url, self._token(spec), method, path, **kwargs)
+
+    def _request(
+        self, launcher_url: str, token: str, method: str, path: str, **kwargs: Any
+    ) -> httpx2.Response:
         with httpx2.Client(
-            base_url=spec.launcher_url.rstrip("/"),
+            base_url=launcher_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
             timeout=LAUNCHER_TIMEOUT_SECONDS,
             follow_redirects=False,  # a redirect could carry the token elsewhere
@@ -237,7 +252,7 @@ class LauncherDeployer(BootProbes):
                 return client.request(method, path, **kwargs)
             except httpx2.TransportError as error:
                 raise LauncherError(
-                    f"the launcher at {spec.launcher_url} is unreachable: {error}"
+                    f"the launcher at {launcher_url} is unreachable: {error}"
                 ) from None
 
     def _token(self, spec: HostTargetSpec) -> str:
