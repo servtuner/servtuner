@@ -62,6 +62,15 @@
           "type": "string",
           "pattern": "^https://\\S+$"
         },
+        "product_names": {
+          "description": "The names Kubernetes nodes give this GPU, as written there: NVIDIA GPU Feature Discovery's nvidia.com/gpu.product (nvidia-smi's name, spaces as dashes) and GKE's cloud.google.com/gke-accelerator. The fit estimate reads a node's GPU memory from them, compared ignoring case; each name belongs to one class.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$"
+          }
+        },
         "note": {
           "description": "A caveat about the figures.",
           "type": "string",

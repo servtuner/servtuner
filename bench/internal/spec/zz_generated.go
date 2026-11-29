@@ -2565,6 +2565,12 @@ type GpuClass struct {
 	// A caveat about the figures.
 	Note *string `json:"note,omitempty,omitzero"`
 
+	// The names Kubernetes nodes give this GPU, as written there: NVIDIA GPU Feature
+	// Discovery's nvidia.com/gpu.product (nvidia-smi's name, spaces as dashes) and
+	// GKE's cloud.google.com/gke-accelerator. The fit estimate reads a node's GPU
+	// memory from them, compared ignoring case; each name belongs to one class.
+	ProductNames []string `json:"product_names,omitempty,omitzero"`
+
 	// Where the memory and bandwidth figures come from: the vendor's data sheet or
 	// spec page.
 	Source string `json:"source"`

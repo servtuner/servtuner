@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 
 from servtuner_api.cli_contract import error_message
 from servtuner_api.models import KnobCatalog, SearchSpaceTemplate, WorkloadPreset
+from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 
 VALIDATE_TIMEOUT_SECONDS = 15.0
@@ -40,6 +41,7 @@ class ValidationReport:
 PRESETS_ADAPTER = TypeAdapter(list[WorkloadPreset])
 SPACES_ADAPTER = TypeAdapter(list[SearchSpaceTemplate])
 KNOBS_ADAPTER = TypeAdapter(KnobCatalog)
+GPUS_ADAPTER = TypeAdapter(GpuCatalog)
 
 
 class SpecValidator:
@@ -49,6 +51,7 @@ class SpecValidator:
         self._presets: list[WorkloadPreset] | None = None
         self._spaces: list[SearchSpaceTemplate] | None = None
         self._knobs: dict[str, KnobCatalog] = {}
+        self._gpus: GpuCatalog | None = None
 
     def workload_presets(self) -> list[WorkloadPreset]:
         """The workload presets built into bench (``servtuner presets``), read once."""
@@ -61,6 +64,12 @@ class SpecValidator:
         if self._spaces is None:
             self._spaces = SPACES_ADAPTER.validate_json(self._catalog("spaces"))
         return self._spaces
+
+    def gpu_catalog(self) -> GpuCatalog:
+        """The GPU catalog built into bench (``servtuner gpus``), read once."""
+        if self._gpus is None:
+            self._gpus = GPUS_ADAPTER.validate_json(self._catalog("gpus"))
+        return self._gpus
 
     def knob_catalog(self, server: KnobServer = KnobServer.vllm) -> KnobCatalog:
         """Every flag of a model server as a knob, from the server's source
