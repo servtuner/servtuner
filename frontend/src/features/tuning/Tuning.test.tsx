@@ -95,6 +95,26 @@ const done: TuningSession = {
   },
 };
 
+describe("a cancelled session", () => {
+  it("says Cancelled, skips the alert that repeats it, and points to the run it started", async () => {
+    const cancelled: TuningSession = {
+      ...session,
+      status: "cancelled",
+      step: null,
+      runs_started: 1,
+      history: [],
+      outcome: { outcome: "cancelled", reason: "cancelled" },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(cancelled)));
+    renderApp(`/tuning/${cancelled.id}`);
+    expect(await screen.findByText(/Cancelled\. 1 of 40 runs used/)).toBeInTheDocument();
+    expect(screen.queryByText(/Finished/)).toBeNull();
+    expect(screen.queryByRole("alert", { name: "Ended" })).toBeNull();
+    expect(screen.getByText(/No step finished\. The run it started is in/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "its experiment" })).toBeInTheDocument();
+  });
+});
+
 describe("tuning", () => {
   it("lists sessions with their managed target", async () => {
     server.use(
@@ -692,25 +712,5 @@ describe("tuning", () => {
     renderApp(`/tuning/${done.id}`);
     expect(await screen.findByText("Tuned configuration")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy this configuration" })).toBeNull();
-  });
-});
-
-describe("a cancelled session", () => {
-  it("says Cancelled, skips the alert that repeats it, and points to the run it started", async () => {
-    const cancelled: TuningSession = {
-      ...session,
-      status: "cancelled",
-      step: null,
-      runs_started: 1,
-      history: [],
-      outcome: { outcome: "cancelled", reason: "cancelled" },
-    };
-    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(cancelled)));
-    renderApp(`/tuning/${cancelled.id}`);
-    expect(await screen.findByText(/Cancelled\. 1 of 40 runs used/)).toBeInTheDocument();
-    expect(screen.queryByText(/Finished/)).toBeNull();
-    expect(screen.queryByRole("alert", { name: "Ended" })).toBeNull();
-    expect(screen.getByText(/No step finished\. The run it started is in/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "its experiment" })).toBeInTheDocument();
   });
 });
