@@ -212,6 +212,11 @@ networkPolicy:
 
 rbac:
   create: true
+  api:
+    # true: the api may read nodes (get, list; one ClusterRole: nodes are cluster-wide), so the
+    # managed server form can say whether a model fits the matching nodes' GPUs (GPU Feature
+    # Discovery or cloud labels). false: the estimate states the GPU memory needed only.
+    readNodes: false
   bench:
     targetNamespaces: []   # namespaces where bench may read workloads (read-only); nodes are cluster-wide read
     # true: bench reads workloads in every namespace (one ClusterRole), so a target servtuner does not

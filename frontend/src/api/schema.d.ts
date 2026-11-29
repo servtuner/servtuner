@@ -2559,6 +2559,10 @@ export interface components {
              * @default null
              */
             model_source: (components["schemas"]["HubModel"] | components["schemas"]["MirrorModel"] | components["schemas"]["PvcModel"] | components["schemas"]["EstimateRequest_ObjectStoreModel"]) | null;
+            /** Node Selector */
+            node_selector?: {
+                [key: string]: string;
+            };
             /**
              * Placement
              * @default kubernetes
@@ -2576,6 +2580,8 @@ export interface components {
              * @default null
              */
             tensor_parallel_size: number | null;
+            /** Tolerations */
+            tolerations?: components["schemas"]["EstimateRequest_Toleration"][];
         };
         /**
          * ObjectStoreModel
@@ -2609,6 +2615,33 @@ export interface components {
             key: string;
             /** Name */
             name: string;
+        };
+        /**
+         * Toleration
+         * @description A pod toleration, as Kubernetes spells it.
+         */
+        EstimateRequest_Toleration: {
+            /**
+             * Effect
+             * @default null
+             */
+            effect: ("NoSchedule" | "PreferNoSchedule" | "NoExecute") | null;
+            /**
+             * Key
+             * @default null
+             */
+            key: string | null;
+            /**
+             * Operator
+             * @default Equal
+             * @enum {string}
+             */
+            operator: "Exists" | "Equal";
+            /**
+             * Value
+             * @default null
+             */
+            value: string | null;
         };
         /**
          * EstimateView

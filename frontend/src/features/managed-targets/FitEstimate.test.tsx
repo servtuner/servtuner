@@ -63,6 +63,12 @@ describe("the fit estimate on the managed server form", () => {
     state.fields.model = "Qwen/Qwen3-8B";
     state.fields.modelSource = "mirror";
     state.fields.mirrorEndpoint = "http://mirror.internal";
+    state.fields.nodeSelector = "nvidia.com/gpu.product=NVIDIA-L4";
+    state.fields.tolerations = "- {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}";
+    expect(estimateRequest({ ...state, gpus: 2 })).toMatchObject({
+      node_selector: { "nvidia.com/gpu.product": "NVIDIA-L4" },
+      tolerations: [{ key: "nvidia.com/gpu", operator: "Exists", effect: "NoSchedule" }],
+    });
     expect(estimateRequest({ ...state, gpus: 2 })).toMatchObject({
       model: "Qwen/Qwen3-8B",
       placement: "kubernetes",
@@ -100,11 +106,20 @@ describe("the fit estimate on the managed server form", () => {
 
   it("says when it may not fit at full context, and when the cache is too small", async () => {
     const user = userEvent.setup();
-    answer({ ...estimate, gpu_memory_bytes: 20 * GIB, gpu_memory_source: "rtx-box", verdict: "may_not_fit" });
+    answer({
+      ...estimate,
+      gpu_memory_bytes: 20 * GIB,
+      gpu_memory_source: "rtx-box",
+      verdict: "may_not_fit",
+      basis: [
+        "Weights 16.0 GiB.",
+        "The weights fit, but one 40,960-token request's KV cache does not fit after them: some layers keep less than this figure, so the first boot will tell.",
+      ],
+    });
     renderApp("/managed-targets/new?placement=kubernetes");
     await typeModel("Qwen/Qwen3-8B");
     expect(
-      await screen.findByText(/May not fit 1 GPU with 20 GiB \(rtx-box\) at its full context/),
+      await screen.findByText(/May not fit 1 GPU with 20 GiB \(rtx-box\): The weights fit.*some layers keep less/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Advanced/ }));
     const cache = await screen.findByRole("textbox", { name: /^Model cache/ });
@@ -141,6 +156,39 @@ describe("the fit estimate on the managed server form", () => {
     renderApp("/managed-targets/new?placement=kubernetes");
     await typeModel("Qwen/Qwen3-8B");
     expect(await screen.findByText(/vLLM itself used on each GPU/)).toBeInTheDocument();
+  });
+
+  it("shows how it is worked out, notes included, on request", async () => {
+    const user = userEvent.setup();
+    answer({
+      ...estimate,
+      verdict: "may_not_fit",
+      gpu_memory_bytes: 15 * GIB,
+      gpu_memory_source: "2 matching node(s), nvidia.com/gpu.memory",
+      basis: ["Weights 16.0 GiB.", "The matching nodes mix GPUs (15 to 80 GiB): the scheduler picks one."],
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    await user.click(await screen.findByRole("button", { name: "How this is worked out" }));
+    expect(await screen.findByRole("button", { name: "Hide how this is worked out" })).toBeInTheDocument();
+    expect(screen.getAllByText(/The matching nodes mix GPUs/).length).toBeGreaterThan(0);
+  });
+
+  it("gives a mixed pool's reason for may not fit, not a sliding window's", async () => {
+    answer({
+      ...estimate,
+      gpu_memory_bytes: 15 * GIB,
+      gpu_memory_source: "2 matching node(s), nvidia.com/gpu.memory",
+      verdict: "may_not_fit",
+      basis: [
+        "Weights 16.0 GiB.",
+        "It fits the larger matching nodes (79.6 GiB) but not the smaller (15.0 GiB): a node selector for the larger ones makes it certain.",
+      ],
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(await screen.findByText(/May not fit .*: It fits the larger matching nodes/)).toBeInTheDocument();
+    expect(screen.queryByText(/some layers keep less/)).toBeNull();
   });
 
   it("says why there is no estimate", async () => {

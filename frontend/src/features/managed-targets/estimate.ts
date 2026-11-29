@@ -1,6 +1,6 @@
 import type { FitEstimateRequest, KnobDescription } from "../../api/types";
 import { overriddenLine } from "../knobs/baseFlags";
-import { hfTokenOf, modelSourceOf, type FormState, type ModelServer } from "./form";
+import { hfTokenOf, modelSourceOf, parseKeyValues, parseTolerations, type FormState, type ModelServer } from "./form";
 
 // The knobs that set how many GPUs the weights spread over and the longest request, per server
 // (bench's knob tables: vllm.tensor_parallel_size, sglang.tp_size, ...).
@@ -34,6 +34,9 @@ export function estimateRequest(
   const isKubernetes = state.placement === "kubernetes";
   const source = isKubernetes ? modelSourceOf(state.fields) : undefined;
   const token = isKubernetes ? hfTokenOf(state.fields) : undefined;
+  // Where the server may run picks the nodes whose GPUs count; text that does not parse sends none.
+  const selector = isKubernetes ? parseKeyValues(state.fields.nodeSelector) : null;
+  const tolerations = isKubernetes ? parseTolerations(state.fields.tolerations) : null;
   return {
     model,
     server: state.server,
@@ -44,5 +47,11 @@ export function estimateRequest(
     ...(state.fields.hostId ? { host_id: state.fields.hostId } : {}),
     ...(tensorParallel ? { tensor_parallel_size: tensorParallel } : {}),
     ...(context ? { max_model_len: context } : {}),
+    ...(selector && "pairs" in selector && Object.keys(selector.pairs).length > 0
+      ? { node_selector: selector.pairs }
+      : {}),
+    ...(tolerations && "tolerations" in tolerations && tolerations.tolerations.length > 0
+      ? { tolerations: tolerations.tolerations as FitEstimateRequest["tolerations"] }
+      : {}),
   };
 }

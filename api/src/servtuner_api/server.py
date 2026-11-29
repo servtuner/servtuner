@@ -27,6 +27,7 @@ from servtuner_api.deployer.launcher import LauncherDeployer
 from servtuner_api.kubernetes_runner.cluster import LightkubeCluster
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig
 from servtuner_api.kubernetes_runner.runner import KubernetesJobRunner
+from servtuner_api.managed_targets.node_gpus import LightkubeNodeLister
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.planner import Planner
 from servtuner_api.records.repository import RunRepository
@@ -139,6 +140,8 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
                 build_deployer(settings, secret_store, checker),
                 host_deployer=build_host_deployer(settings, secret_store, checker),
                 secret_store=secret_store,
+                # In Kubernetes, the fit estimate reads the nodes' GPU labels when allowed.
+                node_lister=LightkubeNodeLister() if settings.kubernetes is not None else None,
             ),
             proposer=Proposer(settings.bench_binary, store),
             default_prometheus=default_prometheus(settings),
