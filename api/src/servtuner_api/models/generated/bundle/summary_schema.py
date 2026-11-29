@@ -18,7 +18,7 @@ class StageSummary(BaseModel):
     is_valid: Annotated[
         bool,
         Field(
-            description="A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds."
+            description="A counted stage: its rate was measured, not limited by the client (achieved RPS, send lag and client_bound all within thresholds)."
         ),
     ]
     is_client_bound: bool
