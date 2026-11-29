@@ -25,6 +25,10 @@ tls:
 gateway:
   enabled: true
   parentRefs: [{name: servtuner}]
+  {{- if .Values.install.issuer }}
+  # The HTTPS listener's certificate, issued for gateway.hostname from servtuner-ca.
+  certificate: {secretName: {{ .Values.gateway.tlsSecretName }}}
+  {{- end }}
 {{- end }}
 postgres:
   cnpg:

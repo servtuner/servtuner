@@ -28,6 +28,9 @@ install:
 # port-forward) where it has not.
 gateway:
   serviceType: LoadBalancer
+  # The Secret the Gateway's HTTPS listener serves. With install.issuer the servtuner chart issues it for
+  # gateway.hostname from the servtuner-ca issuer; without, the site creates it (kubernetes.io/tls).
+  tlsSecretName: servtuner-gateway-tls
 
 # The registry every image comes from. Empty means each image's public registry.
 registry: ""

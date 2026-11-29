@@ -186,6 +186,13 @@ check "gateway extAuth: a SecurityPolicy on both routes forwards the user header
 rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set gateway.envoy.extAuth.enabled=true --set gateway.envoy.extAuth.service.name=auth --set gateway.envoy.extAuth.service.port=8080 --set 'gateway.envoy.extAuth.headersToExtAuth={cookie}')"
 check "gateway extAuth: headersToExtAuth passes chosen client headers to the auth service" "$(grep -A1 'headersToExtAuth:' <<<"$rendered" | grep -qF -- '- cookie' && echo 0 || echo 1)"
 
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set gateway.certificate.secretName=servtuner-gateway-tls)"
+check "gateway certificate: issued for the hostname into the HTTPS listener's Secret" "$(grep -A12 'name: servtuner-gateway-tls$' <<<"$rendered" | grep -qF 'dnsNames: ["servtuner.example.test"]' && grep -A4 'secretName: servtuner-gateway-tls' <<<"$rendered" | grep -qF '"server auth"' && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set gateway.certificate.secretName=servtuner-gateway-tls --set tls.certManager.issuerRef.name=servtuner-ca --set tls.certManager.issuerRef.kind=ClusterIssuer)"
+check "gateway certificate: issued with TLS off too (it is the browser's, not servtuner's connections')" "$(grep -qF 'secretName: servtuner-gateway-tls' <<<"$rendered" && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}")"
+check "gateway certificate: none without gateway.certificate.secretName" "$(grep -qF 'servtuner-gateway-tls' <<<"$rendered" && echo 1 || echo 0)"
+
 # Air-gapped installs: global.imageRegistry swaps the registry host of every image and keeps the path.
 registry_args=(--set global.imageRegistry=registry.example.internal:5000/ --set postgres.cnpg.imageName=ghcr.io/cloudnative-pg/postgresql:17.6 --set 'global.imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[1].name=other')
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${registry_args[@]}" --set api.image.repository=servtuner/servtuner-api --set frontend.image.repository=servtuner/servtuner-frontend --set bench.image.repository=servtuner/servtuner-bench --set offline=true)"
