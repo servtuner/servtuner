@@ -16,9 +16,7 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Endpoint" })).toHaveValue(/openai-mock/);
   const name = page.getByRole("textbox", { name: "Name" });
   await name.fill("smoke-run");
-  await page.getByRole("button", { name: "Validate" }).click();
-  await expect(page.getByText(/^Valid/)).toBeVisible();
-
+  // Create runs servtuner validate first, and creates only a spec it accepts.
   await page.getByRole("button", { name: "Create run" }).click();
   await expect(page.getByRole("heading", { name: "smoke-run" })).toBeVisible();
   // The header badge; the status timeline repeats it.
@@ -93,7 +91,8 @@ test("save a managed server and open its page", async ({ page }) => {
   const serverId = new URL(page.url()).pathname.split("/").pop();
   await page.goto(`runs/new?managed=${serverId}`);
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("smoke-vllm-bench");
-  await page.getByRole("button", { name: "Validate" }).click();
+  await page.getByRole("tab", { name: "YAML" }).click();
+  await page.getByRole("button", { name: "Check YAML" }).click();
   await expect(page.getByText(/^Valid/)).toBeVisible();
 });
 

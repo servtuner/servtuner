@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeBody, describeStatus, describeViolation } from "./problems";
+import { describeBody, describeSpecErrors, describeStatus, describeViolation } from "./problems";
 
 describe("what the api refused, in words", () => {
   it("names the field by its label and says what is wrong", () => {
@@ -45,5 +45,50 @@ describe("what the api refused, in words", () => {
   it("says something useful from the status alone", () => {
     expect(describeStatus(404)).toBe("It no longer exists.");
     expect(describeStatus(502)).toBe("The server failed (HTTP 502).");
+  });
+});
+
+describe("servtuner validate's problems", () => {
+  it("names each by the spec path of its field, in plain words", () => {
+    expect(
+      describeSpecErrors([
+        "at '/slos/ttft_p95': 'fast' does not match pattern '^([0-9]+(\\\\.[0-9]+)?(ns|us|ms|s|m|h))+$'",
+        "at '/target/model': minLength: got 0, want 1",
+        'target: tls disabled needs an http:// url, got "https://x:8000/v1"',
+      ]),
+    ).toEqual({
+      problems: [
+        "TTFT p95 isn't in the expected format.",
+        "Model is required.",
+        'Endpoint: tls disabled needs an http:// url, got "https://x:8000/v1".',
+      ],
+      fields: {
+        "slos.ttft_p95": "TTFT p95 isn't in the expected format.",
+        "target.model": "Model is required.",
+        "target.endpoint": 'Endpoint: tls disabled needs an http:// url, got "https://x:8000/v1".',
+      },
+    });
+  });
+
+  it("leaves out the lines that only group others, and says an empty field is required", () => {
+    expect(
+      describeSpecErrors([
+        "at '/target': validation failed",
+        "at '/target/endpoint': '' does not match pattern '^https?://'",
+        "at '/target/model': minLength: got 0, want 1",
+      ]).problems,
+    ).toEqual(["Endpoint is required.", "Model is required."]);
+  });
+
+  it("splits missing properties into one problem per field", () => {
+    expect(describeSpecErrors(["at '/target': missing properties 'endpoint', 'model'"]).fields).toEqual({
+      "target.endpoint": "Endpoint is required.",
+      "target.model": "Model is required.",
+    });
+  });
+
+  it("keeps a problem about no one field as a sentence", () => {
+    expect(describeSpecErrors(["at '': missing property 'load'"]).fields).toEqual({ load: "Load is required." });
+    expect(describeSpecErrors(["something went wrong"])).toEqual({ problems: ["Something went wrong."], fields: {} });
   });
 });

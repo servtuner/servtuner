@@ -14,6 +14,12 @@ const LABELS: Record<string, string> = {
   url: "URL",
   gpus: "GPUs",
   slos: "SLOs",
+  ttft_p95: "TTFT p95",
+  ttft_p99: "TTFT p99",
+  itl_p95: "ITL p95",
+  e2e_p95: "E2E p95",
+  e2e_p99: "E2E p99",
+  rate: "RPS",
 };
 
 // Path segments that name a branch of the spec, not a field: a placement tag or a list index.
@@ -32,6 +38,16 @@ const PHRASES: [RegExp, string][] = [
   [/^Input should be a valid number.*$/, "must be a number"],
   [/^Input should be (.+)$/, "must be $1"],
   [/^Extra inputs are not permitted$/, "isn't a setting servtuner knows"],
+  // JSON Schema's words, as servtuner validate writes them.
+  [/^minLength: got 0, want 1$/, "is required"],
+  [/^minLength: got \d+, want (\d+)$/, "needs at least $1 characters"],
+  [/^maxLength: got \d+, want (\d+)$/, "is too long (at most $1 characters)"],
+  [/^'' does not match pattern .*$/s, "is required"],
+  [/^'.*' does not match pattern .*$/s, "isn't in the expected format"],
+  [/^minimum: got \S+, want (\S+)$/, "must be at least $1"],
+  [/^maximum: got \S+, want (\S+)$/, "must be at most $1"],
+  [/^exclusiveMinimum: got \S+, want (\S+)$/, "must be more than $1"],
+  [/^value must be one of (.+)$/, "must be one of $1"],
 ];
 
 /** The field a path ends at, as the api names it (launcher_url), or undefined for a branch. */
@@ -123,6 +139,48 @@ export function describeBody(body: unknown): BodyProblems {
       };
   }
   return { problems: [JSON.stringify(detail)], fields: {} };
+}
+
+// servtuner validate names a transport problem by its connection ("target: tls disabled needs an
+// http:// url"); the field to fix is that connection's address.
+const TRANSPORT_FIELD: Record<string, string> = { target: "endpoint", prometheus: "url" };
+
+/** One problem servtuner validate listed: its spec path (dotted, as the form's fields name theirs) and sentence. */
+function specProblems(line: string): { path: string[]; problem: string }[] {
+  // A schema problem: "at '/target/model': minLength: got 0, want 1".
+  const schema = /^at '([^']*)': (.+)$/s.exec(line);
+  if (schema) {
+    const [, pointer = "", text = ""] = schema;
+    const path = pointer.split("/").filter(Boolean);
+    const missing = /^missing propert(?:y|ies) (.+)$/.exec(text);
+    if (missing)
+      return [...(missing[1] ?? "").matchAll(/'([^']+)'/g)].map(([, name = ""]) => ({
+        path: [...path, name],
+        problem: describeProblem([...path, name], "Field required"),
+      }));
+    return [{ path, problem: describeProblem(path, text) }];
+  }
+  // A rule check: "target: tls disabled needs an http:// url, got …", or "load.stages[0].duration: …".
+  const { path, text } = parseViolation(line);
+  const [connection] = path;
+  const field = path.length === 1 && connection ? TRANSPORT_FIELD[connection] : undefined;
+  const at = field ? [...path, field] : path;
+  const name = label(at);
+  return [{ path: at, problem: sentence(name ? `${name}: ${text}` : text) }];
+}
+
+/** What servtuner validate refused, as sentences, and by the spec path of the field each is about. */
+export function describeSpecErrors(errors: string[]): BodyProblems {
+  // "at '/target': validation failed" only groups the problems listed under it.
+  const grouping = /^at '[^']*': validation failed$/;
+  const specific = errors.filter((line) => !grouping.test(line));
+  const found = (specific.length > 0 ? specific : errors).flatMap(specProblems);
+  const fields: Record<string, string> = {};
+  for (const { path, problem } of found) {
+    const key = path.join(".");
+    if (key && !(key in fields)) fields[key] = problem;
+  }
+  return { problems: found.map(({ problem }) => problem), fields };
 }
 
 /** What the status alone says, when the body says nothing readable. */
