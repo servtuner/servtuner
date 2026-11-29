@@ -380,6 +380,11 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "infeasible",
         ),
         (
+            "RuntimeError: Ninja build failed. Ran with the following build command: ninja -v",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
             "huggingface_hub.errors.LocalEntryNotFoundError: Cannot find the requested files in the"
             " disk cache and outgoing traffic has been disabled. To enable hf.co look-ups and"
             " downloads online, set 'local_files_only' to False.",
@@ -401,6 +406,19 @@ def test_classify_boot_failure(line: str, rule: str, kind: str) -> None:
     failure = classify_boot_failure(log, 1, "Error")
     assert (failure.rule, failure.kind) == (rule, kind)
     assert line in failure.excerpt
+
+
+def test_an_offline_kernel_download_wins_over_a_missing_toolkit() -> None:
+    # Offline, FlashInfer first refuses to download; the build it then tries fails too. The cause
+    # is the missing download (a deploy defect), not this configuration.
+    log = "\n".join(
+        [
+            "RuntimeError: Artifact not found locally: x.cubin. FLASHINFER_NO_DOWNLOAD is set",
+            "RuntimeError: Could not find nvcc and default cuda_home='/usr/local/cuda'",
+        ]
+    )
+    failure = classify_boot_failure(log, 1, "Error")
+    assert (failure.rule, failure.kind) == ("flashinfer-kernel-missing", "deploy_defect")
 
 
 def test_every_rule_has_a_test_line() -> None:

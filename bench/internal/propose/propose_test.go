@@ -530,6 +530,45 @@ func TestShortLowStagesSayWhy(t *testing.T) {
 	}
 }
 
+// TestACollapsedTargetIsNotToldToLengthenItsStages: the low stages miss on the numbers and the top
+// stage had too few successes for a p95. That is the target's limit, so the verdict keeps "relax the
+// SLOs or check the target".
+func TestACollapsedTargetIsNotToldToLengthenItsStages(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	slow := 2.0
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		stages := evidence[i].Run.Analysis.Stages
+		for j := range stages {
+			stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, Observed: &slow, IsMet: false}}
+			if j == len(stages)-1 {
+				stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, IsMet: false}}
+			}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || proposal.Done.Outcome != OutcomeNoSLOMet ||
+		!strings.Contains(proposal.Done.Reason, "relax the SLOs") || strings.Contains(proposal.Done.Reason, "lengthen") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
+// TestResultsWithoutValuesJudgeNothing: the analysis writes a result per SLO even when its
+// percentile had too few samples; with no value anywhere, no SLO was judged.
+func TestResultsWithoutValuesJudgeNothing(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		for j := range evidence[i].Run.Analysis.Stages {
+			evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, IsMet: false}}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || !strings.Contains(proposal.Done.Reason, "the requests its percentile needs") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
 func TestOutputIsIndependentOfBundleOrder(t *testing.T) {
 	space := readSpace(t, "space.yaml")
 	forward := mustPropose(t, space, BootResults{}, loadBundles(t, screeningBundles...))

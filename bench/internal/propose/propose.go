@@ -186,9 +186,9 @@ func (s *state) confirm(p Proposal, reasons map[Tier]string) (Proposal, error) {
 			reason = "no SLO could be judged: no stage had the requests its percentile needs " +
 				"(e.g. 200 for a p95): raise the ladder's rates or lengthen the stages"
 		case s.shortStages > 0:
-			reason = fmt.Sprintf("no stage met every SLO: %d stage(s) missed none they could judge but had "+
-				"too few requests for a percentile (e.g. 200 for a p95), and the rest missed an SLO: "+
-				"lengthen the stages so the low rates reach those samples", s.shortStages)
+			reason = fmt.Sprintf("no stage met every SLO: %d low-rate stage(s), below each run's first "+
+				"miss, had too few requests for a percentile (e.g. 200 for a p95), so they could not "+
+				"count as meeting: lengthen the stages so the low rates reach those samples", s.shortStages)
 		}
 		return s.finish(p, reasons, Done{Outcome: OutcomeNoSLOMet, Reason: reason}), nil
 	}
