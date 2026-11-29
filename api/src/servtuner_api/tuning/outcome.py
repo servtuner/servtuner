@@ -37,14 +37,7 @@ def with_pareto(
         {
             "knobs": configuration["knobs"],
             "run_ids": configuration["run_ids"],
-            "objective_value": next(
-                (
-                    estimate["estimate"].get("value")
-                    for estimate in configuration.get("objectives", [])
-                    if estimate["objective"] == objective_name
-                ),
-                None,
-            ),
+            "objective_value": (_objective_of(configuration, objective_name) or {}).get("value"),
             # p95 TTFT at the comparison's reference stage, the Pareto set's other axis.
             "ttft_p95_seconds": (configuration.get("reference_ttft_p95_seconds") or {}).get(
                 "value"
@@ -57,38 +50,56 @@ def with_pareto(
         **outcome,
         "pareto": pareto,
         "comparison": {"analysis_id": analysis.id, "objective": objective_name},
-        **_baseline(row, comparison, objective_name),
+        **_progress(row, outcome, comparison, objective_name),
     }
 
 
-def _baseline(
-    row: TuningSessionRow, comparison: Mapping[str, Any], objective: str
+def _objective_of(configuration: Mapping[str, Any], objective: str) -> dict[str, Any] | None:
+    """A compared configuration's estimate on the objective ({value, is_lower_bound, ...})."""
+    return next(
+        (
+            estimate["estimate"]
+            for estimate in configuration.get("objectives", [])
+            if estimate["objective"] == objective
+        ),
+        None,
+    )
+
+
+def _progress(
+    row: TuningSessionRow,
+    outcome: Mapping[str, Any],
+    comparison: Mapping[str, Any],
+    objective: str,
 ) -> dict[str, Any]:
-    """Where the session started: its first run's configuration and what it reached on the
-    objective, from the same comparison, so the result card can say how far tuning moved it."""
-    first = next((entry for entry in row.history if entry.get("action") == "run"), None)
-    if first is None:
+    """How far tuning moved the objective: the answer's figure and the first run's (always the
+    baseline: the base knobs with each tuned knob at its default), both from this comparison so
+    one estimator gives both. A lower bound says so: the ladder never found the limit."""
+    best = outcome.get("winner") or outcome.get("leader")
+    first = next(
+        (entry for entry in row.history if entry.get("action") == "run" and entry.get("run_ids")),
+        None,
+    )
+    if not best or first is None:
         return {}
-    for configuration in comparison.get("configurations", []):
-        if configuration.get("knobs") != first.get("knobs"):
-            continue
-        value = next(
-            (
-                estimate["estimate"].get("value")
-                for estimate in configuration.get("objectives", [])
-                if estimate["objective"] == objective
-            ),
-            None,
-        )
-        if value is not None:
-            return {
-                "baseline": {
-                    "config_id": first["config_id"],
-                    "objective": objective,
-                    "value": value,
-                }
-            }
-    return {}
+    configurations = comparison.get("configurations", [])
+
+    def figure(knobs: Any) -> dict[str, Any] | None:
+        # Equality, not text: a knob stored as 2 and compared as 2.0 is the same configuration.
+        found = next((each for each in configurations if each.get("knobs") == knobs), {})
+        estimate = _objective_of(found, objective)
+        if not estimate or estimate.get("value") is None:
+            return None
+        return {"value": estimate["value"], "is_lower_bound": bool(estimate.get("is_lower_bound"))}
+
+    reached, baseline = figure(best.get("knobs")), figure(first.get("knobs"))
+    if reached is None:
+        return {}
+    progress: dict[str, Any] = {"objective": objective, "reached": reached}
+    # The answer may be the baseline itself: nothing to compare it with.
+    if baseline is not None and first.get("config_id") != best.get("config_id"):
+        progress["baseline"] = {"config_id": first["config_id"], **baseline}
+    return {"progress": progress}
 
 
 def sized_runs(runs: RunOps, run_ids: list[str]) -> list[tuple[str, dict[str, Any]]]:

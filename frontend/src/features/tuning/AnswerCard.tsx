@@ -7,8 +7,11 @@ import type { VllmKnobs } from "../../api/types";
 /** A request and a limit, as Kubernetes quantities; either may be missing. */
 type Bounds = { request?: string; limit?: string };
 
-/** Where the session started: its first run's configuration and what it reached. */
-export type Baseline = { config_id: string; objective: string; value: number };
+/** One configuration's figure on the objective; a lower bound when the ladder never found its limit. */
+type Figure = { value: number; is_lower_bound: boolean };
+
+/** How far tuning moved the objective: the answer's figure and the first run's, from one comparison. */
+export type Progress = { objective: string; reached: Figure; baseline?: Figure & { config_id: string } };
 
 /** The tuning session's answer (`recommendation` in its outcome, built by the api). */
 export type Recommendation = {
@@ -48,6 +51,8 @@ export type Recommendation = {
     /** A host server's cards, from its host record. */
     gpu_model?: string | null;
     gpu_memory_bytes?: number | null;
+    /** The command uses more GPUs than the host's record lists. */
+    gpu_warning?: string | null;
     shm_size: string | null;
     cpu: Bounds | null;
     memory: Bounds | null;
@@ -67,12 +72,12 @@ export function AnswerCard({
   recommendation,
   experiment,
   deployTo,
-  baseline,
+  progress,
 }: {
   recommendation: Recommendation;
   experiment: string;
   deployTo: string | undefined;
-  baseline?: Baseline;
+  progress?: Progress;
 }) {
   const badge = badgeOf(recommendation);
   return (
@@ -84,7 +89,7 @@ export function AnswerCard({
             {badge.label}
           </Badge>
         </Group>
-        <Reached recommendation={recommendation} baseline={baseline} />
+        <Reached progress={progress} />
         <Stack gap={4}>
           <Text size="sm" fw={600}>
             Run it with
@@ -216,6 +221,11 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {resources?.gpu_warning && (
+        <Text size="sm" c="red" fw={600}>
+          {resources.gpu_warning}
+        </Text>
+      )}
       {resources?.reason ? (
         <Text size="sm" c="dimmed">
           {resources.reason}
@@ -233,19 +243,21 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
 }
 
 /** What the configuration reached at the SLOs, and where the session started. */
-function Reached({ recommendation, baseline }: { recommendation: Recommendation; baseline?: Baseline }) {
-  const reached = recommendation.evidence.slo_max_rps;
-  if (reached == null) return null;
-  // The baseline is comparable only on the same measure: SLO-max RPS.
-  const from = baseline?.objective === "slo_max_rps" && baseline.value > 0 ? baseline.value : null;
+function Reached({ progress }: { progress?: Progress }) {
+  // Only SLO-max RPS reads as "RPS at the SLOs"; other objectives keep their own figures below.
+  if (progress?.objective !== "slo_max_rps") return null;
+  const { reached, baseline } = progress;
+  const rps = (figure: Figure) => `${figure.is_lower_bound ? "at least " : ""}${formatNumber(figure.value, 3)} RPS`;
+  // A ratio over a lower-bound baseline would overstate the gain, so it is left out.
+  const ratio = baseline && !baseline.is_lower_bound && baseline.value > 0 ? reached.value / baseline.value : null;
   return (
     <Text size="sm">
       <Text span fw={600}>
-        Reached {formatNumber(reached, 3)} RPS
+        Reached {rps(reached)}
       </Text>{" "}
       at the SLOs
-      {from != null &&
-        `, from ${formatNumber(from, 3)} RPS for the first configuration tried (${formatNumber(reached / from, 2)}×)`}
+      {baseline &&
+        `, from ${rps(baseline)} for the first configuration run${ratio != null ? ` (${formatNumber(ratio, 2)}×)` : ""}`}
       .
     </Text>
   );

@@ -67,21 +67,61 @@ SIZED_RESOURCES = {"cpu": cpu_quantity, "memory": memory_quantity}
 CONFIDENCE_ORDER = ("low", "medium", "high")
 
 
+# The flags that set how many GPUs one server spreads its model over: vLLM's and SGLang's
+# tensor parallelism (the long and short spellings of each).
+TENSOR_PARALLEL_FLAGS = ("--tensor-parallel-size", "-tp", "--tp-size", "--tp")
+
+
+def gpus_used(args: Sequence[str]) -> int:
+    """The GPUs a server's command line uses: its tensor-parallel size, else one. The last
+    spelling wins, as it does for the servers' own argument parsers."""
+    used = 1
+    for index, arg in enumerate(args):
+        flag, equals, value = arg.partition("=")
+        if flag not in TENSOR_PARALLEL_FLAGS:
+            continue
+        if not equals:
+            value = args[index + 1] if index + 1 < len(args) else ""
+        if value.isdigit() and int(value) > 0:
+            used = int(value)
+    return used
+
+
+def _host_resources(args: Sequence[str], host_gpus: Sequence[tuple[str, int]]) -> dict[str, Any]:
+    """A host server's GPUs: as many as its command line uses, of the cards its host record
+    names (the model only when every card is the same; the smallest card's memory). A command
+    that asks for more GPUs than the host has is said, never rounded down to what fits."""
+    if not host_gpus:
+        return {"gpus": None, "gpu_model": None, "gpu_memory_bytes": None, "gpu_warning": None}
+    models = {model for model, _ in host_gpus}
+    used = gpus_used(args)
+    return {
+        "gpus": used,
+        "gpu_model": next(iter(models)) if len(models) == 1 else None,
+        "gpu_memory_bytes": min(memory for _, memory in host_gpus),
+        "gpu_warning": (
+            f"The command uses {used} GPUs (tensor parallelism) but the host's record lists "
+            f"{len(host_gpus)}: the server will not start there."
+            if used > len(host_gpus)
+            else None
+        ),
+    }
+
+
 def resources_of(
     spec: ManagedTargetSpec | HostTargetSpec,
     documents: Sequence[tuple[str, Mapping[str, Any]]],
     host_gpus: Sequence[tuple[str, int]] = (),
+    args: Sequence[str] = (),
 ) -> dict[str, Any]:
     """What to give the server: GPUs and /dev/shm from its spec, CPU and memory from the
     winner's runs (each run's recommendations.json, by run id). A size must hold for every
     repeat, so the largest of each wins, with the lowest confidence. A host server's GPUs come
-    from its host record (``host_gpus``: each card's model and memory in bytes)."""
+    from its host record (``host_gpus``: each card's model and memory in bytes) and its
+    command line (``args``)."""
     if isinstance(spec, HostTargetSpec):
         return {
-            "gpus": len(host_gpus) or None,
-            # The host's cards, as its record says: the model, and the smallest card's memory.
-            "gpu_model": host_gpus[0][0] if host_gpus else None,
-            "gpu_memory_bytes": min(memory for _, memory in host_gpus) if host_gpus else None,
+            **_host_resources(args, host_gpus),
             "shm_size": None,
             "cpu": None,
             "memory": None,
@@ -178,7 +218,7 @@ def recommend(
     (``confirmed`` False: the leader never had its confirmation repeats).
     """
     args = user_args(spec, knob_args)
-    resources = resources_of(spec, sized_runs, host_gpus)
+    resources = resources_of(spec, sized_runs, host_gpus, args)
     container: dict[str, Any] = {"name": PATCH_CONTAINER, "args": args}
     if patch_resources := _patch_resources(resources):
         container["resources"] = patch_resources
@@ -284,6 +324,8 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
         lines.append(f"| {name} | {cells[0]} | {cells[1]} |")
     if resources.get("shm_size"):
         lines.append(f"| /dev/shm | {resources['shm_size']} (as set, not measured) | |")
+    if resources.get("gpu_warning"):
+        lines += ["", f"**{resources['gpu_warning']}**"]
     if resources.get("reason"):
         lines += ["", resources["reason"]]
     elif resources.get("confidence"):
