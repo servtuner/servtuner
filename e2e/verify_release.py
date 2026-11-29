@@ -347,7 +347,7 @@ def deploy_dir(release: Release, paths: dict[str, Path], override: Path | None) 
 
 
 def verify_gateway_https(
-    release: Release, kubectl: list[str], deploy: Path, service: str, stack: ExitStack
+    release: Release, kubectl: tuple[str, ...], deploy: Path, service: str, stack: ExitStack
 ) -> None:
     """The browser's way in: HTTPS on 443 with a certificate for the hostname that the private CA
     verifies. The session cookie is Secure, so sign-in at any host but localhost needs this."""
