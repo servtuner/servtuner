@@ -9,7 +9,8 @@ from typing import Any
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.models import Recommendations
-from servtuner_api.recommendation import recommend, summary_markdown
+from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+from servtuner_api.recommendation import PARALLEL_KNOBS, recommend, summary_markdown
 from servtuner_api.resources.experiments import ExperimentAnalyze
 from servtuner_api.tuning.ports import ExperimentAnalyzer, ManagedOps, RunOps
 
@@ -121,6 +122,25 @@ def sized_runs(runs: RunOps, run_ids: list[str]) -> list[tuple[str, dict[str, An
     return documents
 
 
+def parallel_flags(runs: RunOps, spec: Mapping[str, Any]) -> list[list[str]]:
+    """Each parallel knob's spellings (long flag and aliases) from the server's knob catalog; none
+    when the catalog cannot be read, so the GPU count is left unsaid rather than guessed."""
+    server = str(spec.get("server") or "vllm")
+    try:
+        catalog = runs.knob_catalog(KnobServer(server))
+    except Exception:  # noqa: BLE001 - without spellings the card says no GPU count, nothing breaks
+        logger.warning(
+            "no %s knob catalog for the tuning result's GPU count", server, exc_info=True
+        )
+        return []
+    by_name = {knob.name: knob for knob in catalog.knobs}
+    return [
+        [by_name[name].flag, *by_name[name].aliases]
+        for name in PARALLEL_KNOBS.get(server, ())
+        if name in by_name and by_name[name].flag
+    ]
+
+
 def host_gpus(runs: RunOps, spec: Mapping[str, Any]) -> list[tuple[str, int]]:
     """A host server's cards from its host record (model, memory in bytes); none otherwise."""
     host_id = spec.get("host_id") if spec.get("placement") == "host" else None
@@ -154,6 +174,8 @@ def with_recommendation(
             notes=outcome.get("notes", []),
             sized_runs=sized_runs(runs, list(best.get("run_ids", []))),
             host_gpus=host_gpus(runs, target.spec),
+            parallel_flags=parallel_flags(runs, target.spec),
+            progress=outcome.get("progress"),
         )
         recommendation["summary_markdown"] = summary_markdown(
             recommendation, row.id, row.experiment

@@ -2,7 +2,7 @@ import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Stack, Table, Te
 import { useNavigate } from "react-router";
 import { useManagedTargetActions } from "../../api/hooks";
 import { formatBytes, formatNumber } from "../../components/format";
-import type { VllmKnobs } from "../../api/types";
+import type { ObjectiveName, VllmKnobs } from "../../api/types";
 
 /** A request and a limit, as Kubernetes quantities; either may be missing. */
 type Bounds = { request?: string; limit?: string };
@@ -159,7 +159,8 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
       limit: String(resources.gpus),
       note:
         resources.gpu_memory_bytes != null
-          ? `${formatBytes(resources.gpu_memory_bytes)} each, from the host's record`
+          ? // Mixed cards name no model; the figure is then the smallest card's.
+            `${formatBytes(resources.gpu_memory_bytes)} ${resources.gpu_model ? "each" : "on the smallest card"}, from the host's record`
           : undefined,
     });
   if (kv)
@@ -242,10 +243,13 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
   );
 }
 
+// The one objective whose figure reads as requests a second at the SLOs.
+const SLO_MAX: ObjectiveName = "slo_max_rps";
+
 /** What the configuration reached at the SLOs, and where the session started. */
 function Reached({ progress }: { progress?: Progress }) {
   // Only SLO-max RPS reads as "RPS at the SLOs"; other objectives keep their own figures below.
-  if (progress?.objective !== "slo_max_rps") return null;
+  if (progress?.objective !== SLO_MAX) return null;
   const { reached, baseline } = progress;
   const rps = (figure: Figure) => `${figure.is_lower_bound ? "at least " : ""}${formatNumber(figure.value, 3)} RPS`;
   // A ratio over a lower-bound baseline would overstate the gain, so it is left out.

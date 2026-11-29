@@ -557,7 +557,7 @@ describe("tuning", () => {
             sized_from: [],
             reason: "CPU and memory are not measured on a host server: its runs have no container to measure.",
             gpu_warning:
-              "The command uses 2 GPUs (tensor parallelism) but the host's record lists 1: the server will not start there.",
+              "The command uses 2 GPUs (its parallel sizes) but the host's record lists 1: the server will not start there.",
           },
         },
       },

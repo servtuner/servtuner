@@ -12,6 +12,8 @@ from pydantic import BaseModel
 from servtuner_api.database import ManagedTargetRow, RunRow
 from servtuner_api.hosts import HostResource
 from servtuner_api.managed_targets.views import ManagedTargetResource
+from servtuner_api.models import KnobCatalog
+from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.records.base import RunFilters
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 
@@ -61,6 +63,8 @@ class RunOps(Protocol):
 
     @property
     def hosts(self) -> HostReader: ...
+
+    def knob_catalog(self, server: KnobServer = ...) -> KnobCatalog: ...
 
     def create_run(self, spec_raw: bytes) -> RunRow: ...
 
