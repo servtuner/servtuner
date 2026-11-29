@@ -1,6 +1,6 @@
 import { ModelName } from "../../components/ModelName";
 import { PresetName } from "../../components/PresetName";
-import { Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Accordion, Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
 import { lazy, Suspense } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
@@ -22,6 +22,7 @@ import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
+import { NextActions, TopRecommendation, Verdict } from "./Verdict";
 
 // The chart tabs pull in ECharts, so they load when first opened.
 const LatencyTab = lazy(() =>
@@ -102,16 +103,10 @@ function KeyValues({ entries }: { entries: Record<string, string | number | bool
   );
 }
 
-function RunMetadata({ run }: { run: RunDetail }) {
+/** What the run measured, next to its answer. */
+function RunContext({ run }: { run: RunDetail }) {
   return (
     <Stack gap="xs">
-      <Field label="Status">
-        <StatusBadge status={run.status} grade={run.quality_grade} />
-        {run.phase && <> phase: {run.phase}</>}
-      </Field>
-      <Field label="ID">
-        <Code>{run.id}</Code>
-      </Field>
       <Field label="Experiment">
         {run.experiment ? (
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(run.experiment)}`}>
@@ -122,13 +117,33 @@ function RunMetadata({ run }: { run: RunDetail }) {
         )}
       </Field>
       <MadeBy labels={run.labels} />
-      <Field label="Model">
-        <ModelName model={run.model} />
-      </Field>
       <Field label="Workload">
         {run.workload_preset ? <PresetName preset={run.workload_preset} /> : "Custom (see the Config tab)"}
       </Field>
       <Field label="Target type">{targetTypeLabel(run.target_type)}</Field>
+      <Field label="Knobs">
+        <KeyValues entries={run.knobs} />
+      </Field>
+      {run.status === "succeeded" && (
+        <Field label="Cost">
+          <RunCost runId={run.id} status={run.status} />
+        </Field>
+      )}
+    </Stack>
+  );
+}
+
+/** The record of the run, for reference: identifiers, times, labels and how it went. */
+function RunDetails({ run, events }: { run: RunDetail; events: ReturnType<typeof useRunEvents> }) {
+  return (
+    <Stack gap="xs">
+      <Field label="Status">
+        <StatusBadge status={run.status} grade={run.quality_grade} />
+        {run.phase && <> phase: {run.phase}</>}
+      </Field>
+      <Field label="ID">
+        <Code>{run.id}</Code>
+      </Field>
       <Field label="Created">
         <TimeValue timestamp={run.created_at} />
       </Field>
@@ -138,26 +153,18 @@ function RunMetadata({ run }: { run: RunDetail }) {
       <Field label="Finished">
         <TimeValue timestamp={run.finished_at} />
       </Field>
-      <Field label="Knobs">
-        <KeyValues entries={run.knobs} />
-      </Field>
-      {run.status === "succeeded" && (
-        <Field label="Cost">
-          <RunCost runId={run.id} status={run.status} />
-        </Field>
-      )}
       <Field label="Labels">
         <KeyValues entries={run.labels} />
       </Field>
       <Field label="Spec hash">
         <Code>{run.spec_hash}</Code>
       </Field>
-      {run.failure_message && (
-        <Field label="Failure">
-          {run.failure_message}
-          {run.exit_code != null && <> (exit code {run.exit_code})</>}
-        </Field>
-      )}
+      <Title order={4} mt="sm">
+        Status timeline
+      </Title>
+      {events.isPending && <Loader aria-label="Loading events" />}
+      {events.isError && <QueryError title="Could not load events" error={events.error} />}
+      {events.isSuccess && <StatusTimeline events={events.data} />}
     </Stack>
   );
 }
@@ -239,7 +246,7 @@ export function RunOverviewPage() {
           ))}
         </Tabs.List>
         <Tabs.Panel value="overview">
-          <Overview run={run.data} events={events} />
+          <Overview run={run.data} events={events} reason={reason} />
         </Tabs.Panel>
         <Tabs.Panel value="latency">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
@@ -300,20 +307,36 @@ export function RunOverviewPage() {
   );
 }
 
-function Overview({ run, events }: { run: RunDetail; events: ReturnType<typeof useRunEvents> }) {
+/** The answer first (verdict, top recommendation, what next), then the stages, then the record. */
+function Overview({
+  run,
+  events,
+  reason,
+}: {
+  run: RunDetail;
+  events: ReturnType<typeof useRunEvents>;
+  reason: string | undefined;
+}) {
   return (
     <Stack>
-      <RunMetadata run={run} />
-      <Title order={3}>Status timeline</Title>
-      {events.isPending && <Loader aria-label="Loading events" />}
-      {events.isError && <QueryError title="Could not load events" error={events.error} />}
-      {events.isSuccess && <StatusTimeline events={events.data} />}
+      <Verdict run={run} reason={reason} />
+      <TopRecommendation run={run} />
+      <NextActions run={run} />
       {run.summary && (
         <>
-          <Title order={3}>Summary</Title>
+          <Title order={3}>Stages</Title>
           <StageSummaryTable summary={run.summary} />
         </>
       )}
+      <RunContext run={run} />
+      <Accordion variant="contained" chevronPosition="left">
+        <Accordion.Item value="details">
+          <Accordion.Control>Run details: ID, spec hash, labels, times and status timeline</Accordion.Control>
+          <Accordion.Panel>
+            <RunDetails run={run} events={events} />
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
     </Stack>
   );
 }

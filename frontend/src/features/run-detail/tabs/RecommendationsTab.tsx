@@ -1,12 +1,13 @@
 import { Alert, Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useApiClient, useRunDocument, useRunFiles } from "../../../api/hooks";
 import type { Recommendations, RunStatus } from "../../../api/types";
-import { formatBytes, formatNumber } from "../../../components/format";
+import { formatNumber } from "../../../components/format";
 import { QueueTermBadge, QueueTerms } from "../../../components/QueueTerms";
 import { mentionsQueueTerms } from "../../../components/queueTermDefinitions";
 import { canFollowUp } from "../../followup/canFollowUp";
 import { FollowupButton } from "../../followup/FollowupButton";
 import { WithDocument } from "./NotAnalysed";
+import { recommendationValue } from "./recommendationValue";
 
 type Recommendation = Recommendations["recommendations"][number];
 type DerivationNode = NonNullable<Recommendations["derivation"]>["nodes"][number];
@@ -105,14 +106,6 @@ function PatchLinks({ runId, status }: { runId: string; status: RunStatus | unde
   );
 }
 
-function value(raw: Recommendation["recommended"] | undefined, unit: string | null | undefined): string {
-  if (raw == null) return "–";
-  const number = typeof raw === "number" ? raw : /^\d+(\.\d+)?$/.test(String(raw)) ? Number(raw) : null;
-  if (unit === "bytes" && number != null) return formatBytes(number);
-  if (number == null) return String(raw);
-  return unit ? `${formatNumber(number)} ${unit}` : formatNumber(number);
-}
-
 const CONFIDENCE_LABELS = {
   high: "High confidence",
   medium: "Medium confidence",
@@ -170,7 +163,7 @@ function RecommendationCard({
           {recommendation.current != null && (
             <>
               <Text size="lg" c="dimmed" td="line-through">
-                {value(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null)}
+                {recommendationValue(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null)}
               </Text>
               <Text c="dimmed" aria-hidden>
                 to
@@ -178,11 +171,12 @@ function RecommendationCard({
             </>
           )}
           <Text size="xl" fw={700}>
-            {value(recommendation.recommended, recommendation.unit)}
+            {recommendationValue(recommendation.recommended, recommendation.unit)}
           </Text>
           {(recommendation.min != null || recommendation.max != null) && (
             <Text size="xs" c="dimmed">
-              range {value(recommendation.min, recommendation.unit)} to {value(recommendation.max, recommendation.unit)}
+              range {recommendationValue(recommendation.min, recommendation.unit)} to{" "}
+              {recommendationValue(recommendation.max, recommendation.unit)}
             </Text>
           )}
         </Group>
