@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from servtuner_api.database import ManagedTargetRow
 from servtuner_api.deployer.redact import redact_secrets
 from servtuner_api.ids import new_ulid
+from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
     HOST_CREDENTIAL_FIELDS,
     credential_statuses,
@@ -81,6 +82,7 @@ class ManagedTargetService:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         host_deployer: LauncherDeployer | None = None,
         secret_store: SecretStore | None = None,
+        node_lister: NodeLister | None = None,
     ) -> None:
         self._repository = repository
         self._namespace = managed_namespace
@@ -88,6 +90,8 @@ class ManagedTargetService:
         self._host_deployer = host_deployer
         self._secret_store = secret_store
         self._clock = clock
+        # Reads the nodes' GPU labels for the fit estimate (Kubernetes only).
+        self.node_lister = node_lister
 
     @property
     def managed_namespace(self) -> str | None:

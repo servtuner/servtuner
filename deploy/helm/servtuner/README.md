@@ -97,6 +97,8 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_BENCH_TARGET_ANTI_AFFINITY` | keep the bench pod off the nodes of the workloads under test (`target.workload` and every upstream's); `bench.targetAntiAffinity` | `required` (default), `preferred` (single-node clusters) | api (runner) |
 | `SERVTUNER_BENCH_JOB_TTL_SECONDS` | `ttlSecondsAfterFinished` of bench Jobs; the spec ConfigMap and token Secret are owned by the Job and go with it | seconds; default `3600` | api (runner) |
 | `SERVTUNER_BENCH_START_TIMEOUT_SECONDS` | a bench pod that has not started by then (unschedulable, image pull failing) fails the run with the reason, and its Job is deleted | seconds; default `300` | api (runner) |
+| `SERVTUNER_BENCH_NODE_SELECTOR` | the node selector of every bench pod (`bench.nodeSelector`), beside the anti-affinity from the targets | JSON object of label to value; default `{}` (none) | api (runner) |
+| `SERVTUNER_BENCH_TOLERATIONS` | the tolerations of every bench pod (`bench.tolerations`), for a tainted load generator pool | JSON list in Kubernetes' toleration shape; default `[]` (none) | api (runner) |
 | `SERVTUNER_IMAGE_PULL_SECRETS` | `global.imagePullSecrets` and `imagePullSecrets` names for bench pods, comma-separated, each once | names | api (runner) |
 | `SERVTUNER_DATA_FS_GROUP` | the bench pod's `fsGroup`, so it can write the data volume (`api.fsGroup`) | integer; default `10001` | api (runner) |
 | `SERVTUNER_PROMETHEUS_URL` | Prometheus base URL, used as a RunSpec default | URL | api, bench |

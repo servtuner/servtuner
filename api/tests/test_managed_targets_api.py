@@ -4,13 +4,14 @@ Storage and checks only: the deployer creates the Kubernetes objects.
 """
 
 import copy
+import json
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError, ObjectRef
@@ -359,3 +360,25 @@ def test_boot_probe_through_the_api(deploying: TestClient, cluster: FakeCluster)
         "c_kv": 32.0,
     }
     assert deploying.post(probe, json={"tokens_per_request": 0}).status_code == 422
+
+
+def test_a_stored_exists_toleration_with_a_value_still_loads(
+    engine: Engine, client: TestClient
+) -> None:
+    """An earlier servtuner stored Exists with a value, which Kubernetes refuses: the server still
+    lists, opens and deletes, with the value dropped."""
+    created = client.post("/managed-targets", json=QWEN).json()
+    stored = {
+        **created["spec"],
+        "tolerations": [{"key": "gpu", "operator": "Exists", "value": "x"}],
+    }
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE managed_targets SET spec = CAST(:spec AS JSONB) WHERE id = :id"),
+            {"spec": json.dumps(stored), "id": created["id"]},
+        )
+    assert client.get("/managed-targets").status_code == 200
+    opened = client.get(f"/managed-targets/{created['id']}")
+    assert opened.status_code == 200
+    assert opened.json()["spec"]["tolerations"] == [{"key": "gpu", "operator": "Exists"}]
+    assert client.delete(f"/managed-targets/{created['id']}").status_code == 204

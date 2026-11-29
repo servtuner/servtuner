@@ -68,7 +68,12 @@ async def estimate_managed_target(request: Request, service: Service) -> Estimat
     with target_errors():
         body = parse_body(raw, EstimateRequest)
         return await run_in_threadpool(
-            estimate_fit, body, service.targets.checker, service.hosts, offline=service.offline
+            estimate_fit,
+            body,
+            service.targets.checker,
+            service.hosts,
+            offline=service.offline,
+            nodes=service.managed_targets.node_lister,
         )
 
 

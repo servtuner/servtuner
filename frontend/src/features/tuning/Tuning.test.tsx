@@ -621,6 +621,27 @@ describe("tuning", () => {
     expect(screen.queryByRole("button", { name: "Copy as Markdown" })).toBeNull();
   });
 
+  it("links to its experiment only once a run has started", async () => {
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json({ ...session, runs_started: 0 })));
+    const { unmount } = renderApp(`/tuning/${session.id}`);
+    expect(await screen.findByText(/Its experiment appears with the first run/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Its experiment" })).toBeNull();
+    unmount();
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json({ ...session, runs_started: 1 })));
+    renderApp(`/tuning/${session.id}`);
+    expect(await screen.findByRole("link", { name: "Its experiment" })).toHaveAttribute(
+      "href",
+      `/experiments/${session.experiment}`,
+    );
+  });
+
+  it("says a session that ended before any run has no experiment", async () => {
+    const ended = { ...session, status: "failed", runs_started: 0, step: null };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(ended)));
+    renderApp(`/tuning/${session.id}`);
+    expect(await screen.findByText(/No run started, so it has no experiment/)).toBeInTheDocument();
+  });
+
   it("deploys the recommended configuration once the session has ended", async () => {
     let deployed: unknown;
     server.use(
