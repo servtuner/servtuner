@@ -18,11 +18,11 @@ import { StatusTimeline } from "./StatusTimeline";
 import { RunCost } from "./RunCost";
 import { CapacityTab } from "./tabs/CapacityTab";
 import { ChartTabLabel, RunDataGate } from "./tabs/RunDataGate";
+import { BenchLogPanel } from "./BenchLogPanel";
 import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
-import { BenchLogPanel } from "./BenchLogPanel";
 import { NextActions, TopRecommendation, Verdict } from "./Verdict";
 
 // The chart tabs pull in ECharts, so they load when first opened.
