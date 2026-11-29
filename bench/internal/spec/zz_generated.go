@@ -2519,9 +2519,9 @@ func (j *Failure) UnmarshalJSON(value []byte) error {
 
 // The GPU classes servtuner knows: the GPUs data centres run, with the figures
 // their vendors publish. Workload presets give a starting rate for some classes;
-// servtuner presets scales one to every other class by memory bandwidth, since
-// decoding is bound by it, from the class the preset gives that is nearest in
-// bandwidth.
+// servtuner presets reads one off them for every other class by memory bandwidth,
+// since decoding is bound by it: interpolated on a log scale between two given
+// classes, proportional beyond.
 type GpuCatalog struct {
 	// Gpus corresponds to the JSON schema field "gpus".
 	Gpus []GpuClass `json:"gpus"`
@@ -9020,9 +9020,9 @@ type RpsHint struct {
 	// A GPU class label such as a100-80gb.
 	GpuClass string `json:"gpu_class"`
 
-	// When set, start_rps was scaled from this class's rate by memory bandwidth
-	// (servtuner presets fills it in from the GPU catalog); absent, the preset gives
-	// the rate itself.
+	// When set, start_rps was read off the named class or classes ("a", or "a and b"
+	// when interpolated between them) by memory bandwidth; servtuner presets fills it
+	// in from the GPU catalog. Absent, the preset gives the rate itself.
 	ScaledFrom *string `json:"scaled_from,omitempty,omitzero"`
 
 	// Offered RPS of the first ladder stage.

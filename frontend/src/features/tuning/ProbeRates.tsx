@@ -10,7 +10,7 @@ import { hintBasis } from "../new-run/presets";
 
 /**
  * Where the session's probe ladder starts: the target's newest SLO-max for this preset, from
- * its own runs (same hardware and model), else the preset's hand-written hint for a GPU class. The
+ * its own runs (same hardware and model), else the preset's hint for a GPU class. The
  * source is always shown; applying sets ladder.probe_rps in the space.
  */
 export function ProbeRates({

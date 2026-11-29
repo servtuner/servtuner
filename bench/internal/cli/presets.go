@@ -16,8 +16,8 @@ func newPresetsCommand(streams streams) *cobra.Command {
 		Short: "Print the workload presets built into this bench, as JSON",
 		Long: "Prints every workload preset embedded in this binary as a " +
 			"JSON array of WorkloadPreset documents, sorted by name and version, with a start rate " +
-			"for every GPU class in the catalog (servtuner gpus): the preset's own, else its measured " +
-			"rate scaled by memory bandwidth and marked scaled_from. The api serves them at " +
+			"for every GPU class in the catalog (servtuner gpus): the preset's own, else one read off " +
+			"its given classes by memory bandwidth and marked scaled_from. The api serves them at " +
 			"GET /workload-presets, so the catalog has one source.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
