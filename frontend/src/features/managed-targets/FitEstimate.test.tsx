@@ -124,8 +124,23 @@ describe("the fit estimate on the managed server form", () => {
     });
     renderApp("/managed-targets/new?placement=kubernetes");
     await typeModel("Qwen/Qwen3-8B");
-    expect(await screen.findByText(/Tight: that is less than vLLM itself used/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tight: that is less than vLLM itself used on the smallest/)).toBeInTheDocument();
     expect(sent[0]).toMatchObject({ server: "vllm" });
+  });
+
+  it("says the tight floor is per GPU under tensor parallelism", async () => {
+    answer({
+      ...estimate,
+      gpus_used: 2,
+      verdict: "fits",
+      spare_bytes: 1.5 * GIB,
+      is_tight: true,
+      gpu_memory_bytes: 22 * GIB,
+      gpu_memory_source: "rtx-box",
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(await screen.findByText(/vLLM itself used on each GPU/)).toBeInTheDocument();
   });
 
   it("says why there is no estimate", async () => {

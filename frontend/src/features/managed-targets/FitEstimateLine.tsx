@@ -63,7 +63,8 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
       </Text>
       {estimate.is_tight && (
         <Text size="sm" c="orange.8">
-          Tight: that is less than vLLM itself used on the smallest models measured, so the first boot will tell.
+          Tight: that is less than vLLM itself used{used > 1 ? " on each GPU" : ""} on the smallest models measured, so
+          the first boot will tell.
         </Text>
       )}
       {estimate.verdict === "does_not_fit" && (
