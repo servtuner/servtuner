@@ -310,7 +310,7 @@ describe("run detail tabs", () => {
     renderApp(`/runs/${succeededRun.id}?tab=config`);
     const card = await screen.findByLabelText("Model tested");
     expect(within(card).getByLabelText("Model example/model-8b")).toBeInTheDocument();
-    expect(within(card).getByText("Listed by the server")).toBeInTheDocument();
+    expect(await within(card).findByText("Listed by the server")).toBeInTheDocument();
     expect(within(card).getByText(/vllm 0\.0\.0 at/)).toBeInTheDocument();
     expect(within(card).getByText("chat, streaming, input 256 ± 32 and output 128 tokens")).toBeInTheDocument();
     // The model also leads the run header, on every tab.

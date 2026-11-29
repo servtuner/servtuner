@@ -43,8 +43,17 @@ export const histograms: LatencyHistograms = JSON.parse(histogramsJson);
 export const recommendations: Recommendations = JSON.parse(recommendationsJson);
 export const capacity: CapacityTable = JSON.parse(capacityJson);
 export const pricedCapacity: CapacityTable = JSON.parse(pricedCapacityJson);
+// An analysed run's bundle: every document the run page reads, one patch, and the raw records.
 export const bundleFiles: BundleFile[] = [
   { path: "analysis.json", size_bytes: 20480 },
+  { path: "recommendations.json", size_bytes: 4096 },
+  { path: "capacity.json", size_bytes: 2048 },
+  { path: "charts/client_timeseries.json", size_bytes: 8192 },
+  { path: "charts/histograms.json", size_bytes: 8192 },
+  { path: "charts/inflight.json", size_bytes: 4096 },
+  { path: "charts/server.json", size_bytes: 8192 },
+  { path: "environment.json", size_bytes: 1024 },
+  { path: "target/snapshot-pre.json", size_bytes: 2048 },
   { path: "patches/resources.yaml", size_bytes: 412 },
   { path: "requests.parquet", size_bytes: 3 * 1024 * 1024 },
 ];

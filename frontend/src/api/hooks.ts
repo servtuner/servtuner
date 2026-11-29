@@ -88,18 +88,39 @@ interface RunDocuments {
   getSnapshot: TargetSnapshot;
 }
 
+// The bundle file each document is read from (bench's bundle names): a document whose file is not
+// in the run's bundle yet is null without a request, so an unanalysed run logs no 404s.
+const RUN_DOCUMENT_FILES: Record<keyof RunDocuments, string> = {
+  getAnalysis: "analysis.json",
+  getRecommendations: "recommendations.json",
+  getCapacity: "capacity.json",
+  getClientTimeseries: "charts/client_timeseries.json",
+  getHistograms: "charts/histograms.json",
+  getEnvironment: "environment.json",
+  getInFlight: "charts/inflight.json",
+  getServerChart: "charts/server.json",
+  getSnapshot: "target/snapshot-pre.json",
+};
+
 export function useRunDocument<Name extends keyof RunDocuments>(
   name: Name,
   runId: string,
   runStatus: RunStatus | undefined,
 ) {
   const client = useApiClient();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["run", runId, name, runStatus],
     queryFn: async () => {
+      // Unknown when the listing fails: ask for the document, as without the list.
+      const files = await queryClient
+        .ensureQueryData({ queryKey: runFilesKey(runId, runStatus), queryFn: () => client.listFiles(runId) })
+        .catch(() => null);
+      if (files && !files.some((file) => file.path === RUN_DOCUMENT_FILES[name])) return null;
       try {
         return (await client[name](runId)) as RunDocuments[Name];
       } catch (error) {
+        // Listed but gone (deleted meanwhile): still not an error to show.
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }
@@ -107,10 +128,14 @@ export function useRunDocument<Name extends keyof RunDocuments>(
   });
 }
 
+function runFilesKey(runId: string, runStatus: RunStatus | undefined) {
+  return ["run", runId, "files", runStatus];
+}
+
 export function useRunFiles(runId: string, runStatus: RunStatus | undefined) {
   const client = useApiClient();
   return useQuery({
-    queryKey: ["run", runId, "files", runStatus],
+    queryKey: runFilesKey(runId, runStatus),
     queryFn: () => client.listFiles(runId),
   });
 }
@@ -415,7 +440,11 @@ export function useTargetActions(id: string) {
     }),
     remove: useMutation({
       mutationFn: () => client.deleteTarget(id),
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: ["targets"] }),
+      onSuccess: () => {
+        // Gone: nothing may refetch it (a 404 in the console) while the page leaves.
+        queryClient.removeQueries({ queryKey: ["target", id] });
+        return queryClient.invalidateQueries({ queryKey: ["targets"] });
+      },
     }),
     setCredential: useMutation({
       mutationFn: ({ slot, body }: { slot: string; body: CredentialInput }) =>
