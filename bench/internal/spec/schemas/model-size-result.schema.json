@@ -27,7 +27,12 @@
       "minLength": 1
     },
     "weights_bytes": {
-      "description": "The tensors' total size in bytes, summed from the safetensors headers: what the weights take in GPU memory when loaded as stored.",
+      "description": "The tensors' total size in bytes, from the safetensors headers: what the weights take in GPU memory when loaded as stored. A tied output head stored beside its embedding twin is counted once, as the server loads it.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "file_bytes": {
+      "description": "The weight files' size on disk, headers included: what a model cache must hold for the weights (a tied head the server skips is still stored).",
       "type": "integer",
       "minimum": 0
     },

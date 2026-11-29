@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -30,47 +31,77 @@ type tensorInfo struct {
 	DataOffsets []int64 `json:"data_offsets"`
 }
 
-// outputHeadSuffix names the output layer's weight ("lm_head.weight", or nested in a
-// multimodal model). A model that ties it to the input embeddings may still store it, and the
-// server then loads only one of the two.
-const outputHeadSuffix = "lm_head.weight"
+// A tensor's place in the totals, kept for the output heads and the input embeddings so a tied
+// head stored next to its embeddings can be left out.
+type namedTensor struct {
+	name     string
+	dtype    string
+	shape    []int64
+	bytes    int64
+	elements int64
+}
 
-// tensorTotals is what one or more headers add up to, with the output head counted apart so a
-// tied one can be left out.
+// tensorTotals is what one or more headers add up to.
 type tensorTotals struct {
 	bytes      int64
 	parameters int64
 	byDtype    map[string]int64
-	head       *tensorTotals
+	// fileBytes is the files' size on disk, headers included.
+	fileBytes  int64
+	heads      []namedTensor
+	embeddings []namedTensor
 }
 
 func (t *tensorTotals) add(other tensorTotals) {
 	t.bytes += other.bytes
 	t.parameters += other.parameters
+	t.fileBytes += other.fileBytes
 	if t.byDtype == nil {
 		t.byDtype = map[string]int64{}
 	}
 	for dtype, count := range other.byDtype {
 		t.byDtype[dtype] += count
 	}
-	if other.head != nil {
-		if t.head == nil {
-			t.head = &tensorTotals{byDtype: map[string]int64{}}
-		}
-		t.head.add(*other.head)
-	}
+	t.heads = append(t.heads, other.heads...)
+	t.embeddings = append(t.embeddings, other.embeddings...)
 }
 
-// withoutHead leaves the output head out, as the server does when it is tied to the embeddings.
-func (t tensorTotals) withoutHead() tensorTotals {
-	if t.head == nil {
-		return t
-	}
-	out := tensorTotals{bytes: t.bytes - t.head.bytes, parameters: t.parameters - t.head.parameters, byDtype: map[string]int64{}}
-	for dtype, count := range t.byDtype {
-		if left := count - t.head.byDtype[dtype]; left > 0 {
-			out.byDtype[dtype] = left
+// isOutputHead matches the output layer's weight, at the top or nested ("language_model.lm_head.weight"),
+// and nothing that merely ends the same way ("audio_lm_head.weight").
+func isOutputHead(name string) bool {
+	return name == "lm_head.weight" || strings.HasSuffix(name, ".lm_head.weight")
+}
+
+// embeddingNames are the input embedding weights the common architectures store.
+var embeddingNames = []string{"embed_tokens.weight", "wte.weight", "word_embeddings.weight"}
+
+func isInputEmbedding(name string) bool {
+	for _, embedding := range embeddingNames {
+		if name == embedding || strings.HasSuffix(name, "."+embedding) {
+			return true
 		}
+	}
+	return false
+}
+
+// withoutTiedHeads leaves out each output head that is a second copy of an input embedding stored
+// beside it (the same shape and dtype): the server loads one matrix for both. A head stored alone
+// is the only copy of the tied matrix and stays.
+func (t tensorTotals) withoutTiedHeads() tensorTotals {
+	out := t
+	out.byDtype = maps.Clone(t.byDtype)
+	unpaired := slices.Clone(t.embeddings)
+	for _, head := range t.heads {
+		index := slices.IndexFunc(unpaired, func(embedding namedTensor) bool {
+			return embedding.dtype == head.dtype && slices.Equal(embedding.shape, head.shape)
+		})
+		if index < 0 {
+			continue
+		}
+		unpaired = slices.Delete(unpaired, index, index+1)
+		out.bytes -= head.bytes
+		out.parameters -= head.elements
+		out.byDtype[head.dtype] -= head.elements
 	}
 	return out
 }
@@ -95,6 +126,7 @@ func readHeader(stream io.Reader) (tensorTotals, error) {
 		return tensorTotals{}, fmt.Errorf("the header is not JSON: %w", err)
 	}
 	totals := tensorTotals{byDtype: map[string]int64{}}
+	var dataEnd int64
 	for name, raw := range entries {
 		if name == "__metadata__" {
 			continue
@@ -108,13 +140,19 @@ func readHeader(stream io.Reader) (tensorTotals, error) {
 			elements *= size
 		}
 		size := tensor.DataOffsets[1] - tensor.DataOffsets[0]
+		dataEnd = max(dataEnd, tensor.DataOffsets[1])
 		totals.bytes += size
 		totals.parameters += elements
 		totals.byDtype[tensor.Dtype] += elements
-		if strings.HasSuffix(name, outputHeadSuffix) {
-			totals.head = &tensorTotals{bytes: size, parameters: elements, byDtype: map[string]int64{tensor.Dtype: elements}}
+		named := namedTensor{name: name, dtype: tensor.Dtype, shape: tensor.Shape, bytes: size, elements: elements}
+		switch {
+		case isOutputHead(name):
+			totals.heads = append(totals.heads, named)
+		case isInputEmbedding(name):
+			totals.embeddings = append(totals.embeddings, named)
 		}
 	}
+	totals.fileBytes = headerLengthBytes + int64(length) + dataEnd
 	return totals, nil
 }
 

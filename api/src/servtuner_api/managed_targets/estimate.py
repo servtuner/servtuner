@@ -241,7 +241,12 @@ def _from_size(
         gpu_memory_source=source,
         verdict=verdict,
         spare_bytes=spare,
-        minimum_cache=f"{math.ceil(weights / GIB) + CACHE_MARGIN_GIB}Gi" if has_cache else None,
+        # The files on disk, a tied head the server skips included, plus the repository's rest.
+        minimum_cache=(
+            f"{math.ceil((size.file_bytes or weights) / GIB) + CACHE_MARGIN_GIB}Gi"
+            if has_cache
+            else None
+        ),
         basis=basis,
     )
 
