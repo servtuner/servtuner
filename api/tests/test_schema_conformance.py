@@ -54,6 +54,8 @@ from servtuner_api.models import (
     parse_run_spec,
     validate,
 )
+from servtuner_api.models.generated.model_size_request_schema import ModelSizeRequest
+from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
 from servtuner_api.models.generated.runspec_schema import TlsDisabled, TlsEnabled
 from servtuner_api.models.validation import schema_dir, schema_names
 
@@ -96,6 +98,8 @@ MODELS: dict[str, type[BaseModel]] = {
     "proposal": Proposal,
     "knob-catalog": KnobCatalog,
     "host-machine": HostMachine,
+    "model-size-request": ModelSizeRequest,
+    "model-size-result": ModelSizeResult,
 }
 
 

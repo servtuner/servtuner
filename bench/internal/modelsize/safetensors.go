@@ -1,0 +1,110 @@
+package modelsize
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+)
+
+// safetensors files start with an 8-byte little-endian header length, then a
+// JSON header naming every tensor's dtype, shape and byte range.
+const headerLengthBytes = 8
+
+// maxHeaderBytes is the safetensors format's own cap on the header (100 MB);
+// a longer one is not a safetensors file.
+const maxHeaderBytes = 100_000_000
+
+// IndexFile and SingleFile are the names Hugging Face repositories use for
+// sharded and single-file safetensors weights.
+const (
+	IndexFile  = "model.safetensors.index.json"
+	SingleFile = "model.safetensors"
+)
+
+type tensorInfo struct {
+	Dtype       string  `json:"dtype"`
+	Shape       []int64 `json:"shape"`
+	DataOffsets []int64 `json:"data_offsets"`
+}
+
+// tensorTotals is what one or more headers add up to.
+type tensorTotals struct {
+	bytes      int64
+	parameters int64
+	byDtype    map[string]int64
+}
+
+func (t *tensorTotals) add(other tensorTotals) {
+	t.bytes += other.bytes
+	t.parameters += other.parameters
+	if t.byDtype == nil {
+		t.byDtype = map[string]int64{}
+	}
+	for dtype, count := range other.byDtype {
+		t.byDtype[dtype] += count
+	}
+}
+
+// readHeader reads one file's header from the start of its stream, and nothing
+// after it: the caller closes the stream without reading the tensors.
+func readHeader(stream io.Reader) (tensorTotals, error) {
+	var lengthBytes [headerLengthBytes]byte
+	if _, err := io.ReadFull(stream, lengthBytes[:]); err != nil {
+		return tensorTotals{}, fmt.Errorf("read the header length: %w", err)
+	}
+	length := binary.LittleEndian.Uint64(lengthBytes[:])
+	if length == 0 || length > maxHeaderBytes {
+		return tensorTotals{}, fmt.Errorf("header length %d is not a safetensors header", length)
+	}
+	header := make([]byte, length)
+	if _, err := io.ReadFull(stream, header); err != nil {
+		return tensorTotals{}, fmt.Errorf("read the header: %w", err)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(header, &entries); err != nil {
+		return tensorTotals{}, fmt.Errorf("the header is not JSON: %w", err)
+	}
+	totals := tensorTotals{byDtype: map[string]int64{}}
+	for name, raw := range entries {
+		if name == "__metadata__" {
+			continue
+		}
+		var tensor tensorInfo
+		if err := json.Unmarshal(raw, &tensor); err != nil || len(tensor.DataOffsets) != 2 {
+			return tensorTotals{}, fmt.Errorf("tensor %s has no dtype, shape and data_offsets", name)
+		}
+		elements := int64(1)
+		for _, size := range tensor.Shape {
+			elements *= size
+		}
+		totals.bytes += tensor.DataOffsets[1] - tensor.DataOffsets[0]
+		totals.parameters += elements
+		totals.byDtype[tensor.Dtype] += elements
+	}
+	return totals, nil
+}
+
+// weightFiles lists the shards an index names, each once, in the order first seen.
+func weightFiles(index []byte) ([]string, error) {
+	var parsed struct {
+		WeightMap map[string]string `json:"weight_map"`
+	}
+	if err := json.Unmarshal(index, &parsed); err != nil {
+		return nil, fmt.Errorf("%s is not JSON: %w", IndexFile, err)
+	}
+	if len(parsed.WeightMap) == 0 {
+		return nil, fmt.Errorf("%s has no weight_map", IndexFile)
+	}
+	seen := map[string]bool{}
+	var files []string
+	for _, file := range parsed.WeightMap {
+		if !seen[file] {
+			seen[file] = true
+			files = append(files, file)
+		}
+	}
+	slices.Sort(files)
+	return files, nil
+}

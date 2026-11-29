@@ -18,7 +18,7 @@ gen:
     go tool go-jsonschema -p spec --tags json --struct-name-from-title \
         -o internal/spec/zz_generated.go \
         {{schema_dir}}/common.schema.json {{schema_dir}}/runspec.schema.json \
-        {{schema_dir}}/events.schema.json {{schema_dir}}/plan-request.schema.json {{schema_dir}}/plan.schema.json {{schema_dir}}/comparison.schema.json {{schema_dir}}/check-target-request.schema.json {{schema_dir}}/check-target-result.schema.json {{schema_dir}}/workload-preset.schema.json {{schema_dir}}/search-space.schema.json {{schema_dir}}/search-space-template.schema.json {{schema_dir}}/boot-results.schema.json {{schema_dir}}/proposal.schema.json {{schema_dir}}/boot-probe-request.schema.json {{schema_dir}}/knob-catalog.schema.json {{schema_dir}}/host-machine.schema.json \
+        {{schema_dir}}/events.schema.json {{schema_dir}}/plan-request.schema.json {{schema_dir}}/plan.schema.json {{schema_dir}}/comparison.schema.json {{schema_dir}}/check-target-request.schema.json {{schema_dir}}/check-target-result.schema.json {{schema_dir}}/workload-preset.schema.json {{schema_dir}}/search-space.schema.json {{schema_dir}}/search-space-template.schema.json {{schema_dir}}/boot-results.schema.json {{schema_dir}}/proposal.schema.json {{schema_dir}}/boot-probe-request.schema.json {{schema_dir}}/knob-catalog.schema.json {{schema_dir}}/host-machine.schema.json {{schema_dir}}/model-size-request.schema.json {{schema_dir}}/model-size-result.schema.json \
         {{schema_dir}}/bundle/*.schema.json
     gofmt -w internal/spec/zz_generated.go
     rm -rf {{schema_copy}}

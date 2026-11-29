@@ -4778,6 +4778,490 @@ func (j *ModelQueueing) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The KV cache one token takes, from config.json: 2 (key and value) x layers x KV
+// heads x head size x the dtype's bytes, or for multi-head latent attention layers
+// x (kv_lora_rank + qk_rope_head_dim) x the dtype's bytes.
+type ModelSizeKvCache struct {
+	// Attention corresponds to the JSON schema field "attention".
+	Attention ModelSizeKvCacheAttention `json:"attention"`
+
+	// BytesPerToken corresponds to the JSON schema field "bytes_per_token".
+	BytesPerToken int `json:"bytes_per_token"`
+
+	// HeadDim corresponds to the JSON schema field "head_dim".
+	HeadDim *int `json:"head_dim,omitempty,omitzero"`
+
+	// True when some layers use sliding-window or linear attention (config.json's
+	// layer_types or sliding_window): they hold less than full attention, so the real
+	// cache is smaller.
+	IsUpperBound bool `json:"is_upper_bound"`
+
+	// KvHeads corresponds to the JSON schema field "kv_heads".
+	KvHeads *int `json:"kv_heads,omitempty,omitzero"`
+
+	// Layers corresponds to the JSON schema field "layers".
+	Layers int `json:"layers"`
+}
+
+type ModelSizeKvCacheAttention string
+
+const ModelSizeKvCacheAttentionLatent ModelSizeKvCacheAttention = "latent"
+const ModelSizeKvCacheAttentionStandard ModelSizeKvCacheAttention = "standard"
+
+var enumValues_ModelSizeKvCacheAttention = []interface{}{
+	"standard",
+	"latent",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeKvCacheAttention) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ModelSizeKvCacheAttention {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ModelSizeKvCacheAttention, v)
+	}
+	*j = ModelSizeKvCacheAttention(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeKvCache) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["attention"]; raw != nil && !ok {
+		return fmt.Errorf("field attention in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["bytes_per_token"]; raw != nil && !ok {
+		return fmt.Errorf("field bytes_per_token in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["is_upper_bound"]; raw != nil && !ok {
+		return fmt.Errorf("field is_upper_bound in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["layers"]; raw != nil && !ok {
+		return fmt.Errorf("field layers in ModelSizeKvCache: required")
+	}
+	type Plain ModelSizeKvCache
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.BytesPerToken {
+		return fmt.Errorf("field %s: must be >= %v", "bytes_per_token", 1)
+	}
+	if plain.HeadDim != nil && 1 > *plain.HeadDim {
+		return fmt.Errorf("field %s: must be >= %v", "head_dim", 1)
+	}
+	if plain.KvHeads != nil && 1 > *plain.KvHeads {
+		return fmt.Errorf("field %s: must be >= %v", "kv_heads", 1)
+	}
+	if 1 > plain.Layers {
+		return fmt.Errorf("field %s: must be >= %v", "layers", 1)
+	}
+	*j = ModelSizeKvCache(plain)
+	return nil
+}
+
+// Where the files were read from: the source's kind and its location (no
+// credentials).
+type ModelSizeLocation struct {
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ModelSizeSourceKind `json:"kind"`
+
+	// Location corresponds to the JSON schema field "location".
+	Location string `json:"location"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeLocation) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ModelSizeLocation: required")
+	}
+	if _, ok := raw["location"]; raw != nil && !ok {
+		return fmt.Errorf("field location in ModelSizeLocation: required")
+	}
+	type Plain ModelSizeLocation
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Location)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "location", 1)
+	}
+	*j = ModelSizeLocation(plain)
+	return nil
+}
+
+// servtuner model-size's input: a model and where its files are, as a managed
+// server's weights source names them. bench reads config.json and the safetensors
+// headers only, never the weights. Secrets are named, never inlined; bench reads
+// them from --secrets-dir.
+type ModelSizeRequest struct {
+	// A Secret holding a Hugging Face token, for a gated or private model on Hugging
+	// Face or a mirror.
+	HfToken *ModelSizeSecretKey `json:"hf_token,omitempty,omitzero"`
+
+	// The model's Hugging Face ID (org/name). For an object store it only names the
+	// result: the files are under the source's uri.
+	Model string `json:"model"`
+
+	// The branch, tag or commit to read from Hugging Face or a mirror. Absent means
+	// main.
+	Revision *string `json:"revision,omitempty,omitzero"`
+
+	// Source corresponds to the JSON schema field "source".
+	Source ModelSizeSource `json:"source"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeRequest) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ModelSizeRequest: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in ModelSizeRequest: required")
+	}
+	type Plain ModelSizeRequest
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Model)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "model", 256)
+	}
+	if plain.Revision != nil && utf8.RuneCountInString(string(*plain.Revision)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "revision", 1)
+	}
+	if plain.Revision != nil && utf8.RuneCountInString(string(*plain.Revision)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "revision", 256)
+	}
+	*j = ModelSizeRequest(plain)
+	return nil
+}
+
+// servtuner model-size's output: the model's weight size and the shape of its KV
+// cache, read from config.json and the safetensors headers. When the files cannot
+// be read, readable is false and reason says why; nothing else is guessed.
+type ModelSizeResult struct {
+	// config.json's first architectures entry.
+	Architecture *string `json:"architecture,omitempty,omitzero"`
+
+	// config.json's torch_dtype (or dtype): what the server loads the weights as by
+	// default.
+	Dtype *string `json:"dtype,omitempty,omitzero"`
+
+	// KvCache corresponds to the JSON schema field "kv_cache".
+	KvCache *ModelSizeKvCache `json:"kv_cache,omitempty,omitzero"`
+
+	// Why kv_cache is absent: config.json lacks a field it needs.
+	KvCacheReason *string `json:"kv_cache_reason,omitempty,omitzero"`
+
+	// config.json's max_position_embeddings: the longest context the model takes.
+	MaxContext *int `json:"max_context,omitempty,omitzero"`
+
+	// Model corresponds to the JSON schema field "model".
+	Model string `json:"model"`
+
+	// The number of tensor elements. A quantised model packs several weights into one
+	// element, so this undercounts its weights.
+	Parameters *int `json:"parameters,omitempty,omitzero"`
+
+	// Tensor elements by safetensors dtype (BF16, F16, F32, I32, F8_E4M3, ...).
+	ParametersByDtype ModelSizeResultParametersByDtype `json:"parameters_by_dtype,omitempty,omitzero"`
+
+	// config.json's quantization_config.quant_method, when the model is quantised.
+	Quantization *string `json:"quantization,omitempty,omitzero"`
+
+	// Readable corresponds to the JSON schema field "readable".
+	Readable bool `json:"readable"`
+
+	// Why the files could not be read (readable false), in one sentence for people.
+	Reason *string `json:"reason,omitempty,omitzero"`
+
+	// Source corresponds to the JSON schema field "source".
+	Source ModelSizeLocation `json:"source"`
+
+	// The safetensors files read.
+	WeightFiles []string `json:"weight_files,omitempty,omitzero"`
+
+	// The tensors' total size in bytes, summed from the safetensors headers: what the
+	// weights take in GPU memory when loaded as stored.
+	WeightsBytes *int `json:"weights_bytes,omitempty,omitzero"`
+}
+
+// Tensor elements by safetensors dtype (BF16, F16, F32, I32, F8_E4M3, ...).
+type ModelSizeResultParametersByDtype map[string]int
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ModelSizeResult: required")
+	}
+	if _, ok := raw["readable"]; raw != nil && !ok {
+		return fmt.Errorf("field readable in ModelSizeResult: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in ModelSizeResult: required")
+	}
+	type Plain ModelSizeResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Architecture != nil && utf8.RuneCountInString(string(*plain.Architecture)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "architecture", 1)
+	}
+	if plain.Dtype != nil && utf8.RuneCountInString(string(*plain.Dtype)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "dtype", 1)
+	}
+	if plain.KvCacheReason != nil && utf8.RuneCountInString(string(*plain.KvCacheReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kv_cache_reason", 1)
+	}
+	if plain.MaxContext != nil && 1 > *plain.MaxContext {
+		return fmt.Errorf("field %s: must be >= %v", "max_context", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if plain.Parameters != nil && 0 > *plain.Parameters {
+		return fmt.Errorf("field %s: must be >= %v", "parameters", 0)
+	}
+	if plain.Quantization != nil && utf8.RuneCountInString(string(*plain.Quantization)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "quantization", 1)
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if plain.WeightsBytes != nil && 0 > *plain.WeightsBytes {
+		return fmt.Errorf("field %s: must be >= %v", "weights_bytes", 0)
+	}
+	*j = ModelSizeResult(plain)
+	return nil
+}
+
+type ModelSizeSecretKey struct {
+	// The key in it. Absent means token.
+	Key *string `json:"key,omitempty,omitzero"`
+
+	// The Secret's name.
+	Secret string `json:"secret"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSecretKey) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["secret"]; raw != nil && !ok {
+		return fmt.Errorf("field secret in ModelSizeSecretKey: required")
+	}
+	type Plain ModelSizeSecretKey
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Key != nil && utf8.RuneCountInString(string(*plain.Key)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "key", 1)
+	}
+	if plain.Key != nil && utf8.RuneCountInString(string(*plain.Key)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "key", 253)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret", 253)
+	}
+	*j = ModelSizeSecretKey(plain)
+	return nil
+}
+
+// Where the model's files are: Hugging Face (online installs), a mirror (an
+// HF_ENDPOINT-compatible server), an object store, or a PersistentVolumeClaim (not
+// readable outside the server's pod; the result says so).
+type ModelSizeSource struct {
+	// pvc: the claim's name, for the reason only.
+	Claim *string `json:"claim,omitempty,omitzero"`
+
+	// Credentials corresponds to the JSON schema field "credentials".
+	Credentials *ModelSizeStoreKeys `json:"credentials,omitempty,omitzero"`
+
+	// mirror: the mirror's URL. object_store: an S3-compatible store's URL (absent
+	// for AWS S3). Never for hub, which is https://huggingface.co.
+	Endpoint *string `json:"endpoint,omitempty,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ModelSizeSourceKind `json:"kind"`
+
+	// object_store: the bucket's region. Absent means AWS_REGION, else us-east-1
+	// (S3-compatible stores ignore it).
+	Region *string `json:"region,omitempty,omitzero"`
+
+	// Whether the connection to endpoint uses TLS: true needs https://, false
+	// http://. Required with endpoint; never inferred.
+	Tls *bool `json:"tls,omitempty,omitzero"`
+
+	// object_store: where the model's files are, s3://bucket/prefix (gs:// and az://
+	// are accepted and answered as not readable yet).
+	Uri *string `json:"uri,omitempty,omitzero"`
+}
+
+type ModelSizeSourceKind string
+
+const ModelSizeSourceKindHub ModelSizeSourceKind = "hub"
+const ModelSizeSourceKindMirror ModelSizeSourceKind = "mirror"
+const ModelSizeSourceKindObjectStore ModelSizeSourceKind = "object_store"
+const ModelSizeSourceKindPvc ModelSizeSourceKind = "pvc"
+
+var enumValues_ModelSizeSourceKind = []interface{}{
+	"hub",
+	"mirror",
+	"object_store",
+	"pvc",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSourceKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ModelSizeSourceKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ModelSizeSourceKind, v)
+	}
+	*j = ModelSizeSourceKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ModelSizeSource: required")
+	}
+	type Plain ModelSizeSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Claim != nil && utf8.RuneCountInString(string(*plain.Claim)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "claim", 1)
+	}
+	if plain.Claim != nil && utf8.RuneCountInString(string(*plain.Claim)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "claim", 253)
+	}
+	if plain.Endpoint != nil {
+		if matched, _ := regexp.MatchString(`^https?://\S+$`, string(*plain.Endpoint)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Endpoint", `^https?://\S+$`)
+		}
+	}
+	if plain.Endpoint != nil && utf8.RuneCountInString(string(*plain.Endpoint)) > 512 {
+		return fmt.Errorf("field %s length: must be <= %d", "endpoint", 512)
+	}
+	if plain.Region != nil && utf8.RuneCountInString(string(*plain.Region)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "region", 1)
+	}
+	if plain.Region != nil && utf8.RuneCountInString(string(*plain.Region)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "region", 64)
+	}
+	if plain.Uri != nil {
+		if matched, _ := regexp.MatchString(`^(s3|gs|az)://[^/\s]+(/\S*)?$`, string(*plain.Uri)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Uri", `^(s3|gs|az)://[^/\s]+(/\S*)?$`)
+		}
+	}
+	if plain.Uri != nil && utf8.RuneCountInString(string(*plain.Uri)) > 1024 {
+		return fmt.Errorf("field %s length: must be <= %d", "uri", 1024)
+	}
+	*j = ModelSizeSource(plain)
+	return nil
+}
+
+// object_store: a Secret with the access keys. Absent means the pod's own
+// identity.
+type ModelSizeStoreKeys struct {
+	// AccessKeyIdKey corresponds to the JSON schema field "access_key_id_key".
+	AccessKeyIdKey *string `json:"access_key_id_key,omitempty,omitzero"`
+
+	// Secret corresponds to the JSON schema field "secret".
+	Secret string `json:"secret"`
+
+	// SecretAccessKeyKey corresponds to the JSON schema field
+	// "secret_access_key_key".
+	SecretAccessKeyKey *string `json:"secret_access_key_key,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeStoreKeys) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["secret"]; raw != nil && !ok {
+		return fmt.Errorf("field secret in ModelSizeStoreKeys: required")
+	}
+	type Plain ModelSizeStoreKeys
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.AccessKeyIdKey != nil && utf8.RuneCountInString(string(*plain.AccessKeyIdKey)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "access_key_id_key", 1)
+	}
+	if plain.AccessKeyIdKey != nil && utf8.RuneCountInString(string(*plain.AccessKeyIdKey)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "access_key_id_key", 253)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret", 253)
+	}
+	if plain.SecretAccessKeyKey != nil && utf8.RuneCountInString(string(*plain.SecretAccessKeyKey)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret_access_key_key", 1)
+	}
+	if plain.SecretAccessKeyKey != nil && utf8.RuneCountInString(string(*plain.SecretAccessKeyKey)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret_access_key_key", 253)
+	}
+	*j = ModelSizeStoreKeys(plain)
+	return nil
+}
+
 type ModelStage struct {
 	// E2ESeconds corresponds to the JSON schema field "e2e_seconds".
 	E2ESeconds *LatencyPoint `json:"e2e_seconds,omitempty,omitzero"`

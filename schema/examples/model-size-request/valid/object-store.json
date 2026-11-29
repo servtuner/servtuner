@@ -1,0 +1,10 @@
+{
+  "model": "Qwen/Qwen3-8B",
+  "source": {
+    "kind": "object_store",
+    "uri": "s3://models/qwen3-8b",
+    "endpoint": "http://rustfs.storage.svc:9000",
+    "tls": false,
+    "credentials": { "secret": "model-store-keys" }
+  }
+}
