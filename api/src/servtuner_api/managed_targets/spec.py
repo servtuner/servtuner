@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
@@ -39,6 +40,27 @@ def quantity_value(quantity: str) -> float:
     number = re.match(r"^[0-9]+(\.[0-9]+)?", quantity)
     assert number is not None
     return float(number.group(0)) * QUANTITY_FACTORS[quantity[number.end() :]]
+
+
+def cpu_quantity(cores: float) -> str:
+    """Cores as Kubernetes writes them: whole cores plainly, else millicores (bench's sizing
+    package writes its patches the same way)."""
+    if cores == int(cores):
+        return str(int(cores))
+    return f"{round(cores * 1000)}m"
+
+
+# Binary units, largest first: a memory quantity takes the largest one that divides it.
+MEMORY_UNITS = (("Gi", 1024**3), ("Mi", 1024**2), ("Ki", 1024))
+
+
+def memory_quantity(size: float) -> str:
+    """Bytes in the largest binary unit that divides them, as bench's sizing package writes them."""
+    whole = math.ceil(size)
+    for suffix, unit in MEMORY_UNITS:
+        if whole % unit == 0:
+            return f"{whole // unit}{suffix}"
+    return str(whole)
 
 
 # An image with a tag or a digest. "latest" is refused separately: runs must

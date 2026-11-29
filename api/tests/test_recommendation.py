@@ -1,7 +1,18 @@
 """The recommendation's notes and KV sizing."""
 
+import json
+from pathlib import Path
+from typing import Any
+
 from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
-from servtuner_api.recommendation import recommend
+from servtuner_api.recommendation import recommend, resources_of, summary_markdown
+from servtuner_api.tuning.outcome import sized_runs
+
+# The Markdown a session's answer copies, as a person would paste it.
+GOLDEN = Path(__file__).parent / "support" / "tuning-summary.md"
+BENCH_GOLDEN = (
+    Path(__file__).resolve().parents[2] / "bench" / "testdata" / "analysis" / "recommendations"
+)
 
 SPEC = HostTargetSpec.model_validate(
     {
@@ -84,3 +95,154 @@ def test_the_command_starts_each_server_its_own_way() -> None:
     assert command(SPEC, ["--max-num-seqs=32"]) == (
         "vllm serve Qwen/Qwen2.5-0.5B-Instruct --max-num-seqs=32"
     )
+
+
+KUBE = ManagedTargetSpec.model_validate(
+    {
+        "image": "vllm/vllm-openai:v0.34.0",
+        "model": "Qwen/Qwen3-32B",
+        "gpus": 2,
+        "cpu": "16",
+        "memory": "128Gi",
+        "shm_size": "8Gi",
+        "model_cache": {"size": "200Gi"},
+    }
+)
+REQUEST = {"preset": "chat-short@1", "slos": {"ttft_p95": "500ms"}}
+BEST = {
+    "config_id": "c-0000bbbb",
+    "knobs": {"vllm.max_num_seqs": 128},
+    "slo_max_rps": 6.5,
+    "is_significant": True,
+    "confidence": "high",
+    "run_ids": ["r1", "r2"],
+}
+
+
+def sizing(name: str, value: object, confidence: str = "medium", **target: str) -> dict[str, Any]:
+    """One resource recommendation for the model server's container."""
+    return {
+        "target": {"role": "target", "container": "vllm", **target},
+        "subject": {"kind": "resource", "name": name},
+        "recommended": value,
+        "confidence": confidence,
+    }
+
+
+def sized(*recommendations: dict[str, Any], rps: float | None = 4.0) -> dict[str, Any]:
+    return {"operating_point": {"rps": rps}, "recommendations": list(recommendations)}
+
+
+def answer(
+    spec: ManagedTargetSpec | HostTargetSpec, runs: list[tuple[str, dict[str, Any]]]
+) -> dict[str, Any]:
+    return recommend(
+        spec,
+        REQUEST,
+        BEST,
+        confirmed=True,
+        knob_args=["--max-num-seqs=128"],
+        history=[],
+        boot_results=[],
+        sized_runs=runs,
+    )
+
+
+def test_the_largest_size_across_the_winners_runs_wins() -> None:
+    runs = [
+        (
+            "r1",
+            sized(
+                sizing("cpu.request", 2.5),
+                sizing("memory.request", 20 * 1024**3),
+                sizing("memory.limit", 24 * 1024**3, "high"),
+            ),
+        ),
+        (
+            "r2",
+            sized(
+                sizing("cpu.request", 3.0, "low"),
+                sizing("memory.request", 18 * 1024**3),
+                sizing("memory.limit", 26 * 1024**3),
+                # Not the model server's container, and not a resource: both ignored.
+                sizing("cpu.request", 9.0, container="sidecar"),
+                {**sizing("GOMAXPROCS", 4), "subject": {"kind": "env", "name": "GOMAXPROCS"}},
+            ),
+        ),
+    ]
+    resources = answer(KUBE, runs)["resources"]
+    assert resources == {
+        "gpus": 2,
+        "shm_size": "8Gi",
+        "cpu": {"request": "3"},
+        "memory": {"request": "20Gi", "limit": "26Gi"},
+        "confidence": "low",
+        "sized_from": ["r1", "r2"],
+        "reason": None,
+    }
+
+
+def test_the_patch_carries_args_and_resources() -> None:
+    runs = [("r1", sized(sizing("cpu.request", 2.5), sizing("memory.limit", 24 * 1024**3)))]
+    container = answer(KUBE, runs)["deployment_patch"]["spec"]["template"]["spec"]["containers"][0]
+    assert container == {
+        "name": "vllm",
+        "args": ["Qwen/Qwen3-32B", "--max-num-seqs=128"],
+        "resources": {
+            "requests": {"cpu": "2500m", "nvidia.com/gpu": "2"},
+            "limits": {"memory": "24Gi", "nvidia.com/gpu": "2"},
+        },
+    }
+
+
+def test_unsized_winners_say_why_and_patch_only_the_args() -> None:
+    no_valid_stage = answer(KUBE, [("r1", sized(rps=None)), ("r2", sized(rps=None))])
+    assert no_valid_stage["resources"]["cpu"] is None
+    assert "valid and met the SLOs" in no_valid_stage["resources"]["reason"]
+    container = no_valid_stage["deployment_patch"]["spec"]["template"]["spec"]["containers"][0]
+    assert "resources" not in container
+    assert "from Prometheus" in answer(KUBE, [("r1", sized())])["resources"]["reason"]
+    assert "No run" in answer(KUBE, [])["resources"]["reason"]
+
+
+def test_a_host_server_has_no_container_to_size() -> None:
+    resources = answer(SPEC, [("r1", sized(sizing("cpu.request", 2.0)))])["resources"]
+    assert (resources["cpu"], resources["memory"], resources["gpus"]) == (None, None, None)
+    assert "host server" in resources["reason"]
+
+
+def test_the_markdown_summary() -> None:
+    runs = [("r1", sized(sizing("cpu.request", 2.5), sizing("memory.request", 20 * 1024**3)))]
+    recommendation = answer(KUBE, runs)
+    recommendation["kv_sizing"] = {"bound": "memory", "kv_cache_gib": 31.2, "requested_gib": 70.4}
+    assert summary_markdown(recommendation, "01SESSION", "tune-qwen") == GOLDEN.read_text()
+
+
+# A model server run's recommendations.json, from bench's golden file with the target swapped.
+RECOMMENDATIONS = json.loads((BENCH_GOLDEN / "bifrost-memory-leak.json").read_text())
+for _recommendation in RECOMMENDATIONS["recommendations"]:
+    if _recommendation["target"].get("container") == "bifrost":
+        _recommendation["target"]["container"] = "vllm"
+    if _recommendation["subject"]["name"] == "cpu.request":
+        _recommendation["recommended"] = 1.5
+
+
+class Runs:
+    """The runs a session reads sizes from: r1 analysed, r2 not yet, r3 unreadable, r4 gone."""
+
+    def get_run(self, run_id: str) -> object | None:
+        return None if run_id == "r4" else run_id
+
+    def read_document(self, run: str, path: str, schema_name: str, model: type) -> object | None:
+        assert (path, schema_name) == ("recommendations.json", "recommendations")
+        if run == "r3":
+            raise ValueError("breaks its schema")
+        if run == "r2":
+            return None
+        return model.model_validate(RECOMMENDATIONS)
+
+
+def test_sized_runs_reads_each_analysed_run() -> None:
+    documents = sized_runs(Runs(), ["r1", "r2", "r3", "r4"])  # type: ignore[arg-type]
+    assert [run_id for run_id, _ in documents] == ["r1"]
+    assert resources_of(KUBE, documents)["cpu"]["request"] == "1500m"

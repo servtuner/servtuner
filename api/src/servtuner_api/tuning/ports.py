@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pydantic import BaseModel
+
 from servtuner_api.database import ManagedTargetRow, RunRow
 from servtuner_api.managed_targets.views import ManagedTargetResource
 from servtuner_api.records.base import RunFilters
@@ -59,3 +61,7 @@ class RunOps(Protocol):
     def list_runs(self, filters: RunFilters, limit: int) -> list[RunRow]: ...
 
     def cancel_run(self, run_id: str) -> RunRow | None: ...
+
+    def read_document[T: BaseModel](
+        self, run: RunRow, path: str, schema_name: str, model: type[T]
+    ) -> T | None: ...

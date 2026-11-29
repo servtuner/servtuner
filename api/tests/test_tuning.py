@@ -309,6 +309,10 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
     assert recommendation["winner_steps"][0]["rationale"]["kind"] == "baseline"
     containers = recommendation["deployment_patch"]["spec"]["template"]["spec"]["containers"]
     assert containers[0]["args"] == recommendation["args"]
+    # The scripted winner's runs (r1, r2) do not exist, so nothing is sized, and it says so.
+    assert recommendation["resources"]["gpus"] == 2
+    assert recommendation["resources"]["reason"].startswith("No run")
+    assert recommendation["summary_markdown"].startswith("## Tuned configuration")
     assert len(proposer.calls[3][0]) == 2  # the two succeeded runs' bundles
     assert managed.scaled_down == 1
     # No bench binary here: the comparison cannot run, and the outcome says so.
