@@ -622,25 +622,39 @@ def test_a_space_ranks_by_an_objective_the_targets_runs_can_compute() -> None:
         checked_space({"knobs": knobs, "objective": "slo_rps_per_gpu"}, bare_host)
 
 
-def test_the_outcome_says_where_the_session_started() -> None:
-    from servtuner_api.tuning.outcome import _baseline
+def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
+    from servtuner_api.tuning.outcome import _progress
 
-    row = type("Row", (), {"history": [BOOT, RUN, {**RUN, "config_id": "c-0000cccc"}]})()
+    winner = {"config_id": "c-0000cccc", "knobs": {"vllm.max_num_seqs": 512}}
+    history = [BOOT, {**RUN, "run_ids": ["01R"]}, {**RUN, **winner, "run_ids": ["01S"]}]
+    row = type("Row", (), {"history": history})()
+
+    def configuration(knobs: dict[str, Any], value: float, lower: bool = False) -> dict[str, Any]:
+        estimate = {"value": value, "is_lower_bound": lower}
+        return {"knobs": knobs, "objectives": [{"objective": "slo_max_rps", "estimate": estimate}]}
+
     comparison = {
         "configurations": [
-            {
-                "knobs": {"other": 1},
-                "objectives": [{"objective": "slo_max_rps", "estimate": {"value": 9.0}}],
-            },
-            {
-                "knobs": RUN["knobs"],
-                "objectives": [{"objective": "slo_max_rps", "estimate": {"value": 4.7}}],
-            },
+            # Stored as 512.0 by the comparison: still the winner's configuration.
+            configuration({"vllm.max_num_seqs": 512.0}, 24.4),
+            configuration(RUN["knobs"], 4.7, lower=True),
         ]
     }
-    assert _baseline(row, comparison, "slo_max_rps") == {  # type: ignore[arg-type]
-        "baseline": {"config_id": "c-0000bbbb", "objective": "slo_max_rps", "value": 4.7}
+    progress = _progress(row, {"winner": winner}, comparison, "slo_max_rps")  # type: ignore[arg-type]
+    assert progress == {
+        "progress": {
+            "objective": "slo_max_rps",
+            "reached": {"value": 24.4, "is_lower_bound": False},
+            "baseline": {"config_id": "c-0000bbbb", "value": 4.7, "is_lower_bound": True},
+        }
     }
-    # No run yet, or no figure for the objective: nothing to say.
-    assert _baseline(type("Row", (), {"history": [BOOT]})(), comparison, "slo_max_rps") == {}  # type: ignore[arg-type]
-    assert _baseline(row, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]
+    # The answer is the baseline itself: reached, and nothing to compare it with.
+    first = {"config_id": RUN["config_id"], "knobs": RUN["knobs"]}
+    alone = _progress(row, {"leader": first}, comparison, "slo_max_rps")  # type: ignore[arg-type]
+    assert alone == {
+        "progress": {"objective": "slo_max_rps", "reached": {"value": 4.7, "is_lower_bound": True}}
+    }
+    # No run with runs yet, or no figure for the objective: nothing to say.
+    unrun = type("Row", (), {"history": [BOOT, RUN]})()
+    assert _progress(unrun, {"winner": winner}, comparison, "slo_max_rps") == {}  # type: ignore[arg-type]
+    assert _progress(row, {"winner": winner}, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]

@@ -503,22 +503,39 @@ describe("tuning", () => {
   });
 
   it("says what the configuration reached, and from where the session started", async () => {
-    const outcome = done.outcome as { recommendation: Record<string, unknown> };
     const reached: TuningSession = {
       ...done,
       outcome: {
-        ...outcome,
-        recommendation: {
-          ...outcome.recommendation,
-          evidence: { confidence: "high", is_significant: true, slo_max_rps: 24.42 },
+        ...done.outcome,
+        progress: {
+          objective: "slo_max_rps",
+          reached: { value: 24.42, is_lower_bound: false },
+          baseline: { config_id: "c-0e8dadb0", value: 4.68, is_lower_bound: false },
         },
-        baseline: { config_id: "c-0e8dadb0", objective: "slo_max_rps", value: 4.68 },
       },
     };
     server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(reached)));
     renderApp(`/tuning/${done.id}`);
     expect(await screen.findByText("Reached 24.4 RPS")).toBeInTheDocument();
-    expect(screen.getByText(/from 4.68 RPS for the first configuration tried \(5.2×\)/)).toBeInTheDocument();
+    expect(screen.getByText(/from 4.68 RPS for the first configuration run \(5.2×\)/)).toBeInTheDocument();
+  });
+
+  it("hedges a lower-bound baseline and gives no ratio over it", async () => {
+    const hedged: TuningSession = {
+      ...done,
+      outcome: {
+        ...done.outcome,
+        progress: {
+          objective: "slo_max_rps",
+          reached: { value: 24.42, is_lower_bound: false },
+          baseline: { config_id: "c-0e8dadb0", value: 4, is_lower_bound: true },
+        },
+      },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(hedged)));
+    renderApp(`/tuning/${done.id}`);
+    expect(await screen.findByText(/from at least 4 RPS for the first configuration run\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/×\)/)).toBeNull();
   });
 
   it("shows a host server's GPUs from its host record", async () => {
@@ -539,6 +556,8 @@ describe("tuning", () => {
             confidence: null,
             sized_from: [],
             reason: "CPU and memory are not measured on a host server: its runs have no container to measure.",
+            gpu_warning:
+              "The command uses 2 GPUs (tensor parallelism) but the host's record lists 1: the server will not start there.",
           },
         },
       },
@@ -549,6 +568,7 @@ describe("tuning", () => {
     const row = within(within(sizes).getByText("GPUs").closest("tr")!);
     expect(row.getByText("1 × NVIDIA GeForce RTX 3070")).toBeInTheDocument();
     expect(row.getByText("8 GiB each, from the host's record")).toBeInTheDocument();
+    expect(screen.getByText(/The command uses 2 GPUs .* the server will not start there/)).toBeInTheDocument();
   });
 
   it("says why CPU and memory are not sized", async () => {

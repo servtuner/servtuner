@@ -249,6 +249,7 @@ def test_sized_runs_reads_each_analysed_run() -> None:
 
 
 def test_a_host_servers_gpus_come_from_its_host_record() -> None:
+    card = ("NVIDIA GeForce RTX 3070", 8 * 1024**3)
     recommendation = recommend(
         SPEC,
         REQUEST,
@@ -257,7 +258,7 @@ def test_a_host_servers_gpus_come_from_its_host_record() -> None:
         knob_args=["--max-num-seqs=128"],
         history=[],
         boot_results=[],
-        host_gpus=[("NVIDIA GeForce RTX 3070", 8 * 1024**3)],
+        host_gpus=[card],
     )
     resources = recommendation["resources"]
     assert (resources["gpus"], resources["gpu_model"], resources["gpu_memory_bytes"]) == (
@@ -268,3 +269,44 @@ def test_a_host_servers_gpus_come_from_its_host_record() -> None:
     assert "| GPUs | 1 × NVIDIA GeForce RTX 3070 | 1 |" in summary_markdown(
         recommendation, "01S", "tune"
     )
+
+
+def test_a_host_server_gets_the_gpus_its_command_line_uses() -> None:
+    from servtuner_api.recommendation import resources_of
+
+    two = [("NVIDIA RTX 4090", 24 * 1024**3), ("NVIDIA RTX 4090", 24 * 1024**3)]
+    # Two cards, no tensor parallelism: one GPU.
+    assert resources_of(SPEC, [], two, ["--max-num-seqs=128"])["gpus"] == 1
+    # Each spelling of tensor parallelism.
+    assert resources_of(SPEC, [], two, ["--tensor-parallel-size", "2"])["gpus"] == 2
+    assert resources_of(SPEC, [], two, ["-tp=2"])["gpus"] == 2
+    assert resources_of(SPEC, [], two, ["--tp", "2"])["gpu_warning"] is None
+    # More than the host has: the size the command asks for, and a warning, never rounded down.
+    over = resources_of(SPEC, [], two, ["--tp-size", "4"])
+    assert (
+        over["gpus"] == 4
+        and "uses 4 GPUs" in over["gpu_warning"]
+        and "lists 2" in over["gpu_warning"]
+    )
+    over_text = summary_markdown(
+        recommend(
+            SPEC,
+            REQUEST,
+            BEST,
+            confirmed=False,
+            knob_args=["-tp=2"],
+            history=[],
+            boot_results=[],
+            host_gpus=two[:1],
+        ),
+        "01S",
+        "tune",
+    )
+    assert (
+        "**The command uses 2 GPUs (tensor parallelism) but the host's record lists 1" in over_text
+    )
+    # Mixed cards: no single model to name; the smallest card's memory.
+    mixed = resources_of(SPEC, [], [("NVIDIA GeForce RTX 3070", 8 * 1024**3), two[0]], [])
+    assert (mixed["gpu_model"], mixed["gpu_memory_bytes"]) == (None, 8 * 1024**3)
+    # No host record: no GPUs said.
+    assert resources_of(SPEC, [], [], [])["gpus"] is None
