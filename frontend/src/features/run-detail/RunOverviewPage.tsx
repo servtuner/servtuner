@@ -213,11 +213,7 @@ export function RunOverviewPage() {
           <StatusBadge status={status} grade={run.data.quality_grade} reason={reason} />
         </Group>
         <Group gap="md">
-          {!RUN_STATUS_META[status].isTerminal && (
-            <Allowed action="runs.write">
-              <CancelRunButton runId={runId} name={run.data.name} />
-            </Allowed>
-          )}
+          {!RUN_STATUS_META[status].isTerminal && <CancelRunButton runId={runId} name={run.data.name} />}
           <Anchor component={Link} to={`/runs/new?from=${encodeURIComponent(runId)}`} size="sm">
             Clone this run
           </Anchor>

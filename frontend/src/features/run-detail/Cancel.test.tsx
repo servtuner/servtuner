@@ -34,7 +34,7 @@ describe("cancelling a run", () => {
     await waitFor(() => expect(cancelled).toBe(1));
   });
 
-  it("is offered to an operator, not to a viewer", async () => {
+  it("is offered to an operator, and disabled for a viewer, saying why", async () => {
     serveRun(runningRunDetail);
     signedInAs("operator");
     const { unmount } = renderApp(`/runs/${RUNNING}`);
@@ -42,8 +42,9 @@ describe("cancelling a run", () => {
     unmount();
     signedInAs("viewer");
     renderApp(`/runs/${RUNNING}`);
-    await screen.findByText(runningRunDetail.name);
-    expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+    const disabled = await screen.findByRole("button", { name: "Cancel run" });
+    expect(disabled).toBeDisabled();
+    expect(disabled).toHaveAttribute("title", "Not available to you as a viewer");
   });
 
   it("is not offered once the run has finished", async () => {
