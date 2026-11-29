@@ -1,5 +1,5 @@
 import { Alert, Anchor, Button, Stack, Text } from "@mantine/core";
-import { Link, useRouteError } from "react-router";
+import { isRouteErrorResponse, Link, useRouteError } from "react-router";
 import { isStaleBuildError } from "./staleBuild";
 
 /** What a page that failed to render shows, instead of React Router's raw error. */
@@ -21,11 +21,23 @@ export function RouteError() {
   return (
     <Stack m="md" maw={640}>
       <Alert color="red" title="Something went wrong">
-        <Text size="sm">{error instanceof Error ? error.message : String(error)}</Text>
+        <Text size="sm">{describe(error)}</Text>
       </Alert>
       <Anchor component={Link} to="/">
         Back to the overview
       </Anchor>
     </Stack>
   );
+}
+
+/** An error as a sentence: an Error's message, a route response's status, else its text. */
+function describe(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (isRouteErrorResponse(error)) return `${error.status} ${error.statusText}`.trim();
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return "An unknown error";
+  }
 }

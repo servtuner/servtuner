@@ -5,14 +5,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { loadRuntimeConfig } from "./app/config";
-import { reloadForNewBuild } from "./app/staleBuild";
+import { onPreloadError } from "./app/staleBuild";
 import { theme } from "./app/theme";
 
 // A lazily loaded file of the build this tab opened with is gone after an upgrade: reload once
-// for the new build (Vite fires this event; the route's error element covers what it misses).
-window.addEventListener("vite:preloadError", (event) => {
-  if (reloadForNewBuild()) event.preventDefault();
-});
+// for the new build (Vite fires this event; the route's error element shows meanwhile).
+window.addEventListener("vite:preloadError", (event) => onPreloadError(event));
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) throw new Error("index.html has no #root element");
