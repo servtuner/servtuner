@@ -93,15 +93,29 @@ describe("schedules", () => {
       http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
     );
     renderApp("/schedules");
-    await userEvent.click(await screen.findByRole("combobox", { name: /Run to repeat/ }));
-    await userEvent.click(await screen.findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }));
+    const repeat = await screen.findByRole("combobox", { name: /Run to repeat/ });
+    await userEvent.click(repeat);
+    // Baseline run lists the same runs: pick from Run to repeat's own list.
+    const list = document.getElementById(repeat.getAttribute("aria-controls")!)!;
+    await userEvent.click(
+      await within(list).findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }),
+    );
     // The spec comes from the run; the name is suggested from it.
     const name = await screen.findByRole("textbox", { name: /Name/ });
     expect(name).toHaveValue(`regression of ${succeededRun.id}`);
     expect(screen.queryByRole("textbox", { name: /RunSpec/ })).toBeNull(); // folded: no YAML needed
+    // The run to repeat is the baseline unless another is picked; a tolerance in percent.
+    expect(screen.getByRole("combobox", { name: /^Baseline run/ })).toHaveValue(
+      `${succeededRun.name} (${succeededRun.id})`,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "15");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
-    expect(created[0]).toMatchObject({ spec: { name: "picked", labels: {} } });
+    expect(created[0]).toMatchObject({
+      spec: { name: "picked", labels: {} },
+      baseline_run_id: succeededRun.id,
+      regression_tolerance: 0.15,
+    });
   });
 
   it("flags a regression and moves the baseline", async () => {

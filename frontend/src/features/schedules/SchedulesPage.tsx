@@ -26,6 +26,7 @@ import { PageIntro } from "../../components/PageIntro";
 const DEFAULT_EVERY_HOURS = 24;
 const MIN_EVERY_HOURS = 1;
 const MAX_EVERY_HOURS = 720; // thirty days, the api's limit
+const MAX_TOLERANCE_PERCENT = 50; // the api's limit on regression_tolerance (0.5)
 
 /** Scheduled regression runs: each re-runs one RunSpec and flags an SLO-max drop. */
 export function SchedulesPage() {
@@ -92,6 +93,10 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const create = useCreateSchedule();
   const [name, setName] = useState(from ? `regression of ${from}` : "");
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
+  // The run to repeat is the first baseline unless another is picked; empty: the schedule's first run.
+  const [baselineId, setBaselineId] = useState<string | null>(from ?? null);
+  // Empty sends nothing: the api's default tolerance (a 10% drop) applies.
+  const [tolerancePercent, setTolerancePercent] = useState<number | "">("");
   const [startAt, setStartAt] = useState("");
   const [specText, setSpecText] = useState(initialSpec);
   // A run's spec is the usual start, so its YAML stays folded; without a run, the user pastes one.
@@ -118,6 +123,8 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
         spec: spec as Record<string, unknown>,
         every_hours: everyHours,
         start_at: startAt ? new Date(startAt).toISOString() : undefined,
+        ...(baselineId ? { baseline_run_id: baselineId } : {}),
+        ...(tolerancePercent !== "" ? { regression_tolerance: tolerancePercent / 100 } : {}),
       },
       { onSuccess: (schedule) => navigate(`/schedules/${schedule.id}`) },
     );
@@ -162,6 +169,30 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           value={startAt}
           onChange={(event) => setStartAt(event.currentTarget.value)}
           w={240}
+        />
+      </Group>
+      <Group align="end">
+        <Select
+          label="Baseline run"
+          description="Later runs are judged against its SLO-max; empty: the schedule's first run with one"
+          placeholder="The schedule's first run"
+          searchable
+          clearable
+          data={(runs.data ?? []).map((run) => ({ value: run.id, label: `${run.name} (${run.id})` }))}
+          value={baselineId}
+          onChange={setBaselineId}
+          w={420}
+        />
+        <NumberInput
+          label="Regression tolerance"
+          description="A drop in SLO-max beyond this is a regression"
+          placeholder="Default: 10%"
+          suffix="%"
+          min={1}
+          max={MAX_TOLERANCE_PERCENT}
+          value={tolerancePercent}
+          onChange={(value) => setTolerancePercent(typeof value === "number" ? value : "")}
+          w={200}
         />
       </Group>
       <Anchor component="button" type="button" size="sm" onClick={() => setIsEditingSpec((open) => !open)}>
