@@ -109,6 +109,12 @@ describe("targets", () => {
     expect(JSON.stringify(created)).not.toContain("auth");
   });
 
+  it("opens the new target form from ?new (the home page's start)", async () => {
+    renderApp("/targets?new");
+    expect(await screen.findByRole("heading", { name: "New target" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save target" })).toBeInTheDocument();
+  });
+
   it("saves a tls target with its CA Secret and no client certificate", async () => {
     let created: TargetCreate | undefined;
     server.use(

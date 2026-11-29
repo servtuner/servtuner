@@ -37,21 +37,61 @@ describe("overview", () => {
     expect(session).toHaveAttribute("href", `/tuning/${running.id}`);
     expect(screen.getByText(/Choosing the next configuration/)).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: succeededRun.name })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add a vLLM host" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Add a host server" })).toHaveAttribute(
       "href",
       "/managed-targets?add=host&next=tuning",
     );
   });
 
-  it("says what to do first when nothing exists yet", async () => {
+  it("shows the two ways in when nothing exists yet, each one click away", async () => {
     server.use(
       http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
       http.get(`${API}/tuning-sessions`, () => HttpResponse.json([])),
       http.get(`${API}/runs`, () => HttpResponse.json([])),
     );
     renderApp("/");
-    expect(await screen.findByText(/add a vLLM for servtuner to deploy, benchmark and tune/)).toBeInTheDocument();
-    expect(await screen.findByText(/No sessions yet/)).toBeInTheDocument();
-    expect(await screen.findByText("No runs yet.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Benchmark an endpoint" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Deploy and tune a server" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add a target" })).toHaveAttribute("href", "/targets?new");
+    expect(screen.getByRole("link", { name: "Add on Kubernetes" })).toHaveAttribute(
+      "href",
+      "/managed-targets?add=kubernetes",
+    );
+    expect(screen.getByRole("link", { name: "Add on a host" })).toHaveAttribute("href", "/managed-targets?add=host");
+    expect(screen.queryByText("Recent runs")).toBeNull(); // no empty panels
+  });
+
+  it("says why it can't deploy, with the api's reason, on an install without a deployer", async () => {
+    const reason = "No bench runner is configured.";
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([])),
+      http.get(`${API}/run-defaults`, () =>
+        HttpResponse.json({ capabilities: { deploy_kubernetes: reason, deploy_hosts: reason } }),
+      ),
+    );
+    renderApp("/");
+    expect(await screen.findByText("This install can't deploy servers yet.")).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    for (const name of ["Add on Kubernetes", "Add on a host"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", reason);
+    }
+    // Benchmarking an endpoint needs no deployer.
+    expect(screen.getByRole("link", { name: "Add a target" })).toBeInTheDocument();
+  });
+
+  it("says why New session waits when there is no managed server", async () => {
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/tuning-sessions`, () => HttpResponse.json([])),
+    );
+    renderApp("/"); // the default runs: the panels show
+    const button = await screen.findByRole("button", { name: "New session" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Add a managed server first");
+    expect(await screen.findByText(/Add a managed server first\./)).toBeInTheDocument();
+    expect(screen.getByText(/add a server for servtuner to deploy, benchmark and tune/)).toBeInTheDocument();
   });
 });

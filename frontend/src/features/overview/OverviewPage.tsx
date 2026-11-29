@@ -1,6 +1,6 @@
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
-import { useRunDefaults, useManagedTargets, useRuns, useTuningSessions } from "../../api/hooks";
+import { useRunDefaults, useManagedTargets, useRuns, useTargets, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget, RunResource, TuningSession } from "../../api/types";
 import { formatNumber } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
@@ -14,20 +14,110 @@ import { Allowed } from "../auth/Allowed";
 const RECENT_RUNS = 5;
 const RECENT_SESSIONS = 3;
 
+// Why New session waits: a session tunes a managed server.
+const NO_SERVER_TO_TUNE = "Add a managed server first";
+
 /**
  * The home page: what servtuner deploys and what it is doing. Managed servers with their state, the
- * tuning sessions (active ones first), and the newest runs, each linking to its own page.
+ * tuning sessions (active ones first), and the newest runs, each linking to its own page. An install
+ * with nothing in it yet shows the two ways in instead.
  */
 export function OverviewPage() {
+  const targets = useTargets();
+  const managed = useManagedTargets();
+  const runs = useRuns({ limit: RECENT_RUNS });
+  const isEmpty =
+    targets.isSuccess &&
+    managed.isSuccess &&
+    runs.isSuccess &&
+    targets.data.length + managed.data.length + runs.data.length === 0;
   return (
     <Stack gap="lg">
       <Title order={2}>Overview</Title>
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-        <ManagedVllms />
-        <Sessions />
-      </SimpleGrid>
-      <RecentRuns />
+      {isEmpty ? (
+        <WhereToStart />
+      ) : (
+        <>
+          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+            <ManagedServers />
+            <Sessions />
+          </SimpleGrid>
+          <RecentRuns />
+        </>
+      )}
     </Stack>
+  );
+}
+
+/** The reasons this install can't deploy, by placement (null: it can); the api gives them. */
+function useDeployBlocks() {
+  const capabilities = useRunDefaults().data?.capabilities;
+  return { kubernetes: capabilities?.deploy_kubernetes ?? null, host: capabilities?.deploy_hosts ?? null };
+}
+
+/** A disabled button says why on hover, as on a managed server's page. */
+function AddButton({ to, blocked, children }: { to: string; blocked: string | null; children: React.ReactNode }) {
+  return blocked ? (
+    <Button size="xs" variant="default" disabled title={blocked}>
+      {children}
+    </Button>
+  ) : (
+    <Button component={Link} to={to} size="xs" variant="default">
+      {children}
+    </Button>
+  );
+}
+
+function WhereToStart() {
+  const blocks = useDeployBlocks();
+  const cannotDeploy = blocks.kubernetes && blocks.host;
+  return (
+    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+      <Paper withBorder p="md" radius="sm">
+        <Stack gap="sm" h="100%">
+          <Title order={3}>Benchmark an endpoint</Title>
+          <Text size="sm">
+            You already run a server, router or API. Save it as a target, then start a run against it.
+          </Text>
+          <Allowed action="targets.write">
+            <Group gap="xs" mt="auto">
+              <Button component={Link} to="/targets?new">
+                Add a target
+              </Button>
+              <Button component={Link} to="/runs/new" variant="default">
+                New run
+              </Button>
+            </Group>
+          </Allowed>
+        </Stack>
+      </Paper>
+      <Paper withBorder p="md" radius="sm">
+        <Stack gap="sm" h="100%">
+          <Title order={3}>Deploy and tune a server</Title>
+          <Text size="sm">
+            servtuner deploys a model server on Kubernetes or on a host, benchmarks it and finds its best flags.
+          </Text>
+          {cannotDeploy && (
+            <Stack gap={2}>
+              <Text size="sm">This install can&apos;t deploy servers yet.</Text>
+              <Text size="xs" c="dimmed">
+                {blocks.kubernetes}
+              </Text>
+            </Stack>
+          )}
+          <Allowed action="targets.write">
+            <Group gap="xs" mt="auto">
+              <AddButton to="/managed-targets?add=kubernetes" blocked={blocks.kubernetes}>
+                Add on Kubernetes
+              </AddButton>
+              <AddButton to="/managed-targets?add=host" blocked={blocks.host}>
+                Add on a host
+              </AddButton>
+            </Group>
+          </Allowed>
+        </Stack>
+      </Paper>
+    </SimpleGrid>
   );
 }
 
@@ -57,22 +147,22 @@ function Section({
   );
 }
 
-function ManagedVllms() {
+function ManagedServers() {
   const targets = useManagedTargets();
-  const capabilities = useRunDefaults().data?.capabilities;
-  const cannotDeploy = Boolean(capabilities?.deploy_kubernetes && capabilities?.deploy_hosts);
+  const blocks = useDeployBlocks();
+  const cannotDeploy = Boolean(blocks.kubernetes && blocks.host);
   return (
     <Section
       title="Managed Servers"
       to="/managed-targets"
       action={
         <Group gap="xs">
-          <Button component={Link} to="/managed-targets?add=kubernetes" size="xs" variant="default">
+          <AddButton to="/managed-targets?add=kubernetes" blocked={blocks.kubernetes}>
             Add on Kubernetes
-          </Button>
-          <Button component={Link} to={ADD_HOST_FOR_TUNING} size="xs" variant="default">
-            Add a vLLM host
-          </Button>
+          </AddButton>
+          <AddButton to={ADD_HOST_FOR_TUNING} blocked={blocks.host}>
+            Add a host server
+          </AddButton>
         </Group>
       }
     >
@@ -81,19 +171,19 @@ function ManagedVllms() {
           This install can't deploy servers: you can save them here, but not deploy or tune them.
         </Text>
       )}
-      {targets.isPending && <Loader size="sm" aria-label="Loading managed targets" />}
-      {targets.isError && <QueryError title="Could not load managed targets" error={targets.error} />}
+      {targets.isPending && <Loader size="sm" aria-label="Loading managed servers" />}
+      {targets.isError && <QueryError title="Could not load managed servers" error={targets.error} />}
       {targets.isSuccess && targets.data.length === 0 && (
         <Text size="sm" c="dimmed">
-          None yet: add a vLLM for servtuner to deploy, benchmark and tune.
+          None yet: add a server for servtuner to deploy, benchmark and tune.
         </Text>
       )}
-      {targets.isSuccess && targets.data.map((target) => <ManagedVllmRow key={target.id} target={target} />)}
+      {targets.isSuccess && targets.data.map((target) => <ManagedServerRow key={target.id} target={target} />)}
     </Section>
   );
 }
 
-function ManagedVllmRow({ target }: { target: ManagedTarget }) {
+function ManagedServerRow({ target }: { target: ManagedTarget }) {
   const state = deploymentState(target);
   return (
     <Group justify="space-between" wrap="nowrap">
@@ -129,16 +219,17 @@ function Sessions() {
       title="Tuning"
       to="/tuning"
       action={
-        <Button component={Link} to="/tuning/new" size="xs" variant="default" disabled={!targets.data?.length}>
+        <AddButton to="/tuning/new" blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE}>
           New session
-        </Button>
+        </AddButton>
       }
     >
       {sessions.isPending && <Loader size="sm" aria-label="Loading sessions" />}
       {sessions.isError && <QueryError title="Could not load sessions" error={sessions.error} />}
       {sessions.isSuccess && shown.length === 0 && (
         <Text size="sm" c="dimmed">
-          No sessions yet: a session finds the best vLLM flags for a workload and SLOs.
+          No sessions yet: a session finds the best server flags for a workload and SLOs.
+          {targets.isSuccess && targets.data.length === 0 && ` ${NO_SERVER_TO_TUNE}.`}
         </Text>
       )}
       {shown.map((session) => (
@@ -171,7 +262,7 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
 }
 
 function RecentRuns() {
-  const runs = useRuns({ limit: RECENT_RUNS });
+  const runs = useRuns({ limit: RECENT_RUNS }); // the same query as the page's, so one request
   return (
     <Section
       title="Recent runs"
