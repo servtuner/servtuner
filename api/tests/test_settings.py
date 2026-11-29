@@ -411,3 +411,37 @@ def test_ambient_s3_has_no_keys(tmp_path: Path) -> None:
     del env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]
     s3 = Settings.from_env(env).s3
     assert s3 is not None and s3.access_key_id is None
+
+
+def test_bench_jobs_node_selector_and_tolerations(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        kubernetes_env(
+            tmp_path,
+            SERVTUNER_BENCH_NODE_SELECTOR='{"pool": "load"}',
+            SERVTUNER_BENCH_TOLERATIONS='[{"key": "dedicated", "operator": "Equal", '
+            '"value": "load", "effect": "NoSchedule"}]',
+        )
+    )
+    cluster = settings.kubernetes
+    assert cluster is not None
+    assert cluster.node_selector == {"pool": "load"}
+    assert [toleration.key for toleration in cluster.tolerations] == ["dedicated"]
+    # The chart renders empty values as {} and []: nothing is set.
+    empty = Settings.from_env(
+        kubernetes_env(
+            tmp_path, SERVTUNER_BENCH_NODE_SELECTOR="{}", SERVTUNER_BENCH_TOLERATIONS="[]"
+        )
+    ).kubernetes
+    assert empty is not None and (empty.node_selector, empty.tolerations) == ({}, ())
+
+
+def test_malformed_bench_placement_fails_at_start_with_the_setting(tmp_path: Path) -> None:
+    for name, raw, said in [
+        ("SERVTUNER_BENCH_NODE_SELECTOR", "pool=load", "not JSON"),
+        ("SERVTUNER_BENCH_NODE_SELECTOR", '{"pool": 1}', "string values"),
+        ("SERVTUNER_BENCH_TOLERATIONS", '{"key": "x"}', "JSON list"),
+        ("SERVTUNER_BENCH_TOLERATIONS", '[{"operator": "Sometimes"}]', "operator"),
+    ]:
+        with pytest.raises(ConfigError) as error:
+            Settings.from_env(kubernetes_env(tmp_path, **{name: raw}))
+        assert name in str(error.value) and said in str(error.value), (name, raw)
