@@ -313,3 +313,16 @@ def test_the_route_refuses_a_bad_body_and_needs_bench(client: TestClient) -> Non
     response = client.post("/managed-targets/estimate", json={"model": "org/tiny"})
     assert response.status_code == 503
     assert "SERVTUNER_BENCH_BINARY" in response.json()["detail"]
+
+
+def test_a_fit_that_leaves_less_than_vllms_own_overhead_is_tight() -> None:
+    host = {"placement": "host", "host_id": "01HOST"}
+    # 16 GiB of weights and 5.6 GiB for one request leave 0.4 GiB of 22 GiB: less than vLLM used.
+    tight = estimate_fit(body(**host), Sizer(SIZE), Hosts(22), offline=False)
+    assert (tight.verdict, tight.is_tight) == ("fits", True)
+    assert any(line.startswith("Tight:") for line in tight.basis)
+    roomy = estimate_fit(body(**host), Sizer(SIZE), Hosts(24), offline=False)
+    assert (roomy.verdict, roomy.is_tight) == ("fits", None)
+    # Measured on vLLM only: SGLang is not marked.
+    sglang = estimate_fit(body(**host, server="sglang"), Sizer(SIZE), Hosts(22), offline=False)
+    assert sglang.is_tight is None

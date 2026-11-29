@@ -112,6 +112,21 @@ describe("the fit estimate on the managed server form", () => {
     expect(await screen.findByText(/can't hold the model's files: make it at least 17Gi/)).toBeInTheDocument();
   });
 
+  it("marks a fit that leaves less than vLLM's own overhead", async () => {
+    const sent = answer({
+      ...estimate,
+      gpu_memory_bytes: 22.4 * GIB,
+      gpu_memory_source: "rtx-box",
+      verdict: "fits",
+      spare_bytes: 0.4 * GIB,
+      is_tight: true,
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(await screen.findByText(/Tight: that is less than vLLM itself used/)).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({ server: "vllm" });
+  });
+
   it("says why there is no estimate", async () => {
     answer({
       readable: false,
