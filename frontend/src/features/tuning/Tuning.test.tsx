@@ -502,6 +502,55 @@ describe("tuning", () => {
     expect(decodeURIComponent(patch.getAttribute("href")!)).toContain('"name": "vllm"');
   });
 
+  it("says what the configuration reached, and from where the session started", async () => {
+    const outcome = done.outcome as { recommendation: Record<string, unknown> };
+    const reached: TuningSession = {
+      ...done,
+      outcome: {
+        ...outcome,
+        recommendation: {
+          ...outcome.recommendation,
+          evidence: { confidence: "high", is_significant: true, slo_max_rps: 24.42 },
+        },
+        baseline: { config_id: "c-0e8dadb0", objective: "slo_max_rps", value: 4.68 },
+      },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(reached)));
+    renderApp(`/tuning/${done.id}`);
+    expect(await screen.findByText("Reached 24.4 RPS")).toBeInTheDocument();
+    expect(screen.getByText(/from 4.68 RPS for the first configuration tried \(5.2×\)/)).toBeInTheDocument();
+  });
+
+  it("shows a host server's GPUs from its host record", async () => {
+    const outcome = done.outcome as { recommendation: Record<string, unknown> };
+    const host: TuningSession = {
+      ...done,
+      outcome: {
+        ...outcome,
+        recommendation: {
+          ...outcome.recommendation,
+          resources: {
+            gpus: 1,
+            gpu_model: "NVIDIA GeForce RTX 3070",
+            gpu_memory_bytes: 8 * 1024 ** 3,
+            shm_size: null,
+            cpu: null,
+            memory: null,
+            confidence: null,
+            sized_from: [],
+            reason: "CPU and memory are not measured on a host server: its runs have no container to measure.",
+          },
+        },
+      },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(host)));
+    renderApp(`/tuning/${done.id}`);
+    const sizes = await screen.findByRole("table", { name: "Resources to give the server" });
+    const row = within(within(sizes).getByText("GPUs").closest("tr")!);
+    expect(row.getByText("1 × NVIDIA GeForce RTX 3070")).toBeInTheDocument();
+    expect(row.getByText("8 GiB each, from the host's record")).toBeInTheDocument();
+  });
+
   it("says why CPU and memory are not sized", async () => {
     const outcome = done.outcome as { recommendation: Record<string, unknown> };
     const unsized: TuningSession = {

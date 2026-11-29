@@ -70,13 +70,18 @@ CONFIDENCE_ORDER = ("low", "medium", "high")
 def resources_of(
     spec: ManagedTargetSpec | HostTargetSpec,
     documents: Sequence[tuple[str, Mapping[str, Any]]],
+    host_gpus: Sequence[tuple[str, int]] = (),
 ) -> dict[str, Any]:
     """What to give the server: GPUs and /dev/shm from its spec, CPU and memory from the
     winner's runs (each run's recommendations.json, by run id). A size must hold for every
-    repeat, so the largest of each wins, with the lowest confidence."""
+    repeat, so the largest of each wins, with the lowest confidence. A host server's GPUs come
+    from its host record (``host_gpus``: each card's model and memory in bytes)."""
     if isinstance(spec, HostTargetSpec):
         return {
-            "gpus": None,
+            "gpus": len(host_gpus) or None,
+            # The host's cards, as its record says: the model, and the smallest card's memory.
+            "gpu_model": host_gpus[0][0] if host_gpus else None,
+            "gpu_memory_bytes": min(memory for _, memory in host_gpus) if host_gpus else None,
             "shm_size": None,
             "cpu": None,
             "memory": None,
@@ -165,6 +170,7 @@ def recommend(
     boot_results: list[dict[str, Any]],
     notes: list[str] | None = None,
     sized_runs: Sequence[tuple[str, Mapping[str, Any]]] = (),
+    host_gpus: Sequence[tuple[str, int]] = (),
 ) -> dict[str, Any]:
     """The recommendation: a literal command line, the evidence for it, and a patch.
 
@@ -172,7 +178,7 @@ def recommend(
     (``confirmed`` False: the leader never had its confirmation repeats).
     """
     args = user_args(spec, knob_args)
-    resources = resources_of(spec, sized_runs)
+    resources = resources_of(spec, sized_runs, host_gpus)
     container: dict[str, Any] = {"name": PATCH_CONTAINER, "args": args}
     if patch_resources := _patch_resources(resources):
         container["resources"] = patch_resources
@@ -264,7 +270,8 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
         "|---|---|---|",
     ]
     if resources.get("gpus") is not None:
-        lines.append(f"| GPUs | {resources['gpus']} | {resources['gpus']} |")
+        model = f" × {resources['gpu_model']}" if resources.get("gpu_model") else ""
+        lines.append(f"| GPUs | {resources['gpus']}{model} | {resources['gpus']} |")
     if kv := recommendation.get("kv_sizing"):
         lines.append(
             f"| GPU memory the server takes | {kv['requested_gib']} GiB "

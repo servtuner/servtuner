@@ -246,3 +246,25 @@ def test_sized_runs_reads_each_analysed_run() -> None:
     documents = sized_runs(Runs(), ["r1", "r2", "r3", "r4"])  # type: ignore[arg-type]
     assert [run_id for run_id, _ in documents] == ["r1"]
     assert resources_of(KUBE, documents)["cpu"]["request"] == "1500m"
+
+
+def test_a_host_servers_gpus_come_from_its_host_record() -> None:
+    recommendation = recommend(
+        SPEC,
+        REQUEST,
+        BEST,
+        confirmed=False,
+        knob_args=["--max-num-seqs=128"],
+        history=[],
+        boot_results=[],
+        host_gpus=[("NVIDIA GeForce RTX 3070", 8 * 1024**3)],
+    )
+    resources = recommendation["resources"]
+    assert (resources["gpus"], resources["gpu_model"], resources["gpu_memory_bytes"]) == (
+        1,
+        "NVIDIA GeForce RTX 3070",
+        8 * 1024**3,
+    )
+    assert "| GPUs | 1 × NVIDIA GeForce RTX 3070 | 1 |" in summary_markdown(
+        recommendation, "01S", "tune"
+    )

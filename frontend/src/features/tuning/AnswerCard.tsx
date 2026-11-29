@@ -1,10 +1,14 @@
 import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { useNavigate } from "react-router";
 import { useManagedTargetActions } from "../../api/hooks";
+import { formatBytes, formatNumber } from "../../components/format";
 import type { VllmKnobs } from "../../api/types";
 
 /** A request and a limit, as Kubernetes quantities; either may be missing. */
 type Bounds = { request?: string; limit?: string };
+
+/** Where the session started: its first run's configuration and what it reached. */
+export type Baseline = { config_id: string; objective: string; value: number };
 
 /** The tuning session's answer (`recommendation` in its outcome, built by the api). */
 export type Recommendation = {
@@ -41,6 +45,9 @@ export type Recommendation = {
    * winner's runs (sessions that finished before servtuner sized them have none). */
   resources?: {
     gpus: number | null;
+    /** A host server's cards, from its host record. */
+    gpu_model?: string | null;
+    gpu_memory_bytes?: number | null;
     shm_size: string | null;
     cpu: Bounds | null;
     memory: Bounds | null;
@@ -60,10 +67,12 @@ export function AnswerCard({
   recommendation,
   experiment,
   deployTo,
+  baseline,
 }: {
   recommendation: Recommendation;
   experiment: string;
   deployTo: string | undefined;
+  baseline?: Baseline;
 }) {
   const badge = badgeOf(recommendation);
   return (
@@ -75,6 +84,7 @@ export function AnswerCard({
             {badge.label}
           </Badge>
         </Group>
+        <Reached recommendation={recommendation} baseline={baseline} />
         <Stack gap={4}>
           <Text size="sm" fw={600}>
             Run it with
@@ -138,7 +148,15 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
   const { resources, kv_sizing: kv } = recommendation;
   const rows: { name: string; request: string; limit: string; note?: string }[] = [];
   if (resources?.gpus != null)
-    rows.push({ name: "GPUs", request: String(resources.gpus), limit: String(resources.gpus) });
+    rows.push({
+      name: "GPUs",
+      request: resources.gpu_model ? `${resources.gpus} × ${resources.gpu_model}` : String(resources.gpus),
+      limit: String(resources.gpus),
+      note:
+        resources.gpu_memory_bytes != null
+          ? `${formatBytes(resources.gpu_memory_bytes)} each, from the host's record`
+          : undefined,
+    });
   if (kv)
     rows.push({
       name: "GPU memory",
@@ -211,6 +229,25 @@ function Sizes({ recommendation }: { recommendation: Recommendation }) {
         )
       )}
     </Stack>
+  );
+}
+
+/** What the configuration reached at the SLOs, and where the session started. */
+function Reached({ recommendation, baseline }: { recommendation: Recommendation; baseline?: Baseline }) {
+  const reached = recommendation.evidence.slo_max_rps;
+  if (reached == null) return null;
+  // The baseline is comparable only on the same measure: SLO-max RPS.
+  const from = baseline?.objective === "slo_max_rps" && baseline.value > 0 ? baseline.value : null;
+  return (
+    <Text size="sm">
+      <Text span fw={600}>
+        Reached {formatNumber(reached, 3)} RPS
+      </Text>{" "}
+      at the SLOs
+      {from != null &&
+        `, from ${formatNumber(from, 3)} RPS for the first configuration tried (${formatNumber(reached / from, 2)}×)`}
+      .
+    </Text>
   );
 }
 
