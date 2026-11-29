@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -99,6 +100,9 @@ func newRunCommand(streams streams) *cobra.Command {
 func runBench(ctx context.Context, streams streams, flags runFlags) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// What bench logs also goes to the bundle as bench.log, so the log outlives the Job.
+	benchLog := &bundle.LogTail{}
+	streams.err = io.MultiWriter(streams.err, benchLog)
 	logger := streams.logger()
 
 	if flags.engineOverride != "" && flags.engineOverride != engineOverrideNull {
@@ -146,6 +150,7 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 		PriceBook:    priceBook,
 		Offline:      flags.offline,
 		Logger:       logger,
+		Log:          benchLog,
 		ShardStore:   destination.shared,
 	})
 	// A failed run's bundle is uploaded too: its manifest says why it failed.

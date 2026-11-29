@@ -36,6 +36,9 @@ const (
 	ChartHistogramsJSON       = "charts/histograms.json"
 	ChartInFlightJSON         = "charts/inflight.json"
 	ChartServerJSON           = "charts/server.json"
+	// BenchLog is what bench logged while it ran (the last MaxBenchLogBytes), so a run's log
+	// outlives its Job.
+	BenchLog = "bench.log"
 	// ComparisonJSON is servtuner compare's experiment comparison.
 	ComparisonJSON = "comparison.json"
 	// The Prometheus and snapshot files.
