@@ -606,3 +606,4 @@ def test_the_launcher_check_says_what_its_server_is_doing() -> None:
     assert _server_state("vLLM", "running") == "vLLM is running"
     assert _server_state("vLLM", "stopped") == "vLLM is stopped"
     assert _server_state("SGLang", "none") == "no SGLang started yet"
+    assert _server_state("vLLM", "exited") == "vLLM exited on its own"

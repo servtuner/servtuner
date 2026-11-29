@@ -287,4 +287,6 @@ def _server_state(server_name: str, state: str) -> str:
     launcher that has started nothing yet."""
     if state == "none":
         return f"no {server_name} started yet"
+    if state == "exited":
+        return f"{server_name} exited on its own"
     return f"{server_name} is {state}"
