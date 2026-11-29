@@ -1,17 +1,47 @@
-import type { FitEstimateRequest } from "../../api/types";
-import { buildBody, type FormState } from "./form";
+import type { FitEstimateRequest, KnobDescription } from "../../api/types";
+import { overriddenLine } from "../knobs/baseFlags";
+import { hfTokenOf, modelSourceOf, type FormState, type ModelServer } from "./form";
 
-/** The estimate request for what the form holds: the model, where its weights come from, the GPUs. */
-export function estimateRequest(state: FormState): FitEstimateRequest | null {
+// The knobs that set how many GPUs the weights spread over and the longest request, per server
+// (bench's knob tables: vllm.tensor_parallel_size, sglang.tp_size, ...).
+const SIZE_KNOBS: Record<ModelServer, { tensorParallel: string; context: string }> = {
+  vllm: { tensorParallel: "vllm.tensor_parallel_size", context: "vllm.max_model_len" },
+  sglang: { tensorParallel: "sglang.tp_size", context: "sglang.context_length" },
+};
+
+/** A whole number a base flag line sets for a knob ("--tensor-parallel-size=2", "-tp 2"), if any. */
+export function flagNumber(lines: string[], knob: KnobDescription | undefined): number | null {
+  if (!knob) return null;
+  const line = overriddenLine(lines, knob);
+  if (!line) return null;
+  const [first = "", second = ""] = line.trim().split(/\s+/);
+  const value = first.includes("=") ? first.slice(first.indexOf("=") + 1) : second;
+  return /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : null;
+}
+
+/** The estimate request for what the form holds: the model, where its weights come from, the GPUs,
+ * and the tensor-parallel size and context its flags set (read with the knob catalog). */
+export function estimateRequest(
+  state: FormState,
+  catalog: Map<string, KnobDescription> = new Map(),
+): FitEstimateRequest | null {
   const model = state.fields.model.trim();
   if (!model) return null;
-  const spec = buildBody(state).spec as Record<string, unknown>;
+  const lines = state.fields.baseFlags.split("\n").filter((line) => line.trim());
+  const knobs = SIZE_KNOBS[state.server];
+  const tensorParallel = flagNumber(lines, catalog.get(knobs.tensorParallel));
+  const context = flagNumber(lines, catalog.get(knobs.context));
+  const isKubernetes = state.placement === "kubernetes";
+  const source = isKubernetes ? modelSourceOf(state.fields) : undefined;
+  const token = isKubernetes ? hfTokenOf(state.fields) : undefined;
   return {
     model,
     placement: state.placement,
     gpus: state.gpus,
-    ...(spec.model_source ? { model_source: spec.model_source as FitEstimateRequest["model_source"] } : {}),
-    ...(spec.hf_token ? { hf_token: spec.hf_token as FitEstimateRequest["hf_token"] } : {}),
+    ...(source ? { model_source: source as FitEstimateRequest["model_source"] } : {}),
+    ...(token ? { hf_token: token } : {}),
     ...(state.fields.hostId ? { host_id: state.fields.hostId } : {}),
+    ...(tensorParallel ? { tensor_parallel_size: tensorParallel } : {}),
+    ...(context ? { max_model_len: context } : {}),
   };
 }

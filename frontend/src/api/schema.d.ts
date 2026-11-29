@@ -2547,6 +2547,11 @@ export interface components {
              * @default null
              */
             host_id: string | null;
+            /**
+             * Max Model Len
+             * @default null
+             */
+            max_model_len: number | null;
             /** Model */
             model: string;
             /**
@@ -2560,6 +2565,11 @@ export interface components {
              * @enum {string}
              */
             placement: "kubernetes" | "host";
+            /**
+             * Tensor Parallel Size
+             * @default null
+             */
+            tensor_parallel_size: number | null;
         };
         /**
          * ObjectStoreModel
@@ -2601,18 +2611,21 @@ export interface components {
         EstimateView: {
             /** Basis */
             basis?: string[];
+            /** Context Tokens */
+            context_tokens?: number | null;
             /** Dtype */
             dtype?: string | null;
-            /** Fits */
-            fits?: boolean | null;
             /** Gpu Memory Bytes */
             gpu_memory_bytes?: number | null;
             /** Gpu Memory Needed Bytes */
             gpu_memory_needed_bytes?: number | null;
             /** Gpu Memory Source */
             gpu_memory_source?: string | null;
-            /** Gpus */
-            gpus: number;
+            /**
+             * Gpus Used
+             * @default 1
+             */
+            gpus_used: number;
             /** Kv Bytes Per Token */
             kv_bytes_per_token?: number | null;
             /** Kv Cache Reason */
@@ -2633,6 +2646,8 @@ export interface components {
             reason?: string | null;
             /** Spare Bytes */
             spare_bytes?: number | null;
+            /** Verdict */
+            verdict?: ("fits" | "may_not_fit" | "does_not_fit") | null;
             /** Weights Bytes */
             weights_bytes?: number | null;
         };

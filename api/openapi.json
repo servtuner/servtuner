@@ -2822,6 +2822,19 @@
             "default": null,
             "title": "Host Id"
           },
+          "max_model_len": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Model Len"
+          },
           "model": {
             "maxLength": 256,
             "minLength": 1,
@@ -2870,6 +2883,20 @@
             ],
             "title": "Placement",
             "type": "string"
+          },
+          "tensor_parallel_size": {
+            "anyOf": [
+              {
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tensor Parallel Size"
           }
         },
         "required": [
@@ -2960,6 +2987,17 @@
             "title": "Basis",
             "type": "array"
           },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
           "dtype": {
             "anyOf": [
               {
@@ -2970,17 +3008,6 @@
               }
             ],
             "title": "Dtype"
-          },
-          "fits": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fits"
           },
           "gpu_memory_bytes": {
             "anyOf": [
@@ -3015,8 +3042,9 @@
             ],
             "title": "Gpu Memory Source"
           },
-          "gpus": {
-            "title": "Gpus",
+          "gpus_used": {
+            "default": 1,
+            "title": "Gpus Used",
             "type": "integer"
           },
           "kv_bytes_per_token": {
@@ -3122,6 +3150,22 @@
             ],
             "title": "Spare Bytes"
           },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fits",
+                  "may_not_fit",
+                  "does_not_fit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
           "weights_bytes": {
             "anyOf": [
               {
@@ -3135,8 +3179,7 @@
           }
         },
         "required": [
-          "readable",
-          "gpus"
+          "readable"
         ],
         "title": "EstimateView",
         "type": "object"

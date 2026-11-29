@@ -115,7 +115,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("DELETE", "/managed-targets/{target_id}/credentials/{slot}"): SECRETS_WRITE,
     ("POST", "/managed-targets/{target_id}/deploy"): TARGETS_WRITE,
     ("GET", "/managed-targets/{target_id}/readiness"): READ,
-    ("POST", "/managed-targets/estimate"): TARGETS_CHECK,
+    ("POST", "/managed-targets/estimate"): TARGETS_WRITE,
     ("POST", "/managed-targets/{target_id}/check-launcher"): TARGETS_CHECK,
     ("GET", "/managed-targets/{target_id}/logs"): LOGS_READ,
     ("POST", "/managed-targets/{target_id}/boot-probe"): TARGETS_CHECK,

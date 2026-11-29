@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { FitEstimate } from "../../api/types";
+import type { FitEstimate, KnobDescription } from "../../api/types";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 import { estimateRequest } from "./estimate";
@@ -16,9 +16,10 @@ const estimate: FitEstimate = {
   weights_bytes: 16 * GIB,
   max_context: 40960,
   kv_bytes_per_token: 147456,
+  context_tokens: 40960,
   gpu_memory_needed_bytes: 22 * GIB,
-  gpus: 1,
-  minimum_cache: "16Gi",
+  gpus_used: 1,
+  minimum_cache: "17Gi",
   basis: [],
 };
 
@@ -39,6 +40,23 @@ async function typeModel(model: string) {
 }
 
 describe("the fit estimate on the managed server form", () => {
+  it("reads the tensor-parallel size and context from the flags, by the knob catalog", () => {
+    const knob = (name: string, flag: string, aliases: string[] = []) =>
+      [name, { name, flag, aliases, negative_flags: [] } as unknown as KnobDescription] as const;
+    const catalog = new Map([
+      knob("vllm.tensor_parallel_size", "--tensor-parallel-size", ["-tp"]),
+      knob("vllm.max_model_len", "--max-model-len"),
+    ]);
+    const state = initialState();
+    state.fields.model = "Qwen/Qwen3-8B";
+    state.fields.baseFlags = "-tp 2\n--max-model-len=8192\n--enable-prefix-caching";
+    expect(estimateRequest(state, catalog)).toMatchObject({ tensor_parallel_size: 2, max_model_len: 8192 });
+    state.fields.baseFlags = "";
+    const plain = estimateRequest(state, catalog)!;
+    expect(plain).not.toHaveProperty("tensor_parallel_size"); // one GPU unless set
+    expect(plain).not.toHaveProperty("max_model_len");
+  });
+
   it("sends the model, where its weights come from and the GPUs", () => {
     const state = initialState();
     expect(estimateRequest(state)).toBeNull(); // no model yet: nothing to read
@@ -64,18 +82,41 @@ describe("the fit estimate on the managed server form", () => {
   });
 
   it("warns when a host's GPUs are too small, without blocking Save", async () => {
-    answer({ ...estimate, gpu_memory_bytes: 8 * GIB, gpu_memory_source: "rtx-box", fits: false });
+    answer({
+      ...estimate,
+      gpu_memory_bytes: 8 * GIB,
+      gpu_memory_source: "rtx-box",
+      verdict: "does_not_fit",
+      basis: ["Weights 16.0 GiB.", "The weights alone are more than the 8.0 GiB of the GPUs used."],
+    });
     renderApp("/managed-targets/new?placement=kubernetes");
     await typeModel("Qwen/Qwen3-8B");
-    expect(await screen.findByText(/Does not fit 1 GPU with 8 GiB \(rtx-box\)/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Does not fit 1 GPU with 8 GiB \(rtx-box\): The weights alone are more/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save managed server" })).toBeEnabled();
+  });
+
+  it("says when it may not fit at full context, and when the cache is too small", async () => {
+    const user = userEvent.setup();
+    answer({ ...estimate, gpu_memory_bytes: 20 * GIB, gpu_memory_source: "rtx-box", verdict: "may_not_fit" });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(
+      await screen.findByText(/May not fit 1 GPU with 20 GiB \(rtx-box\) at its full context/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Advanced/ }));
+    const cache = await screen.findByRole("textbox", { name: /^Model cache/ });
+    await user.clear(cache);
+    await user.type(cache, "10G"); // decimal units count too
+    expect(await screen.findByText(/can't hold the model's files: make it at least 17Gi/)).toBeInTheDocument();
   });
 
   it("says why there is no estimate", async () => {
     answer({
       readable: false,
       reason: "The weights are on the claim weights, which only the server's pod mounts.",
-      gpus: 1,
+      gpus_used: 1,
       basis: [],
     });
     renderApp("/managed-targets/new?placement=kubernetes");
