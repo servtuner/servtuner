@@ -100,12 +100,12 @@ function describe(recommendation: Recommendation): string {
   return `${recommendation.subject.name} from ${from} to ${to}`;
 }
 
-/** What to do next with the answer: compare it, plan capacity from it, or tune the server it measured. */
+/**
+ * What to do next with the answer: compare it, or tune the server it measured. No planning link: servtuner
+ * deploys on a single server, and the planner sizes replicas.
+ */
 export function NextActions({ run }: { run: RunDetail }) {
   const managedId = idFromLabel(run.labels[MANAGED_TARGET_RUN_LABEL]);
-  // The planner sizes from a run's SLO-max: without one there is nothing to plan from.
-  const analysis = useRunDocument("getAnalysis", run.id, run.status);
-  const canPlan = run.status === "succeeded" && analysis.data?.capacity.slo_max != null;
   return (
     <Group gap="xs">
       {run.experiment ? (
@@ -115,11 +115,6 @@ export function NextActions({ run }: { run: RunDetail }) {
       ) : (
         <Button component={Link} to="/runs" variant="default" size="xs">
           Compare with other runs
-        </Button>
-      )}
-      {canPlan && (
-        <Button component={Link} to={`/planner?runs=${encodeURIComponent(run.id)}`} variant="default" size="xs">
-          Plan capacity
         </Button>
       )}
       {managedId && (
