@@ -44,14 +44,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from common import (
-    REPOSITORY,
-    TERMINAL_STATES,
-    check,
-    polled_json,
-    stop_process,
-    wait_for,
-)
+from common import REPOSITORY, TERMINAL_STATES, check, polled_json, stop_process, wait_for
 
 RELEASES = "https://github.com/servtuner/servtuner/releases/download"
 REGISTRY = "ghcr.io/servtuner"
@@ -153,9 +146,7 @@ def run(release: Release, *command: str, **extra: str) -> str:
 
 def download(release: Release, name: str) -> Path:
     target = release.work / name
-    with urllib.request.urlopen(
-        f"{RELEASES}/v{release.version}/{name}"
-    ) as response:  # noqa: S310
+    with urllib.request.urlopen(f"{RELEASES}/v{release.version}/{name}") as response:  # noqa: S310
         target.write_bytes(response.read())
     return target
 
@@ -203,9 +194,7 @@ def verify_downloads(version: str, work: Path) -> tuple[Release, dict[str, Path]
         expected[name] = digest
     release = Release(version, work, frozenset(expected))
     system = platform.system().lower()
-    machine = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[
-        platform.machine().lower()
-    ]
+    machine = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     wanted = {
         "cli": f"servtuner_{version}_{system}_{machine}.tar.gz",
         "mock": f"{MOCK_IMAGE}_{version}_{system}_{machine}.tar.gz",
@@ -224,16 +213,12 @@ def verify_downloads(version: str, work: Path) -> tuple[Release, dict[str, Path]
             archive.extractall(unpacked, filter="data")
         paths[role] = unpacked
     cli = run(release, str(paths["cli"] / "servtuner"), "--version").strip()
-    check(
-        cli == f"servtuner version {version}",
-        f"servtuner --version says {version} ({cli})",
-    )
+    check(cli == f"servtuner version {version}", f"servtuner --version says {version} ({cli})")
     launcher = paths["cli"] / "launcher"
     if launcher.is_dir():
         check(
             all((launcher / name).is_file() for name in LAUNCHER_FILES),
-            "the CLI archive carries the launcher's units and config: "
-            + ", ".join(LAUNCHER_FILES),
+            "the CLI archive carries the launcher's units and config: " + ", ".join(LAUNCHER_FILES),
         )
     else:
         skip("the CLI archive has no launcher/: this release predates it")
@@ -292,17 +277,13 @@ def verify_registry(release: Release) -> None:
     charts = ("servtuner", *((MOCK_IMAGE,) if release.ships_mock else ()))
     for chart in charts:
         reference = f"oci://{REGISTRY}/charts/{chart}"
-        shown = run(
-            release, "helm", "show", "chart", reference, "--version", release.version
-        )
+        shown = run(release, "helm", "show", "chart", reference, "--version", release.version)
         check(
             f"version: {release.version}" in shown.splitlines(),
             f"chart {chart} {release.version} pulls",
         )
         cosign_verify(release, f"{REGISTRY}/charts/{chart}:{release.version}")
-        check(
-            True, f"chart {chart}:{release.version} is signed by the release workflow"
-        )
+        check(True, f"chart {chart}:{release.version} is signed by the release workflow")
 
 
 # --- 3. the quickstart ----------------------------------------------------------------------------
@@ -311,30 +292,19 @@ def verify_registry(release: Release) -> None:
 def verify_quickstart(release: Release, paths: dict[str, Path]) -> None:
     step(3, "the quickstart: the downloaded mock and CLI run a benchmark")
     if "mock" not in paths:
-        skip(
-            "the quickstart: this release predates the mock binary (docs run it with go run)"
-        )
+        skip("the quickstart: this release predates the mock binary (docs run it with go run)")
         return
     port = free_port()
     with ExitStack() as stack:
         log = stack.enter_context((release.work / "mock.log").open("wb"))
         mock = subprocess.Popen(  # noqa: S603 - the binary just verified
-            [
-                str(paths["mock"] / MOCK_IMAGE),
-                "--tls",
-                "false",
-                "--listen",
-                f"127.0.0.1:{port}",
-            ],
+            [str(paths["mock"] / MOCK_IMAGE), "--tls", "false", "--listen", f"127.0.0.1:{port}"],
             env=release.env(),
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         stack.callback(stop_process, mock)
-        wait_for(
-            "the mock",
-            lambda: httpx2.get(f"http://127.0.0.1:{port}/healthz").is_success,
-        )
+        wait_for("the mock", lambda: httpx2.get(f"http://127.0.0.1:{port}/healthz").is_success)
         spec = json.loads(json.dumps(RUNSPEC))
         spec["target"]["endpoint"] = f"http://127.0.0.1:{port}/v1"
         spec_file = release.work / "quickstart.json"
@@ -360,9 +330,7 @@ def verify_quickstart(release: Release, paths: dict[str, Path]) -> None:
 # --- 4. a kind cluster ----------------------------------------------------------------------------
 
 
-def deploy_dir(
-    release: Release, paths: dict[str, Path], override: Path | None
-) -> Path | None:
+def deploy_dir(release: Release, paths: dict[str, Path], override: Path | None) -> Path | None:
     if override is not None:
         copy = release.work / "deploy-override" / "deploy"
         shutil.copytree(override, copy)
@@ -402,44 +370,23 @@ def verify_cluster(
     expected_version = DEV_VERSION if images_tag else release.version
     with ExitStack() as stack:
         run(
-            release,
-            "kind",
-            "create",
-            "cluster",
-            "--name",
-            CLUSTER,
-            "--kubeconfig",
-            str(kubeconfig),
+            release, "kind", "create", "cluster", "--name", CLUSTER, "--kubeconfig", str(kubeconfig)
         )
         if not keep:
             stack.callback(
                 subprocess.run,
-                [
-                    "kind",
-                    "delete",
-                    "cluster",
-                    "--name",
-                    CLUSTER,
-                    "--kubeconfig",
-                    str(kubeconfig),
-                ],
+                ["kind", "delete", "cluster", "--name", CLUSTER, "--kubeconfig", str(kubeconfig)],
                 check=False,
             )
         if images_tag:
             local = [
-                f"servtuner-{name}:{images_tag}"
-                for name in ("api", "bench", "frontend", "mock")
+                f"servtuner-{name}:{images_tag}" for name in ("api", "bench", "frontend", "mock")
             ]
             run(release, "kind", "load", "docker-image", "--name", CLUSTER, *local)
             (deploy / "site-values.yaml").write_text(
                 json.dumps(
                     {
-                        name: {
-                            "image": {
-                                "repository": f"servtuner-{name}",
-                                "tag": images_tag,
-                            }
-                        }
+                        name: {"image": {"repository": f"servtuner-{name}", "tag": images_tag}}
                         for name in ("api", "bench", "frontend")
                     }
                 )
@@ -501,27 +448,16 @@ def verify_cluster(
         )
         port = free_port()
         forward = subprocess.Popen(  # noqa: S603 - fixed argument list
-            [
-                *kubectl,
-                "-n",
-                GATEWAY_NAMESPACE,
-                "port-forward",
-                service.strip(),
-                f"{port}:80",
-            ],
+            [*kubectl, "-n", GATEWAY_NAMESPACE, "port-forward", service.strip(), f"{port}:80"],
             env=release.env(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         stack.callback(stop_process, forward)
         origin = f"http://{GATEWAY_HOST}:{port}"
-        client = stack.enter_context(
-            httpx2.Client(base_url=origin, headers={"Origin": origin})
-        )
+        client = stack.enter_context(httpx2.Client(base_url=origin, headers={"Origin": origin}))
         wait_for(
-            "the UI through the Gateway",
-            lambda: client.get("/").is_success,
-            ROUTE_TIMEOUT_SECONDS,
+            "the UI through the Gateway", lambda: client.get("/").is_success, ROUTE_TIMEOUT_SECONDS
         )
         wait_for(
             "the api through the Gateway",
@@ -555,17 +491,12 @@ def verify_cluster(
             f"{name}={value}" for name, value in created.cookies.items()
         )
         version = client.get("/api/version").json()["version"]
-        check(
-            version == expected_version,
-            f"GET /version says {expected_version} ({version})",
-        )
+        check(version == expected_version, f"GET /version says {expected_version} ({version})")
         install_mock(release, kubectl, kube, images_tag)
         spec = json.loads(json.dumps(RUNSPEC))
         spec["target"]["endpoint"] = f"http://openai-mock.{MOCK_NAMESPACE}.svc:8000/v1"
         created = client.post("/api/runs", json=spec)
-        check(
-            created.status_code == 201, f"POST /runs accepted ({created.status_code})"
-        )
+        check(created.status_code == 201, f"POST /runs accepted ({created.status_code})")
         run_id = created.json()["id"]
 
         def finished() -> dict[str, Any] | None:
@@ -574,8 +505,7 @@ def verify_cluster(
 
         final = wait_for(f"run {run_id}", finished, RUN_TIMEOUT_SECONDS)
         check(
-            final["status"] == "succeeded",
-            f"the benchmark ran as a bench Job ({final['status']})",
+            final["status"] == "succeeded", f"the benchmark ran as a bench Job ({final['status']})"
         )
         manifest = client.get(f"/api/runs/{run_id}/files/manifest.json").json()
         check(
@@ -583,9 +513,7 @@ def verify_cluster(
             f"its bundle says bench_version {expected_version}",
         )
         if images_tag:
-            skip(
-                "the chart from the registry: --images-tag has no published chart to test"
-            )
+            skip("the chart from the registry: --images-tag has no published chart to test")
         else:
             # A cluster that runs every prerequisite installs the chart alone from the registry
             # (docs: Kubernetes): here the published chart takes over the release, same values.
@@ -621,10 +549,7 @@ def verify_cluster(
 
 
 def install_mock(
-    release: Release,
-    kubectl: tuple[str, ...],
-    kube: dict[str, str],
-    images_tag: str | None,
+    release: Release, kubectl: tuple[str, ...], kube: dict[str, str], images_tag: str | None
 ) -> None:
     """The published mock chart; with --images-tag, the checkout's chart and the local image."""
     if not release.ships_mock and not images_tag:
@@ -693,31 +618,23 @@ def verify_airgap(release: Release) -> None:
         check(sha256(target) == digest, f"{name} matches SHA256SUMS")
     for command in (["just", "_image-mock"], ["just", "e2e-airgap", release.version]):
         subprocess.run(
-            command,
-            cwd=REPOSITORY,
-            check=True,
-            env={**os.environ, "SERVTUNER_IMAGE_TAG": "e2e"},
+            command, cwd=REPOSITORY, check=True, env={**os.environ, "SERVTUNER_IMAGE_TAG": "e2e"}
         )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("version", help="the release, without its v (0.2.0)")
-    parser.add_argument(
-        "--cluster", action="store_true", help="also the kind trial (step 4)"
-    )
+    parser.add_argument("--cluster", action="store_true", help="also the kind trial (step 4)")
     parser.add_argument(
         "--airgap", action="store_true", help="also the air-gapped archive (step 5)"
     )
     parser.add_argument("--keep", action="store_true", help="keep the kind cluster")
     parser.add_argument(
-        "--deploy-dir",
-        type=Path,
-        help="testing this script: a checkout's deploy/ for the bundle's",
+        "--deploy-dir", type=Path, help="testing this script: a checkout's deploy/ for the bundle's"
     )
     parser.add_argument(
-        "--images-tag",
-        help="testing this script: images from `just images` under this tag",
+        "--images-tag", help="testing this script: images from `just images` under this tag"
     )
     arguments = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="servtuner-verify-") as scratch:
@@ -726,11 +643,7 @@ def main() -> None:
         verify_quickstart(release, paths)
         if arguments.cluster:
             verify_cluster(
-                release,
-                paths,
-                arguments.deploy_dir,
-                arguments.images_tag,
-                arguments.keep,
+                release, paths, arguments.deploy_dir, arguments.images_tag, arguments.keep
             )
         if arguments.airgap:
             verify_airgap(release)
