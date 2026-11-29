@@ -5,8 +5,9 @@ recorded from vLLM v0.34.0's source.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
+import httpx2
 import pytest
 from lightkube import codecs
 from pydantic import ValidationError
@@ -285,12 +286,38 @@ def test_deploy_applies_every_object_with_the_rendered_args(tmp_path: Path) -> N
     cluster = FakeCluster()
     args = deployer(cluster, tmp_path).deploy(NAME, NAMESPACE, PLAIN, {"vllm.max_num_seqs": 256})
     assert args[-1] == "--max-num-seqs=256"
+    # The PodMonitor first (it fails first without the Prometheus Operator), the Deployment last.
     assert [ref.kind for ref in cluster.applied] == [
+        "PodMonitor",
         "PersistentVolumeClaim",
         "Service",
-        "PodMonitor",
         "Deployment",
     ]
+
+
+class NoOperatorCluster(FakeCluster):
+    """A cluster without the Prometheus Operator: Kubernetes answers a PodMonitor with a 404
+    that is not a Status object, so lightkube raises the bare httpx error."""
+
+    @override
+    def apply(self, manifest: dict[str, Any]) -> None:
+        if manifest["kind"] == "PodMonitor":
+            response = httpx2.Response(
+                404, request=httpx2.Request("PATCH", "https://k8s/podmonitors")
+            )
+            raise httpx2.HTTPStatusError(
+                "404 Not Found", request=response.request, response=response
+            )
+        super().apply(manifest)
+
+
+def test_deploy_without_the_prometheus_operator_says_so_and_applies_nothing(
+    tmp_path: Path,
+) -> None:
+    cluster = NoOperatorCluster()
+    with pytest.raises(DeployInputError, match="no PodMonitor resource.*scrape-annotations"):
+        deployer(cluster, tmp_path).deploy(NAME, NAMESPACE, PLAIN, {})
+    assert cluster.applied == []
 
 
 def test_deploy_never_touches_an_object_without_servtuners_labels(tmp_path: Path) -> None:

@@ -33,6 +33,12 @@ with pod affinity, so the load generator shares a node with the api, and a run r
 storage.node_pinned=true. Use ReadWriteMany storage (NFS, EFS, CephFS, Longhorn RWX) to
 let Jobs run on any node.
 {{- end }}
+{{- if and (eq (dig "monitor" "podmonitor" (.Values.tuning | default dict)) "podmonitor") (not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1")) }}
+
+WARNING: tuning.monitor is podmonitor, but this cluster has no Prometheus Operator
+(monitoring.coreos.com/v1): deploying a managed server will fail until you install it (the
+helmfile's kube-prometheus-stack), or set tuning.monitor: scrape-annotations.
+{{- end }}
 {{- if and (eq .Values.storage.backend "file") .Values.storage.file.pvc.existingClaim }}
 
 {{- if include "servtuner.hasSeparateRunsNamespace" . }}
