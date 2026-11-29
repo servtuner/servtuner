@@ -22,7 +22,8 @@ Pods carry the label `servtuner.dev/scrape=true`.
 
 ## 1. Install the mock
 
-Prerequisite: the `servtuner-ca` ClusterIssuer is Ready (with TLS; `deploy/helmfile/manifests/issuer/cluster-issuer.yaml`).
+The mock serves plain HTTP by default. With `tls.enabled=true`, the `servtuner-ca` ClusterIssuer must be Ready
+first (`deploy/helmfile/manifests/issuer/cluster-issuer.yaml`).
 
 Each release publishes the chart and its image (`ghcr.io/servtuner/servtuner-mock:<version>`, signed like servtuner's
 own images), and its Release carries a `servtuner-mock` binary for one machine:
@@ -42,8 +43,8 @@ helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace
   --set image.repository=<registry>/servtuner-mock --set image.tag=<tag>
 ```
 
-For plain HTTP use `--set tls.enabled=false`; `tls.clientAuth` also takes `optional` (a certificate that is sent is
-verified) and `none`. One release per namespace; changing these is `helm upgrade` with the new values. Mock behaviour (`mock.ttft`, `mock.itl`, `mock.outputTokens`, ...) is in `chart/values.yaml`.
+The commands above turn on TLS with client certificates required; leave out both `--set tls.*` for plain HTTP.
+`tls.clientAuth` also takes `optional` (a certificate that is sent is verified) and `none`. One release per namespace; changing these is `helm upgrade` with the new values. Mock behaviour (`mock.ttft`, `mock.itl`, `mock.outputTokens`, ...) is in `chart/values.yaml`.
 Endpoints: `https://openai-mock.servtuner-mock.svc:8000/v1` (TLS) or `http://openai-mock.servtuner-mock.svc:8000/v1` (plain HTTP).
 The mock serves `POST /v1/chat/completions` and `POST /v1/completions` (the legacy text API that inference-perf
 uses), both streaming and non-streaming, plus `GET /v1/models`, `/healthz` and `/metrics`. Both inference paths
