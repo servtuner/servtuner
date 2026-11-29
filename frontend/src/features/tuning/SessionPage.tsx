@@ -1,13 +1,14 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link, useParams } from "react-router";
 import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
-import type { TuningSession } from "../../api/types";
+import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
+import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Recommendation } from "./AnswerCard";
 
 // The widths below which the session's tables scroll sideways inside their box (pixels): the
@@ -187,6 +188,7 @@ function ParetoCard({
   error: string | undefined;
   experiment: string;
 }) {
+  const label = objective ? (OBJECTIVE_LABELS[objective as ObjectiveName] ?? objective) : "the objective";
   const fullComparison = (
     <Anchor component={Link} to={`/experiments/${encodeURIComponent(experiment)}`}>
       the full comparison
@@ -201,16 +203,16 @@ function ParetoCard({
         </Text>
       ) : pareto.length === 0 ? (
         // The comparison places configurations only when every one has both figures: the objective,
-        // and a p95 TTFT at the highest load every run kept. Either can be missing; the outcome
-        // does not say which.
+        // and a p95 TTFT at the highest stage valid in every run. A figure can be missing, or no
+        // run kept a usable stage at all; the outcome does not say which.
         <Text size="sm" c="dimmed">
-          No Pareto set: at least one configuration lacks {objective ?? "the objective"} or a p95 TTFT at a load every
-          run kept, so the configurations cannot be placed on both; see {fullComparison}.
+          No Pareto set: the configurations cannot all be placed on both {label} and p95 TTFT at a stage valid in every
+          run (a figure is missing, or no run kept a usable stage); see {fullComparison}.
         </Text>
       ) : (
         <>
           <Text size="sm" c="dimmed">
-            No other configuration was better on both {objective ?? "the objective"} and p95 TTFT; see {fullComparison}.
+            No other configuration was better on both {label} and p95 TTFT; see {fullComparison}.
           </Text>
           <Table.ScrollContainer minWidth={PARETO_TABLE_MIN_WIDTH}>
             <Table maw={900} verticalSpacing={6}>

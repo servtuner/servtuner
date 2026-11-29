@@ -366,7 +366,7 @@ describe("tuning", () => {
     renderApp(`/tuning/${done.id}`);
     expect(
       await screen.findByText(
-        /No Pareto set: at least one configuration lacks .* or a p95 TTFT at a load every run kept/,
+        /No Pareto set: the configurations cannot all be placed on both SLO-max RPS and p95 TTFT at a stage valid in every run/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "p95 TTFT" })).toBeNull();
