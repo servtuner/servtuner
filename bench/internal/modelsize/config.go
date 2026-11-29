@@ -36,6 +36,7 @@ type modelConfig struct {
 	UseSlidingWindow      *bool           `json:"use_sliding_window"`
 	LayerTypes            []string        `json:"layer_types"`
 	QuantizationConfig    *quantization   `json:"quantization_config"`
+	TieWordEmbeddings     *bool           `json:"tie_word_embeddings"`
 	TextConfig            json.RawMessage `json:"text_config"`
 }
 
@@ -57,6 +58,7 @@ func parseConfig(body []byte) (modelConfig, error) {
 		}
 		text.Architectures = config.Architectures
 		text.QuantizationConfig = firstNonNil(config.QuantizationConfig, text.QuantizationConfig)
+		text.TieWordEmbeddings = firstNonNil(config.TieWordEmbeddings, text.TieWordEmbeddings)
 		if text.TorchDtype == "" && text.Dtype == "" {
 			text.TorchDtype, text.Dtype = config.TorchDtype, config.Dtype
 		}
@@ -72,6 +74,12 @@ func firstNonNil[T any](values ...*T) *T {
 		}
 	}
 	return nil
+}
+
+// tiesEmbeddings says whether the output head shares the input embeddings' weights. Absent
+// means yes: that is the transformers default, which vLLM follows.
+func (c modelConfig) tiesEmbeddings() bool {
+	return c.TieWordEmbeddings == nil || *c.TieWordEmbeddings
 }
 
 // dtype is the weights' default dtype: torch_dtype, or dtype in newer configs.

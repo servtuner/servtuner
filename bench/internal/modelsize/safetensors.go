@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 // safetensors files start with an 8-byte little-endian header length, then a
@@ -29,11 +30,18 @@ type tensorInfo struct {
 	DataOffsets []int64 `json:"data_offsets"`
 }
 
-// tensorTotals is what one or more headers add up to.
+// outputHeadSuffix names the output layer's weight ("lm_head.weight", or nested in a
+// multimodal model). A model that ties it to the input embeddings may still store it, and the
+// server then loads only one of the two.
+const outputHeadSuffix = "lm_head.weight"
+
+// tensorTotals is what one or more headers add up to, with the output head counted apart so a
+// tied one can be left out.
 type tensorTotals struct {
 	bytes      int64
 	parameters int64
 	byDtype    map[string]int64
+	head       *tensorTotals
 }
 
 func (t *tensorTotals) add(other tensorTotals) {
@@ -45,6 +53,26 @@ func (t *tensorTotals) add(other tensorTotals) {
 	for dtype, count := range other.byDtype {
 		t.byDtype[dtype] += count
 	}
+	if other.head != nil {
+		if t.head == nil {
+			t.head = &tensorTotals{byDtype: map[string]int64{}}
+		}
+		t.head.add(*other.head)
+	}
+}
+
+// withoutHead leaves the output head out, as the server does when it is tied to the embeddings.
+func (t tensorTotals) withoutHead() tensorTotals {
+	if t.head == nil {
+		return t
+	}
+	out := tensorTotals{bytes: t.bytes - t.head.bytes, parameters: t.parameters - t.head.parameters, byDtype: map[string]int64{}}
+	for dtype, count := range t.byDtype {
+		if left := count - t.head.byDtype[dtype]; left > 0 {
+			out.byDtype[dtype] = left
+		}
+	}
+	return out
 }
 
 // readHeader reads one file's header from the start of its stream, and nothing
@@ -79,9 +107,13 @@ func readHeader(stream io.Reader) (tensorTotals, error) {
 		for _, size := range tensor.Shape {
 			elements *= size
 		}
-		totals.bytes += tensor.DataOffsets[1] - tensor.DataOffsets[0]
+		size := tensor.DataOffsets[1] - tensor.DataOffsets[0]
+		totals.bytes += size
 		totals.parameters += elements
 		totals.byDtype[tensor.Dtype] += elements
+		if strings.HasSuffix(name, outputHeadSuffix) {
+			totals.head = &tensorTotals{bytes: size, parameters: elements, byDtype: map[string]int64{tensor.Dtype: elements}}
+		}
 	}
 	return totals, nil
 }
