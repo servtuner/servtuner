@@ -1,10 +1,14 @@
 """Reading the environment into ``Settings``, collecting every problem before failing."""
 
+import json
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from servtuner_api.datadir import resolve_data_dir
+from servtuner_api.managed_targets.spec import Toleration
 from servtuner_api.settings.env import (
     DEFAULT_CLIENT_CA_NAME,
     ENV_API_COMPONENT_LABEL,
@@ -29,9 +33,11 @@ from servtuner_api.settings.env import (
     ENV_BENCH_IMAGE,
     ENV_BENCH_JOB_TTL_SECONDS,
     ENV_BENCH_MEMORY,
+    ENV_BENCH_NODE_SELECTOR,
     ENV_BENCH_SERVICE_ACCOUNT,
     ENV_BENCH_START_TIMEOUT_SECONDS,
     ENV_BENCH_TARGET_ANTI_AFFINITY,
+    ENV_BENCH_TOLERATIONS,
     ENV_CA_BUNDLE_FILE,
     ENV_DATA_CLAIM,
     ENV_DATA_FS_GROUP,
@@ -343,6 +349,8 @@ class SettingsReader:
             bench_tls_secret=self._required(ENV_TLS_BENCH_SECRET) if bench_presents_cert else None,
             ca_secret=self._required(ENV_TLS_CA_SECRET) if bench_verifies_private_ca else None,
             s3_credentials=self._s3_credentials_secret() if backend is StorageBackend.S3 else None,
+            node_selector=self._node_selector(ENV_BENCH_NODE_SELECTOR),
+            tolerations=self._tolerations(ENV_BENCH_TOLERATIONS),
         )
 
     def _s3_credentials_secret(self) -> tuple[str, str, str] | None:
@@ -558,6 +566,46 @@ class SettingsReader:
     def _optional_path(self, name: str) -> Path | None:
         value = self._env.get(name, "")
         return Path(value) if value else None
+
+    def _json(self, name: str) -> object | None:
+        raw = self._env.get(name, "").strip()
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as error:
+            self._problems.append(f"{name}: not JSON ({error.msg})")
+            return None
+
+    def _node_selector(self, name: str) -> dict[str, str]:
+        """A node selector, as JSON: label names to values, both strings."""
+        value = self._json(name)
+        if value is None:
+            return {}
+        if not isinstance(value, dict) or not all(
+            isinstance(key, str) and isinstance(label, str) for key, label in value.items()
+        ):
+            self._problems.append(f"{name}: want a JSON object of label names to string values")
+            return {}
+        return value
+
+    def _tolerations(self, name: str) -> tuple[Toleration, ...]:
+        """Tolerations, as JSON: a list in Kubernetes' shape (key, operator, value, effect)."""
+        value = self._json(name)
+        if value is None:
+            return ()
+        if not isinstance(value, list):
+            self._problems.append(f"{name}: want a JSON list of tolerations")
+            return ()
+        try:
+            return tuple(Toleration.model_validate(item) for item in value)
+        except ValidationError as error:
+            problems = "; ".join(
+                f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+                for problem in error.errors()
+            )
+            self._problems.append(f"{name}: {problems}")
+            return ()
 
     def _integer(self, name: str, default: int) -> int:
         raw = self._env.get(name, "")

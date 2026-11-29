@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from servtuner_api.managed_targets.spec import Toleration
+
 # Where the chart mounts Secrets for the subprocess runner (subprocess.secrets),
 # which is bench's default secrets directory.
 MOUNTED_SECRETS_DIR = Path("/etc/servtuner/secrets")
@@ -248,6 +250,9 @@ class KubernetesRunnerSettings:
     ca_secret: str | None
     # s3 with credentials source secret: the Secret and its two keys.
     s3_credentials: tuple[str, str, str] | None = None
+    # Where bench Jobs may run (the chart's bench.nodeSelector and bench.tolerations).
+    node_selector: Mapping[str, str] = field(default_factory=dict)
+    tolerations: tuple[Toleration, ...] = ()
 
 
 @dataclass(frozen=True)
