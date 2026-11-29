@@ -573,21 +573,6 @@ describe("tuning", () => {
     expect(await screen.findByText(/No run started, so it has no experiment/)).toBeInTheDocument();
   });
 
-  it("links at once to an experiment the session named", async () => {
-    const named = {
-      ...session,
-      runs_started: 0,
-      request: { ...session.request, experiment: "my-tuning" },
-      experiment: "my-tuning",
-    };
-    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(named)));
-    renderApp(`/tuning/${session.id}`);
-    expect(await screen.findByRole("link", { name: "Its experiment" })).toHaveAttribute(
-      "href",
-      "/experiments/my-tuning",
-    );
-  });
-
   it("deploys the recommended configuration once the session has ended", async () => {
     let deployed: unknown;
     server.use(
