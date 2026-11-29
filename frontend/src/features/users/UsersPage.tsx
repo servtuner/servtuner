@@ -319,8 +319,15 @@ function actorOf(event: AuditEvent, nameOf: Map<string, string>): ReactNode {
 /** An event's details as "key: value" pairs, lists joined: "role: viewer", "fields: disabled_at". */
 function detailOf(detail: AuditEvent["detail"]): string {
   return Object.entries(detail ?? {})
-    .map(([key, value]) => `${key.replaceAll("_", " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+    .map(([key, value]) => `${key.replaceAll("_", " ")}: ${detailValue(value)}`)
     .join("; ");
+}
+
+/** A detail's value as text: lists joined, anything nested as JSON (never "[object Object]"). */
+function detailValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(detailValue).join(", ");
+  if (value !== null && typeof value === "object") return JSON.stringify(value);
+  return String(value);
 }
 
 /** Users, roles, proxy identities, resets and the audit log (admins only). */
