@@ -283,4 +283,3 @@ func TestAOneServerPlanRenders(t *testing.T) {
 		t.Errorf("values:\n%s", text)
 	}
 }
-
