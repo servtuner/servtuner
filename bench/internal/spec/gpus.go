@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 )
 
 // gpusFile is a copy of schema/gpus.yaml made by `just gen`, because go:embed cannot reach
@@ -18,7 +19,9 @@ var gpusFile []byte
 // than a rough starting point knows.
 const hintRateStep = 0.25
 
-// LoadGpuCatalog returns the embedded GPU catalog, validated against its schema, every id unique.
+// LoadGpuCatalog returns the embedded GPU catalog, validated against its schema, every id
+// unique and every product name in one class only (names compare ignoring case, as the fit
+// estimate matches them).
 func LoadGpuCatalog() (GpuCatalog, error) {
 	asJSON, err := ToJSON(gpusFile)
 	if err != nil {
@@ -29,11 +32,18 @@ func LoadGpuCatalog() (GpuCatalog, error) {
 		return GpuCatalog{}, fmt.Errorf("gpus.yaml: %w", err)
 	}
 	seen := map[string]bool{}
+	named := map[string]string{}
 	for _, gpu := range catalog.Gpus {
 		if seen[gpu.Id] {
 			return GpuCatalog{}, fmt.Errorf("gpus.yaml: class %s is listed twice", gpu.Id)
 		}
 		seen[gpu.Id] = true
+		for _, name := range gpu.ProductNames {
+			if other, taken := named[strings.ToLower(name)]; taken {
+				return GpuCatalog{}, fmt.Errorf("gpus.yaml: product name %s is in %s and %s", name, other, gpu.Id)
+			}
+			named[strings.ToLower(name)] = gpu.Id
+		}
 	}
 	return catalog, nil
 }

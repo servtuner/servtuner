@@ -4,12 +4,16 @@
 from __future__ import annotations
 from enum import Enum
 from typing import Annotated
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
 class Vendor(Enum):
     nvidia = "nvidia"
     amd = "amd"
+
+
+class ProductName(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[A-Za-z0-9][A-Za-z0-9-]*$")]
 
 
 class GpuClass(BaseModel):
@@ -44,6 +48,12 @@ class GpuClass(BaseModel):
             pattern="^https://\\S+$",
         ),
     ]
+    product_names: Annotated[
+        list[ProductName] | None,
+        Field(
+            description="The names Kubernetes nodes give this GPU, as written there: NVIDIA GPU Feature Discovery's nvidia.com/gpu.product (nvidia-smi's name, spaces as dashes) and GKE's cloud.google.com/gke-accelerator. The fit estimate reads a node's GPU memory from them, compared ignoring case; each name belongs to one class."
+        ),
+    ] = None
     note: Annotated[str | None, Field(description="A caveat about the figures.", min_length=1)] = (
         None
     )

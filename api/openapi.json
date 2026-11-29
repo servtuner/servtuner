@@ -12663,7 +12663,7 @@
             "type": "boolean"
           },
           "is_valid": {
-            "description": "A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.",
+            "description": "A usable stage: the client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), and the target neither fell behind (target_saturated) nor stalled (target_stalled).",
             "title": "Is Valid",
             "type": "boolean"
           },
@@ -12726,7 +12726,7 @@
             "type": "boolean"
           },
           "is_valid": {
-            "description": "A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.",
+            "description": "The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request.",
             "title": "Is Valid",
             "type": "boolean"
           },

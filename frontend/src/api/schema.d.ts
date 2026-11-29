@@ -6176,7 +6176,7 @@ export interface components {
             is_excluded: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description A usable stage: the client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), and the target neither fell behind (target_saturated) nor stalled (target_stalled).
              */
             is_valid: boolean;
             /** Issues */
@@ -6196,7 +6196,7 @@ export interface components {
             is_client_bound: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request.
              */
             is_valid: boolean;
             /** Offered Rps */

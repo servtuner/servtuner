@@ -1,5 +1,5 @@
 // Package quality is the data quality gate: it decides
-// which stages can be trusted, and grades the run. A stage that fails a check
+// which stages are usable, and grades the run. A stage that fails a check
 // is excluded from the capacity model; the reason is always recorded.
 package quality
 

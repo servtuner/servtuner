@@ -11,7 +11,7 @@ export const STAGE_LABEL_SPACE = 44;
  * area per stage, alternating in depth so neighbours stay apart, labelled
  * above the plot with the stage's offered rate. An excluded stage is tinted
  * red and hatched, and an invalid one says so in its label, so a number read
- * off an untrustworthy stage is never unmarked.
+ * off an excluded stage is never unmarked.
  */
 export function stageBandsMarkArea(stages: StageBand[], palette: ChartPalette) {
   return {

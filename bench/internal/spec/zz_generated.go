@@ -2565,6 +2565,12 @@ type GpuClass struct {
 	// A caveat about the figures.
 	Note *string `json:"note,omitempty,omitzero"`
 
+	// The names Kubernetes nodes give this GPU, as written there: NVIDIA GPU Feature
+	// Discovery's nvidia.com/gpu.product (nvidia-smi's name, spaces as dashes) and
+	// GKE's cloud.google.com/gke-accelerator. The fit estimate reads a node's GPU
+	// memory from them, compared ignoring case; each name belongs to one class.
+	ProductNames []string `json:"product_names,omitempty,omitzero"`
+
 	// Where the memory and bandwidth figures come from: the vendor's data sheet or
 	// spec page.
 	Source string `json:"source"`
@@ -10760,8 +10766,9 @@ type StageQuality struct {
 	// True when the stage is left out of the capacity model.
 	IsExcluded bool `json:"is_excluded"`
 
-	// A trustworthy stage: achieved RPS, send lag and client_bound are all within
-	// thresholds.
+	// A usable stage: the client sent the offered rate on time (achieved RPS and send
+	// lag within thresholds) and was not the bottleneck (client_bound), and the
+	// target neither fell behind (target_saturated) nor stalled (target_stalled).
 	IsValid bool `json:"is_valid"`
 
 	// Issues corresponds to the JSON schema field "issues".
@@ -10814,8 +10821,9 @@ type StageSummary struct {
 	// IsClientBound corresponds to the JSON schema field "is_client_bound".
 	IsClientBound bool `json:"is_client_bound"`
 
-	// A trustworthy stage: achieved RPS, send lag and client_bound are all within
-	// thresholds.
+	// The client sent the offered rate on time (achieved RPS and send lag within
+	// thresholds) and was not the bottleneck (client_bound), with at least one
+	// request.
 	IsValid bool `json:"is_valid"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
