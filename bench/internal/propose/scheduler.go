@@ -36,13 +36,13 @@ var advisorMoves = map[string]advisorMove{
 	vllm.RuleSeqCapBound: {knob: target.KnobVLLMMaxNumSeqs, direction: +1, useAdvised: true, capByCKV: true,
 		finding: "Requests queued at the max_num_seqs cap while the KV cache had room"},
 	vllm.RuleKVBound: {knob: target.KnobVLLMMaxNumSeqs, direction: -1,
-		finding: "The KV cache filled up and requests were preempted"},
+		finding: "The KV cache was nearly full or requests were preempted"},
 	vllm.RuleModelLenSlack: {knob: target.KnobVLLMMaxModelLen, direction: -1, useAdvised: true,
 		finding: "max_model_len reserves far more context than any request used"},
 	vllm.RulePrefillHeavy: {knob: target.KnobVLLMMaxNumBatchedTokens, direction: +1,
-		finding: "Prefill held back time to first token"},
+		finding: "Time to first token broke its SLO while inter-token latency held"},
 	vllm.RuleDecodeHeavy: {knob: target.KnobVLLMMaxNumBatchedTokens, direction: -1,
-		finding: "Long prefills slowed the tokens of running requests"},
+		finding: "Inter-token latency broke its SLO while time to first token held"},
 }
 
 // sglangAdvisorMoves are the SGLang rules the scheduler tier follows: S3 raises
@@ -52,7 +52,7 @@ var sglangAdvisorMoves = map[string]advisorMove{
 	sglang.RuleRunningCap: {knob: target.KnobSGLangMaxRunningRequests, direction: +1, capByCKV: true,
 		finding: "Requests queued at the max_running_requests cap while the KV pool had room"},
 	sglang.RuleRetraction: {knob: target.KnobSGLangMaxRunningRequests, direction: -1,
-		finding: "The KV pool ran out and requests were retracted"},
+		finding: "Requests were retracted"},
 	sglang.RuleKVBound: {knob: target.KnobSGLangMemFractionStatic, direction: +1,
 		finding: "The KV pool was full"},
 }
