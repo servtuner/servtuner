@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagedTarget, TuningSession, TuningSessionCreate } from "../../api/types";
 import { searchSpaces } from "../../test/bundles";
 import { managedTarget as target, succeededRun } from "../../test/fixtures";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -94,6 +95,24 @@ const done: TuningSession = {
     },
   },
 };
+
+describe("for a viewer", () => {
+  it("disables approving, cancelling and starting a session, saying why", async () => {
+    signedInAs("viewer");
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(session)));
+    const { unmount } = renderApp(`/tuning/${session.id}`);
+    for (const name of ["Run this step", "Cancel session"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+    }
+    unmount();
+    renderApp("/tuning/new");
+    const start = await screen.findByRole("button", { name: "Start session" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAttribute("title", "Not available to you as a viewer");
+  });
+});
 
 describe("a cancelled session", () => {
   it("says Cancelled, skips the alert that repeats it, and points to the run it started", async () => {

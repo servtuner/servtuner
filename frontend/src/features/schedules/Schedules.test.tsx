@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Schedule, ScheduleCreate, ScheduleDetail, ScheduleUpdate } from "../../api/types";
 import { succeededRun } from "../../test/fixtures";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -122,6 +123,27 @@ describe("schedules", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/schedules"));
     expect(deleted).toBe(1);
+  });
+
+  it("disables every change for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+      http.get(`${API}/schedules`, () => HttpResponse.json([schedule])),
+    );
+    const { unmount } = renderApp(`/schedules/${ID}`);
+    await screen.findByText("The latest run regressed");
+    const controls = [
+      screen.getByRole("switch", { name: "Enabled" }),
+      screen.getByRole("button", { name: "Run now" }),
+      screen.getByRole("button", { name: "Delete" }),
+      ...screen.getAllByRole("button", { name: "Use as baseline" }),
+    ];
+    for (const control of controls) expect(control).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("title", "Not available to you as a viewer");
+    unmount();
+    renderApp("/schedules");
+    expect(await screen.findByRole("button", { name: "Create schedule" })).toBeDisabled();
   });
 
   it("flags a regression and moves the baseline", async () => {

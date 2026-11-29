@@ -1,5 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { Link, useNavigate, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { useSchedule, useScheduleActions } from "../../api/hooks";
 import type { ScheduleDetail } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
@@ -20,6 +21,7 @@ export function SchedulePage() {
 function Schedule({ schedule }: { schedule: ScheduleDetail }) {
   const navigate = useNavigate();
   const { update, trigger, remove } = useScheduleActions(schedule.id);
+  const gate = useGate("runs.write"); // every change to a schedule
   const latest = schedule.runs.at(-1);
   const isBusy = latest?.verdict === "pending";
   const regressions = schedule.runs.filter((run) => run.verdict === "regressed").length;
@@ -38,10 +40,17 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
           <Switch
             label="Enabled"
             checked={schedule.is_enabled}
-            disabled={update.isPending}
+            disabled={update.isPending || gate.disabled}
+            title={gate.title}
             onChange={(event) => update.mutate({ is_enabled: event.currentTarget.checked })}
           />
-          <Button variant="default" onClick={() => trigger.mutate()} loading={trigger.isPending} disabled={isBusy}>
+          <Button
+            variant="default"
+            onClick={() => trigger.mutate()}
+            loading={trigger.isPending}
+            disabled={isBusy || gate.disabled}
+            title={gate.title}
+          >
             Run now
           </Button>
           <ConfirmButton
@@ -50,6 +59,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
             message="It stops running on its interval, and its baseline and verdicts go. The runs it made are kept."
             confirmLabel="Delete"
             isPending={remove.isPending}
+            gate={gate}
             onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate("/schedules") })}
           />
         </Group>
@@ -121,6 +131,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
                         <Button
                           size="compact-xs"
                           variant="subtle"
+                          {...gate}
                           onClick={() => update.mutate({ baseline_run_id: run.run_id })}
                         >
                           Use as baseline

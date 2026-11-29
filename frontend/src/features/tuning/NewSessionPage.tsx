@@ -23,6 +23,7 @@ import {
   useSearchSpaces,
   useWorkloadPresets,
 } from "../../api/hooks";
+import { useGate } from "../../api/auth";
 import type { SearchSpaceTemplate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
@@ -44,6 +45,7 @@ export function NewSessionPage() {
   const targets = useManagedTargets();
   const presets = useWorkloadPresets();
   const create = useCreateTuningSession();
+  const gate = useGate("tuning.write");
   const navigate = useNavigate();
   // ?target=<id>: the managed server page's Tune button picks the target.
   const [searchParams] = useSearchParams();
@@ -318,7 +320,12 @@ export function NewSessionPage() {
         </Alert>
       )}
       <Group>
-        <Button onClick={submit} disabled={missing.length > 0} loading={create.isPending}>
+        <Button
+          onClick={submit}
+          disabled={missing.length > 0 || gate.disabled}
+          title={gate.title}
+          loading={create.isPending}
+        >
           Start session
         </Button>
         {missing.length > 0 && (
