@@ -73,7 +73,7 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
       await input.fill(value);
     }
     // Saving opens the new server's page.
-    await page.getByRole("button", { name: "Save managed target" }).click();
+    await page.getByRole("button", { name: "Save managed server" }).click();
     await expect(page.getByRole("heading", { name: ui.name })).toBeVisible();
   });
 
@@ -142,7 +142,7 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
     await nav(page, "Managed Servers").click();
     await expect(page.getByRole("row", { name: new RegExp(ui.name) }).getByText(freed)).toBeVisible();
     await page.getByRole("link", { name: ui.name }).click();
-    await page.getByRole("button", { name: "Delete managed target" }).click();
+    await page.getByRole("button", { name: "Delete managed server" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("No managed servers yet.")).toBeVisible();
   });

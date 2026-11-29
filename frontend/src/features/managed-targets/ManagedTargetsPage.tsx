@@ -8,6 +8,7 @@ import type { Placement } from "./form";
 import { ManagedTargetForm } from "./ManagedTargetForm";
 import { Allowed } from "../auth/Allowed";
 import { deploymentState, placementLine } from "./summary";
+import { PageIntro } from "../../components/PageIntro";
 
 /** Where Add a managed server goes; ?placement= and ?next=tuning carry on from there. */
 export const ADD_MANAGED_SERVER = "/managed-targets/new";
@@ -33,17 +34,16 @@ export function ManagedTargetsPage() {
           </Button>
         </Allowed>
       </Group>
-      <Text c="dimmed" maw={720} size="sm">
-        servtuner deploys these itself: open one to deploy it with flags, watch it boot, read its log, benchmark it or
-        free its GPU. A tuning session deploys one candidate after another on the same target. To benchmark a system
-        someone else deploys (a router, an API, a vLLM servtuner did not start), save it under{" "}
-        <Anchor component={Link} to="/targets">
+      <PageIntro docs="guides/managed-servers">
+        Servers servtuner deploys, benchmarks and tunes itself, on Kubernetes or on a host; for one you run yourself,
+        use{" "}
+        <Anchor component={Link} to="/targets" size="sm">
           Targets
-        </Anchor>{" "}
-        instead.
-      </Text>
-      {targets.isPending && <Loader size="sm" aria-label="Loading managed targets" />}
-      {targets.isError && <QueryError title="Could not load managed targets" error={targets.error} />}
+        </Anchor>
+        .
+      </PageIntro>
+      {targets.isPending && <Loader size="sm" aria-label="Loading managed servers" />}
+      {targets.isError && <QueryError title="Could not load managed servers" error={targets.error} />}
       {targets.isSuccess && targets.data.length === 0 && (
         <Text size="sm" c="dimmed">
           No managed servers yet.
@@ -132,7 +132,7 @@ export function NewManagedTargetPage() {
       <Title order={2}>Add a managed server</Title>
       <ManagedTargetForm
         initialPlacement={placement}
-        submitLabel={isNextTuning ? "Save and tune it" : "Save managed target"}
+        submitLabel={isNextTuning ? "Save and tune it" : "Save managed server"}
         isPending={create.isPending}
         error={create.error}
         onSubmit={(save) =>

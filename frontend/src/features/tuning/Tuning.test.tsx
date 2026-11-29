@@ -113,7 +113,7 @@ describe("tuning", () => {
       }),
     );
     const { router } = renderApp("/tuning");
-    await user.click(await screen.findByRole("link", { name: "Add a vLLM host" }));
+    await user.click(await screen.findByRole("link", { name: "Add a host server" }));
     // The form opens in host mode: the launcher's fields, not the image.
     expect(await screen.findByLabelText(/^Launcher URL/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Image/)).toBeNull();
@@ -412,7 +412,7 @@ describe("tuning", () => {
     await user.click((await screen.findAllByLabelText(/^Reuse earlier sessions/))[0]!);
     await user.click(await screen.findByRole("option", { name: /tune-qwen-00000a/, hidden: true }));
     // On a host the api checks the vLLM version: the page says so, and asks for nothing more.
-    expect(screen.getByText(/if the host still runs the vLLM version they measured/)).toBeInTheDocument();
+    expect(screen.getByText(/if the host still runs the server version they measured/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(created).toBeDefined());

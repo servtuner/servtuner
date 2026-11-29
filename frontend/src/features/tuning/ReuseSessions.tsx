@@ -29,7 +29,7 @@ export function ReuseSessions({
       label="Reuse earlier sessions"
       description={
         target.spec.placement === "host"
-          ? "Their boot results and runs seed this session, if the host still runs the vLLM version they measured"
+          ? "Their boot results and runs seed this session, if the host still runs the server version they measured"
           : "Their boot results and runs seed this session, so it skips what they already measured"
       }
       data={eligible.map((session) => ({

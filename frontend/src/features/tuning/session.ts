@@ -39,7 +39,7 @@ export function describeStep(step: Step | null | undefined): string {
     case "deploy":
       return `Deploying for the ${what}`;
     case "booting":
-      return `Starting vLLM for the ${what}${step.waiting ? `: ${step.waiting}` : ""}`;
+      return `Starting the server for the ${what}${step.waiting ? `: ${step.waiting}` : ""}`;
     case "running":
       return `Running repeat ${(step.repeat ?? 0) + 1} of ${proposed?.config_id}`;
     default:

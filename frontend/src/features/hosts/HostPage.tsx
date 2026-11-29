@@ -114,7 +114,7 @@ function HostView({ host }: { host: Host }) {
               <Table.Th>Managed servers on it</Table.Th>
               <Table.Td>
                 {!isUsed
-                  ? "None yet: pick this host on a host vLLM's form"
+                  ? "None yet: pick this host on a host server's form"
                   : onHost.map((target, index) => (
                       <span key={target.id}>
                         {index > 0 && ", "}

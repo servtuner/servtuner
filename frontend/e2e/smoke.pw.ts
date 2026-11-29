@@ -64,7 +64,7 @@ test("save a managed server and open its page", async ({ page }) => {
   await page.getByRole("textbox", { name: /^Image/ }).fill("vllm/vllm-openai:v0.34.0");
   await page.getByRole("textbox", { name: /^Model$/ }).fill("Qwen/Qwen3-0.6B");
   // Saving opens the new server's page.
-  await page.getByRole("button", { name: "Save managed target" }).click();
+  await page.getByRole("button", { name: "Save managed server" }).click();
   await expect(page.getByRole("heading", { name: "smoke-vllm" })).toBeVisible();
   await expect(page.getByText("Not deployed yet.")).toBeVisible();
   await expect(page.getByText("http://smoke-vllm.servtuner-smoke.svc:8000/v1")).toBeVisible();

@@ -15,7 +15,7 @@ export function HostsSection() {
     <Stack gap="sm">
       <Title order={3}>Hosts</Title>
       <Text c="dimmed" size="sm" maw={720}>
-        The machines a host vLLM runs on, each with its hardware and price per hour, set once for every target on it.
+        The machines host servers run on, each with its hardware and price per hour, set once for every target on it.
       </Text>
       {hosts.isPending && <Loader size="sm" aria-label="Loading hosts" />}
       {hosts.isError && <QueryError title="Could not load hosts" error={hosts.error} />}

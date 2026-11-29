@@ -88,7 +88,7 @@ describe("managed target page", () => {
     expect(await screen.findByText("vllm/vllm-openai:v0.34.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Scale to zero" })).toBeDisabled();
 
-    // A knob from the catalog, found by its flag; it starts unset (vLLM decides), so Deploy waits.
+    // A knob from the catalog, found by its flag; it starts unset (the server decides), so Deploy waits.
     const picker = screen.getByRole("combobox", { name: "Add a knob" });
     await waitFor(() => expect(picker).toBeEnabled()); // once GET /knobs answered
     await user.type(picker, "--max-num-seqs");
@@ -321,12 +321,12 @@ describe("managed target page", () => {
     await user.click(await screen.findByRole("button", { name: "Scale to zero" }));
     await waitFor(() => expect(state.scaledDown).toBe(true));
 
-    await user.click(screen.getByRole("button", { name: "Delete managed target" }));
+    await user.click(screen.getByRole("button", { name: "Delete managed server" }));
     // An in-page dialog: Cancel leaves the target, Delete deletes it.
     const dialog = await screen.findByRole("dialog", { name: "Delete qwen?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(deleted).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Delete managed target" }));
+    await user.click(screen.getByRole("button", { name: "Delete managed server" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/managed-targets"));
     expect(deleted).toBe(true);
@@ -374,7 +374,7 @@ describe("managed server list", () => {
     await user.click(screen.getByRole("link", { name: "Add a managed server" }));
     await user.click(await screen.findByLabelText(/^Model(?! cache| server)/));
     await user.paste("Qwen/Qwen2.5-0.5B-Instruct");
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/managed-targets/${managedTarget.id}`));
   });
 
@@ -467,7 +467,7 @@ describe("managed server list", () => {
     expect(screen.queryByText(/has no --max/)).toBeNull();
     await userEvent.click(screen.getByText("TLS from a cert-manager ClusterIssuer"));
     await userEvent.type(screen.getByLabelText(/^ClusterIssuer/), "servtuner-ca");
-    await userEvent.click(screen.getByRole("button", { name: "Save managed target" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(created).toBeDefined());
     expect(created?.namespace).toBeUndefined();
     expect(created).toMatchObject({
@@ -517,7 +517,7 @@ describe("managed server list", () => {
     await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     // Filled in, so the request is sent and the api's refusal is what shows.
     await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Model is required.");
     expect(alert).not.toHaveTextContent("HTTP 422");
@@ -563,7 +563,7 @@ describe("managed server list", () => {
     await fill(/^Launcher token$/, "launcher-secret-value");
     await fill(/^vLLM API key$/, "vllm-secret-value");
     expect(screen.queryByLabelText(/^Image/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(calls).toEqual(["create", "credential launcher_token", "credential api_key"]));
     expect(created).toEqual({
       name: "rtx",
@@ -709,7 +709,7 @@ describe("saving a managed server", () => {
     );
     renderApp("/managed-targets");
     await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     expect(await screen.findByText("Model is required")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Model(?! cache)/)).toHaveAttribute("aria-invalid", "true");
     expect(posts).toBe(0);
@@ -731,7 +731,7 @@ describe("saving a managed server", () => {
     renderApp("/managed-targets");
     await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     expect(await screen.findByText("Not saved")).toBeInTheDocument();
     await user.click(screen.getByText("A host with servtuner launcher"));
     expect(screen.queryByText("Not saved")).toBeNull();
