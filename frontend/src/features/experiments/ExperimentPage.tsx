@@ -158,14 +158,14 @@ function Verdict({ comparison }: { comparison: Comparison }) {
             <KnobValues knobs={recommendation.knobs} />
           </Text>
           <Text size="sm">
-            Best on {objective.toLowerCase()}. {primary?.reason}
+            Best on {objective}. {primary?.reason}
           </Text>
         </Stack>
       </Paper>
     );
   }
   return (
-    <Alert variant="light" color="gray" title={`No configuration wins on ${objective.toLowerCase()}`}>
+    <Alert variant="light" color="gray" title={`No configuration wins on ${objective}`}>
       {primary?.reason ??
         `${objective} could not be computed for every configuration, so nothing was ranked on it. The configurations table says why.`}
     </Alert>

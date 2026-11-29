@@ -84,7 +84,7 @@ describe("experiments", () => {
   it("says why nothing wins when the runs are not comparable", async () => {
     serveExperiment(analysisOf(notComparableComparison));
     renderApp(`/experiments/${NAME}`);
-    expect(await screen.findByText("No configuration wins on slo-max rps")).toBeInTheDocument();
+    expect(await screen.findByText("No configuration wins on SLO-max RPS")).toBeInTheDocument();
     expect(screen.getByText("These runs are not comparable")).toBeInTheDocument();
     expect(screen.getAllByText("single run").length).toBeGreaterThan(0);
   });
