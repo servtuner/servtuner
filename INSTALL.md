@@ -57,9 +57,12 @@ The archive holds linux/amd64 images only: nodes of another architecture (arm64,
 run them.
 
 ```
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 hauler store load -f servtuner-<version>.tar.zst
 ```
+
+`SHA256SUMS` also lists the deploy bundle, which is inside the archive: `--ignore-missing` skips it until you
+extract it below, where the same command checks it.
 
 ### 3a. Into your registry
 
@@ -78,6 +81,7 @@ Then unpack the deploy bundle (the helmfile, its values and every chart file) an
 
 ```
 hauler store extract hauler/servtuner-deploy-<version>.tar.gz:latest
+sha256sum -c --ignore-missing SHA256SUMS      # now checks the deploy bundle too
 tar -xzf servtuner-deploy-<version>.tar.gz
 cp my-site-values.yaml deploy/site-values.yaml
 helmfile -f deploy/helmfile.yaml.gotmpl -e airgap \
@@ -106,7 +110,9 @@ mirrors:
 
 and install with `--state-values-set registry=<this-host>:5000`.
 
-On kind, run a registry on kind's network instead, and point each node's containerd at it:
+On kind, run a registry on kind's network instead, and point each node's containerd at it. Every command
+names the cluster (here `servtuner`), so none touches another kind cluster on the machine. The registry
+container's name (`registry`) and host port (5000) must be free.
 
 1. Create the cluster with containerd reading registry hosts from a directory:
 
@@ -121,7 +127,7 @@ On kind, run a registry on kind's network instead, and point each node's contain
    ```
 
    ```
-   kind create cluster --config kind.yaml
+   kind create cluster --name servtuner --config kind.yaml
    ```
 
 2. Run a registry on kind's network and copy the archive into it (plain HTTP):
@@ -134,7 +140,7 @@ On kind, run a registry on kind's network instead, and point each node's contain
 3. Tell each node where `registry:5000` is:
 
    ```
-   for node in $(kind get nodes); do
+   for node in $(kind get nodes --name servtuner); do
      docker exec "$node" sh -c 'mkdir -p /etc/containerd/certs.d/registry:5000 && cat > /etc/containerd/certs.d/registry:5000/hosts.toml <<EOF
    server = "http://registry:5000"
 
@@ -240,8 +246,17 @@ The managed server reads the model from `/models/hf`, where vLLM's `--download-d
 ## 7. GPU kernels (FlashInfer)
 
 vLLM's attention and sampling kernels come from FlashInfer, which looks for its precompiled kernels
-(cubins and JIT modules) in what is installed and downloads any it lacks from NVIDIA's servers. Without
-internet access every kernel must already be there:
+(cubins and JIT modules) in what is installed and downloads any it lacks from NVIDIA's servers. Some
+kernels are not downloadable: FlashInfer builds them on first use (fp8 KV cache prefill, for one), which
+needs a CUDA toolkit (`nvcc`) and `ninja`.
+
+**A host target with internet access** (vLLM installed with pip, run by `servtuner launcher`): before
+tuning, install the prebuilt kernels for the host's GPU with `vllm download-kernels` (or pip's
+`flashinfer-cubin` and `flashinfer-jit-cache` at your FlashInfer's version), or install a CUDA toolkit
+and `ninja`. Without either, every configuration that needs a built kernel fails to boot; a tuning session
+marks those infeasible, says why, and goes on with the rest.
+
+Without internet access every kernel must already be there:
 
 - **The stock vLLM image** (`vllm/vllm-openai`, in the optional vLLM archive) already carries them:
   vLLM's image build installs FlashInfer's `flashinfer-cubin` and `flashinfer-jit-cache` wheels for

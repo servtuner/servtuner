@@ -94,6 +94,8 @@ LOAD_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-load-values.yaml"
 JOBS_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-jobs-values.yaml"
 # A tuning session against the mock as a managed vLLM (e2e/tuning.py).
 TUNING_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-tuning-values.yaml"
+# What the tuning values' managed servers need (tuning.monitor: podmonitor).
+PODMONITOR_CRD = "podmonitors.monitoring.coreos.com"
 TUNING_IMAGE_NAME = "servtuner-mock"
 TUNING_IMAGE_RECIPE = "_image-mock"
 # --sglang: the mock as SGLang (--emulate sglang) in the release namespace, and one null-engine run
@@ -310,6 +312,23 @@ def require_context(deployment: Deployment) -> None:
     if not deployment.context.startswith(KIND_CONTEXT_PREFIX):
         raise E2EError(f"{CONTEXT_ENV}={deployment.context!r} is not a kind context (kind-<name>)")
     print(f"ok   kube context {deployment.context} (kind cluster {deployment.kind_cluster})")
+
+
+def require_prometheus_operator(deployment: Deployment) -> None:
+    """The tuning values deploy a PodMonitor per managed server (tuning.monitor: podmonitor)."""
+    if not deployment.tuning:
+        return
+    found = run_command(
+        ["kubectl", "--context", deployment.context, "get", "crd", PODMONITOR_CRD],
+        capture=True,
+        check_exit=False,
+    )
+    if found.returncode != 0:
+        raise E2EError(
+            f"the cluster has no {PODMONITOR_CRD} (the Prometheus Operator): the tuning values "
+            f"deploy PodMonitors. Install kube-prometheus-stack first: `just kind-prometheus`"
+        )
+    print("ok   the Prometheus Operator's PodMonitor CRD is installed")
 
 
 def require_cluster_issuer(deployment: Deployment) -> None:
@@ -1213,6 +1232,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
     step(1, "check the kube context and prerequisites")
     require_context(deployment)
     require_cluster_issuer(deployment)
+    require_prometheus_operator(deployment)
     if deployment.load:
         require_load_targets(deployment)
 

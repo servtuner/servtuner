@@ -118,7 +118,7 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
     // Wait for any end, so a failed or fruitless session fails here with its reason on screen.
     await expect(page.getByText(/^(Done|Failed|Cancelled)$/).first()).toBeVisible({ timeout: SESSION_MS });
     await expect(page.getByText("Done", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("Recommended command line")).toBeVisible();
+    await expect(page.getByText("Run it with")).toBeVisible();
     // The session's runs compared, and the configurations nothing beat on both axes.
     await expect(page.getByRole("heading", { name: "Pareto set" })).toBeVisible();
     await expect(page.getByRole("link", { name: "the full comparison" })).toBeVisible();

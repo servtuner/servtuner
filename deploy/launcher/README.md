@@ -18,6 +18,15 @@ freed.
 | `servtuner-launcher-system.service` | a bare-metal host: a system service, user `servtuner` | `/etc/servtuner/launcher.yaml` | systemd credentials (`LoadCredential=`) |
 | `servtuner-launcher.service` | a workstation or WSL2: a user service | `~/.config/servtuner/launcher.yaml` | files in `~/servtuner-launcher` |
 
+## Before tuning: GPU kernels
+
+vLLM's FlashInfer kernels must be installed on the host, or buildable there. FlashInfer downloads most of
+them, but builds some on first use (fp8 KV cache prefill, for one), which needs a CUDA toolkit (`nvcc`) and
+`ninja`. Install the prebuilt kernels for the host's GPU with `vllm download-kernels` (or pip's
+`flashinfer-cubin` and `flashinfer-jit-cache` at your FlashInfer's version), or install a CUDA toolkit and
+`ninja`. Otherwise a tuning session marks the configurations that need a built kernel infeasible. Without
+internet access, see INSTALL.md, "GPU kernels (FlashInfer)".
+
 ## The config file
 
 `launcher.yaml` here is a commented example. Every key matches a flag

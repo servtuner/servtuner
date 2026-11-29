@@ -30,8 +30,8 @@ monitors and the managed-target deployer's PodMonitors need the Operator. servtu
   because off-cluster targets carry real addresses. It holds `servtuner-targets` and `servtuner-cadvisor` (the
   snippets in `deploy/prometheus/`, with `ca_file: /etc/prometheus/configmaps/servtuner-kubelet-ca/ca.crt`), the
   off-cluster `servtuner-external` jobs, and `opencost`.
-- Install, after `kubelet-ca.sh` and the Secret:
-  `helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.14.1 -n monitoring -f deploy/kind/kube-prometheus-stack.values.yaml`.
+- Install: `just kind-prometheus` (after `just kind-up`) runs `kubelet-ca.sh`, creates the Secret empty when it is
+  absent, and installs the stack at the helmfile's version with `kube-prometheus-stack.values.yaml`.
   The stack's node-exporter takes host port 9100, so a community chart on the same cluster goes first.
 - opencost points at `kps-prometheus` on port 9090 (`opencost.prometheus.internal.serviceName`, `.port`).
 
