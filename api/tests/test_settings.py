@@ -441,11 +441,7 @@ def test_malformed_bench_placement_fails_at_start_with_the_setting(tmp_path: Pat
         ("SERVTUNER_BENCH_NODE_SELECTOR", '{"pool": 1}', "string values"),
         ("SERVTUNER_BENCH_TOLERATIONS", '{"key": "x"}', "JSON list"),
         ("SERVTUNER_BENCH_TOLERATIONS", '[{"operator": "Sometimes"}]', "operator"),
-        (
-            "SERVTUNER_BENCH_TOLERATIONS",
-            '[{"key": "x", "operator": "Exists", "value": "y"}]',
-            "no value",
-        ),
+        ("SERVTUNER_BENCH_TOLERATIONS", '[{"key": "x", "tolerationSeconds": 5}]', "NoExecute"),
     ]:
         with pytest.raises(ConfigError) as error:
             Settings.from_env(kubernetes_env(tmp_path, **{name: raw}))
