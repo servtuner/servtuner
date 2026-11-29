@@ -300,6 +300,7 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
     certificate is refused under `required`, accepted under `optional` and
     `none`, and an untrusted certificate is refused under `optional`.
 - RBAC: the API's ServiceAccount can manage Jobs, ConfigMaps and Secrets **only
-  in the bench namespace**.
+  in the bench namespace**. With the chart's opt-in `rbac.api.readNodes` it may also
+  get and list nodes (cluster-wide), for the fit estimate's GPU labels (`managed_targets/node_gpus.py`).
 - Tests use a fake Runner and a temporary Postgres (testcontainers). The
   Kubernetes runner is tested against `kind` in CI only.

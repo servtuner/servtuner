@@ -14,11 +14,19 @@ the server's tensor-parallel size, else one: vLLM loads onto one GPU unless told
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from servtuner_api.hosts import HostResource
+from servtuner_api.managed_targets.node_gpus import (
+    GIB,
+    NOMINAL_SHORTFALL,
+    NodeLister,
+    NodesUnreadableError,
+    gpu_memory_on_nodes,
+)
 from servtuner_api.managed_targets.spec import (
     MAX_GPUS,
     HubModel,
@@ -27,11 +35,11 @@ from servtuner_api.managed_targets.spec import (
     ObjectStoreModel,
     PvcModel,
     SecretKeyRef,
+    Toleration,
 )
 from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
 from servtuner_api.targets.common import CheckUnavailableError
 
-GIB = 1024**3
 # Why an offline install gives no estimate for weights from Hugging Face.
 OFFLINE_HUB = (
     "This install is offline, so the model is not read from Hugging Face: choose a mirror or an "
@@ -47,6 +55,8 @@ CACHE_MARGIN_GIB = 1
 # from small models: it only marks a fit as tight, never decides that a model does not fit.
 # Per GPU: under tensor parallelism every card holds its own context and graphs.
 VLLM_OVERHEAD_FLOOR_BYTES = int(0.87 * GIB)
+# A bound on the tolerations an estimate takes: far more than the taints one node carries.
+MAX_TOLERATIONS = 64
 # What every estimate leaves out, said once.
 OVERHEAD_NOTE = (
     "The server also needs memory of its own (CUDA context, activations, CUDA graphs), measured "
@@ -70,6 +80,9 @@ class EstimateRequest(BaseModel):
     # tensor-parallel size the server loads onto one GPU, so one GPU is what counts.
     tensor_parallel_size: int | None = Field(default=None, ge=1, le=MAX_GPUS)
     max_model_len: int | None = Field(default=None, ge=1)
+    # Where a Kubernetes server may run, to match the nodes whose GPUs count.
+    node_selector: dict[str, str] = Field(default_factory=dict)
+    tolerations: list[Toleration] = Field(default_factory=list, max_length=MAX_TOLERATIONS)
 
 
 Verdict = Literal["fits", "may_not_fit", "does_not_fit"]
@@ -160,7 +173,12 @@ def model_size_request(body: EstimateRequest) -> tuple[dict[str, Any], list[str]
 
 
 def estimate_fit(
-    body: EstimateRequest, sizer: ModelSizer, hosts: HostLookup, *, offline: bool
+    body: EstimateRequest,
+    sizer: ModelSizer,
+    hosts: HostLookup,
+    *,
+    offline: bool,
+    nodes: NodeLister | None = None,
 ) -> EstimateView:
     """Read the model's size and compare its lower bound with the GPUs' memory, when known."""
     gpus_used = body.tensor_parallel_size or 1
@@ -178,11 +196,15 @@ def estimate_fit(
     if not size.readable or size.weights_bytes is None:
         reason = size.reason or "servtuner model-size read no weights."
         return EstimateView(readable=False, reason=reason, gpus_used=gpus_used)
-    return _from_size(body, size, gpus_used, hosts)
+    return _from_size(body, size, gpus_used, hosts, nodes)
 
 
 def _from_size(
-    body: EstimateRequest, size: ModelSizeResult, gpus_used: int, hosts: HostLookup
+    body: EstimateRequest,
+    size: ModelSizeResult,
+    gpus_used: int,
+    hosts: HostLookup,
+    nodes: NodeLister | None,
 ) -> EstimateView:
     weights = size.weights_bytes or 0
     kv = size.kv_cache
@@ -210,32 +232,73 @@ def _from_size(
         )
     )
     basis.append(OVERHEAD_NOTE)
-    memory, source, problem = _gpu_memory(body, gpus_used, hosts)
+    gpus = _gpu_memory(body, gpus_used, hosts, nodes, basis)
+    memory = gpus.smallest
     verdict: Verdict | None = None
     spare = None
     is_tight = None
-    if problem:
+    if gpus.problem:
         verdict = "does_not_fit"
-        basis.append(problem)
-    elif memory is not None:
-        if weights > memory:
-            verdict = "does_not_fit"
-            basis.append(f"The weights alone are more than the {_gib(memory)} of the GPUs used.")
-        elif needed > memory:
+        basis.append(gpus.problem)
+    elif gpus.smallest is not None and gpus.largest is not None:
+        # What is certain holds for the largest card the server might get; a node that does not
+        # say its memory might be larger still.
+        certain = gpus.unknown_nodes == 0
+        if weights > gpus.largest:
+            verdict = "does_not_fit" if certain else "may_not_fit"
+            unsaid = (
+                "" if certain else ": a matching node that does not say its memory might be larger"
+            )
+            basis.append(
+                f"The weights alone are more than the {_gib(gpus.largest)} of the GPUs "
+                f"used{unsaid}."
+            )
+        elif needed > gpus.largest:
             # vLLM refuses to start when the KV cache cannot hold one request at its context,
             # so an exact figure over the memory is certain; an upper bound may still fit.
-            verdict = "may_not_fit" if kv and kv.is_upper_bound else "does_not_fit"
+            exact = certain and not (kv and kv.is_upper_bound)
+            verdict = "does_not_fit" if exact else "may_not_fit"
+            if kv and kv.is_upper_bound:
+                why = "some layers keep less than this figure, so the first boot will tell"
+            elif not certain:
+                why = "a matching node that does not say its memory might be larger"
+            else:
+                why = "a shorter --max-model-len may"
             basis.append(
                 f"The weights fit, but one {context:,}-token request's KV cache does not fit "
-                f"after them: a shorter --max-model-len may."
+                f"after them: {why}."
+            )
+        elif needed > gpus.smallest:
+            verdict = "may_not_fit"
+            basis.append(
+                f"It fits the larger matching nodes ({_gib(gpus.largest)}) but not the smaller "
+                f"({_gib(gpus.smallest)}): a node selector for the larger ones makes it certain."
             )
         elif one_request is not None:
-            verdict, spare = "fits", memory - needed
+            verdict, spare = "fits", gpus.smallest - needed
+            # What a published size might really leave: the card reports less than it says.
+            real_spare = spare - (int(gpus.smallest * NOMINAL_SHORTFALL) if gpus.is_nominal else 0)
             floor = VLLM_OVERHEAD_FLOOR_BYTES * gpus_used
-            if body.server == "vllm" and spare < floor:
+            if real_spare < 0:
+                verdict = "may_not_fit"
+                basis.append(
+                    "It fits the card's published size, but cards report a little less than "
+                    "that, and the margin is smaller than the difference."
+                )
+            elif not certain:
+                # A node that does not say its memory may hold a smaller card than any that do.
+                verdict = "may_not_fit"
+                basis.append(
+                    f"It fits every matching node that says its memory, but {gpus.unknown_nodes} "
+                    "do(es) not and might have a smaller card: a node selector makes it certain."
+                )
+            elif body.server == "vllm" and real_spare < floor:
+                # Only a final fit is tight; a published size is judged on what it may leave.
                 is_tight = True
                 # An upper-bound KV figure means at least this much is left, maybe more.
-                left = f"at least {_gib(spare)}" if kv and kv.is_upper_bound else _gib(spare)
+                left = (
+                    f"at least {_gib(real_spare)}" if kv and kv.is_upper_bound else _gib(real_spare)
+                )
                 per_gpu = f" ({_gib(VLLM_OVERHEAD_FLOOR_BYTES)} a GPU)" if gpus_used > 1 else ""
                 basis.append(
                     f"Tight: {left} left, less than the {_gib(floor)}{per_gpu} vLLM itself used "
@@ -258,7 +321,7 @@ def _from_size(
         gpu_memory_needed_bytes=needed,
         gpus_used=gpus_used,
         gpu_memory_bytes=memory,
-        gpu_memory_source=source,
+        gpu_memory_source=gpus.source,
         verdict=verdict,
         spare_bytes=spare,
         is_tight=is_tight,
@@ -272,25 +335,66 @@ def _from_size(
     )
 
 
+@dataclass(frozen=True)
+class _GpuMemory:
+    """The memory of the GPUs the server would use, in total over them: the smallest and the
+    largest it might get, and what qualifies it."""
+
+    smallest: int | None = None
+    largest: int | None = None
+    source: str | None = None
+    is_nominal: bool = False
+    unknown_nodes: int = 0
+    problem: str | None = None
+
+
 def _gpu_memory(
-    body: EstimateRequest, gpus_used: int, hosts: HostLookup
-) -> tuple[int | None, str | None, str | None]:
-    """The memory of the GPUs the server uses, where it came from, and a problem that rules it
-    out. A host's record gives its cards; on Kubernetes only their count is known."""
+    body: EstimateRequest,
+    gpus_used: int,
+    hosts: HostLookup,
+    nodes: NodeLister | None,
+    basis: list[str],
+) -> _GpuMemory:
+    """The memory of the GPUs the server uses, and a problem that rules it out. A host's record
+    gives its cards; on Kubernetes the matching nodes' labels do, when the api may read nodes.
+    What the nodes add (a mixed pool, MIG, shared GPUs) goes into ``basis``."""
     if body.placement == "kubernetes":
         if gpus_used > body.gpus:
-            return None, None, _too_few(gpus_used, f"the server asks for {body.gpus}")
-        return None, None, None
+            return _GpuMemory(problem=_too_few(gpus_used, f"the server asks for {body.gpus}"))
+        if nodes is None:
+            return _GpuMemory()
+        try:
+            found = gpu_memory_on_nodes(
+                nodes.list_nodes(), body.node_selector, body.tolerations, body.gpus
+            )
+        except NodesUnreadableError as error:
+            basis.append(f"GPU memory unknown: {error}.")
+            return _GpuMemory()
+        if found.smallest_bytes is None or found.largest_bytes is None:
+            basis.append(f"GPU memory unknown: {found.reason}")
+            return _GpuMemory()
+        basis.extend(found.notes)
+        nominal = " (a published size)" if found.is_nominal else ""
+        return _GpuMemory(
+            smallest=found.smallest_bytes * gpus_used,
+            largest=found.largest_bytes * gpus_used,
+            source=f"{found.nodes} matching node(s), {found.source}{nominal}",
+            is_nominal=found.is_nominal,
+            unknown_nodes=found.unknown_nodes,
+        )
     if not body.host_id:
-        return None, None, None
+        return _GpuMemory()
     host = hosts.get(body.host_id)
     cards = host.hardware.gpus if host.hardware else []
     if not cards:
-        return None, None, None
+        return _GpuMemory()
     if gpus_used > len(cards):
-        return None, host.name, _too_few(gpus_used, f"{host.name} has {len(cards)}")
+        return _GpuMemory(
+            source=host.name, problem=_too_few(gpus_used, f"{host.name} has {len(cards)}")
+        )
     # Which cards the server takes is not known: the smallest bounds each one's share.
-    return min(card.memory_bytes for card in cards) * gpus_used, host.name, None
+    memory = min(card.memory_bytes for card in cards) * gpus_used
+    return _GpuMemory(smallest=memory, largest=memory, source=host.name)
 
 
 def _too_few(gpus_used: int, available: str) -> str:

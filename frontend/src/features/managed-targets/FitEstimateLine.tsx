@@ -1,4 +1,5 @@
-import { Stack, Text } from "@mantine/core";
+import { Anchor, Collapse, List, Stack, Text } from "@mantine/core";
+import { useState } from "react";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useApiClient, useKnobsByName } from "../../api/hooks";
@@ -36,6 +37,7 @@ export function FitEstimateLine({ state }: { state: FormState }) {
 }
 
 function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: string | null }) {
+  const [isOpen, setIsOpen] = useState(false);
   if (!estimate.readable)
     return (
       <Text size="sm" c="dimmed">
@@ -74,8 +76,22 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
       )}
       {estimate.verdict === "may_not_fit" && (
         <Text size="sm" c="orange.8">
-          May not fit {where} at its full context: some layers keep less than this, so the first boot will tell.
+          May not fit{where ? ` ${where}` : ""}: {why}
         </Text>
+      )}
+      {(estimate.basis?.length ?? 0) > 0 && (
+        <>
+          <Anchor component="button" type="button" size="xs" onClick={() => setIsOpen((open) => !open)}>
+            {isOpen ? "Hide how this is worked out" : "How this is worked out"}
+          </Anchor>
+          <Collapse expanded={isOpen}>
+            <List size="xs" c="dimmed" spacing={2}>
+              {estimate.basis!.map((line) => (
+                <List.Item key={line}>{line}</List.Item>
+              ))}
+            </List>
+          </Collapse>
+        </>
       )}
       {cache && estimate.minimum_cache && cacheIsTooSmall(cache, estimate.minimum_cache) && (
         <Text size="sm" c="orange.8">
