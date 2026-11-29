@@ -73,6 +73,24 @@ const done: TuningSession = {
       infeasible: [{ knobs: { "vllm.tensor_parallel_size": 1 }, outcome: "infeasible" }],
       notes: ["vllm.gpu_memory_utilization=0.95 booted with the same KV cache as vllm.gpu_memory_utilization=0.75"],
       kv_sizing: { bound: "memory", kv_cache_gib: 3.89, requested_gib: 6 },
+      measured_for: {
+        model: "Qwen/Qwen3-32B",
+        image: "vllm/vllm-openai:v0.34.0",
+        gpus: 2,
+        preset: "chat-short@1",
+        slos: { ttft_p95: "500ms" },
+      },
+      resources: {
+        gpus: 2,
+        shm_size: "8Gi",
+        cpu: { request: "2500m" },
+        memory: { request: "20Gi", limit: "26Gi" },
+        confidence: "medium",
+        sized_from: ["r1", "r2"],
+        reason: null,
+      },
+      deployment_patch: { spec: { template: { spec: { containers: [{ name: "vllm", args: [] }] } } } },
+      summary_markdown: "## Tuned configuration (confirmed, high confidence)\n",
     },
   },
 };
@@ -463,6 +481,77 @@ describe("tuning", () => {
     expect(screen.queryByRole("button", { name: "Cancel session" })).toBeNull();
   });
 
+  it("gives the arguments, the sizes and what they were measured on", async () => {
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(done)));
+    renderApp(`/tuning/${done.id}`);
+    const sizes = await screen.findByRole("table", { name: "Resources to give the server" });
+    const row = (name: string) => within(within(sizes).getByText(name).closest("tr")!);
+    expect(row("GPUs").getAllByText("2")).toHaveLength(2);
+    expect(row("CPU").getByText("2500m")).toBeInTheDocument();
+    expect(row("Memory").getByText("26Gi")).toBeInTheDocument();
+    expect(row("/dev/shm").getByText("As set on the server, not measured")).toBeInTheDocument();
+    expect(screen.getByText(/CPU and memory from 2 runs, medium confidence/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Qwen\/Qwen3-32B, 2 GPUs with vllm\/vllm-openai:v0.34.0, workload chat-short@1, SLOs ttft_p95 500ms/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy as Markdown" })).toBeInTheDocument();
+    const patch = screen.getByRole("link", { name: "Download patch" });
+    expect(patch).toHaveAttribute("download", `${done.experiment}-patch.json`);
+    expect(decodeURIComponent(patch.getAttribute("href")!)).toContain('"name": "vllm"');
+  });
+
+  it("says why CPU and memory are not sized", async () => {
+    const outcome = done.outcome as { recommendation: Record<string, unknown> };
+    const unsized: TuningSession = {
+      ...done,
+      outcome: {
+        ...outcome,
+        recommendation: {
+          ...outcome.recommendation,
+          measured_for: {
+            model: "Qwen/Qwen2.5-0.5B-Instruct",
+            host_endpoint: "http://rtx:8080/v1",
+            preset: "chat-short@1",
+            slos: {},
+          },
+          resources: {
+            gpus: null,
+            shm_size: null,
+            cpu: null,
+            memory: null,
+            confidence: null,
+            sized_from: [],
+            reason: "CPU and memory are not measured on a host server: its runs have no container to measure.",
+          },
+        },
+      },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(unsized)));
+    renderApp(`/tuning/${done.id}`);
+    expect(await screen.findByText(/not measured on a host server/)).toBeInTheDocument();
+    expect(screen.getAllByText("Not sized")).toHaveLength(2);
+    expect(screen.getByText(/the host at http:\/\/rtx:8080\/v1, workload chat-short@1\./)).toBeInTheDocument();
+  });
+
+  it("shows a session from before sizing with its command line only", async () => {
+    const outcome = done.outcome as { recommendation: Record<string, unknown> };
+    // Without the fields a session got once servtuner sized its answer.
+    const old = { ...outcome.recommendation };
+    for (const field of ["resources", "measured_for", "summary_markdown", "deployment_patch", "kv_sizing"])
+      delete old[field];
+    server.use(
+      http.get(`${API}/tuning-sessions/:id`, () =>
+        HttpResponse.json({ ...done, outcome: { ...outcome, recommendation: old } }),
+      ),
+    );
+    renderApp(`/tuning/${done.id}`);
+    expect(await screen.findByText("vllm serve Qwen/Qwen3-32B --tensor-parallel-size=2")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Resources to give the server" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy as Markdown" })).toBeNull();
+  });
+
   it("deploys the recommended configuration once the session has ended", async () => {
     let deployed: unknown;
     server.use(
@@ -488,7 +577,7 @@ describe("tuning", () => {
     const running: TuningSession = { ...done, status: "running", step: { phase: "propose" } };
     server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(running)));
     renderApp(`/tuning/${done.id}`);
-    expect(await screen.findByText("Recommended command line")).toBeInTheDocument();
+    expect(await screen.findByText("Tuned configuration")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy this configuration" })).toBeNull();
   });
 });
