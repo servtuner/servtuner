@@ -207,3 +207,13 @@ def test_run_defaults_say_what_this_install_cannot_do(engine: Engine, data_dir: 
     assert capabilities["deploy_kubernetes"].startswith("no deployer")
     assert capabilities["deploy_hosts"].startswith("no host deployer")
     assert capabilities["pricing"].startswith("no prices")
+
+
+def test_a_runs_log_comes_from_its_runner(client: TestClient) -> None:
+    run = create(client, run_spec_bytes())
+    wait_until(lambda: status_of(client, run["id"]) == "running", "run to be running")
+    log = client.get(f"/runs/{run['id']}/logs")
+    assert log.status_code == 200, log.text
+    assert log.json() == {"source": "bench", "lines": [f"log of {run['id']}"]}
+    assert client.get(f"/runs/{run['id']}/logs?tail_lines=0").status_code == 422
+    assert client.get("/runs/01ARZ3NDEKTSV4RRFFQ69G5FAV/logs").status_code == 404

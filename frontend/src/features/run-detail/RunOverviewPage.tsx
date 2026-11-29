@@ -6,7 +6,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../api/hooks";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
-import { hasNoUsableResult, NO_USABLE_RESULT, targetTypeLabel } from "../../api/runStatus";
+import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
@@ -22,6 +22,7 @@ import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
+import { BenchLogPanel } from "./BenchLogPanel";
 import { NextActions, TopRecommendation, Verdict } from "./Verdict";
 
 // The chart tabs pull in ECharts, so they load when first opened.
@@ -298,6 +299,11 @@ export function RunOverviewPage() {
           <FilesTab runId={runId} status={status} />
         </Tabs.Panel>
       </Tabs>
+      {!RUN_STATUS_META[status].isTerminal && (
+        <Allowed action="logs.read">
+          <BenchLogPanel runId={runId} />
+        </Allowed>
+      )}
       <Group>
         <Allowed action="runs.delete">
           <DeleteRunButton runId={runId} name={run.data.name} />

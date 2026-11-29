@@ -133,6 +133,8 @@ DELETE /runs/{id}                 a user's delete only: the bundle, the analyses
 POST   /runs/{id}/cancel          the runner stops bench and the run is cancelled at once; a finished run is unchanged
 GET    /runs/{id}/files           the bundle's files and sizes
 GET    /runs/{id}/files/{path}    bundle file, streamed; or 307 to a presigned GET with storage.s3.presign
+GET    /runs/{id}/logs?tail_lines= {source, lines}: the end of bench's log while its runner has it (default 200,
+                                  at most 1000); a finished run keeps it as bench.log in its bundle
 GET    /runs/{id}/analysis, /recommendations, /capacity, /charts/client_timeseries, /charts/histograms
                                   the typed analysis outputs: 404 until analysed, 502 if a file breaks its schema
 GET    /compare?runs=a,b,c        runs aligned by knob and stage from run_metrics (aligns, never ranks)

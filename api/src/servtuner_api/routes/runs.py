@@ -8,9 +8,11 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from servtuner_api.bundles import BundlePathError
 from servtuner_api.deletion import DeleteBlockedError
+from servtuner_api.deployer.boot import LOG_TAIL_LINES, MAX_LOG_TAIL_LINES
 from servtuner_api.errors import (
     FollowupError,
     ForeignStoreError,
@@ -20,6 +22,7 @@ from servtuner_api.errors import (
     NotAwaitingError,
 )
 from servtuner_api.ids import ULID_PATTERN
+from servtuner_api.managed_targets.views import LogView
 from servtuner_api.models import (
     AnalysisResult,
     CapacityTable,
@@ -148,6 +151,21 @@ def cancel_run(run_id: str, service: Service) -> RunResource:
     if run is None:
         raise run_not_found(run_id)
     return service.resource(run)
+
+
+@router.get("/runs/{run_id}/logs", response_model_exclude_none=True)
+async def run_logs(
+    run_id: str,
+    service: Service,
+    tail_lines: Annotated[int, Query(ge=1, le=MAX_LOG_TAIL_LINES)] = LOG_TAIL_LINES,
+) -> LogView:
+    """The end of bench's log while its runner has it: a running run's live log. After the Job
+    is gone the lines are empty; the bundle's bench.log keeps the log."""
+    run = service.get_run(run_id) if ULID_PATTERN.match(run_id) else None
+    if run is None:
+        raise run_not_found(run_id)
+    lines = await run_in_threadpool(service.run_log, run, tail_lines)
+    return LogView(source="bench", lines=lines)
 
 
 @router.get("/runs/{run_id}/delete-impact")

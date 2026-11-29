@@ -586,6 +586,16 @@ export function useManagedTargetLogs(id: string, tailLines: number, isBooting: b
   });
 }
 
+/** A running run's bench log, refreshed as the run goes on (the api reads it from the runner). */
+export function useRunLog(runId: string, tailLines: number) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["run-log", runId, tailLines],
+    queryFn: () => client.getRunLog(runId, tailLines),
+    refetchInterval: BOOTING_POLL_MS,
+  });
+}
+
 /** Deploy, scale down, check the launcher of and delete one managed target; each refreshes it, its readiness and the list. */
 export function useManagedTargetActions(id: string) {
   const client = useApiClient();
