@@ -232,6 +232,18 @@ connection and are never inferred.
   {{- $errors = append $errors "auth.session.idleTimeoutSeconds may not exceed auth.session.absoluteLifetimeSeconds" -}}
 {{- end -}}
 
+{{- /* prometheus.url: its scheme says whether the connection is TLS, and it must agree with the
+     connection's setting, as bench checks every RunSpec it gets (tlsconfig.CheckScheme). */ -}}
+{{- $prometheusURL := toString (($values.prometheus).url | default "") -}}
+{{- if and $tlsValid $prometheusURL -}}
+  {{- $prometheusTls := include "servtuner.connectionTls" (dict "root" $root "connection" "benchPrometheus") -}}
+  {{- if and $prometheusTls (not (hasPrefix "https://" $prometheusURL)) -}}
+    {{- $errors = append $errors (printf "prometheus.url %q is not https:// but the bench → Prometheus connection uses TLS: use https://, or set tls.connections.benchPrometheus: false for a Prometheus that serves plain HTTP" $prometheusURL) -}}
+  {{- else if and (not $prometheusTls) (not (hasPrefix "http://" $prometheusURL)) -}}
+    {{- $errors = append $errors (printf "prometheus.url %q is not http:// but the bench → Prometheus connection has no TLS: use http://, or turn TLS on for tls.connections.benchPrometheus" $prometheusURL) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- if $errors -}}
 {{- fail (printf "invalid servtuner values:\n  - %s" (join "\n  - " $errors)) -}}
 {{- end -}}
