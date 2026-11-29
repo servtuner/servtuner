@@ -85,36 +85,53 @@ func isInputEmbedding(name string) bool {
 	return false
 }
 
-// withoutTiedHead leaves out the language model's output head when it is a second copy of an
+// withoutTiedHead leaves out the language model's output head when it is a second copy of its
 // input embedding stored beside it (the same shape and dtype): the server loads one matrix for
-// both. A head stored alone is the only copy of the tied matrix and stays. The tie flag is the
-// language model's, so at most one head goes: the shortest name (lm_head.weight before
-// language_model.lm_head.weight, then by name), and another head (a talker's) is counted.
+// both. The tie flag is the language model's, so only its head can go: the shortest name
+// (lm_head.weight before language_model.lm_head.weight, then by name). A head stored alone is
+// the only copy of the tied matrix and stays, and so does every other head (a talker's).
+// The twin must not belong to another head's module: an embedding under it
+// (talker.model.embed_tokens.weight beside talker.lm_head.weight) is that module's. Checkpoints
+// name the language model's own pair under different prefixes (lm_head.weight beside
+// model.language_model.embed_tokens.weight), so nothing more is asked of the twin's name.
 // Left counted, so the figure errs high there: a tied head stored in another dtype than its
 // embedding, or beside an embedding named otherwise (shared.weight, tok_embeddings.weight).
 func (t tensorTotals) withoutTiedHead() tensorTotals {
+	if len(t.heads) == 0 {
+		return t
+	}
 	heads := slices.Clone(t.heads)
 	slices.SortFunc(heads, func(a, b namedTensor) int {
 		return cmp.Or(cmp.Compare(len(a.name), len(b.name)), cmp.Compare(a.name, b.name))
 	})
-	for _, head := range heads {
-		twin := slices.ContainsFunc(t.embeddings, func(embedding namedTensor) bool {
-			return embedding.dtype == head.dtype && slices.Equal(embedding.shape, head.shape)
-		})
-		if !twin {
-			continue
+	head := heads[0]
+	var others []string
+	for _, other := range heads[1:] {
+		if prefix := moduleOf(other.name); prefix != "" && prefix != moduleOf(head.name) {
+			others = append(others, prefix)
 		}
-		out := t
-		out.byDtype = maps.Clone(t.byDtype)
-		out.bytes -= head.bytes
-		out.parameters -= head.elements
-		out.byDtype[head.dtype] -= head.elements
-		if out.byDtype[head.dtype] == 0 {
-			delete(out.byDtype, head.dtype) // the head was this dtype's only tensor
-		}
-		return out
 	}
-	return t
+	twin := slices.ContainsFunc(t.embeddings, func(embedding namedTensor) bool {
+		inOtherModule := slices.ContainsFunc(others, func(prefix string) bool { return strings.HasPrefix(embedding.name, prefix) })
+		return !inOtherModule && embedding.dtype == head.dtype && slices.Equal(embedding.shape, head.shape)
+	})
+	if !twin {
+		return t
+	}
+	out := t
+	out.byDtype = maps.Clone(t.byDtype)
+	out.bytes -= head.bytes
+	out.parameters -= head.elements
+	out.byDtype[head.dtype] -= head.elements
+	if out.byDtype[head.dtype] == 0 {
+		delete(out.byDtype, head.dtype) // the head was this dtype's only tensor
+	}
+	return out
+}
+
+// moduleOf is what a head's name starts with before lm_head.weight: "" at the top, "talker." nested.
+func moduleOf(headName string) string {
+	return strings.TrimSuffix(headName, "lm_head.weight")
 }
 
 // readHeader reads one file's header from the start of its stream, and nothing

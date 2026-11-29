@@ -54,12 +54,21 @@ func parseConfig(body []byte) (modelConfig, error) {
 	if err := json.Unmarshal(body, &config); err != nil {
 		return modelConfig{}, fmt.Errorf("config.json is not JSON: %w", err)
 	}
-	if config.NumHiddenLayers > 0 {
-		return config, nil
-	}
 	nested, where, err := languageModelConfig(config)
-	if err != nil || nested == nil {
-		return config, err
+	if err != nil {
+		return modelConfig{}, err
+	}
+	if config.NumHiddenLayers > 0 || nested == nil {
+		// The top level is the language model; a nested one may still state the head's tie.
+		if nested != nil && config.TieWordEmbeddings == nil {
+			var text struct {
+				TieWordEmbeddings *bool `json:"tie_word_embeddings"`
+			}
+			if json.Unmarshal(nested, &text) == nil {
+				config.TieWordEmbeddings = text.TieWordEmbeddings
+			}
+		}
+		return config, nil
 	}
 	var text modelConfig
 	if err := json.Unmarshal(nested, &text); err != nil {
@@ -77,24 +86,29 @@ func parseConfig(body []byte) (modelConfig, error) {
 
 // languageModelConfig is the nested language model config, and where it was found.
 func languageModelConfig(config modelConfig) (json.RawMessage, string, error) {
-	if len(config.TextConfig) > 0 {
+	if present(config.TextConfig) {
 		return config.TextConfig, "text_config", nil
 	}
-	if len(config.LlmConfig) > 0 {
+	if present(config.LlmConfig) {
 		return config.LlmConfig, "llm_config", nil
 	}
-	if len(config.ThinkerConfig) > 0 {
+	if present(config.ThinkerConfig) {
 		var thinker struct {
 			TextConfig json.RawMessage `json:"text_config"`
 		}
 		if err := json.Unmarshal(config.ThinkerConfig, &thinker); err != nil {
 			return nil, "", fmt.Errorf("config.json's thinker_config is not an object: %w", err)
 		}
-		if len(thinker.TextConfig) > 0 {
+		if present(thinker.TextConfig) {
 			return thinker.TextConfig, "thinker_config.text_config", nil
 		}
 	}
 	return nil, "", nil
+}
+
+// present says whether a nested config is there: "text_config": null is not.
+func present(raw json.RawMessage) bool {
+	return len(raw) > 0 && string(raw) != "null"
 }
 
 func firstNonNil[T any](values ...*T) *T {
