@@ -13,6 +13,7 @@ import {
 } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";
+import { useGate } from "../../api/auth";
 import { useConfirmApplied, useCreateFollowup, useRun } from "../../api/hooks";
 import type { Followup, Recommendations } from "../../api/types";
 
@@ -25,9 +26,10 @@ type Recommendation = Recommendations["recommendations"][number];
  */
 export function FollowupButton({ runId, recommendation }: { runId: string; recommendation: Recommendation }) {
   const [opened, setOpened] = useState(false);
+  const gate = useGate("runs.write");
   return (
     <>
-      <Button size="xs" variant="light" onClick={() => setOpened(true)}>
+      <Button size="xs" variant="light" {...gate} onClick={() => setOpened(true)}>
         Confirm with an experiment
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Confirm with an experiment" size="lg">

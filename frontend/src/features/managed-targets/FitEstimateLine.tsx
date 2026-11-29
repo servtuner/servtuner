@@ -2,6 +2,7 @@ import { Anchor, Collapse, List, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
+import { useCan } from "../../api/auth";
 import { useApiClient, useKnobsByName } from "../../api/hooks";
 import type { FitEstimate } from "../../api/types";
 import { formatBytes } from "../../components/format";
@@ -17,16 +18,18 @@ const ESTIMATE_STALE_MILLISECONDS = 10 * 60 * 1000;
  * A warning, never a block: the first boot is the measurement. */
 export function FitEstimateLine({ state }: { state: FormState }) {
   const client = useApiClient();
+  // The estimate is for adding a server (targets.write): other roles would only get a refusal.
+  const canEstimate = useCan("targets.write");
   const { catalog } = useKnobsByName(state.server);
   const [request] = useDebouncedValue(estimateRequest(state, catalog), ESTIMATE_DEBOUNCE_MILLISECONDS);
   const estimate = useQuery({
     queryKey: ["managed-target-estimate", request],
-    enabled: request !== null,
+    enabled: request !== null && canEstimate,
     queryFn: () => client.estimateManagedTarget(request!),
     retry: false,
     staleTime: ESTIMATE_STALE_MILLISECONDS,
   });
-  if (request === null || estimate.isPending) return null;
+  if (!canEstimate || request === null || estimate.isPending) return null;
   if (estimate.isError)
     return (
       <Text size="sm" c="dimmed">

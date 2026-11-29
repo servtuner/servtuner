@@ -15,13 +15,12 @@ import {
   Title,
 } from "@mantine/core";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { useAudit, useAuthStatus, useUsers } from "../../api/auth";
+import { useAudit, useAuthStatus, useCan, useUsers } from "../../api/auth";
 import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { PageIntro } from "../../components/PageIntro";
 import { TimeValue } from "../../components/TimeValue";
 import { authErrorText } from "../auth/errors";
-import { Allowed } from "../auth/Allowed";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
@@ -334,17 +333,25 @@ function detailValue(value: unknown): string {
 
 /** Users, roles, proxy identities, resets and the audit log (admins only). */
 export function UsersPage() {
+  // Only admins may list users or read the audit log: other roles get one line, not two refusals.
+  const isAdmin = useCan("users.admin");
   return (
     <Stack gap="xl">
       <Title order={2}>Users</Title>
       <PageIntro docs="deployment/authentication">
         Who can sign in and with which role, and the audit log of sign-ins and changes.
       </PageIntro>
-      <UsersTable />
-      <Allowed action="users.admin">
-        <NewUserForm />
-      </Allowed>
-      <AuditLog />
+      {isAdmin ? (
+        <>
+          <UsersTable />
+          <NewUserForm />
+          <AuditLog />
+        </>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Managing users and reading the audit log need an admin.
+        </Text>
+      )}
     </Stack>
   );
 }

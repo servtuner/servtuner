@@ -6,6 +6,7 @@ import type { Followup, Recommendations, RunDetail } from "../../api/types";
 import { bundleFiles, recommendations } from "../../test/bundles";
 import { succeededRun, succeededRunDetail } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const RUN = `${TEST_API_BASE_URL}/runs/:runId`;
@@ -111,5 +112,17 @@ describe("follow-up flow", () => {
     await userEvent.click(screen.getByRole("button", { name: "I've applied it" }));
     await screen.findByRole("button", { name: "I've applied it" });
     expect(confirmed).toBe(true);
+  });
+
+  it("is disabled for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(
+      http.get(`${RUN}/recommendations`, () => HttpResponse.json(withKnobRecommendation())),
+      http.get(`${RUN}/files`, () => HttpResponse.json(bundleFiles)),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    const button = await screen.findByRole("button", { name: "Confirm with an experiment" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Not available to you as a viewer");
   });
 });
