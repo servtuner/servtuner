@@ -38,6 +38,7 @@ import { LogPanel } from "./LogPanel";
 import { TargetRuns } from "./TargetRuns";
 import { ManagedTargetForm } from "./ManagedTargetForm";
 import { placementLine } from "./summary";
+import { serverLabel } from "./form";
 
 /**
  * One managed server: what servtuner deploys, whether it booted, and
@@ -46,12 +47,13 @@ import { placementLine } from "./summary";
 export function ManagedTargetPage() {
   const { targetId = "" } = useParams();
   const target = useManagedTarget(targetId);
-  if (target.isPending) return <Loader size="sm" aria-label="Loading the managed target" />;
-  if (target.isError) return <QueryError title="Could not load the managed target" error={target.error} />;
+  if (target.isPending) return <Loader size="sm" aria-label="Loading the managed server" />;
+  if (target.isError) return <QueryError title="Could not load the managed server" error={target.error} />;
   return <ManagedTargetView target={target.data} />;
 }
 
 function ManagedTargetView({ target }: { target: ManagedTarget }) {
+  const serverName = serverLabel(target.spec.server ?? "vllm");
   const actions = useManagedTargetActions(target.id);
   const readiness = useManagedTargetReadiness(target.id, Boolean(target.deployment));
   const navigate = useNavigate();
@@ -110,10 +112,10 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
             loading={actions.scaleDown.isPending}
             onClick={() => actions.scaleDown.mutate()}
           >
-            {target.spec.placement === "host" ? "Stop vLLM" : "Scale to zero"}
+            {target.spec.placement === "host" ? `Stop ${serverName}` : "Scale to zero"}
           </Button>
           <ConfirmButton
-            label="Delete managed target"
+            label="Delete managed server"
             title={`Delete ${target.name}?`}
             message={
               "servtuner tears down what it deployed for it (the model cache stays) and forgets the target. " +
@@ -154,6 +156,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
             isChecking={readiness.isFetching}
             error={readiness.error}
             onRecheck={() => readiness.refetch()}
+            serverName={serverName}
           />
         ) : (
           <Text size="sm" c="dimmed">
@@ -162,7 +165,9 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         )}
       </Stack>
 
-      {target.deployment && <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} />}
+      {target.deployment && (
+        <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} serverName={serverName} />
+      )}
 
       <DeployForm
         target={target}
@@ -191,11 +196,13 @@ function ReadinessPanel({
   isChecking,
   error,
   onRecheck,
+  serverName,
 }: {
   readiness: ManagedTargetReadiness | undefined;
   isChecking: boolean;
   error: Error | null;
   onRecheck: () => void;
+  serverName: string;
 }) {
   if (error) return <QueryError title="Could not check the deployment" error={error} />;
   if (!readiness) return <Loader size="sm" aria-label="Checking the deployment" />;
@@ -222,7 +229,7 @@ function ReadinessPanel({
             </Text>
           </Text>
           {readiness.failure.excerpt.length > 0 && (
-            <Code block aria-label="vLLM log excerpt">
+            <Code block aria-label={`${serverName} log excerpt`}>
               {readiness.failure.excerpt.join("\n")}
             </Code>
           )}
@@ -249,6 +256,7 @@ function DeployForm({
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
   const { query: knobCatalog, catalog } = useKnobsByName(target.spec.server ?? "vllm");
+  const serverName = serverLabel(target.spec.server ?? "vllm");
   const knobs = knobsOf(entries, catalog);
   return (
     <Stack gap="sm">
@@ -265,8 +273,8 @@ function DeployForm({
       )}
       {knobCatalog.isError && <QueryError title="Could not load the knob catalog" error={knobCatalog.error} />}
       <KnobEditor
-        label="vLLM knobs"
-        description="None: vLLM's defaults plus the base flags."
+        label={`${serverName} knobs`}
+        description={`None: ${serverName}'s defaults plus the base flags.`}
         entries={entries}
         catalog={catalog}
         onChange={setEntries}
@@ -282,7 +290,7 @@ function DeployForm({
           {target.deployment ? "Redeploy" : "Deploy"}
         </Button>
         <Text size="xs" c="dimmed">
-          A redeploy restarts vLLM (one replica, Recreate), so a run against it fails.
+          A redeploy restarts {serverName} (one replica, Recreate), so a run against it fails.
         </Text>
       </Group>
       {error && (

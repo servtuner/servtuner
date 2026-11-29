@@ -41,7 +41,7 @@ export function PriceBookSection() {
       <Title order={3}>Prices</Title>
       <Text c="dimmed" size="sm" maw={720}>
         What runs on Kubernetes cost: node types per hour, or GPUs per GPU-hour, or the AWS Price List. New runs and
-        tuning sessions copy these into their spec, so changing them never reprices an earlier run. A host vLLM is
+        tuning sessions copy these into their spec, so changing them never reprices an earlier run. A host server is
         priced by its host above.
       </Text>
       {book.isPending && <Loader size="sm" aria-label="Loading prices" />}

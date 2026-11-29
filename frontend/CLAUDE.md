@@ -77,6 +77,23 @@ src/
   numbers, binary units for bytes. `IntervalValue` renders "n/a (n=…)" for too
   few samples, never a number.
 
+## Wording
+
+One name for one thing, the same on every page (the api keeps its own names):
+
+| Say | Not | Means |
+|---|---|---|
+| managed server | managed target | a server servtuner deploys itself (`/managed-targets` in the api) |
+| target | system, endpoint (as a noun) | a server, router or API someone else runs, saved under Targets |
+| run | benchmark (as a noun), job | one execution of a RunSpec |
+| host server | host vLLM | a managed server on a machine with servtuner launcher |
+| the server | vLLM, when SGLang works too | `serverLabel(server)` when the server is known |
+
+- Each page opens with one sentence and a "Learn more" link to its docs page (`components/PageIntro.tsx`).
+- Placeholders are examples ("e.g. …") or what an empty field means ("Default: …"), never values.
+- A disabled control says why (its `title`, and a line nearby when the reason matters).
+- `src/app/Wording.test.ts` fails on "managed target" in UI code.
+
 ## Context path
 
 The one image is hosted under any context path with no rebuild. The rule:

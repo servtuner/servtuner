@@ -21,6 +21,7 @@ import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../.
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
+import { PageIntro } from "../../components/PageIntro";
 
 const DEFAULT_EVERY_HOURS = 24;
 const MIN_EVERY_HOURS = 1;
@@ -35,10 +36,9 @@ export function SchedulesPage() {
   return (
     <Stack>
       <Title order={2}>Schedules</Title>
-      <Text c="dimmed" maw={680} size="sm">
-        A schedule re-runs one RunSpec on an interval and compares each run's SLO-max RPS with a baseline, so a target
-        that got slower is caught. A slot is skipped while the previous run is still going.
-      </Text>
+      <PageIntro docs="guides/schedules">
+        A schedule re-runs one RunSpec on an interval and flags a run whose SLO-max RPS fell below its baseline.
+      </PageIntro>
       {schedules.isPending && <Loader aria-label="Loading schedules" />}
       {schedules.isError && <QueryError title="Could not load schedules" error={schedules.error} />}
       {schedules.isSuccess && schedules.data.length > 0 && (

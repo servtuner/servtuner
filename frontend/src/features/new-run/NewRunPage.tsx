@@ -98,8 +98,8 @@ function ManagedTargetRun({ managedId }: { managedId: string }) {
   const runs = useRuns({ label: target.data ? runLabelFilter(target.data) : "" }, Boolean(target.data));
   const defaults = useRunDefaults();
   if (target.isPending || defaults.isPending || (target.isSuccess && runs.isPending))
-    return <Loader size="sm" aria-label="Loading the managed target" />;
-  if (target.isError) return <QueryError title="Could not load the managed target" error={target.error} />;
+    return <Loader size="sm" aria-label="Loading the managed server" />;
+  if (target.isError) return <QueryError title="Could not load the managed server" error={target.error} />;
   // Newest first: the latest measurement of this target. A failed runs query only loses the hint.
   const sloMaxRps = runs.data?.find((run) => run.slo_max_rps != null)?.slo_max_rps ?? undefined;
   return (
