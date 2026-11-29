@@ -22,8 +22,9 @@ freed.
 
 vLLM's FlashInfer kernels must be installed on the host, or buildable there. FlashInfer downloads most of
 them, but builds some on first use (fp8 KV cache prefill, for one), which needs a CUDA toolkit (`nvcc`) and
-`ninja`. Install the prebuilt kernels for the host's GPU with `vllm download-kernels` (or pip's
-`flashinfer-cubin` and `flashinfer-jit-cache` at your FlashInfer's version), or install a CUDA toolkit and
+`ninja`. Install the prebuilt kernels for the host's GPU with `vllm download-kernels` (the command vLLM's own
+warning names), or the `flashinfer-cubin` and per-GPU `flashinfer-jit-cache` wheels as INSTALL.md's "GPU
+kernels" shows, or install a CUDA toolkit and
 `ninja`. Otherwise a tuning session marks the configurations that need a built kernel infeasible. Without
 internet access, see INSTALL.md, "GPU kernels (FlashInfer)".
 

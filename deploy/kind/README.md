@@ -18,7 +18,7 @@ review it and apply it yourself; cert-manager must already be installed.
 
 ## Prometheus
 
-The kind cluster runs **kube-prometheus-stack** (the Prometheus Operator, chart 92.14.1) in `monitoring`,
+The kind cluster runs **kube-prometheus-stack** (the Prometheus Operator, at the helmfile's version) in `monitoring`,
 in place of the community `prometheus` chart: servtuner's
 monitors and the managed-target deployer's PodMonitors need the Operator. servtuner's
 `prometheus.url` there is `http://kps-prometheus.monitoring.svc:9090`.
