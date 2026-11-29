@@ -156,7 +156,8 @@ func (t *tierPlan) node(name string) string { return t.key + "." + name }
 
 func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 	if t.model.Identity.QualityGrade == spec.QualityGradeUnusable {
-		t.blocked = "the model's run is graded unusable (Guard rail 4)"
+		// A run graded unusable measured nothing trustworthy; a degraded one is planned, with a warning.
+		t.blocked = "the run it comes from is graded unusable: no stage gave a trustworthy measurement, so there is nothing to plan from"
 		return
 	}
 	if t.model.ReadyReplicas < 1 {
@@ -314,10 +315,10 @@ func (t *tierPlan) checks(evaluated *derive.Result, utilization float64, tier *s
 	if t.isOneServer() {
 		t.oneServerCheck(evaluated, utilization, tier, add)
 	} else if utilization > 1 {
-		// Guard rail 1: no replica busier than it was ever measured.
+		// No replica busier than it was ever measured: more traffic means more replicas.
 		add(spec.PlanCheckStatusBlocked, fmt.Sprintf("Each replica would run at %.0f%% of its measured SLO-max: more traffic needs more replicas, never busier ones.", 100*utilization))
 		tier.IsBlocked = true
-		reason := "a replica would run past its measured SLO-max (Guard rail 1)"
+		reason := "a replica would run past its measured SLO-max"
 		tier.BlockedReason = &reason
 	} else {
 		add(spec.PlanCheckStatusOk, fmt.Sprintf("Each replica runs at %.0f%% of its measured SLO-max at peak.", 100*utilization))
@@ -329,7 +330,7 @@ func (t *tierPlan) checks(evaluated *derive.Result, utilization float64, tier *s
 		add(spec.PlanCheckStatusWarning, fmt.Sprintf("No measured stage failed the SLO: %s RPS per replica is a floor, so this plan may hold more replicas than needed. A heavier stage would show the real limit.", derive.FormatNumber(t.capacity.rps)))
 	}
 	if t.model.Identity.QualityGrade == spec.QualityGradeDegraded {
-		add(spec.PlanCheckStatusWarning, "The model's run is graded degraded (Guard rail 4).")
+		add(spec.PlanCheckStatusWarning, "The run it comes from is graded degraded: some of its measurements are less certain, so check the quality issues on the run's page.")
 	}
 	tier.Memory = t.memoryResult(evaluated, add)
 	return checks
@@ -354,7 +355,7 @@ func (t *tierPlan) oneServerCheck(evaluated *derive.Result, utilization float64,
 	tier.BlockedReason = &reason
 }
 
-// scope are the labels every number of the tier carries (Guard rail 3).
+// scope are the labels every number of the tier carries: the traffic, hardware and workload it holds for.
 func (t *tierPlan) scope() []string {
 	scope := []string{}
 	if t.model.Identity.ArrivalProcess == spec.PacingPoisson {

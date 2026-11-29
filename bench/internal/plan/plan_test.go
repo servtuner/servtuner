@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -233,4 +234,29 @@ func hasCheck(checks []spec.PlanCheck, status spec.PlanCheckStatus, prefix strin
 		}
 	}
 	return false
+}
+
+// The planner's checks and reasons are shown as they are: they must not cite servtuner's own design
+// notes ("Guard rail 4", "§2.11"), which a reader of the planner does not have.
+func TestPlanTextCitesNoInternalNotes(t *testing.T) {
+	internal := regexp.MustCompile(`§|\bGuard rails?\b|\bRule [A-Z]\b|\bANALYSIS\b`)
+	degraded, unusable := model(), model()
+	degraded.Identity.QualityGrade, unusable.Identity.QualityGrade = spec.QualityGradeDegraded, spec.QualityGradeUnusable
+	unusable.RunId, unusable.Identity.Knobs = "run-2", spec.ModelIdentityKnobs{"x": 1}
+	for _, plan := range []spec.Plan{
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, degraded),
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, unusable),
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, modelServer()),
+	} {
+		for _, check := range plan.Checks {
+			if internal.MatchString(check.Text) {
+				t.Errorf("check cites an internal note: %q", check.Text)
+			}
+		}
+		for _, tier := range plan.Tiers {
+			if tier.BlockedReason != nil && internal.MatchString(*tier.BlockedReason) {
+				t.Errorf("blocked reason cites an internal note: %q", *tier.BlockedReason)
+			}
+		}
+	}
 }
