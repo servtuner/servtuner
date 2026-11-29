@@ -1,4 +1,6 @@
-"""TLS as two settings: rewrite the tls blocks servtuner 0.1 stored.
+"""servtuner 0.2's one migration from 0.1: TLS as two settings, many managed servers a namespace.
+
+TLS as two settings: rewrite the tls blocks servtuner 0.1 stored.
 
 servtuner 0.2 replaced ``tls.mode`` (mtls, tls, platform) with ``tls.enabled`` and
 ``tls.clientCert``, and RunSpec ``servtuner.dev/v1`` with ``servtuner.dev/v2``. Saved targets,
@@ -9,7 +11,15 @@ it reads them (``legacy.py``).
 The mapping is copied here, not imported, so this migration keeps doing what it did when it was
 written whatever the application code becomes.
 
-Revision ID: 0002
+Many managed servers per namespace: servtuner 0.2 deploys every Kubernetes managed server in one
+managed namespace, and host targets may share their series' namespace label, so only names stay
+unique. The unique constraint 0001 put on managed_targets.namespace goes (Postgres named it from
+its table and column).
+
+The revision id is 0003, the last of the two migrations the 0.2 release candidates carried, so a
+database a candidate already migrated needs nothing; a 0.1 database (0001) runs this once.
+
+Revision ID: 0003
 Revises: 0001
 """
 
@@ -20,8 +30,10 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0002"
+revision = "0003"
 down_revision = "0001"
+
+NAMESPACE_CONSTRAINT = "managed_targets_namespace_key"
 
 LEGACY_MODES = ("mtls", "tls", "platform")
 
@@ -140,7 +152,10 @@ def upgrade() -> None:
         _transport_to_v2,
         ("servtuner.dev/v1", "servtuner.dev/v2"),
     )
+    op.drop_constraint(NAMESPACE_CONSTRAINT, "managed_targets", type_="unique")
 
 
 def downgrade() -> None:
+    # Fails while two managed targets share a namespace: delete one first.
+    op.create_unique_constraint(NAMESPACE_CONSTRAINT, "managed_targets", ["namespace"])
     _rewrite(_to_v1, _transport_to_v1, ("servtuner.dev/v2", "servtuner.dev/v1"))

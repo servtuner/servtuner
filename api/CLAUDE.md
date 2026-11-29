@@ -284,7 +284,7 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
     decides whether to ask) or plain HTTP.
   - servtuner 0.1's `SERVTUNER_TLS_MODE` and per-hop modes are refused with their
     replacement; stored 0.1 data is upgraded when read (`legacy.py`) or by
-    migration 0002.
+    migration 0003 (servtuner 0.2's one migration from 0.1).
 
   Rules:
   - Certificates are read from mounted `kubernetes.io/tls` Secret files, and
