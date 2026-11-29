@@ -11,16 +11,18 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
 import pytest
+from lightkube.core.exceptions import ApiError
 from lightkube.models.batch_v1 import JobCondition, JobStatus
 from lightkube.models.core_v1 import (
     ContainerState,
+    ContainerStateRunning,
     ContainerStateTerminated,
     ContainerStateWaiting,
     ContainerStatus,
     PodCondition,
     PodStatus,
 )
-from lightkube.models.meta_v1 import ObjectMeta, OwnerReference
+from lightkube.models.meta_v1 import ObjectMeta, OwnerReference, Status
 from lightkube.resources.batch_v1 import Job
 from lightkube.resources.core_v1 import ConfigMap, Pod, Secret
 
@@ -107,6 +109,7 @@ class FakeCluster:
         self.pods: list[Pod] = []
         self.deleted: list[str] = []
         self.fail_config_map = False
+        self.log_error: ApiError | None = None
 
     def secret_exists(self, name: str) -> bool:
         return name in self.secrets
@@ -134,8 +137,11 @@ class FakeCluster:
     def list_pods(self, run_id: str) -> list[Pod]:
         return self.pods
 
-    def pod_log(self, pod_name: str) -> Iterator[str]:
-        yield from (f"{pod_name} line 1\n", "line 2\n")
+    def pod_log(self, pod_name: str, tail_lines: int | None) -> Iterator[str]:
+        if self.log_error is not None:
+            raise self.log_error
+        lines = [f"{pod_name} line 1\n", "line 2\n"]
+        yield from lines if tail_lines is None else lines[-tail_lines:]
 
     def finish(self, condition: str) -> None:
         self.jobs[NAME].status = JobStatus(conditions=[JobCondition(type=condition, status="True")])
@@ -164,9 +170,14 @@ def pod(
     phase: str = "Running",
     terminated: ContainerStateTerminated | None = None,
     waiting: ContainerStateWaiting | None = None,
+    running: bool = False,
     conditions: list[PodCondition] | None = None,
 ) -> Pod:
-    state = ContainerState(terminated=terminated, waiting=waiting)
+    state = ContainerState(
+        terminated=terminated,
+        waiting=waiting,
+        running=ContainerStateRunning() if running else None,
+    )
     return Pod(
         apiVersion="v1",
         kind="Pod",
@@ -420,8 +431,18 @@ def test_logs_come_from_the_bench_pod() -> None:
     cluster = FakeCluster()
     runner, handle = launch(cluster)
     assert list(runner.logs(handle)) == []
-    cluster.pods = [pod()]
+    # A container still pulling its image has no log yet: none, not kubelet's 400.
+    cluster.pods = [pod(phase="Pending", waiting=ContainerStateWaiting(reason="ContainerCreating"))]
+    assert list(runner.logs(handle)) == []
+    cluster.pods = [pod(running=True)]
     assert list(runner.logs(handle)) == [f"{NAME}-abcde line 1", "line 2"]
+    assert list(runner.logs(handle, tail_lines=1)) == ["line 2"]
+    # Started between the check and the read: kubelet still answers 400.
+    cluster.log_error = ApiError(status=Status(code=400, message="waiting to start"))
+    assert list(runner.logs(handle)) == []
+    cluster.log_error = ApiError(status=Status(code=500, message="boom"))
+    with pytest.raises(ApiError):
+        list(runner.logs(handle))
 
 
 def test_an_s3_store_reaches_the_job_by_reference() -> None:

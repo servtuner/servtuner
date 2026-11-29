@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -104,6 +105,10 @@ func runBench(ctx context.Context, streams streams, flags runFlags) error {
 	benchLog := &bundle.LogTail{}
 	streams.err = io.MultiWriter(streams.err, benchLog)
 	logger := streams.logger()
+	// Code that logs through the default slog (the loadgen engine) reaches bench.log too.
+	previous := slog.Default()
+	slog.SetDefault(logger)
+	defer slog.SetDefault(previous)
 
 	if flags.engineOverride != "" && flags.engineOverride != engineOverrideNull {
 		return usageError(fmt.Errorf("--engine-override %q is not supported (only %q)", flags.engineOverride, engineOverrideNull))

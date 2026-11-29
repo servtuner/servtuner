@@ -6,7 +6,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../api/hooks";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
-import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
+import { hasNoUsableResult, NO_USABLE_RESULT, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
@@ -299,11 +299,9 @@ export function RunOverviewPage() {
           <FilesTab runId={runId} status={status} />
         </Tabs.Panel>
       </Tabs>
-      {!RUN_STATUS_META[status].isTerminal && (
-        <Allowed action="logs.read">
-          <BenchLogPanel runId={runId} />
-        </Allowed>
-      )}
+      <Allowed action="logs.read">
+        <BenchLogPanel runId={runId} status={status} />
+      </Allowed>
       <Group>
         <Allowed action="runs.delete">
           <DeleteRunButton runId={runId} name={run.data.name} />

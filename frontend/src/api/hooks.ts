@@ -586,13 +586,18 @@ export function useManagedTargetLogs(id: string, tailLines: number, isBooting: b
   });
 }
 
-/** A running run's bench log, refreshed as the run goes on (the api reads it from the runner). */
-export function useRunLog(runId: string, tailLines: number) {
+/** A run's bench log from its runner, refreshed while the run is active. */
+export function useRunLog(
+  runId: string,
+  tailLines: number,
+  { enabled, isActive }: { enabled: boolean; isActive: boolean },
+) {
   const client = useApiClient();
   return useQuery({
     queryKey: ["run-log", runId, tailLines],
     queryFn: () => client.getRunLog(runId, tailLines),
-    refetchInterval: BOOTING_POLL_MS,
+    enabled,
+    refetchInterval: isActive ? BOOTING_POLL_MS : false,
   });
 }
 
