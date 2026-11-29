@@ -38,4 +38,6 @@ const (
 	SchemaBootProbeRequest    = "boot-probe-request"
 	SchemaKnobCatalog         = "knob-catalog"
 	SchemaHostMachine         = "host-machine"
+	SchemaModelSizeRequest    = "model-size-request"
+	SchemaModelSizeResult     = "model-size-result"
 )

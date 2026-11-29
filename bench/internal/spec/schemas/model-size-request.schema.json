@@ -1,0 +1,208 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://servtuner.dev/schema/model-size-request.schema.json",
+  "title": "ModelSizeRequest",
+  "description": "servtuner model-size's input: a model and where its files are, as a managed server's weights source names them. bench reads config.json and the safetensors headers only, never the weights. Secrets are named, never inlined; bench reads them from --secrets-dir.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model",
+    "source"
+  ],
+  "properties": {
+    "model": {
+      "description": "The model's Hugging Face ID (org/name). For an object store it only names the result: the files are under the source's uri.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "revision": {
+      "description": "The branch, tag or commit to read from Hugging Face or a mirror. Absent means main.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "source": {
+      "$ref": "#/definitions/modelSizeSource"
+    },
+    "hf_token": {
+      "description": "A Secret holding a Hugging Face token, for a gated or private model on Hugging Face or a mirror.",
+      "$ref": "#/definitions/modelSizeSecretKey"
+    }
+  },
+  "definitions": {
+    "modelSizeSource": {
+      "description": "Where the model's files are: Hugging Face (online installs), a mirror (an HF_ENDPOINT-compatible server), an object store, or a PersistentVolumeClaim (not readable outside the server's pod; the result says so).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/modelSizeSourceKind"
+        },
+        "endpoint": {
+          "description": "mirror: the mirror's URL. object_store: an S3-compatible store's URL (absent for AWS S3). Never for hub, which is https://huggingface.co.",
+          "type": "string",
+          "pattern": "^https?://\\S+$",
+          "maxLength": 512
+        },
+        "tls": {
+          "description": "Whether the connection to endpoint uses TLS: true needs https://, false http://. Required with endpoint; never inferred.",
+          "type": "boolean"
+        },
+        "uri": {
+          "description": "object_store: where the model's files are, s3://bucket/prefix (gs:// and az:// are accepted and answered as not readable yet).",
+          "type": "string",
+          "pattern": "^(s3|gs|az)://[^/\\s]+(/\\S*)?$",
+          "maxLength": 1024
+        },
+        "region": {
+          "description": "object_store: the bucket's region. Absent means AWS_REGION, else us-east-1 (S3-compatible stores ignore it).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "credentials": {
+          "$ref": "#/definitions/modelSizeStoreKeys"
+        },
+        "claim": {
+          "description": "pvc: the claim's name, for the reason only.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "mirror"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "endpoint",
+              "tls"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "object_store"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "uri"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pvc"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "claim"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "hub"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "endpoint"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "endpoint"
+            ]
+          },
+          "then": {
+            "required": [
+              "tls"
+            ]
+          }
+        }
+      ]
+    },
+    "modelSizeSecretKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ],
+      "properties": {
+        "secret": {
+          "description": "The Secret's name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "key": {
+          "description": "The key in it. Absent means token.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
+      }
+    },
+    "modelSizeStoreKeys": {
+      "description": "object_store: a Secret with the access keys. Absent means the pod's own identity.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ],
+      "properties": {
+        "secret": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "access_key_id_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "secret_access_key_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
+      }
+    },
+    "modelSizeSourceKind": {
+      "description": "Where a model's files are: Hugging Face, a mirror, an object store or a PersistentVolumeClaim.",
+      "type": "string",
+      "enum": [
+        "hub",
+        "mirror",
+        "object_store",
+        "pvc"
+      ]
+    }
+  }
+}

@@ -36,6 +36,10 @@ servtuner knobs [--server sglang]   # every vllm serve (or SGLang server) flag t
 servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
 servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it
 servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv, as a tuningBootResult
+servtuner model-size --input <model-size-request.json> [--secrets-dir DIR] [--tls-ca-file F]
+                                 # a model's weight bytes, parameter counts and KV cache per token, from config.json and the
+                                 # safetensors headers only (internal/modelsize): Hugging Face, a mirror or an s3:// store, so it works
+                                 # air-gapped; a claim, gs:// or az://, or a gated model without a token is a result with its reason
 servtuner launcher [--config F] [--listen ADDR --token-file F --tls true|false [--client-auth required|optional|none]] [--api-key-file F] [--vllm PATH] [--sglang PYTHON] [--log-dir D]
                                  # runs vllm serve, or SGLang (PUT /server {server, args, env}), for the tuning loop on a host outside Kubernetes (internal/launcher);
                                  # flags over a YAML config (--config, $SERVTUNER_LAUNCHER_CONFIG, $XDG_CONFIG_HOME/servtuner/launcher.yaml,

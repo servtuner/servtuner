@@ -175,3 +175,12 @@ func (s secrets) adminAuthorization(ref spec.AdminSecretRef) (string, error) {
 		return "", fmt.Errorf("target.admin: secretRef %s names neither tokenKey nor usernameKey with passwordKey", ref.Name)
 	}
 }
+
+// ReadSecret returns one key of a Secret mounted under dir (DefaultSecretsDir
+// when empty), for commands outside the run pipeline that take Secret names.
+func ReadSecret(dir, secretName, key string) (string, error) {
+	if dir == "" {
+		dir = DefaultSecretsDir
+	}
+	return secrets{dir: dir}.read(secretName, key)
+}
