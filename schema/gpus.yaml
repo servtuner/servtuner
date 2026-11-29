@@ -8,19 +8,50 @@ gpus:
   - id: t4-16gb
     vendor: nvidia
     name: NVIDIA T4
+    product_names: [Tesla-T4, nvidia-tesla-t4]
     memory_gib: 16
     memory_bandwidth_gbps: 320
     source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/tesla-t4/t4-tensor-core-product-brief.pdf
     note: The T4 datasheet's table says 300 GB/s; the product brief and the Turing whitepaper give 320 GB/s peak.
+  - id: p4-8gb
+    vendor: nvidia
+    name: NVIDIA Tesla P4
+    product_names: [Tesla-P4, nvidia-tesla-p4]
+    memory_gib: 8
+    memory_bandwidth_gbps: 192
+    source: https://images.nvidia.com/content/pdf/tesla/184457-Tesla-P4-Datasheet-NV-Final-Letter-Web.pdf
+  - id: p100-16gb
+    vendor: nvidia
+    name: NVIDIA Tesla P100 16GB
+    product_names: [Tesla-P100-PCIE-16GB, Tesla-P100-SXM2-16GB, nvidia-tesla-p100]
+    memory_gib: 16
+    memory_bandwidth_gbps: 732
+    source: https://images.nvidia.com/content/tesla/pdf/nvidia-tesla-p100-PCIe-datasheet.pdf
+  - id: v100-16gb
+    vendor: nvidia
+    name: NVIDIA Tesla V100 16GB
+    product_names: [Tesla-V100-SXM2-16GB, Tesla-V100-PCIE-16GB, nvidia-tesla-v100]
+    memory_gib: 16
+    memory_bandwidth_gbps: 900
+    source: https://images.nvidia.com/content/technologies/volta/pdf/volta-v100-datasheet-update-us-1165301-r5.pdf
+  - id: v100-32gb
+    vendor: nvidia
+    name: NVIDIA Tesla V100 32GB
+    product_names: [Tesla-V100-SXM2-32GB, Tesla-V100-PCIE-32GB]
+    memory_gib: 32
+    memory_bandwidth_gbps: 900
+    source: https://images.nvidia.com/content/technologies/volta/pdf/volta-v100-datasheet-update-us-1165301-r5.pdf
   - id: a10-24gb
     vendor: nvidia
     name: NVIDIA A10
+    product_names: [NVIDIA-A10]
     memory_gib: 24
     memory_bandwidth_gbps: 600
     source: https://www.nvidia.com/en-us/data-center/products/a10-gpu/
   - id: a10g-24gb
     vendor: nvidia
     name: NVIDIA A10G
+    product_names: [NVIDIA-A10G]
     memory_gib: 24
     memory_bandwidth_gbps: 600
     source: https://aws.amazon.com/ec2/instance-types/g5/
@@ -28,36 +59,42 @@ gpus:
   - id: l4-24gb
     vendor: nvidia
     name: NVIDIA L4
+    product_names: [NVIDIA-L4]
     memory_gib: 24
     memory_bandwidth_gbps: 300
     source: https://www.nvidia.com/en-us/data-center/l4/
   - id: l40-48gb
     vendor: nvidia
     name: NVIDIA L40
+    product_names: [NVIDIA-L40]
     memory_gib: 48
     memory_bandwidth_gbps: 864
     source: https://www.nvidia.com/en-us/data-center/l40/
   - id: l40s-48gb
     vendor: nvidia
     name: NVIDIA L40S
+    product_names: [NVIDIA-L40S]
     memory_gib: 48
     memory_bandwidth_gbps: 864
     source: https://www.nvidia.com/en-us/data-center/l40s/
   - id: rtx-6000-ada-48gb
     vendor: nvidia
     name: NVIDIA RTX 6000 Ada Generation
+    product_names: [NVIDIA-RTX-6000-Ada-Generation]
     memory_gib: 48
     memory_bandwidth_gbps: 960
     source: https://www.nvidia.com/en-us/design-visualization/rtx-6000/
   - id: a100-40gb
     vendor: nvidia
     name: NVIDIA A100 40GB
+    product_names: [NVIDIA-A100-SXM4-40GB, NVIDIA-A100-PCIE-40GB, nvidia-tesla-a100]
     memory_gib: 40
     memory_bandwidth_gbps: 1555
     source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf
   - id: a100-80gb
     vendor: nvidia
     name: NVIDIA A100 80GB
+    product_names: [NVIDIA-A100-SXM4-80GB, NVIDIA-A100-80GB-PCIe, nvidia-a100-80gb]
     memory_gib: 80
     memory_bandwidth_gbps: 2039
     source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf
@@ -65,30 +102,36 @@ gpus:
   - id: h100-pcie-80gb
     vendor: nvidia
     name: NVIDIA H100 PCIe
+    product_names: [NVIDIA-H100-PCIe]
     memory_gib: 80
     memory_bandwidth_gbps: 2000
     source: https://www.nvidia.com/content/dam/en-zz/Solutions/gtcs22/data-center/h100/PB-11133-001_v01.pdf
   - id: h100-80gb
     vendor: nvidia
     name: NVIDIA H100 SXM
+    product_names: [NVIDIA-H100-80GB-HBM3, nvidia-h100-80gb, nvidia-h100-mega-80gb]
     memory_gib: 80
     memory_bandwidth_gbps: 3350
     source: https://www.nvidia.com/en-us/data-center/h100/
   - id: h100-nvl-94gb
     vendor: nvidia
     name: NVIDIA H100 NVL
+    product_names: [NVIDIA-H100-NVL]
     memory_gib: 94
     memory_bandwidth_gbps: 3938
     source: https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/h100/PB-11773-001_v01.pdf
   - id: h200-141gb
     vendor: nvidia
     name: NVIDIA H200
+    product_names: [NVIDIA-H200, nvidia-h200-141gb]
     memory_gib: 141
     memory_bandwidth_gbps: 4800
     source: https://www.nvidia.com/en-us/data-center/h200/
   - id: gh200-96gb
     vendor: nvidia
     name: NVIDIA GH200 (96GB HBM3)
+    # The superchip reports CPU and GPU memory together (480 GB); its GPU has 96 GB.
+    product_names: [NVIDIA-GH200-480GB]
     memory_gib: 96
     memory_bandwidth_gbps: 4000
     source: https://www.nvidia.com/en-us/data-center/grace-hopper-superchip/
@@ -102,6 +145,7 @@ gpus:
   - id: b200-192gb
     vendor: nvidia
     name: NVIDIA B200
+    product_names: [NVIDIA-B200]
     memory_gib: 192
     memory_bandwidth_gbps: 8000
     source: https://docs.nvidia.com/enterprise-reference-architectures/hgx-ai-factory-h100-h200-b200/latest/components.html
@@ -110,24 +154,28 @@ gpus:
   - id: rtx-5090-32gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5090
+    product_names: [NVIDIA-GeForce-RTX-5090]
     memory_gib: 32
     memory_bandwidth_gbps: 1792
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
   - id: rtx-5080-16gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5080
+    product_names: [NVIDIA-GeForce-RTX-5080]
     memory_gib: 16
     memory_bandwidth_gbps: 960
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
   - id: rtx-5070-ti-16gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5070 Ti
+    product_names: [NVIDIA-GeForce-RTX-5070-Ti]
     memory_gib: 16
     memory_bandwidth_gbps: 896
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
   - id: rtx-5070-12gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5070
+    product_names: [NVIDIA-GeForce-RTX-5070]
     memory_gib: 12
     memory_bandwidth_gbps: 672
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
@@ -146,12 +194,14 @@ gpus:
   - id: rtx-5060-8gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5060
+    product_names: [NVIDIA-GeForce-RTX-5060]
     memory_gib: 8
     memory_bandwidth_gbps: 448
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
   - id: rtx-5050-8gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 5050
+    product_names: [NVIDIA-GeForce-RTX-5050]
     memory_gib: 8
     memory_bandwidth_gbps: 320
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/
@@ -160,6 +210,7 @@ gpus:
   - id: rtx-pro-6000-96gb
     vendor: nvidia
     name: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+    product_names: [NVIDIA-RTX-PRO-6000-Blackwell-Workstation-Edition]
     memory_gib: 96
     memory_bandwidth_gbps: 1792
     source: https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/
@@ -167,12 +218,14 @@ gpus:
   - id: rtx-pro-6000-server-96gb
     vendor: nvidia
     name: NVIDIA RTX PRO 6000 Blackwell Server Edition
+    product_names: [NVIDIA-RTX-PRO-6000-Blackwell-Server-Edition, nvidia-rtx-pro-6000]
     memory_gib: 96
     memory_bandwidth_gbps: 1597
     source: https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/
   - id: rtx-3070-8gb
     vendor: nvidia
     name: NVIDIA GeForce RTX 3070
+    product_names: [NVIDIA-GeForce-RTX-3070]
     memory_gib: 8
     memory_bandwidth_gbps: 448
     source: https://www.nvidia.com/en-us/geforce/graphics-cards/compare/

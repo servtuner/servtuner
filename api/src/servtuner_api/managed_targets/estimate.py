@@ -14,6 +14,7 @@ the server's tensor-parallel size, else one: vLLM loads onto one GPU unless told
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -179,6 +180,7 @@ def estimate_fit(
     *,
     offline: bool,
     nodes: NodeLister | None = None,
+    products: Mapping[str, int] | None = None,
 ) -> EstimateView:
     """Read the model's size and compare its lower bound with the GPUs' memory, when known."""
     gpus_used = body.tensor_parallel_size or 1
@@ -196,7 +198,7 @@ def estimate_fit(
     if not size.readable or size.weights_bytes is None:
         reason = size.reason or "servtuner model-size read no weights."
         return EstimateView(readable=False, reason=reason, gpus_used=gpus_used)
-    return _from_size(body, size, gpus_used, hosts, nodes)
+    return _from_size(body, size, gpus_used, hosts, nodes, products or {})
 
 
 def _from_size(
@@ -205,6 +207,7 @@ def _from_size(
     gpus_used: int,
     hosts: HostLookup,
     nodes: NodeLister | None,
+    products: Mapping[str, int],
 ) -> EstimateView:
     weights = size.weights_bytes or 0
     kv = size.kv_cache
@@ -232,7 +235,7 @@ def _from_size(
         )
     )
     basis.append(OVERHEAD_NOTE)
-    gpus = _gpu_memory(body, gpus_used, hosts, nodes, basis)
+    gpus = _gpu_memory(body, gpus_used, hosts, nodes, products, basis)
     memory = gpus.smallest
     verdict: Verdict | None = None
     spare = None
@@ -353,6 +356,7 @@ def _gpu_memory(
     gpus_used: int,
     hosts: HostLookup,
     nodes: NodeLister | None,
+    products: Mapping[str, int],
     basis: list[str],
 ) -> _GpuMemory:
     """The memory of the GPUs the server uses, and a problem that rules it out. A host's record
@@ -365,7 +369,11 @@ def _gpu_memory(
             return _GpuMemory()
         try:
             found = gpu_memory_on_nodes(
-                nodes.list_nodes(), body.node_selector, body.tolerations, body.gpus
+                nodes.list_nodes(),
+                body.node_selector,
+                body.tolerations,
+                body.gpus,
+                products=products,
             )
         except NodesUnreadableError as error:
             basis.append(f"GPU memory unknown: {error}.")

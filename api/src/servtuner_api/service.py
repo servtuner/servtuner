@@ -57,6 +57,7 @@ from servtuner_api.models import (
     validate,
 )
 from servtuner_api.models.generated.bundle.recommendations_schema import Recommendation
+from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.planner import Planner
 from servtuner_api.price_book import PriceBookService
@@ -358,6 +359,10 @@ class RunService:
     def search_space_templates(self) -> list[SearchSpaceTemplate]:
         """The starting search spaces the bench binary carries."""
         return self._validator.search_space_templates()
+
+    def gpu_catalog(self) -> GpuCatalog:
+        """The GPU catalog the bench binary carries."""
+        return self._validator.gpu_catalog()
 
     def confirm_applied(self, run_id: str) -> RunRow:
         """The user applied the change a follow-up run tests: launch it (its run token is minted

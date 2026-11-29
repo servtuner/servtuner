@@ -21,6 +21,7 @@ from servtuner_api.managed_targets.estimate import (
     estimate_fit,
     model_size_request,
 )
+from servtuner_api.specs import SpecValidator
 from servtuner_api.targets.checker import TargetChecker
 from servtuner_api.targets.common import CheckUnavailableError
 from servtuner_api.targets.service import TargetService
@@ -279,6 +280,9 @@ def client_with_bench(
         built = build_service(engine, FakeRunner(), data_dir)
         checker = TargetChecker(bench_binary, tmp_path / "secrets", None, None, "the test")
         built.targets = TargetService(built._repository, None, checker)  # noqa: SLF001
+        built._validator = SpecValidator(bench_binary)  # noqa: SLF001 - the real GPU catalog
+        # One node that names its card only by product: the GPU catalog must say its memory.
+        built.managed_targets.node_lister = OneNode()
         return built
 
     with TestClient(create_app(service)) as client:
@@ -307,6 +311,36 @@ def test_the_route_reads_the_model_through_bench(
         json={"model": "org/tiny", "model_source": {"kind": "pvc", "claim": "weights"}},
     )
     assert claim.json()["readable"] is False and "claim weights" in claim.json()["reason"]
+
+
+def test_the_route_reads_node_gpus_through_the_gpu_catalog(
+    client_with_bench: TestClient, mirror: str
+) -> None:
+    response = client_with_bench.post(
+        "/managed-targets/estimate",
+        json={
+            "model": "org/tiny",
+            "gpus": 1,
+            "placement": "kubernetes",
+            "model_source": {"kind": "mirror", "endpoint": mirror},
+        },
+    )
+    view = response.json()
+    assert view["gpu_memory_bytes"] == 24 * 1024**3, view
+    assert "NVIDIA-L4" in view["gpu_memory_source"]
+
+
+class OneNode:
+    """A node lister with one L4 node that states no memory label, only its product name."""
+
+    def list_nodes(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "metadata": {"name": "l4", "labels": {"nvidia.com/gpu.product": "NVIDIA-L4"}},
+                "spec": {},
+                "status": {"allocatable": {"nvidia.com/gpu": "1"}},
+            }
+        ]
 
 
 def test_the_route_refuses_a_bad_body_and_needs_bench(client: TestClient) -> None:

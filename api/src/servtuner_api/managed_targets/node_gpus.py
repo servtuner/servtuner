@@ -3,9 +3,10 @@
 Read from the nodes' labels through the Kubernetes API, so it works air-gapped. Sources, in
 order, per node: NVIDIA GPU Feature Discovery's ``nvidia.com/gpu.memory`` (MiB; the GPU
 Operator sets it by default), Karpenter's and EKS's ``instance-gpu-memory`` (MiB), then the
-GPU's product name (``nvidia.com/gpu.product``, GKE's accelerator label): a MIG profile's or
-the card's stated size ("NVIDIA-A100-SXM4-80GB"), else a small table. A size from a name is
-nominal: cards report a little less, which the caller allows for.
+GPU's product name (``nvidia.com/gpu.product``, GKE's accelerator label): a MIG profile's slice,
+the GPU catalog's class that lists the name (``servtuner gpus``), else the card's stated size
+("NVIDIA-A100-SXM4-80GB"). A size from a name is nominal: cards report a little less, which the
+caller allows for.
 Nodes are matched as the scheduler would: enough NVIDIA GPUs allocatable (the deployer requests
 nvidia.com/gpu), the server's node selector, and no NoSchedule or NoExecute taint it does not
 tolerate. The smallest and the largest card among them are both kept: the scheduler picks.
@@ -22,6 +23,7 @@ from typing import Any, Protocol
 
 from servtuner_api.deployer.manifests import GPU_RESOURCE
 from servtuner_api.managed_targets.spec import Toleration
+from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 
 MIB = 1024**2
 GIB = 1024**3
@@ -43,20 +45,9 @@ MIB_RANGE = (1024, 2 * 1024 * 1024)
 # Taint effects that keep a pod off a node unless it tolerates them.
 BLOCKING_EFFECTS = ("NoSchedule", "NoExecute")
 
-# Published (nominal) memory of GPUs whose product names do not state it, by name as it appears
-# in nvidia.com/gpu.product or GKE's accelerator label, lower case (the vendors' data sheets).
-PRODUCT_MEMORY_GIB = {
-    "tesla-t4": 16,
-    "nvidia-l4": 24,
-    "nvidia-a10g": 24,
-    "nvidia-a10": 24,
-    "nvidia-l40s": 48,
-    "nvidia-l40": 48,
-    "tesla-p100": 16,
-    "tesla-p4": 8,
-    "tesla-v100": 16,
-    "nvidia-tesla-a100": 40,  # GKE's name for the 40 GB A100 (the 80 GB one says so)
-}
+# GPU Feature Discovery's suffix for a GPU shared by time-slicing with renameByDefault: the same
+# card, so its name is matched without it.
+SHARED_SUFFIX = "-shared"
 
 # How much less than its published size a card reports to the server: an L4 sold as 24 GB shows
 # 23,034 MiB and a T4 sold as 16 GB 15,360 MiB (6.3% short), a Tesla P4 sold as 8 GB 7,611 MiB
@@ -96,13 +87,26 @@ class NodeGpuMemory:
     reason: str | None = None
 
 
+def product_memory(catalog: GpuCatalog) -> dict[str, int]:
+    """The GPU catalog's product names, lower case, each to its class's published memory in
+    bytes: what a node's product name says when the name does not state it."""
+    return {
+        name.root.lower(): int(gpu.memory_gib * GIB)
+        for gpu in catalog.gpus
+        for name in gpu.product_names or []
+    }
+
+
 def gpu_memory_on_nodes(
     nodes: Sequence[Mapping[str, Any]],
     node_selector: Mapping[str, str],
     tolerations: Sequence[Toleration],
     gpus: int,
+    *,
+    products: Mapping[str, int],
 ) -> NodeGpuMemory:
-    """One GPU's memory on the nodes a server asking for ``gpus`` GPUs could land on."""
+    """One GPU's memory on the nodes a server asking for ``gpus`` GPUs could land on;
+    ``products`` is ``product_memory`` of the GPU catalog."""
     wanted = max(gpus, 1)
     matching = [
         node
@@ -120,7 +124,7 @@ def gpu_memory_on_nodes(
             reason=f"No node with {wanted} GPU(s) allocatable matches the server's node "
             "selector and tolerations.",
         )
-    found = [(_memory_of(node), node) for node in matching]
+    found = [(_memory_of(node, products), node) for node in matching]
     known = [(memory, source, nominal, node) for (memory, source, nominal), node in found if memory]
     if not known:
         return NodeGpuMemory(
@@ -130,7 +134,7 @@ def gpu_memory_on_nodes(
             len(matching),
             unknown_nodes=len(matching),
             reason="The matching nodes do not say their GPUs' memory (no GPU Feature Discovery "
-            "labels, and no product servtuner knows).",
+            "labels, and no product in servtuner's GPU catalog).",
         )
     # The smallest card is the one that may hold least: a published size counts as what it might
     # really be (less the shortfall), and on a tie the published one is the less certain.
@@ -215,7 +219,9 @@ def _tolerates(toleration: Toleration, taint: Mapping[str, Any]) -> bool:
     return not toleration.effect or toleration.effect == taint.get("effect")
 
 
-def _memory_of(node: Mapping[str, Any]) -> tuple[int | None, str | None, bool]:
+def _memory_of(
+    node: Mapping[str, Any], products: Mapping[str, int]
+) -> tuple[int | None, str | None, bool]:
     """One GPU's memory on the node, the label it came from, and whether it is nominal."""
     labels = _labels(node)
     for label, published in MIB_LABELS:
@@ -224,25 +230,24 @@ def _memory_of(node: Mapping[str, Any]) -> tuple[int | None, str | None, bool]:
             return mib * MIB, label, published
     for label in PRODUCT_LABELS:
         product = labels.get(label, "")
-        if product and (gib := _product_gib(product)):
-            return gib * GIB, f"{label} ({product})", True
+        if product and (size := _product_bytes(product, products)):
+            return size, f"{label} ({product})", True
     return None, None, False
 
 
-def _product_gib(product: str) -> int | None:
-    """A product name's nominal memory: a MIG profile's slice ("…-MIG-1g.5gb"), else the card's
-    stated size ("…-80GB"), else the table, matched on the whole name."""
+def _product_bytes(product: str, products: Mapping[str, int]) -> int | None:
+    """A product name's nominal memory: a MIG profile's slice ("…-MIG-1g.5gb"), else the GPU
+    catalog's class for the whole name, else the card's stated size ("…-80GB"). The catalog comes
+    before the stated size: a GH200's name states the superchip's 480 GB, not its GPU's 96."""
     if mig := re.search(r"MIG-\d+g\.(\d+)gb", product, re.IGNORECASE):
-        return int(mig.group(1))
+        return int(mig.group(1)) * GIB
     if "MIG" in product:
         return None  # a slice of a card whose profile is not named: not the card's size
+    name = product.lower().removesuffix(SHARED_SUFFIX)
+    if name in products:
+        return products[name]
     if stated := re.search(r"(\d+)\s*GB", product, re.IGNORECASE):
-        return int(stated.group(1))
-    lowered = product.lower()
-    for name, gib in PRODUCT_MEMORY_GIB.items():
-        # Whole names only: "nvidia-a10" must not match "nvidia-a100-pcie".
-        if re.search(rf"(?<![0-9a-z]){re.escape(name)}(?![0-9a-z])", lowered):
-            return gib
+        return int(stated.group(1)) * GIB
     return None
 
 
