@@ -18,7 +18,7 @@ class RpsHint(BaseModel):
     scaled_from: Annotated[
         str | None,
         Field(
-            description="When set, start_rps was scaled from this class's rate by memory bandwidth (servtuner presets fills it in from the GPU catalog); absent, the preset gives the rate itself.",
+            description='When set, start_rps was read off the named class or classes ("a", or "a and b" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.',
             min_length=1,
         ),
     ] = None
