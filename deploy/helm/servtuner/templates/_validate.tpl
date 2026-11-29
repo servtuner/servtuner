@@ -235,11 +235,12 @@ connection and are never inferred.
 {{- /* prometheus.url: its scheme says whether the connection is TLS, and it must agree with the
      connection's setting, as bench checks every RunSpec it gets (tlsconfig.CheckScheme). */ -}}
 {{- $prometheusURL := toString (($values.prometheus).url | default "") -}}
+{{- $prometheusScheme := lower $prometheusURL -}}{{- /* schemes are case-insensitive, as in bench */ -}}
 {{- if and $tlsValid $prometheusURL -}}
   {{- $prometheusTls := include "servtuner.connectionTls" (dict "root" $root "connection" "benchPrometheus") -}}
-  {{- if and $prometheusTls (not (hasPrefix "https://" $prometheusURL)) -}}
+  {{- if and $prometheusTls (not (hasPrefix "https://" $prometheusScheme)) -}}
     {{- $errors = append $errors (printf "prometheus.url %q is not https:// but the bench → Prometheus connection uses TLS: use https://, or set tls.connections.benchPrometheus: false for a Prometheus that serves plain HTTP" $prometheusURL) -}}
-  {{- else if and (not $prometheusTls) (not (hasPrefix "http://" $prometheusURL)) -}}
+  {{- else if and (not $prometheusTls) (not (hasPrefix "http://" $prometheusScheme)) -}}
     {{- $errors = append $errors (printf "prometheus.url %q is not http:// but the bench → Prometheus connection has no TLS: use http://, or turn TLS on for tls.connections.benchPrometheus" $prometheusURL) -}}
   {{- end -}}
 {{- end -}}
