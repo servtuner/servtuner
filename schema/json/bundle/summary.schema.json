@@ -21,7 +21,7 @@
         "achieved_rps": { "type": "number", "minimum": 0 },
         "requests": { "type": "integer", "minimum": 0 },
         "errors": { "type": "integer", "minimum": 0 },
-        "is_valid": { "description": "A counted stage: its rate was measured, not limited by the client (achieved RPS, send lag and client_bound all within thresholds).", "type": "boolean" },
+        "is_valid": { "description": "The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request.", "type": "boolean" },
         "is_client_bound": { "type": "boolean" },
         "ttft_p95_seconds": { "type": "number", "minimum": 0 },
         "e2e_p95_seconds": { "type": "number", "minimum": 0 },

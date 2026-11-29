@@ -6,8 +6,9 @@ configuration for each application and the right resource sizing for it.
 
 - Every benchmark is a reproducible run that keeps all of its raw data:
   per-request records from the client and Prometheus series from the server.
-- Runs are checked before they count: a stage is trusted only if the client
-  achieved the offered load and was not itself the bottleneck.
+- Runs are checked before they count: a stage is used only if the client
+  achieved the offered load, was not itself the bottleneck, and the target
+  neither fell behind nor stalled.
 - Experiments compare configurations with confidence intervals, a tuning loop
   searches vLLM's knobs, and a capacity planner sizes replicas, HPA and cost.
 - It installs with Helm and helmfile, including in air-gapped clusters

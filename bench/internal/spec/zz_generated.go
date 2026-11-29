@@ -10760,8 +10760,9 @@ type StageQuality struct {
 	// True when the stage is left out of the capacity model.
 	IsExcluded bool `json:"is_excluded"`
 
-	// A counted stage: its rate was measured, not limited by the client (achieved
-	// RPS, send lag and client_bound all within thresholds).
+	// A usable stage: the client sent the offered rate on time (achieved RPS and send
+	// lag within thresholds) and was not the bottleneck (client_bound), and the
+	// target neither fell behind (target_saturated) nor stalled (target_stalled).
 	IsValid bool `json:"is_valid"`
 
 	// Issues corresponds to the JSON schema field "issues".
@@ -10814,8 +10815,9 @@ type StageSummary struct {
 	// IsClientBound corresponds to the JSON schema field "is_client_bound".
 	IsClientBound bool `json:"is_client_bound"`
 
-	// A counted stage: its rate was measured, not limited by the client (achieved
-	// RPS, send lag and client_bound all within thresholds).
+	// The client sent the offered rate on time (achieved RPS and send lag within
+	// thresholds) and was not the bottleneck (client_bound), with at least one
+	// request.
 	IsValid bool `json:"is_valid"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
