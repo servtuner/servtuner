@@ -20,5 +20,5 @@ export function renderApp(initialPath: string, basename = "/") {
       </ApiClientContext.Provider>
     </MantineProvider>,
   );
-  return { ...result, router };
+  return { ...result, router, queryClient };
 }

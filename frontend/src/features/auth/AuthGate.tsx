@@ -41,7 +41,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <Loader aria-label="Loading" />
       </Center>
     );
-  if (status.isError)
+  // Only when there is no status at all: a failed background refetch (the tab regaining focus, a blip) keeps the
+  // page and its unsaved input; the next check, or a 401, decides what happens then.
+  if (status.isError && status.data === undefined)
     return (
       <Alert color="red" title="servtuner could not reach its api" m="md" role="alert">
         {status.error.message}

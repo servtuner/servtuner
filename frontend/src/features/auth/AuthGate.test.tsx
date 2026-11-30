@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
+import { AUTH_STATUS_KEY } from "../../api/auth";
 import type { Action, AuthStatus, AuthUser } from "../../api/types";
 import { renderApp } from "../../test/render";
 import { TEST_API_BASE_URL as API, server } from "../../test/server";
@@ -51,6 +52,25 @@ function openOverPlainHttp() {
 describe("the auth gate", () => {
   afterEach(() => {
     Reflect.deleteProperty(window, "isSecureContext");
+  });
+
+  it("keeps the app when a background check of the status fails, and says so only with no status at all", async () => {
+    serveStatus(local({ user: user() }));
+    const { queryClient } = renderApp("/runs");
+    expect(await screen.findByRole("button", { name: "Account menu" })).toBeInTheDocument();
+    server.use(http.get(`${API}/auth/status`, () => HttpResponse.json({ detail: "down" }, { status: 503 })));
+    await queryClient.refetchQueries({ queryKey: AUTH_STATUS_KEY });
+    await waitFor(() => expect(queryClient.getQueryState(AUTH_STATUS_KEY)?.status).toBe("error"));
+    // Give React a turn to render the failed refetch before looking.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("button", { name: "Account menu" })).toBeInTheDocument();
+    expect(screen.queryByText("servtuner could not reach its api")).toBeNull();
+  });
+
+  it("says it could not reach the api when the first status check fails", async () => {
+    server.use(http.get(`${API}/auth/status`, () => HttpResponse.json({ detail: "down" }, { status: 503 })));
+    renderApp("/runs");
+    expect(await screen.findByText("servtuner could not reach its api")).toBeInTheDocument();
   });
 
   it("creates the first admin with the setup token, then shows the app", async () => {
