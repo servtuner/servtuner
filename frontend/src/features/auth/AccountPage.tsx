@@ -74,7 +74,7 @@ export function AccountPage() {
           {user.username} · {user.role} · {isLocal ? "signed in with a password" : "signed in through the proxy"}
         </Text>
       </Stack>
-      <PageIntro docs="deployment/authentication">Your password, and where you are signed in.</PageIntro>
+      <PageIntro docs="app/account">Your password, and where you are signed in.</PageIntro>
       {isLocal ? (
         <>
           <Stack gap="sm">

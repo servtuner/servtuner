@@ -375,7 +375,7 @@ export function UsersPage() {
   return (
     <Stack gap="xl">
       <Title order={2}>Users</Title>
-      <PageIntro docs="deployment/authentication">
+      <PageIntro docs="app/users">
         Who can sign in and with which role, and the audit log of sign-ins and changes.
       </PageIntro>
       {isAdmin ? (
