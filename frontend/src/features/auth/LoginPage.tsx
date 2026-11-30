@@ -1,8 +1,8 @@
 import { Alert, Button, PasswordInput, Stack, TextInput } from "@mantine/core";
 import { type FormEvent, useState } from "react";
+import { InsecurePageAlert } from "./InsecurePage";
 import { INSECURE_PAGE_REASON, isInsecurePage, useLogin } from "../../api/auth";
 import { AuthScreen } from "./AuthScreen";
-import { InsecurePageAlert } from "./InsecurePage";
 import { authErrorText } from "./errors";
 
 export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }) {

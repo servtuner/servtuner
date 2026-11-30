@@ -1,9 +1,9 @@
 import { Alert, Button, Code, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
 import { type FormEvent, useState } from "react";
+import { InsecurePageAlert } from "./InsecurePage";
 import { INSECURE_PAGE_REASON, isInsecurePage, useSetup } from "../../api/auth";
 import type { AuthStatus } from "../../api/types";
 import { AuthScreen } from "./AuthScreen";
-import { InsecurePageAlert } from "./InsecurePage";
 import { authErrorText } from "./errors";
 
 /** The first admin: with local accounts a username and password; with only
