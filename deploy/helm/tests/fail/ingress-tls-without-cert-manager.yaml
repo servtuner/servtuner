@@ -1,0 +1,6 @@
+# expect: ingress.tls.secretName needs cert-manager (cert-manager.io/v1) to issue the Ingress's certificate
+# api-versions: postgresql.cnpg.io/v1
+tls: {enabled: false, certManager: {issuerRef: {kind: ClusterIssuer, name: servtuner-ca}}}
+postgres: {auth: password}
+ingress: {enabled: true, host: servtuner.example.test, tls: {secretName: servtuner-ingress-https}}
+storage: {file: {pvc: {create: true}}}

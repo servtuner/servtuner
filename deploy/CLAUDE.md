@@ -116,6 +116,8 @@ mocks/
   `frontend.basePath`; the api is served under the same base path (`<basePath>/api`, prefix stripped), so the
   image's relative `config.json` works under any context path. With TLS the api Ingress uses backend TLS with
   the chart's ingress certificate (`proxy-ssl-verify: "on"`); user annotations cannot override those.
+  The browser's side is HTTPS with `ingress.tls.secretName` (issued from the install's issuer unless
+  `ingress.tls.issue: false`), since sign-in is HTTPS only.
 - **Gateway API** (optional, Envoy Gateway): two
   HTTPRoutes with the same layout as the Ingresses, attached to a Gateway the cluster provides. With
   TLS an Envoy `Backend` carries the ingress client certificate and a `BackendTLSPolicy` checks the

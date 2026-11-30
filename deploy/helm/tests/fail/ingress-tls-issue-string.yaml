@@ -1,0 +1,5 @@
+# expect: ingress.tls.issue must be true or false, not "false"
+tls: {enabled: false}
+postgres: {auth: password}
+ingress: {enabled: true, host: servtuner.example.test, tls: {secretName: site-https, issue: "false"}}
+storage: {file: {pvc: {create: true}}}

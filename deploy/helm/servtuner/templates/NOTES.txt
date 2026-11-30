@@ -11,7 +11,9 @@ User auth: auth.mode={{ .Values.auth.mode }}{{ if eq .Values.auth.mode "local" }
     kubectl -n {{ .Release.Namespace }} get secret {{ include "servtuner.setupTokenSecretName" . }} -o jsonpath='{.data.{{ .Values.auth.setupToken.key }}}' | base64 -d
 {{- end }}
   Lost admin access later: kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "servtuner.fullname" . }}-api -- servtuner-api admin reset-password <user>
-{{- if and .Values.ingress.enabled (not (.Values.ingress.tls).secretName) }}
+{{- /* Only password sign-in needs the session cookie; a proxy-only install (forward_header) uses none. */ -}}
+{{- $ingressHttps := and (kindIs "map" .Values.ingress.tls) .Values.ingress.tls.secretName }}
+{{- if and .Values.ingress.enabled (has "local" .Values.auth.methods) (not $ingressHttps) }}
   WARNING: the Ingress serves plain HTTP (ingress.tls.secretName is empty), and sign-in is HTTPS only:
   set ingress.tls.secretName, or end TLS in front of the ingress controller.
 {{- end }}

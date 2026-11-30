@@ -1,0 +1,4 @@
+# expect: ingress.tls.secretName "servtuner-ingress-tls" is the chart's ingress certificate Secret
+tls: {certManager: {issuerRef: {kind: ClusterIssuer, name: servtuner-ca}}}
+ingress: {enabled: true, host: servtuner.example.test, tls: {secretName: servtuner-ingress-tls}}
+storage: {file: {pvc: {create: true}}}
