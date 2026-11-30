@@ -142,7 +142,7 @@ rendered="$(render -f "$chart/ci/s3-separate-namespace.yaml")"
 check "s3 with a secret: Jobs get the Secret's name and keys, never the values" "$(grep -qF 'SERVTUNER_S3_CREDENTIALS_SECRET: "servtuner-s3"' <<<"$rendered" && grep -qF 'SERVTUNER_S3_SECRET_KEY_KEY: "secret-key"' <<<"$rendered" && echo 0 || echo 1)"
 # s3: the api still has a writable data dir (an emptyDir), for the subprocess runner's spec, token and log.
 rendered="$(render -f "$chart/ci/s3-separate-namespace.yaml")"
-check "s3: the api's data dir is an emptyDir, named in SERVTUNER_DATA_DIR" "$(grep -qF 'SERVTUNER_DATA_DIR: "/var/lib/servtuner"' <<<"$rendered" && grep -A2 -- '- name: data$' <<<"$rendered" | grep -qF 'emptyDir: {}' && [ "$(count '^kind: PersistentVolumeClaim$')" -eq 0 ] && echo 0 || echo 1)"
+check "s3: the api's data dir is an emptyDir, named in SERVTUNER_DATA_DIR" "$(grep -qF 'SERVTUNER_DATA_DIR: "/var/lib/servtuner"' <<<"$rendered" && grep -A3 -- '- name: data$' <<<"$rendered" | grep -qF 'emptyDir: {sizeLimit: 1Gi}' && [ "$(count '^kind: PersistentVolumeClaim$')" -eq 0 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set runner=subprocess --set 'rbac.bench.targetNamespaces={targets}')"
 check "runner subprocess: no Job settings, and bench keeps the api's localhost URL" "$(grep -qE 'SERVTUNER_(API_URL|BENCH_CPU)' <<<"$rendered" && echo 1 || echo 0)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set runner=subprocess --set 'subprocess.secrets={vllm-key}')"

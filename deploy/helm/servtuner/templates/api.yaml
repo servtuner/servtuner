@@ -154,8 +154,9 @@ spec:
         {{- if eq .Values.storage.backend "file" }}
           persistentVolumeClaim: {claimName: {{ include "servtuner.dataClaimName" . }}}
         {{- else }}
-          {{- /* s3: bundles live in the bucket; this is the subprocess runner's scratch (spec, token, log). */}}
-          emptyDir: {}
+          {{- /* s3: bundles live in the bucket; this is the subprocess runner's scratch (spec, token, log). The
+                 runner keeps each run's log, so a limit stops them filling the node's ephemeral storage. */}}
+          emptyDir: {sizeLimit: 1Gi}
         {{- end }}
         {{- if $needsApiCert }}
         {{- include "servtuner.keySecretVolume" (dict "name" "tls-api" "secretName" (include "servtuner.tlsSecretName" (dict "root" . "role" "api"))) | nindent 8 }}

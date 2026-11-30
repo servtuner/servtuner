@@ -125,7 +125,7 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_AUTH_FORWARD_PROVISIONING` | What a forwarded subject with no servtuner user gets | `refuse` (default) \| `viewer` | api |
 | `SERVTUNER_MANAGED_NAMESPACE` | The one namespace where every Kubernetes managed server is stored and deployed, from `managedServers.namespace` (default: the release namespace); unset turns them off | a namespace | api |
 | `SERVTUNER_STORAGE_BACKEND` | bundle store | `file`, `s3` | api, bench |
-| `SERVTUNER_DATA_DIR` | data directory (file backend) | path | api, bench |
+| `SERVTUNER_DATA_DIR` | data directory: the PVC with the file backend; with s3 an `emptyDir` for the subprocess runner's spec, token and log files | path | api, bench |
 | `SERVTUNER_DATA_CLAIM` | PVC to mount in Jobs at the data directory (file backend) | claim name | api (runner) |
 | `SERVTUNER_STORAGE_NODE_PINNED` | data volume is RWO, so Jobs must share the api's node | `true`, `false` | api (runner); recorded as `storage.node_pinned` |
 | `SERVTUNER_API_COMPONENT_LABEL` | `key=value` label selecting the api pod, for the runner's RWO pod affinity | label selector | api (runner) |
