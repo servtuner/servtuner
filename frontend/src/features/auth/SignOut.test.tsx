@@ -59,7 +59,11 @@ describe("signing out", () => {
     renderApp("/account");
     await screen.findByText("This one", undefined, { timeout: SLOW_MS });
     await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }, { timeout: SLOW_MS }));
+    // hidden: jsdom has no layout, so the menu's positioning marks the dropdown hidden (display: none) a moment after
+    // it opens; a lookup that starts after that misses it on a busy runner. The other dropdown lookups do the same.
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Sign out", hidden: true }, { timeout: SLOW_MS }),
+    );
     expect(await screen.findByRole("button", { name: "Sign in" }, { timeout: SLOW_MS })).toBeInTheDocument();
     expect(afterSignOut.filter((r) => !r.endsWith("/auth/status") && !r.endsWith("/auth/logout"))).toEqual([]);
   }, 15_000);
