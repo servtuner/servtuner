@@ -111,7 +111,6 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_AUTH_SETUP_TOKEN_FILE` | The setup token that creates the first admin (read from a Secret file, never stored); without it no admin can be created | path | api |
 | `SERVTUNER_AUTH_SESSION_IDLE_SECONDS` | A session ends after this long unused | seconds; default 43200 | api |
 | `SERVTUNER_AUTH_SESSION_ABSOLUTE_SECONDS` | A session ends this long after sign-in, whatever its use | seconds; default 604800 | api |
-| `SERVTUNER_AUTH_COOKIE_SECURE` | `false` only for a plain-HTTP install not on localhost: the cookie then loses `Secure` and the `__Host-` prefix | `true` (default) \| `false` | api |
 | `SERVTUNER_AUTH_LOCKOUT_MAX_FAILURES` | Failed logins per username before it is locked | integer; default 5 | api |
 | `SERVTUNER_AUTH_LOCKOUT_WINDOW_SECONDS` | The window failures are counted in, and how long the lock lasts | seconds; default 900 | api |
 | `SERVTUNER_AUTH_FORWARD_USER_HEADER` | The header the trusted proxy names the user in (forward_header) | header name; default `X-Forwarded-User` | api |

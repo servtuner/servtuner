@@ -62,15 +62,13 @@ E2E_ADMIN_USERNAME = "e2e-admin"
 E2E_ADMIN_PASSWORD = "e2e admin passphrase"
 
 
-def auth_environment(scratch: Path, is_cookie_secure: bool) -> dict[str, str]:
-    """The api's auth settings for a local e2e. httpx sends a Secure cookie only over https, so a
-    plain-HTTP api turns Secure off (the chart's cookie.secure: false)."""
+def auth_environment(scratch: Path) -> dict[str, str]:
+    """The api's auth settings for a local e2e."""
     token_file = scratch / "setup-token"
     token_file.write_text(E2E_SETUP_TOKEN)
     return {
         "SERVTUNER_AUTH_MODE": "local",
         "SERVTUNER_AUTH_SETUP_TOKEN_FILE": str(token_file),
-        "SERVTUNER_AUTH_COOKIE_SECURE": "true" if is_cookie_secure else "false",
     }
 
 
@@ -89,6 +87,11 @@ def create_first_admin(client: httpx2.Client) -> None:
     check(
         created.status_code == 201,
         f"POST /auth/setup made the first admin ({created.status_code})",
+    )
+    # The session cookie is always Secure: a browser sends it to http://localhost, httpx only over
+    # https, so send it as the browser would.
+    client.headers["Cookie"] = "; ".join(
+        f"{name}={value}" for name, value in created.cookies.items()
     )
     check(
         client.get("/auth/me").json()["role"] == "admin",

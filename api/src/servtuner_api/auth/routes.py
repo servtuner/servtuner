@@ -109,7 +109,7 @@ def _set_session_cookie(response: Response, auth: AuthService, session: NewSessi
         session.token,
         max_age=session.max_age_seconds,
         path="/",
-        secure=auth.settings.is_cookie_secure,
+        secure=True,
         httponly=True,
         samesite="strict",
     )

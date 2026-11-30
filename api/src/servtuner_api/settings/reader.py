@@ -14,7 +14,6 @@ from servtuner_api.settings.env import (
     ENV_API_COMPONENT_LABEL,
     ENV_API_PORT,
     ENV_API_URL,
-    ENV_AUTH_COOKIE_SECURE,
     ENV_AUTH_FORWARD_DISPLAY_NAME_HEADER,
     ENV_AUTH_FORWARD_EMAIL_HEADER,
     ENV_AUTH_FORWARD_PROVISIONING,
@@ -81,6 +80,7 @@ from servtuner_api.settings.env import (
     ENV_TLS_ENABLED,
     ENV_TLS_KEY_FILE,
     ENV_TUNING_MONITOR,
+    LEGACY_ENV_AUTH_COOKIE_SECURE,
     LEGACY_ENV_TLS_MODE,
     LEGACY_ENV_TUNING_NAMESPACES,
     NULL_ENGINE,
@@ -183,6 +183,7 @@ class SettingsReader:
         )
 
     def _read_auth(self) -> AuthSettings:
+        self._refuse_legacy_cookie_secure()
         mode = self._choice(ENV_AUTH_MODE, AuthMode, AuthMode.LOCAL)
         methods: list[LoginMethod] = []
         for name in self._env.get(ENV_AUTH_METHODS, LoginMethod.LOCAL.value).split(","):
@@ -209,7 +210,6 @@ class SettingsReader:
             setup_token_file=self._optional_path(ENV_AUTH_SETUP_TOKEN_FILE),
             session_idle_seconds=idle,
             session_absolute_seconds=absolute,
-            is_cookie_secure=self._boolean(ENV_AUTH_COOKIE_SECURE, default=True),
             lockout_max_failures=self._integer(
                 ENV_AUTH_LOCKOUT_MAX_FAILURES, DEFAULT_LOCKOUT_MAX_FAILURES
             ),
@@ -438,6 +438,17 @@ class SettingsReader:
             self._problems.append(
                 f"{LEGACY_ENV_TUNING_NAMESPACES} was replaced in servtuner 0.2 by "
                 f"{ENV_MANAGED_NAMESPACE}: one namespace for every managed server"
+            )
+
+    def _refuse_legacy_cookie_secure(self) -> None:
+        # true is what 0.2 always does, so only a request for the plain-HTTP cookie is refused.
+        value = self._env.get(LEGACY_ENV_AUTH_COOKIE_SECURE, "").strip().lower()
+        if value and value != "true":
+            self._problems.append(
+                f"{LEGACY_ENV_AUTH_COOKIE_SECURE}={self._env[LEGACY_ENV_AUTH_COOKIE_SECURE]!r} was "
+                "removed in servtuner 0.2: sign-in is HTTPS only. Open servtuner over HTTPS (the "
+                "Gateway's https listener) or at localhost, or set SERVTUNER_AUTH_MODE=none to "
+                "turn sign-in off"
             )
 
     def _refuse_legacy_tls(self) -> None:

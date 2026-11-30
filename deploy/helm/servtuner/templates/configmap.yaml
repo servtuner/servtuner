@@ -43,7 +43,6 @@ data:
   {{- end }}
   SERVTUNER_AUTH_SESSION_IDLE_SECONDS: {{ .session.idleTimeoutSeconds | quote }}
   SERVTUNER_AUTH_SESSION_ABSOLUTE_SECONDS: {{ .session.absoluteLifetimeSeconds | quote }}
-  SERVTUNER_AUTH_COOKIE_SECURE: {{ .cookie.secure | quote }}
   SERVTUNER_AUTH_LOCKOUT_MAX_FAILURES: {{ .lockout.maxFailures | quote }}
   SERVTUNER_AUTH_LOCKOUT_WINDOW_SECONDS: {{ .lockout.windowSeconds | quote }}
   SERVTUNER_AUTH_FORWARD_USER_HEADER: {{ .forwardHeader.userHeader | quote }}

@@ -302,7 +302,6 @@ class AuthSettings:
     setup_token_file: Path | None = None
     session_idle_seconds: int = DEFAULT_SESSION_IDLE_SECONDS
     session_absolute_seconds: int = DEFAULT_SESSION_ABSOLUTE_SECONDS
-    is_cookie_secure: bool = True
     lockout_max_failures: int = DEFAULT_LOCKOUT_MAX_FAILURES
     lockout_window_seconds: int = DEFAULT_LOCKOUT_WINDOW_SECONDS
     forward_header: ForwardHeaderSettings = field(default_factory=ForwardHeaderSettings)

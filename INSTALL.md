@@ -52,10 +52,10 @@ kubectl -n envoy-gateway-system port-forward \
   "$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=servtuner -o name)" 8443:443
 ```
 
-then open `https://servtuner.localtest.me:8443/`. Plain HTTP on port 80 works only at `localhost` (kind's
-default hostname, `http://localhost:8080/` with `8080:80`). Anywhere else the browser drops the cookie and
-sign-in fails. `auth.cookie.secure: false` makes plain HTTP work at any hostname, but then anyone on the
-network can read the session cookie: use it only on a network you trust.
+then open `https://servtuner.localtest.me:8443/` (with kind's default hostname, `https://localhost:8443/`).
+Sign-in is HTTPS only: over plain HTTP the browser drops the session cookie, and the sign-in page says to
+use HTTPS. Where something else already controls who reaches servtuner and you want no sign-in at all, set
+`auth.mode: none` (every request may do everything).
 
 ### Secrets come first
 
