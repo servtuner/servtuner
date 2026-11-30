@@ -1,0 +1,5 @@
+# expect: ingress.tls must be a map
+tls: {enabled: false, certManager: {issuerRef: {kind: ClusterIssuer, name: servtuner-ca}}}
+postgres: {auth: password}
+ingress: {enabled: true, host: servtuner.example.test, tls: [{hosts: [servtuner.example.test], secretName: site-https}]}
+storage: {file: {pvc: {create: true}}}

@@ -137,7 +137,23 @@ connection and are never inferred.
 
 {{- /* Ingress */ -}}
 {{- if $values.ingress.enabled -}}
-  {{- if and (($values.ingress.tls).secretName) (($values.ingress.tls).issue) -}}
+  {{- $ingressTls := $values.ingress.tls -}}
+  {{- if and $ingressTls (not (kindIs "map" $ingressTls)) -}}
+    {{- $errors = append $errors "ingress.tls must be a map: {secretName: <the Secret>, issue: true|false}, not a list of hosts" -}}
+    {{- $ingressTls = dict -}}
+  {{- end -}}
+  {{- if and (hasKey (default dict $ingressTls) "issue") (not (kindIs "bool" $ingressTls.issue)) -}}
+    {{- $errors = append $errors (printf "ingress.tls.issue must be true or false, not %q" (toString $ingressTls.issue)) -}}
+  {{- end -}}
+  {{- with (default dict $ingressTls).secretName -}}
+    {{- $taken := . -}}
+    {{- range $role := list "api" "bench" "ingress" "postgres" "postgresReplication" -}}
+      {{- if eq $taken (include "servtuner.tlsSecretName" (dict "root" $root "role" $role)) -}}
+        {{- $errors = append $errors (printf "ingress.tls.secretName %q is the chart's %s certificate Secret: name another Secret for the browser's certificate" $taken $role) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and ((default dict $ingressTls).secretName) (eq (toString (default dict $ingressTls).issue) "true") -}}
     {{- if not (($values.tls.certManager).issuerRef).name -}}
       {{- $errors = append $errors "ingress.tls.secretName needs tls.certManager.issuerRef to issue it: name the issuer, or create the Secret yourself and set ingress.tls.issue: false" -}}
     {{- end -}}

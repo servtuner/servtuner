@@ -1,5 +1,7 @@
 {{- /* Transport security with tls.source: cert-manager. With source: secret nothing is rendered here; pods mount the
        named Secrets the same way. Only roles that some connection needs get a Certificate. */ -}}
+{{- /* A server certificate's usages: the api's role, the Gateway's and the Ingress's browser certificates. */ -}}
+{{- $server := list "digital signature" "key encipherment" "server auth" }}
 {{- if eq .Values.tls.source "cert-manager" }}
 {{- $ns := .Release.Namespace }}
 {{- $fullname := include "servtuner.fullname" . }}
@@ -10,7 +12,6 @@
 {{- $pgDns := list $pgRw (printf "%s.%s" $pgRw $ns) (printf "%s.%s.svc" $pgRw $ns) (printf "%s-ro.%s.svc" (include "servtuner.postgresName" .) $ns) (printf "%s-r.%s.svc" (include "servtuner.postgresName" .) $ns) }}
 {{- $serverAndClient := list "digital signature" "key encipherment" "server auth" "client auth" }}
 {{- $client := list "digital signature" "key encipherment" "client auth" }}
-{{- $server := list "digital signature" "key encipherment" "server auth" }}
 {{- if include "servtuner.roleNeeded" (dict "root" . "role" "api") }}
 ---
 {{ include "servtuner.certificate" (dict "root" . "role" "api" "namespace" $ns "commonName" $databaseUser "dnsNames" $apiDns "usages" $serverAndClient) }}
@@ -35,12 +36,12 @@
        connections. */ -}}
 {{- if and .Values.gateway.enabled .Values.gateway.certificate.secretName }}
 ---
-{{ include "servtuner.certificate" (dict "root" . "name" .Values.gateway.certificate.secretName "namespace" .Release.Namespace "dnsNames" (list .Values.gateway.hostname) "usages" (list "digital signature" "key encipherment" "server auth")) }}
+{{ include "servtuner.certificate" (dict "root" . "name" .Values.gateway.certificate.secretName "namespace" .Release.Namespace "dnsNames" (list .Values.gateway.hostname) "usages" $server) }}
 {{- end }}
 {{- /* The Ingress's browser certificate, the same way: ingress.host, from the install's issuer. */ -}}
 {{- with .Values.ingress }}
-{{- if and .enabled (.tls).secretName (.tls).issue }}
+{{- if and .enabled (kindIs "map" .tls) .tls.secretName (eq (toString .tls.issue) "true") }}
 ---
-{{ include "servtuner.certificate" (dict "root" $ "name" .tls.secretName "namespace" $.Release.Namespace "dnsNames" (list .host) "usages" (list "digital signature" "key encipherment" "server auth")) }}
+{{ include "servtuner.certificate" (dict "root" $ "name" .tls.secretName "namespace" $.Release.Namespace "dnsNames" (list .host) "usages" $server) }}
 {{- end }}
 {{- end }}
