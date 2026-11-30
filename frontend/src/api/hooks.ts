@@ -534,7 +534,9 @@ export function useSavePriceBook() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: PriceBook) => client.savePriceBook(body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // The saved book shows at once, even if the refetch below fails.
+      queryClient.setQueryData(["price-book"], saved);
       for (const key of ["price-book", "run-defaults", "managed-targets", "managed-target"])
         queryClient.invalidateQueries({ queryKey: [key] });
     },
