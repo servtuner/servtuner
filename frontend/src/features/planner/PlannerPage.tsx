@@ -22,6 +22,7 @@ import { slosFromAnalysis, slosFromQuery } from "./slos";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { Allowed } from "../auth/Allowed";
+import { useGate } from "../../api/auth";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
@@ -236,6 +237,7 @@ function SaveScenario({ scenario, defaultName }: { scenario: PlanCreate; default
   const [note, setNote] = useState("");
   const save = useSaveScenario();
   const navigate = useNavigate();
+  const gate = useGate("runs.write");
   return (
     <Stack gap="xs">
       <Title order={4}>Save scenario</Title>
@@ -243,7 +245,8 @@ function SaveScenario({ scenario, defaultName }: { scenario: PlanCreate; default
         <TextInput label="Name" value={name} onChange={(e) => setName(e.currentTarget.value)} w={240} />
         <TextInput label="Note" value={note} onChange={(e) => setNote(e.currentTarget.value)} style={{ flex: 1 }} />
         <Button
-          disabled={!name.trim()}
+          disabled={gate.disabled || !name.trim()}
+          title={gate.title}
           loading={save.isPending}
           onClick={() =>
             save.mutate(

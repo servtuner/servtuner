@@ -9,6 +9,8 @@ import { TimeValue } from "../../components/TimeValue";
 import { deploymentState, placementLine } from "../managed-targets/summary";
 import { ADD_HOST_FOR_TUNING, describeStep, isActive, STATUS_BADGE } from "../tuning/session";
 import { Allowed } from "../auth/Allowed";
+import { useGate } from "../../api/auth";
+import type { Action } from "../../api/types";
 import { PageIntro } from "../../components/PageIntro";
 
 // The newest runs and sessions the home page shows; the full lists are a click away.
@@ -59,10 +61,22 @@ function useDeployBlocks() {
   return { kubernetes: capabilities?.deploy_kubernetes ?? null, host: capabilities?.deploy_hosts ?? null };
 }
 
-/** A disabled button says why on hover, as on a managed server's page. */
-function AddButton({ to, blocked, children }: { to: string; blocked: string | null; children: React.ReactNode }) {
-  return blocked ? (
-    <Button size="xs" variant="default" disabled title={blocked}>
+/** A disabled button says why on hover, as on a managed server's page: the install can't, or the role may not. */
+function AddButton({
+  to,
+  blocked,
+  action,
+  children,
+}: {
+  to: string;
+  blocked: string | null;
+  action: Action;
+  children: React.ReactNode;
+}) {
+  const gate = useGate(action);
+  const reason = blocked ?? gate.title ?? null;
+  return blocked || gate.disabled ? (
+    <Button size="xs" variant="default" disabled title={reason ?? undefined}>
       {children}
     </Button>
   ) : (
@@ -120,10 +134,14 @@ function WhereToStart() {
                   Tune a model
                 </Button>
               )}
-              <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
+              <AddButton
+                to="/managed-targets/new?placement=kubernetes"
+                blocked={blocks.kubernetes}
+                action="targets.write"
+              >
                 Add on Kubernetes
               </AddButton>
-              <AddButton to="/managed-targets/new?placement=host" blocked={blocks.host}>
+              <AddButton to="/managed-targets/new?placement=host" blocked={blocks.host} action="targets.write">
                 Add on a host
               </AddButton>
             </Group>
@@ -170,10 +188,10 @@ function ManagedServers() {
       to="/managed-targets"
       action={
         <Group gap="xs">
-          <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
+          <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes} action="targets.write">
             Add on Kubernetes
           </AddButton>
-          <AddButton to={ADD_HOST_FOR_TUNING} blocked={blocks.host}>
+          <AddButton to={ADD_HOST_FOR_TUNING} blocked={blocks.host} action="targets.write">
             Add a host server
           </AddButton>
         </Group>
@@ -232,7 +250,7 @@ function Sessions() {
       title="Tuning"
       to="/tuning"
       action={
-        <AddButton to="/tuning/new" blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE}>
+        <AddButton to="/tuning/new" blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE} action="tuning.write">
           New session
         </AddButton>
       }

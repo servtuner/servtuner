@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagedTarget, TuningSession } from "../../api/types";
 import { managedTarget, succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const API = TEST_API_BASE_URL;
@@ -41,6 +42,17 @@ describe("overview", () => {
       "href",
       "/managed-targets/new?placement=host&next=tuning",
     );
+  });
+
+  it("disables the panels' add and New session buttons for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([deployed])));
+    renderApp("/");
+    for (const name of ["Add on Kubernetes", "Add a host server", "New session"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+    }
   });
 
   it("shows the two ways in when nothing exists yet, each one click away", async () => {
