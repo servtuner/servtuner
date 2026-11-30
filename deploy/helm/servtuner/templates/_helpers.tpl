@@ -253,6 +253,15 @@ for YAML 1.1 safety) plus the pod's fsGroup lets the non-root user read it. Pass
 {{- end -}}
 
 {{/* Pass (dict "root" . "role" "api" "namespace" "ns" "commonName" ... "dnsNames" (list) "usages" (list)). */}}
+{{- /* Both Ingresses' spec.tls: the browser-facing Secret for ingress.host (ingress.tls.secretName). */ -}}
+{{- define "servtuner.ingressTls" -}}
+{{- with (.tls).secretName }}
+  tls:
+    - hosts: [{{ $.host | quote }}]
+      secretName: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "servtuner.certificate" -}}
 {{- /* .name, when given, is the Secret (the Gateway's, named by the helmfile); else the role's. A
        commonName is optional: a browser-facing certificate needs only dnsNames (and cert-manager

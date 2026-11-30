@@ -218,7 +218,8 @@ Any prerequisite your cluster already runs can be skipped:
 ```
 
 servtuner then uses yours: cert-manager's CRDs, the CloudNativePG operator, a Gateway API controller (or
-an Ingress: `ingress.enabled` in your values), and your Prometheus (`prometheus.url` in your values, with
+an Ingress: `ingress.enabled` in your values, with `ingress.tls.secretName` for HTTPS, which sign-in needs), and your
+Prometheus (`prometheus.url` in your values, with
 `tls.connections.benchPrometheus: false` when it serves plain HTTP on an install with TLS).
 
 ## 5. Prices

@@ -1,0 +1,3 @@
+# expect: ingress.tls.secretName needs tls.certManager.issuerRef
+ingress: {enabled: true, host: servtuner.example.test, tls: {secretName: servtuner-ingress-https}}
+storage: {file: {pvc: {create: true}}}

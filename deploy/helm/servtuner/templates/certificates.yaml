@@ -37,3 +37,10 @@
 ---
 {{ include "servtuner.certificate" (dict "root" . "name" .Values.gateway.certificate.secretName "namespace" .Release.Namespace "dnsNames" (list .Values.gateway.hostname) "usages" (list "digital signature" "key encipherment" "server auth")) }}
 {{- end }}
+{{- /* The Ingress's browser certificate, the same way: ingress.host, from the install's issuer. */ -}}
+{{- with .Values.ingress }}
+{{- if and .enabled (.tls).secretName (.tls).issue }}
+---
+{{ include "servtuner.certificate" (dict "root" $ "name" .tls.secretName "namespace" $.Release.Namespace "dnsNames" (list .host) "usages" (list "digital signature" "key encipherment" "server auth")) }}
+{{- end }}
+{{- end }}
