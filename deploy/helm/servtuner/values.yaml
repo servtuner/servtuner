@@ -159,7 +159,7 @@ postgres:
 storage:
   backend: file            # file (default) | s3
   file:
-    dataDir: /var/lib/servtuner
+    dataDir: /var/lib/servtuner   # the data volume's mount; with s3, the api's scratch emptyDir (subprocess runner files)
     pvc:
       create: true
       # Use instead of create. With a separate runs namespace, a same-named claim must exist in BOTH
