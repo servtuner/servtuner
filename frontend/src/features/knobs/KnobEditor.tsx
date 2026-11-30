@@ -61,7 +61,8 @@ export function KnobEditor({
     onChange([...entries, { name, value: initialValue(knob) }]);
     setEditing(name);
   };
-  const open = entries.find((entry) => entry.name === editing);
+  // A lock (the role) closes any open editor too, so nothing stays editable.
+  const open = locked === undefined ? entries.find((entry) => entry.name === editing) : undefined;
   return (
     <Input.Wrapper label={label} description={description}>
       <Group gap="xs" mt={6} role="list" aria-label={label}>
@@ -73,7 +74,7 @@ export function KnobEditor({
             value={displayValue(entry, catalog.get(entry.name))}
             problem={problemOf(entry, catalog.get(entry.name))}
             isEditing={editing === entry.name}
-            isLocked={locked !== undefined}
+            lockedReason={locked}
             onEdit={() => setEditing(editing === entry.name ? null : entry.name)}
             onRemove={() => {
               if (editing === entry.name) setEditing(null);
@@ -88,6 +89,11 @@ export function KnobEditor({
           locked={locked}
         />
       </Group>
+      {locked !== undefined && (
+        <Text size="xs" c="dimmed" mt={4}>
+          {locked}
+        </Text>
+      )}
       {open && (
         <Paper withBorder p="sm" mt="xs" maw={480}>
           <KnobForm
@@ -111,7 +117,7 @@ export function KnobChip({
   value,
   problem,
   isEditing,
-  isLocked = false,
+  lockedReason,
   onEdit,
   onRemove,
 }: {
@@ -120,8 +126,8 @@ export function KnobChip({
   value: string;
   problem: string | null;
   isEditing: boolean;
-  /** Read-only: no editing and no removing. */
-  isLocked?: boolean;
+  /** Why the chip is read-only (no editing, no removing), shown on hover. */
+  lockedReason?: string;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -138,7 +144,13 @@ export function KnobChip({
       bd={isEditing ? "1px solid var(--mantine-primary-color-filled)" : undefined}
     >
       <Group gap={4} wrap="nowrap">
-        <UnstyledButton onClick={onEdit} title={knob?.flag || name} aria-expanded={isEditing} disabled={isLocked}>
+        <UnstyledButton
+          onClick={onEdit}
+          title={lockedReason ?? (knob?.flag || name)}
+          aria-expanded={isEditing}
+          disabled={lockedReason !== undefined}
+          style={lockedReason !== undefined ? { cursor: "default" } : undefined}
+        >
           <Text size="sm" span>
             {label}{" "}
             <Text span fw={700} inherit c={problem ? "red" : undefined}>
@@ -146,7 +158,7 @@ export function KnobChip({
             </Text>
           </Text>
         </UnstyledButton>
-        {!isLocked && <CloseButton size="sm" aria-label={`Remove ${label}`} onClick={onRemove} />}
+        {lockedReason === undefined && <CloseButton size="sm" aria-label={`Remove ${label}`} onClick={onRemove} />}
       </Group>
     </Paper>
   );
