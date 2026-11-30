@@ -1,0 +1,3 @@
+# expect: storage.s3.endpoint "http://store.example.test:9000" is not https:// but the object-store connection uses TLS
+tls: {certManager: {issuerRef: {kind: ClusterIssuer, name: servtuner-ca}}}
+storage: {backend: s3, s3: {endpoint: http://store.example.test:9000, bucket: runs, credentials: {secretRef: {name: s3-creds}}}}

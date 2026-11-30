@@ -1,0 +1,4 @@
+# expect: storage.s3.endpoint "https://store.example.test" is not http:// but the object-store connection has no TLS
+tls: {enabled: false}
+postgres: {auth: password}
+storage: {backend: s3, s3: {endpoint: https://store.example.test, bucket: runs, credentials: {secretRef: {name: s3-creds}}}}
