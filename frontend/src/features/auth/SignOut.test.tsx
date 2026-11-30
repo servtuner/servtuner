@@ -54,8 +54,8 @@ describe("signing out", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    // The Account page has data of its own (the sessions list) and settles fast: once that list is
-    // shown, nothing re-renders the header and closes the menu again.
+    // The Account page has data of its own (the sessions list) and settles fast: the menu is opened once that
+    // list is shown.
     renderApp("/account");
     await screen.findByText("This one", undefined, { timeout: SLOW_MS });
     await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
