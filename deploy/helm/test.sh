@@ -209,6 +209,10 @@ check "gateway certificate: issued with TLS off too (it is the browser's, not se
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}")"
 check "gateway certificate: none without gateway.certificate.secretName" "$(grep -qF 'servtuner-gateway-tls' <<<"$rendered" && echo 1 || echo 0)"
 
+# s3: the api still has a writable data dir (an emptyDir), for the subprocess runner's spec, token and log.
+rendered="$(render -f "$chart/ci/s3-separate-namespace.yaml")"
+check "s3: the api's data dir is an emptyDir, named in SERVTUNER_DATA_DIR" "$(grep -qF 'SERVTUNER_DATA_DIR: "/var/lib/servtuner"' <<<"$rendered" && grep -A2 -- '- name: data$' <<<"$rendered" | grep -qF 'emptyDir: {}' && [ "$(count '^kind: PersistentVolumeClaim$')" -eq 0 ] && echo 0 || echo 1)"
+
 # Air-gapped installs: global.imageRegistry swaps the registry host of every image and keeps the path.
 registry_args=(--set global.imageRegistry=registry.example.internal:5000/ --set postgres.cnpg.imageName=ghcr.io/cloudnative-pg/postgresql:17.6 --set 'global.imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[1].name=other')
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${registry_args[@]}" --set api.image.repository=servtuner/servtuner-api --set frontend.image.repository=servtuner/servtuner-frontend --set bench.image.repository=servtuner/servtuner-bench --set offline=true)"
