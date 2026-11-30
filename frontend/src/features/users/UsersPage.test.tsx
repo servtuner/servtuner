@@ -127,6 +127,42 @@ describe("the audit log", () => {
     expect(asked.slice(0, 2)).toEqual(["?limit=26", "?before_id=6&limit=26"]);
   });
 
+  it("keeps Newer when an older page fails to load, so the log can be read again", async () => {
+    const events = Array.from(
+      { length: 30 },
+      (_, index) =>
+        ({
+          id: 30 - index,
+          at: "2026-11-29T15:28:37Z",
+          user_id: operator.id,
+          auth_method: "session",
+          subject: null,
+          action: `login_${30 - index}`,
+          target_kind: null,
+          target_id: null,
+          outcome: "success",
+          detail: {},
+        }) as AuditEvent,
+    );
+    serveUsers([operator]);
+    server.use(
+      http.get(`${API}/audit`, ({ request }) =>
+        new URL(request.url).searchParams.has("before_id")
+          ? HttpResponse.json({ detail: "the database is restarting" }, { status: 503 })
+          : HttpResponse.json<AuditEvent[]>(events.slice(0, 26)),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/users");
+    await userAction.click(await screen.findByRole("button", { name: "Older" }));
+    expect(await screen.findByText("The audit log could not be loaded")).toBeInTheDocument();
+    const older = screen.getByRole("button", { name: "Older" });
+    expect(older).toBeDisabled();
+    expect(older).toHaveAttribute("title", "This page could not be loaded");
+    await userAction.click(screen.getByRole("button", { name: "Newer" }));
+    expect(await screen.findByText("login 30")).toBeInTheDocument();
+  });
+
   it("says who did what to whom, with the details", async () => {
     serveUsers(
       [operator],
