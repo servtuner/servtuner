@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -43,6 +44,27 @@ describe("run overview", () => {
     expect(within(lastStage).getByText(/^146 ms/)).toBeInTheDocument();
     expect(within(lastStage).getByText("valid")).toBeInTheDocument();
     expect(screen.getByText("max_num_seqs=128")).toBeVisible(); // what it measured stays in view
+  });
+
+  it("says a run is gone when it was deleted elsewhere, instead of showing it as last loaded", async () => {
+    let deleted = false;
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/${succeededRun.id}`, () =>
+        deleted
+          ? HttpResponse.json({ detail: { code: "not_found", message: "no such run" } }, { status: 404 })
+          : HttpResponse.json(succeededRunDetail),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByRole("heading", { name: succeededRun.name })).toBeInTheDocument();
+    deleted = true;
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      expect(await screen.findByText("Run not found")).toBeInTheDocument();
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
   });
 
   it("shows bench's early summary until the run is analysed", async () => {

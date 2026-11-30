@@ -23,6 +23,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { Allowed } from "../auth/Allowed";
 import { useGate } from "../../api/auth";
+import { isPermanentError } from "../../api/queryClient";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
@@ -52,7 +53,7 @@ export function PlannerPage() {
   const runAnalysis = useRunAnalysis(runSlosFrom);
   if (scenarioId && saved.isPending) return <Loader size="sm" aria-label="Loading the scenario" />;
   if (runSlosFrom && runAnalysis.isPending) return <Loader size="sm" aria-label="Reading the run's SLOs" />;
-  if (scenarioId && saved.isLoadingError) {
+  if ((scenarioId && saved.isLoadingError) || (saved.isError && isPermanentError(saved.error))) {
     return (
       <Alert color="red" title="No such scenario">
         {saved.error.message}.{" "}

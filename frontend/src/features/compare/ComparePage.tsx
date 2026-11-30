@@ -12,6 +12,7 @@ import { KnobName, KnobValues } from "../knobs/KnobValues";
 import { useKnobText } from "../knobs/knobText";
 import { separatedLowest } from "./separation";
 import { PageIntro } from "../../components/PageIntro";
+import { isPermanentError } from "../../api/queryClient";
 
 type Metric = RunComparison["metrics"][number];
 type Cells = Map<string, Metric>;
@@ -35,7 +36,8 @@ export function ComparePage() {
     );
   }
   if (comparison.isPending) return <Loader aria-label="Loading comparison" />;
-  if (comparison.isLoadingError) return <QueryError title="Could not compare these runs" error={comparison.error} />;
+  if (comparison.isLoadingError || (comparison.isError && isPermanentError(comparison.error)))
+    return <QueryError title="Could not compare these runs" error={comparison.error} />;
   return <Comparison comparison={comparison.data} />;
 }
 

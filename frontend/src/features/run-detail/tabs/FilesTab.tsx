@@ -3,12 +3,14 @@ import { useApiClient, useRunFiles } from "../../../api/hooks";
 import type { RunStatus } from "../../../api/types";
 import { formatBytes } from "../../../components/format";
 import { QueryError } from "../../../components/QueryError";
+import { isPermanentError } from "../../../api/queryClient";
 
 export function FilesTab({ runId, status }: { runId: string; status: RunStatus | undefined }) {
   const client = useApiClient();
   const files = useRunFiles(runId, status);
   if (files.isPending) return <Loader size="sm" aria-label="Loading files" />;
-  if (files.isLoadingError) return <QueryError title="Could not list the bundle's files" error={files.error} />;
+  if (files.isLoadingError || (files.isError && isPermanentError(files.error)))
+    return <QueryError title="Could not list the bundle's files" error={files.error} />;
   return (
     <Table.ScrollContainer minWidth={420}>
       <Table verticalSpacing={4} style={{ fontVariantNumeric: "tabular-nums" }}>

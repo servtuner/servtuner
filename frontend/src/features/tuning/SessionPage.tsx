@@ -12,6 +12,7 @@ import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { isPermanentError } from "../../api/queryClient";
 
 // The widths below which the session's tables scroll sideways inside their box (pixels): the
 // Steps table's reasons need room to read; the Pareto table is four short columns.
@@ -32,8 +33,16 @@ export function SessionPage() {
   const { sessionId = "" } = useParams();
   const session = useTuningSession(sessionId);
   if (session.isPending) return <Loader size="sm" aria-label="Loading the session" />;
-  if (session.isLoadingError) return <QueryError title="Could not load the session" error={session.error} />;
-  return <SessionView session={session.data} />;
+  if (session.isLoadingError || (session.isError && isPermanentError(session.error)))
+    return <QueryError title="Could not load the session" error={session.error} />;
+  return (
+    <Stack>
+      {session.isRefetchError && (
+        <QueryError title="Could not refresh the session: showing it as last loaded" error={session.error} />
+      )}
+      <SessionView session={session.data} />
+    </Stack>
+  );
 }
 
 function SessionView({ session }: { session: TuningSession }) {

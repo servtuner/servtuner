@@ -9,13 +9,22 @@ import { TimeValue } from "../../components/TimeValue";
 import { formatNumber, formatPercent } from "../../components/format";
 import { VERDICT_META, describeInterval } from "./verdicts";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { isPermanentError } from "../../api/queryClient";
 
 export function SchedulePage() {
   const { scheduleId = "" } = useParams();
   const schedule = useSchedule(scheduleId);
   if (schedule.isPending) return <Loader aria-label="Loading the schedule" />;
-  if (schedule.isLoadingError) return <QueryError title="Could not load the schedule" error={schedule.error} />;
-  return <Schedule schedule={schedule.data} />;
+  if (schedule.isLoadingError || (schedule.isError && isPermanentError(schedule.error)))
+    return <QueryError title="Could not load the schedule" error={schedule.error} />;
+  return (
+    <Stack>
+      {schedule.isRefetchError && (
+        <QueryError title="Could not refresh the schedule: showing it as last loaded" error={schedule.error} />
+      )}
+      <Schedule schedule={schedule.data} />
+    </Stack>
+  );
 }
 
 function Schedule({ schedule }: { schedule: ScheduleDetail }) {

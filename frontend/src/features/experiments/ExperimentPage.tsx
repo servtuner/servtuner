@@ -19,6 +19,7 @@ import { type KnobText, useKnobText } from "../knobs/knobText";
 import { estimateOf, formatObjective, knobLabel, OBJECTIVE_LABELS } from "./objectives";
 import { PresetName } from "../../components/PresetName";
 import { Allowed } from "../auth/Allowed";
+import { isPermanentError } from "../../api/queryClient";
 
 const DEFAULT_OBJECTIVE = "default";
 
@@ -27,7 +28,7 @@ export function ExperimentPage() {
   const experiment = useExperiment(name);
   const text = useKnobText();
   if (experiment.isPending) return <Loader aria-label="Loading experiment" />;
-  if (experiment.isLoadingError) {
+  if (experiment.isLoadingError || (experiment.isError && isPermanentError(experiment.error))) {
     const missing = experiment.error instanceof ApiError && experiment.error.status === 404;
     return (
       <Stack>

@@ -55,7 +55,7 @@ export function TuneModelPage() {
   const defaults = useRunDefaults();
   const presets = useWorkloadPresets();
   if (defaults.isPending || presets.isPending) return <Loader size="sm" aria-label="Loading" />;
-  if (presets.isError) return <QueryError title="Could not load the workload presets" error={presets.error} />;
+  if (presets.isLoadingError) return <QueryError title="Could not load the workload presets" error={presets.error} />;
   const capabilities = defaults.data?.capabilities;
   const blocks: Record<Placement, string | null> = {
     kubernetes: capabilities?.deploy_kubernetes ?? null,

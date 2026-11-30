@@ -10,6 +10,7 @@ import { CredentialCard } from "./CredentialCard";
 import { TargetForm } from "./TargetForm";
 import { pricingLine } from "./pricing";
 import { useGate } from "../../api/auth";
+import { isPermanentError } from "../../api/queryClient";
 
 const UNSET: CredentialStatus = { is_set: false };
 
@@ -28,7 +29,8 @@ export function TargetPage() {
   const [shown, setShown] = useState<TargetCheckView | undefined>();
 
   if (target.isPending) return <Loader size="sm" aria-label="Loading the target" />;
-  if (target.isLoadingError) return <QueryError title="Could not load the target" error={target.error} />;
+  if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
+    return <QueryError title="Could not load the target" error={target.error} />;
   const saved = target.data;
   const check = shown ?? saved.last_check ?? undefined;
 
@@ -37,6 +39,9 @@ export function TargetPage() {
       <Anchor component={Link} to="/targets" size="sm">
         All targets
       </Anchor>
+      {target.isRefetchError && (
+        <QueryError title="Could not refresh the target: showing it as last loaded" error={target.error} />
+      )}
       <div>
         <Title order={2}>{saved.name}</Title>
         <Text c="dimmed" size="sm">

@@ -8,6 +8,7 @@ import type { FitEstimate } from "../../api/types";
 import { formatBytes } from "../../components/format";
 import { estimateRequest } from "./estimate";
 import type { FormState } from "./form";
+import { isPermanentError } from "../../api/queryClient";
 
 // Wait for typing to stop before reading the model: each read fetches its files' headers.
 const ESTIMATE_DEBOUNCE_MILLISECONDS = 600;
@@ -30,7 +31,7 @@ export function FitEstimateLine({ state }: { state: FormState }) {
     staleTime: ESTIMATE_STALE_MILLISECONDS,
   });
   if (!canEstimate || request === null || estimate.isPending) return null;
-  if (estimate.isLoadingError)
+  if (estimate.isLoadingError || (estimate.isError && isPermanentError(estimate.error)))
     return (
       <Text size="sm" c="dimmed">
         No estimate: {estimate.error.message}

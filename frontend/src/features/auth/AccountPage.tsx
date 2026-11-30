@@ -4,10 +4,12 @@ import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { PageIntro } from "../../components/PageIntro";
+import { isPermanentError } from "../../api/queryClient";
 
 function Sessions() {
   const { sessions, revoke, revokeOthers } = useMySessions();
-  if (sessions.isLoadingError) return <QueryError title="Your sessions could not be loaded" error={sessions.error} />;
+  if (sessions.isLoadingError || (sessions.isError && isPermanentError(sessions.error)))
+    return <QueryError title="Your sessions could not be loaded" error={sessions.error} />;
   const rows = sessions.data ?? [];
   return (
     <Stack gap="sm">

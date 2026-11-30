@@ -25,6 +25,7 @@ import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
 import { CancelRunButton } from "./CancelRunButton";
 import { NextActions, TopRecommendation, Verdict } from "./Verdict";
+import { isPermanentError } from "../../api/queryClient";
 
 // The chart tabs pull in ECharts, so they load when first opened.
 const LatencyTab = lazy(() =>
@@ -185,7 +186,7 @@ export function RunOverviewPage() {
   const tab: TabValue = isTab(requested) ? requested : "overview";
 
   if (run.isPending) return <Loader aria-label="Loading run" />;
-  if (run.isLoadingError) {
+  if (run.isLoadingError || (run.isError && isPermanentError(run.error))) {
     const isNotFound = run.error instanceof ApiError && run.error.status === 404;
     return (
       <Stack>
@@ -207,6 +208,9 @@ export function RunOverviewPage() {
       <Anchor component={Link} to="/runs" size="sm">
         All runs
       </Anchor>
+      {run.isRefetchError && (
+        <QueryError title="Could not refresh the run: showing it as last loaded" error={run.error} />
+      )}
       <Group justify="space-between" align="center">
         <Group gap="sm" align="center">
           <Title order={2}>{run.data.name}</Title>

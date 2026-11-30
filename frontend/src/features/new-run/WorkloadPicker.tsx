@@ -45,7 +45,7 @@ export function WorkloadPicker({
   const [gpuClass, setGpuClass] = useState<string | null>(null);
   const selected = workload?.preset;
   const preset = presets.data?.find((candidate) => presetReference(candidate) === selected);
-  if (presets.isError) {
+  if (presets.isLoadingError) {
     return (
       <Text size="sm" c="dimmed">
         Workload presets are unavailable ({presets.error.message}); the workload is on the YAML tab.
