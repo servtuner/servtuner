@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -46,6 +47,26 @@ describe("the price book form", () => {
 });
 
 describe("the prices section", () => {
+  it("keeps an open form and what was typed when a background refresh of the prices fails", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await user.click(await screen.findByRole("button", { name: "Edit prices" }));
+    await user.click(screen.getByText("Price table"));
+    await user.click(screen.getByRole("button", { name: "Add a GPU model" }));
+    await user.type(screen.getByLabelText("GPU model"), "NVIDIA H200");
+    // The tab loses and regains focus while the api is down: React Query refetches the stale price book.
+    server.use(http.get(`${API}/price-book`, () => HttpResponse.json({ detail: "down" }, { status: 503 })));
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      expect(await screen.findByText("Could not refresh the prices: showing them as last loaded")).toBeInTheDocument();
+      expect(screen.queryByText("Could not load prices")).toBeNull();
+      expect(screen.getByLabelText("GPU model")).toHaveValue("NVIDIA H200");
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
+  });
+
   it("prices GPUs from Settings", async () => {
     const user = userEvent.setup();
     let saved: PriceBook | undefined;
