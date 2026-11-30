@@ -31,7 +31,8 @@ connection and are never inferred.
   {{- $errors = append $errors "rbac.tuning.namespaces was replaced in servtuner 0.2 by managedServers.namespace: one namespace (default: the release namespace) for every managed server" -}}
 {{- end -}}
 {{- /* Sign-in is HTTPS only; a leftover true is what 0.2 always does, so only false is refused. */ -}}
-{{- if eq (toString ((($values.auth).cookie).secure)) "false" -}}
+{{- $cookie := ($values.auth).cookie -}}
+{{- if and (kindIs "map" $cookie) (eq (lower (toString $cookie.secure)) "false") -}}
   {{- $errors = append $errors "auth.cookie.secure: false was removed in servtuner 0.2: sign-in is HTTPS only. Open servtuner over HTTPS (the Gateway's https listener) or at localhost, or set auth.mode: none to turn sign-in off" -}}
 {{- end -}}
 {{- if hasKey $tls "hops" -}}

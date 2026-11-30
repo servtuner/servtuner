@@ -72,6 +72,14 @@ def auth_environment(scratch: Path) -> dict[str, str]:
     }
 
 
+def send_session_cookie(client: httpx2.Client, signed_in: httpx2.Response) -> None:
+    """The session cookie is always Secure: a browser sends it to http://localhost, httpx only over
+    https. So send the one a sign-in or setup set as a header, as the browser would."""
+    client.headers["Cookie"] = "; ".join(
+        f"{name}={value}" for name, value in signed_in.cookies.items()
+    )
+
+
 def create_first_admin(client: httpx2.Client) -> None:
     """Before setup every route asks for it; setup signs the client in as the first admin."""
     before = client.get("/runs")
@@ -88,11 +96,7 @@ def create_first_admin(client: httpx2.Client) -> None:
         created.status_code == 201,
         f"POST /auth/setup made the first admin ({created.status_code})",
     )
-    # The session cookie is always Secure: a browser sends it to http://localhost, httpx only over
-    # https, so send it as the browser would.
-    client.headers["Cookie"] = "; ".join(
-        f"{name}={value}" for name, value in created.cookies.items()
-    )
+    send_session_cookie(client, created)
     check(
         client.get("/auth/me").json()["role"] == "admin",
         "the client is signed in as admin",
@@ -134,7 +138,8 @@ def check(condition: bool, description: str) -> None:
 def polled_json(response: httpx2.Response) -> Any:
     """A polled response's JSON body, or None to poll again. Right after an install or a pod
     change the ingress or gateway answers 503 for a few seconds, and a port-forward can reset:
-    neither is the result being waited for. A real failure still ends the wait with its timeout."""
+    neither is the result being waited for. A real failure still ends the wait with its timeout.
+    """
     if not response.is_success:
         return None
     try:

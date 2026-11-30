@@ -116,8 +116,6 @@ def chart_values(namespace: str, *, is_gateway: bool) -> dict[str, object]:
             "mode": "local",
             "methods": ["forward_header"],
             "forwardHeader": {"userHeader": USER_HEADER},
-            # kind is reached over plain HTTP through a port-forward.
-            "cookie": {"secure": False},
         }
     }
     if is_gateway:
