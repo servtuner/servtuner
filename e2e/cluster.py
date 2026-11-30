@@ -1290,8 +1290,10 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                     lambda: api.get("/healthz").is_success,
                     ROUTE_TIMEOUT_SECONDS,
                 )
-                # The images were built from this checkout (just images stamps HEAD).
-                check_version(api, IMAGE_VERSION, git_head())
+                # The images were built from this checkout (just images stamps HEAD). /version
+                # needs a signed-in user, so with forward-header auth it waits for setup below.
+                if not deployment.forward_header:
+                    check_version(api, IMAGE_VERSION, git_head())
 
                 if deployment.gateway and mode is Security.MUTUAL_TLS:
                     check_backend_hostname_is_verified(deployment, api)
@@ -1306,6 +1308,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         mode,
                         partial(check_bundle_in_pod, deployment),
                     )
+                    check_version(api, IMAGE_VERSION, git_head(), headers=as_subject(ADMIN_SUBJECT))
                     probe_network_policy(
                         partial(kubectl_quiet, deployment),
                         deployment.namespace,
