@@ -127,9 +127,7 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: run-secrets, mountPath: /run/servtuner-secrets}
-            {{- if eq .Values.storage.backend "file" }}
             - {name: data, mountPath: {{ .Values.storage.file.dataDir | quote }}}
-            {{- end }}
             {{- if $needsApiCert }}
             - {name: tls-api, mountPath: /etc/servtuner/tls/api, readOnly: true}
             {{- end }}
@@ -152,9 +150,12 @@ spec:
         {{- /* Keys of subprocess runs and target checks: in memory, never on the node's disk. */}}
         - name: run-secrets
           emptyDir: {medium: Memory, sizeLimit: 16Mi}
-        {{- if eq .Values.storage.backend "file" }}
         - name: data
+        {{- if eq .Values.storage.backend "file" }}
           persistentVolumeClaim: {claimName: {{ include "servtuner.dataClaimName" . }}}
+        {{- else }}
+          {{- /* s3: bundles live in the bucket; this is the subprocess runner's scratch (spec, token, log). */}}
+          emptyDir: {}
         {{- end }}
         {{- if $needsApiCert }}
         {{- include "servtuner.keySecretVolume" (dict "name" "tls-api" "secretName" (include "servtuner.tlsSecretName" (dict "root" . "role" "api"))) | nindent 8 }}

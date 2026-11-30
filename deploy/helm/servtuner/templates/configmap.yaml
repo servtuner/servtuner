@@ -53,8 +53,10 @@ data:
   SERVTUNER_MANAGED_NAMESPACE: {{ include "servtuner.managedNamespace" . | quote }}
   SERVTUNER_TUNING_MONITOR: {{ include "servtuner.tuningMonitor" . | quote }}
   SERVTUNER_STORAGE_BACKEND: {{ .Values.storage.backend | quote }}
-  {{- if eq .Values.storage.backend "file" }}
+  {{- /* With s3 the data dir is scratch (api.yaml's emptyDir): the subprocess runner's spec, token and log
+         files. Without it the api would fall back to ~/.local/share under a read-only root. */}}
   SERVTUNER_DATA_DIR: {{ .Values.storage.file.dataDir | quote }}
+  {{- if eq .Values.storage.backend "file" }}
   SERVTUNER_DATA_CLAIM: {{ include "servtuner.dataClaimName" . | quote }}
   SERVTUNER_API_COMPONENT_LABEL: "app.kubernetes.io/component=api"
   SERVTUNER_STORAGE_NODE_PINNED: {{ ternary "true" "false" (eq (include "servtuner.isNodePinned" .) "true") | quote }}
