@@ -75,6 +75,7 @@ def auth_environment(scratch: Path) -> dict[str, str]:
 def send_session_cookie(client: httpx2.Client, signed_in: httpx2.Response) -> None:
     """The session cookie is always Secure: a browser sends it to http://localhost, httpx only over
     https. So send the one a sign-in or setup set as a header, as the browser would."""
+    check(bool(signed_in.cookies), "the sign-in set a session cookie")
     client.headers["Cookie"] = "; ".join(
         f"{name}={value}" for name, value in signed_in.cookies.items()
     )
@@ -103,12 +104,10 @@ def create_first_admin(client: httpx2.Client) -> None:
     )
 
 
-def check_version(
-    client: httpx2.Client, version: str, commit: str, headers: dict[str, str] | None = None
-) -> None:
+def check_version(client: httpx2.Client, version: str, commit: str) -> None:
     """GET /version reports the build that is running: the version and commit it was built from.
-    It needs a signed-in user; ``headers`` names one where a proxy signs requests in."""
-    reported = client.get("/version", headers=headers)
+    It needs a signed-in user."""
+    reported = client.get("/version")
     check(
         reported.status_code == 200 and reported.json() == {"version": version, "commit": commit},
         f"GET /version reports {version} at {commit[:12]} "

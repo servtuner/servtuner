@@ -1308,7 +1308,8 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         mode,
                         partial(check_bundle_in_pod, deployment),
                     )
-                    check_version(api, IMAGE_VERSION, git_head(), headers=as_subject(ADMIN_SUBJECT))
+                    # The client names the admin on every request (ingress_client), who now exists.
+                    check_version(api, IMAGE_VERSION, git_head())
                     probe_network_policy(
                         partial(kubectl_quiet, deployment),
                         deployment.namespace,
