@@ -18,6 +18,12 @@ your api certificate must include `localhost` too while the SubprocessRunner is 
 contain `backend-protocol` or `proxy-ssl-*` (the chart owns them), and an explicit `ingress.apiPath` may not equal or
 prefix the UI path.
 
+Sign-in is HTTPS only, so the browser's side of the Ingress needs a certificate: `ingress.tls.secretName` names the
+`kubernetes.io/tls` Secret both Ingresses serve for `ingress.host`. With `ingress.tls.issue: true` (the default) the
+chart issues it from `tls.certManager.issuerRef`, even with `tls.enabled: false`; with `false` you create it. Without
+`ingress.tls.secretName` the Ingresses serve plain HTTP, NOTES warns, and TLS must end in front of the ingress
+controller.
+
 ## Run Secrets with the subprocess runner
 
 bench reads the Secrets a RunSpec names (`target.auth`, `target.admin`, an upstream key) from

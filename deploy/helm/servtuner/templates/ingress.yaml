@@ -1,5 +1,6 @@
 {{- /* Optional ingress-nginx routing. Two Ingresses, because backend-protocol is one annotation per
-       Ingress: the UI is plain HTTP, the api connection follows tls.connections.ingressApi. */ -}}
+       Ingress: the UI's backend is plain HTTP, the api's follows tls.connections.ingressApi. The browser's
+       side is HTTPS with ingress.tls.secretName. */ -}}
 {{- /* Why the api wins over the UI under the same base path: the api Ingress uses rewrite-target, which
        makes ingress-nginx treat every path on this host as a regex, and it emits locations longest path
        first, with nginx taking the first regex match. The api path (<uiPath>/api, or an explicit longer
@@ -23,6 +24,7 @@ spec:
   {{- with $ingress.className }}
   ingressClassName: {{ . | quote }}
   {{- end }}
+  {{- include "servtuner.ingressTls" $ingress }}
   rules:
     - host: {{ $ingress.host | quote }}
       http:
@@ -59,6 +61,7 @@ spec:
   {{- with $ingress.className }}
   ingressClassName: {{ . | quote }}
   {{- end }}
+  {{- include "servtuner.ingressTls" $ingress }}
   rules:
     - host: {{ $ingress.host | quote }}
       http:

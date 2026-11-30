@@ -96,6 +96,12 @@ ingress:
   host: ""                 # required when enabled
   apiPath: ""              # empty = <frontend.basePath>/api; an explicit path is never "/"
   annotations: {}          # added to both Ingresses
+  # HTTPS for host: sign-in is HTTPS only (browsers drop the Secure session cookie over plain HTTP,
+  # except at localhost). Both Ingresses serve this kubernetes.io/tls Secret. Empty: no HTTPS here, so
+  # TLS must end in front of the ingress controller.
+  tls:
+    secretName: ""
+    issue: true            # issue the Secret from tls.certManager.issuerRef; false: the site creates it
 
 # Gateway API routing (ingress-nginx is retired): HTTPRoutes for the UI under
 # frontend.basePath and the api under ingress.apiPath (prefix stripped), attached to a Gateway the

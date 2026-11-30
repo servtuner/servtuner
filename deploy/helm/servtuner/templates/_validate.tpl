@@ -137,6 +137,14 @@ connection and are never inferred.
 
 {{- /* Ingress */ -}}
 {{- if $values.ingress.enabled -}}
+  {{- if and (($values.ingress.tls).secretName) (($values.ingress.tls).issue) -}}
+    {{- if not (($values.tls.certManager).issuerRef).name -}}
+      {{- $errors = append $errors "ingress.tls.secretName needs tls.certManager.issuerRef to issue it: name the issuer, or create the Secret yourself and set ingress.tls.issue: false" -}}
+    {{- end -}}
+    {{- if not ($root.Capabilities.APIVersions.Has "cert-manager.io/v1") -}}
+      {{- $errors = append $errors "ingress.tls.secretName needs cert-manager (cert-manager.io/v1) to issue the Ingress's certificate; or create the Secret yourself and set ingress.tls.issue: false" -}}
+    {{- end -}}
+  {{- end -}}
   {{- if not $values.ingress.host -}}
     {{- $errors = append $errors "ingress.enabled is true but ingress.host is empty" -}}
   {{- end -}}

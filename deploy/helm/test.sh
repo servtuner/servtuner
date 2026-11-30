@@ -102,6 +102,16 @@ check "ingress mutual-tls: proxy-ssl-name is an api certificate SAN" "$(grep -qF
 check "api certificate carries localhost for the SubprocessRunner" "$(grep -qF -- '- localhost' <<<"$rendered" && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}")"
 check "ingress tls-off: plain HTTP to the api" "$([ "$(count 'backend-protocol|proxy-ssl')" -eq 0 ] && echo 0 || echo 1)"
+# HTTPS on the Ingresses: sign-in is HTTPS only, so the browser's side needs a certificate.
+rendered="$(render -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}" --set ingress.tls.secretName=servtuner-ingress-https --set tls.certManager.issuerRef.name=servtuner-ca --set tls.certManager.issuerRef.kind=ClusterIssuer)"
+check "ingress tls: both Ingresses serve the Secret for ingress.host" "$([ "$(count 'secretName: "servtuner-ingress-https"')" -eq 2 ] && [ "$(count 'hosts: \["servtuner.example.test"\]')" -eq 2 ] && echo 0 || echo 1)"
+check "ingress tls: issued for the host from the install's issuer, with TLS off too" "$(grep -A16 'name: servtuner-ingress-https$' <<<"$rendered" | grep -A1 'dnsNames:' | grep -qF -- '- servtuner.example.test' && grep -A16 'name: servtuner-ingress-https$' <<<"$rendered" | grep -qF -- '- server auth' && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}" --set ingress.tls.secretName=site-https --set ingress.tls.issue=false)"
+check "ingress tls: issue=false serves the site's Secret and issues nothing" "$([ "$(count 'secretName: "site-https"')" -eq 2 ] && [ "$(count '^kind: Certificate$')" -eq 0 ] && echo 0 || echo 1)"
+check "ingress tls: none without ingress.tls.secretName" "$(render -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}" | grep -q '^  tls:$' && echo 1 || echo 0)"
+check "ingress tls: NOTES warns when the Ingress has no TLS" "$(notes -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}" | grep -q 'WARNING: the Ingress serves plain HTTP' && echo 0 || echo 1)"
+check "ingress tls: no warning with ingress.tls.secretName" "$(notes -f "$chart/ci/tls-off.yaml" "${ingress_args[@]}" --set ingress.tls.secretName=site-https --set ingress.tls.issue=false | grep -q 'WARNING: the Ingress serves plain HTTP' && echo 1 || echo 0)"
+
 # The api path for each base path; an explicit ingress.apiPath and frontend.apiBaseUrl write config.json.
 for base in / /servtuner/; do
   rendered="$(render -f "$chart/ci/tls-off.yaml" --set ingress.enabled=true --set ingress.host=h.example.test --set frontend.basePath=$base)"
