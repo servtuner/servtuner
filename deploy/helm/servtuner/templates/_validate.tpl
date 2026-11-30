@@ -291,7 +291,7 @@ connection and are never inferred.
       {{- $errors = append $errors (printf "storage.s3.endpoint %q is not https:// but the object-store connection uses TLS: use https://, or set tls.connections.objectStore: false for a store that serves plain HTTP" $s3Endpoint) -}}
     {{- end -}}
   {{- else if not (hasPrefix "http://" $s3Endpoint) -}}
-    {{- $errors = append $errors (printf "storage.s3.endpoint %q is not http:// but the object-store connection has no TLS: name the store's http:// endpoint (AWS S3 is https only), or turn TLS on for tls.connections.objectStore" $s3Endpoint) -}}
+    {{- $errors = append $errors (printf "storage.s3.endpoint %q is not http:// but the object-store connection has no TLS: name the store's http:// endpoint, or set tls.connections.objectStore: true (AWS S3 is https only; that needs tls.certManager.issuerRef or tls.secrets for servtuner's certificates)" $s3Endpoint) -}}
   {{- end -}}
 {{- end -}}
 
