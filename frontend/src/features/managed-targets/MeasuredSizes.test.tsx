@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagedTarget } from "../../api/types";
 import { managedTarget, succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 import { sizesFromPatch } from "./sizes";
 
@@ -80,6 +81,15 @@ describe("measured sizes on a managed server's page", () => {
     expect(await screen.findByRole("textbox", { name: "CPU" })).toHaveValue("2500m");
     expect(screen.getByRole("textbox", { name: /^Memory$/ })).toHaveValue("24Gi");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  });
+
+  it("disables Use these sizes for an operator, saying why", async () => {
+    signedInAs("operator");
+    serve(managedTarget, PATCH);
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    const use = await screen.findByRole("button", { name: "Use these sizes" });
+    expect(use).toBeDisabled();
+    expect(use).toHaveAttribute("title", "Not available to you as an operator");
   });
 
   it("says when the server is already set to them", async () => {

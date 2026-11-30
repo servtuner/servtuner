@@ -7,8 +7,9 @@ import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { deploymentState, placementLine } from "../managed-targets/summary";
-import { ADD_HOST_FOR_TUNING, describeStep, isActive, STATUS_BADGE } from "../tuning/session";
+import { ADD_HOST_FOR_TUNING, NO_SERVER_TO_TUNE, describeStep, isActive, STATUS_BADGE } from "../tuning/session";
 import { Allowed } from "../auth/Allowed";
+import { GatedLink } from "../../components/GatedLink";
 import { PageIntro } from "../../components/PageIntro";
 
 // The newest runs and sessions the home page shows; the full lists are a click away.
@@ -16,8 +17,6 @@ const RECENT_RUNS = 5;
 const RECENT_SESSIONS = 3;
 
 // Why New session waits: a session tunes a managed server.
-const NO_SERVER_TO_TUNE = "Add a managed server first";
-
 /**
  * The home page: what servtuner deploys and what it is doing. Managed servers with their state, the
  * tuning sessions (active ones first), and the newest runs, each linking to its own page. An install
@@ -59,19 +58,6 @@ function useDeployBlocks() {
   return { kubernetes: capabilities?.deploy_kubernetes ?? null, host: capabilities?.deploy_hosts ?? null };
 }
 
-/** A disabled button says why on hover, as on a managed server's page. */
-function AddButton({ to, blocked, children }: { to: string; blocked: string | null; children: React.ReactNode }) {
-  return blocked ? (
-    <Button size="xs" variant="default" disabled title={blocked}>
-      {children}
-    </Button>
-  ) : (
-    <Button component={Link} to={to} size="xs" variant="default">
-      {children}
-    </Button>
-  );
-}
-
 function WhereToStart() {
   const blocks = useDeployBlocks();
   const cannotDeploy = blocks.kubernetes && blocks.host;
@@ -83,16 +69,18 @@ function WhereToStart() {
           <Text size="sm">
             You already run a server, router or API. Save it as a target, then start a run against it.
           </Text>
-          <Allowed action="targets.write">
-            <Group gap="xs" mt="auto">
+          <Group gap="xs" mt="auto">
+            <Allowed action="targets.write">
               <Button component={Link} to="/targets?new">
                 Add a target
               </Button>
+            </Allowed>
+            <Allowed action="runs.write">
               <Button component={Link} to="/runs/new" variant="default">
                 New run
               </Button>
-            </Group>
-          </Allowed>
+            </Allowed>
+          </Group>
         </Stack>
       </Paper>
       <Paper withBorder p="md" radius="sm">
@@ -120,12 +108,24 @@ function WhereToStart() {
                   Tune a model
                 </Button>
               )}
-              <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
+              <GatedLink
+                size="xs"
+                variant="default"
+                to="/managed-targets/new?placement=kubernetes"
+                blocked={blocks.kubernetes}
+                action="targets.write"
+              >
                 Add on Kubernetes
-              </AddButton>
-              <AddButton to="/managed-targets/new?placement=host" blocked={blocks.host}>
+              </GatedLink>
+              <GatedLink
+                size="xs"
+                variant="default"
+                to="/managed-targets/new?placement=host"
+                blocked={blocks.host}
+                action="targets.write"
+              >
                 Add on a host
-              </AddButton>
+              </GatedLink>
             </Group>
           </Allowed>
         </Stack>
@@ -170,12 +170,18 @@ function ManagedServers() {
       to="/managed-targets"
       action={
         <Group gap="xs">
-          <AddButton to="/managed-targets/new?placement=kubernetes" blocked={blocks.kubernetes}>
+          <GatedLink
+            size="xs"
+            variant="default"
+            to="/managed-targets/new?placement=kubernetes"
+            blocked={blocks.kubernetes}
+            action="targets.write"
+          >
             Add on Kubernetes
-          </AddButton>
-          <AddButton to={ADD_HOST_FOR_TUNING} blocked={blocks.host}>
+          </GatedLink>
+          <GatedLink size="xs" variant="default" to={ADD_HOST_FOR_TUNING} blocked={blocks.host} action="targets.write">
             Add a host server
-          </AddButton>
+          </GatedLink>
         </Group>
       }
     >
@@ -236,9 +242,15 @@ function Sessions() {
       title="Tuning"
       to="/tuning"
       action={
-        <AddButton to="/tuning/new" blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE}>
+        <GatedLink
+          size="xs"
+          variant="default"
+          to="/tuning/new"
+          blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE}
+          action="tuning.write"
+        >
           New session
-        </AddButton>
+        </GatedLink>
       }
     >
       {sessions.isPending && <Loader size="sm" aria-label="Loading sessions" />}

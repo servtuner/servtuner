@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagedTarget, TuningSession } from "../../api/types";
 import { managedTarget, succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const API = TEST_API_BASE_URL;
@@ -56,6 +57,29 @@ describe("overview", () => {
     expect(time.parentElement).toHaveAttribute("data-size", "xs");
     // The badge and its time keep their width; the server's description wraps instead.
     expect(time.parentElement!.parentElement).toHaveStyle({ flexShrink: "0" });
+  });
+
+  it("disables the panels' add and New session buttons for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([deployed])));
+    renderApp("/");
+    for (const name of ["Add on Kubernetes", "Add a host server", "New session"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+    }
+  });
+
+  it("offers an operator New run but not Add a target on a new install", async () => {
+    signedInAs("operator");
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/tuning-sessions`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([])),
+    );
+    renderApp("/");
+    expect(await screen.findByRole("link", { name: "New run" })).toHaveAttribute("href", "/runs/new");
+    expect(screen.queryByRole("link", { name: "Add a target" })).toBeNull();
   });
 
   it("shows the two ways in when nothing exists yet, each one click away", async () => {

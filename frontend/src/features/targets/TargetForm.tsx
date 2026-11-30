@@ -13,6 +13,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useState } from "react";
+import { useGate } from "../../api/auth";
 import type { SavedTarget, TargetCreate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { type TlsChoice, tlsBlock, tlsChoice } from "../../api/tls";
@@ -129,6 +130,7 @@ export function TargetForm({
   onSubmit: (body: TargetCreate) => void;
   onCancel?: () => void;
 }) {
+  const writeGate = useGate("targets.write");
   const [state, setState] = useState(() => initialState(existing));
   const [pricing, setPricing] = useState(() => pricingFields(existing?.pricing));
   const pricingProblem = pricingError(pricing);
@@ -226,8 +228,8 @@ export function TargetForm({
           <Button
             type="submit"
             loading={isPending}
-            disabled={pricingProblem !== null}
-            title={pricingProblem ?? undefined}
+            disabled={writeGate.disabled || pricingProblem !== null}
+            title={writeGate.title ?? pricingProblem ?? undefined}
           >
             {submitLabel}
           </Button>
