@@ -121,7 +121,8 @@ helmfile -f deploy/helmfile.yaml.gotmpl -e airgap \
 
 If the registry needs credentials to pull, create a `kubernetes.io/dockerconfigjson` Secret named, say,
 `regcred` in each namespace (cert-manager, cnpg-system, envoy-gateway-system, monitoring, and servtuner's)
-and add `--state-values-set 'imagePullSecrets={regcred}'`.
+and add `--state-values-set 'imagePullSecrets[0]=regcred'` (helmfile's `--state-values-set` takes list
+entries by index, not `{a,b}`).
 
 ### 3b. Without a registry (a single node, k3s, RKE2, kind)
 
