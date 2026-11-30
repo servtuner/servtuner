@@ -30,12 +30,15 @@ import {
   priceBookLine,
   usdPerHour,
 } from "./priceBook";
+import { isPermanentError } from "../../api/queryClient";
 
 /** What this install's Kubernetes machines cost: new runs and tuning sessions copy it
  * into their RunSpec, so each run keeps the prices it was made with. Hosts carry their own price. */
 export function PriceBookSection() {
   const book = usePriceBook();
   const [isEditing, setIsEditing] = useState(false);
+  // A transient refresh failure keeps the prices and an open form; a first-load or permanent failure replaces them.
+  const failed = book.isLoadingError || (book.isError && isPermanentError(book.error));
   return (
     <Stack gap="sm">
       <Title order={3}>Prices</Title>
@@ -45,8 +48,12 @@ export function PriceBookSection() {
         priced by its host above.
       </Text>
       {book.isPending && <Loader size="sm" aria-label="Loading prices" />}
-      {book.isError && <QueryError title="Could not load prices" error={book.error} />}
-      {book.isSuccess &&
+      {failed && <QueryError title="Could not load prices" error={book.error} />}
+      {book.isRefetchError && !failed && (
+        <QueryError title="Could not refresh the prices: showing them as last loaded" error={book.error} />
+      )}
+      {book.data !== undefined &&
+        !failed &&
         (isEditing ? (
           <PriceBookForm existing={book.data} onDone={() => setIsEditing(false)} />
         ) : (
