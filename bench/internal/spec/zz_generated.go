@@ -237,15 +237,53 @@ type AnalysisResult struct {
 	// Capacity corresponds to the JSON schema field "capacity".
 	Capacity CapacityModel `json:"capacity"`
 
-	// The hardware profile the results are scoped to; matches target-snapshot
-	// hardware_profile_id.
+	// The hardware the results are scoped to: the target's profile from the snapshot,
+	// or, for a target outside Kubernetes, one built from the RunSpec's
+	// target.hardware (hardware_source). Absent when neither is known.
+	HardwareProfile *HardwareProfile `json:"hardware_profile,omitempty,omitzero"`
+
+	// The hardware profile the results are scoped to: hardware_profile's id.
 	HardwareProfileId *string `json:"hardware_profile_id,omitempty,omitzero"`
+
+	// Where hardware_profile came from: captured from the Kubernetes nodes the target
+	// runs on, or declared in the RunSpec.
+	HardwareSource *AnalysisResultHardwareSource `json:"hardware_source,omitempty,omitzero"`
 
 	// Quality corresponds to the JSON schema field "quality".
 	Quality RunQuality `json:"quality"`
 
 	// Stages corresponds to the JSON schema field "stages".
 	Stages []StageAggregate `json:"stages"`
+}
+
+type AnalysisResultHardwareSource string
+
+const AnalysisResultHardwareSourceCaptured AnalysisResultHardwareSource = "captured"
+const AnalysisResultHardwareSourceDeclared AnalysisResultHardwareSource = "declared"
+
+var enumValues_AnalysisResultHardwareSource = []interface{}{
+	"captured",
+	"declared",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *AnalysisResultHardwareSource) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_AnalysisResultHardwareSource {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_AnalysisResultHardwareSource, v)
+	}
+	*j = AnalysisResultHardwareSource(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -882,6 +920,7 @@ const CatalogNameDcgm CatalogName = "dcgm"
 const CatalogNameExtra CatalogName = "extra"
 const CatalogNameKubernetes CatalogName = "kubernetes"
 const CatalogNameLitellm CatalogName = "litellm"
+const CatalogNameSglang CatalogName = "sglang"
 const CatalogNameVllm CatalogName = "vllm"
 
 var enumValues_CatalogName = []interface{}{
@@ -889,6 +928,7 @@ var enumValues_CatalogName = []interface{}{
 	"bifrost",
 	"vllm",
 	"litellm",
+	"sglang",
 	"dcgm",
 	"extra",
 }
@@ -1381,11 +1421,6 @@ type Comparison struct {
 	// The runs' experiment name, when they all share one.
 	Experiment *string `json:"experiment,omitempty,omitzero"`
 
-	// True when every combination of the varied knobs' values was run. With two or
-	// more varied knobs and no factorial design, effects are not claimed to be
-	// independent.
-	IsFactorial bool `json:"is_factorial"`
-
 	// The primary objective: the one the recommendation and the Pareto set use.
 	Objective ObjectiveName `json:"objective"`
 
@@ -1454,7 +1489,6 @@ const ComparisonIssueCodeCoverageIncomplete ComparisonIssueCode = "coverage_inco
 const ComparisonIssueCodeExperimentDiffers ComparisonIssueCode = "experiment_differs"
 const ComparisonIssueCodeHardwareDiffers ComparisonIssueCode = "hardware_differs"
 const ComparisonIssueCodeLadderDiffers ComparisonIssueCode = "ladder_differs"
-const ComparisonIssueCodeNotFactorial ComparisonIssueCode = "not_factorial"
 const ComparisonIssueCodeSlosDiffer ComparisonIssueCode = "slos_differ"
 const ComparisonIssueCodeTargetTypeDiffers ComparisonIssueCode = "target_type_differs"
 const ComparisonIssueCodeTooFewConfigurations ComparisonIssueCode = "too_few_configurations"
@@ -1469,7 +1503,6 @@ var enumValues_ComparisonIssueCode = []interface{}{
 	"slos_differ",
 	"experiment_differs",
 	"too_few_configurations",
-	"not_factorial",
 	"coverage_incomplete",
 }
 
@@ -1534,9 +1567,6 @@ func (j *Comparison) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["excluded_runs"]; raw != nil && !ok {
 		return fmt.Errorf("field excluded_runs in Comparison: required")
-	}
-	if _, ok := raw["is_factorial"]; raw != nil && !ok {
-		return fmt.Errorf("field is_factorial in Comparison: required")
 	}
 	if _, ok := raw["objective"]; raw != nil && !ok {
 		return fmt.Errorf("field objective in Comparison: required")
@@ -1790,10 +1820,11 @@ func (j *Dataset) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// The machine a target outside Kubernetes runs on, as its host record says: there
-// are no nodes to read it from. The analysis scopes and prices the run by it when
-// the snapshot has no hardware profile for the target; a captured profile always
-// wins.
+// The machine a target outside Kubernetes runs on, as its host record (or the
+// RunSpec's author) says: there are no nodes to read it from. The analysis scopes
+// and prices the run by it, and a vLLM-against-SGLang comparison matches its GPU
+// model and count, when the snapshot has no hardware profile for the target; a
+// captured profile always wins.
 type DeclaredHardware struct {
 	// The GPU model, or none.
 	Accelerator string `json:"accelerator"`
@@ -2486,6 +2517,149 @@ func (j *Failure) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The GPU classes servtuner knows: the GPUs data centres run, with the figures
+// their vendors publish. Workload presets give a starting rate for some classes;
+// servtuner presets reads one off them for every other class by memory bandwidth,
+// since decoding is bound by it: interpolated on a log scale between two given
+// classes, proportional beyond.
+type GpuCatalog struct {
+	// Gpus corresponds to the JSON schema field "gpus".
+	Gpus []GpuClass `json:"gpus"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuCatalog) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["gpus"]; raw != nil && !ok {
+		return fmt.Errorf("field gpus in GpuCatalog: required")
+	}
+	type Plain GpuCatalog
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Gpus != nil && len(plain.Gpus) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "gpus", 1)
+	}
+	*j = GpuCatalog(plain)
+	return nil
+}
+
+type GpuClass struct {
+	// The class id presets and the UI use: vendor model and memory, such as
+	// a100-80gb.
+	Id string `json:"id"`
+
+	// Peak memory bandwidth in GB/s, as the vendor publishes it.
+	MemoryBandwidthGbps float64 `json:"memory_bandwidth_gbps"`
+
+	// Memory one GPU has, as the vendor publishes it (GB, read as GiB).
+	MemoryGib float64 `json:"memory_gib"`
+
+	// The product name as the vendor writes it.
+	Name string `json:"name"`
+
+	// A caveat about the figures.
+	Note *string `json:"note,omitempty,omitzero"`
+
+	// The names Kubernetes nodes give this GPU, as written there: NVIDIA GPU Feature
+	// Discovery's nvidia.com/gpu.product (nvidia-smi's name, spaces as dashes) and
+	// GKE's cloud.google.com/gke-accelerator. The fit estimate reads a node's GPU
+	// memory from them, compared ignoring case; each name belongs to one class.
+	ProductNames []string `json:"product_names,omitempty,omitzero"`
+
+	// Where the memory and bandwidth figures come from: the vendor's data sheet or
+	// spec page.
+	Source string `json:"source"`
+
+	// Vendor corresponds to the JSON schema field "vendor".
+	Vendor GpuClassVendor `json:"vendor"`
+}
+
+type GpuClassVendor string
+
+const GpuClassVendorAmd GpuClassVendor = "amd"
+const GpuClassVendorNvidia GpuClassVendor = "nvidia"
+
+var enumValues_GpuClassVendor = []interface{}{
+	"nvidia",
+	"amd",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuClassVendor) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_GpuClassVendor {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_GpuClassVendor, v)
+	}
+	*j = GpuClassVendor(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GpuClass) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in GpuClass: required")
+	}
+	if _, ok := raw["memory_bandwidth_gbps"]; raw != nil && !ok {
+		return fmt.Errorf("field memory_bandwidth_gbps in GpuClass: required")
+	}
+	if _, ok := raw["memory_gib"]; raw != nil && !ok {
+		return fmt.Errorf("field memory_gib in GpuClass: required")
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in GpuClass: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in GpuClass: required")
+	}
+	if _, ok := raw["vendor"]; raw != nil && !ok {
+		return fmt.Errorf("field vendor in GpuClass: required")
+	}
+	type Plain GpuClass
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9][a-z0-9-]*$`, string(plain.Id)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Id", `^[a-z0-9][a-z0-9-]*$`)
+	}
+	if 0 >= plain.MemoryBandwidthGbps {
+		return fmt.Errorf("field %s: must be > %v", "memory_bandwidth_gbps", 0)
+	}
+	if 0 >= plain.MemoryGib {
+		return fmt.Errorf("field %s: must be > %v", "memory_gib", 0)
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	if plain.Note != nil && utf8.RuneCountInString(string(*plain.Note)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "note", 1)
+	}
+	if matched, _ := regexp.MatchString(`^https://\S+$`, string(plain.Source)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Source", `^https://\S+$`)
+	}
+	*j = GpuClass(plain)
+	return nil
+}
+
 type GpuPrice struct {
 	// How the price was set: given, or the owned-hardware helper with its values.
 	Basis string `json:"basis"`
@@ -2640,20 +2814,52 @@ func (j *HardwareProfile) UnmarshalJSON(value []byte) error {
 
 type HistogramCounts []int
 
-// Transport mode of every hop used by this run. A hop that was not used is
-// omitted.
+// How one connection was secured: whether it used TLS, and whether servtuner
+// presented a client certificate on it. Never inferred.
+type HopTransport struct {
+	// servtuner presented a client certificate on it. Always false without TLS.
+	ClientCert bool `json:"client_cert"`
+
+	// The connection used TLS. False is plain HTTP or TCP.
+	Tls bool `json:"tls"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *HopTransport) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["client_cert"]; raw != nil && !ok {
+		return fmt.Errorf("field client_cert in HopTransport: required")
+	}
+	if _, ok := raw["tls"]; raw != nil && !ok {
+		return fmt.Errorf("field tls in HopTransport: required")
+	}
+	type Plain HopTransport
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = HopTransport(plain)
+	return nil
+}
+
+// How every hop used by this run was secured. A hop that was not used is omitted.
+// Bundle format version 1 recorded a mode string per hop (mtls, tls or platform);
+// readers upgrade it when they load such a bundle.
 type HopTransports struct {
 	// Api corresponds to the JSON schema field "api".
-	Api *TransportMode `json:"api,omitempty,omitzero"`
+	Api *HopTransport `json:"api,omitempty,omitzero"`
 
 	// ObjectStore corresponds to the JSON schema field "object_store".
-	ObjectStore *TransportMode `json:"object_store,omitempty,omitzero"`
+	ObjectStore *HopTransport `json:"object_store,omitempty,omitzero"`
 
 	// Prometheus corresponds to the JSON schema field "prometheus".
-	Prometheus *TransportMode `json:"prometheus,omitempty,omitzero"`
+	Prometheus *HopTransport `json:"prometheus,omitempty,omitzero"`
 
 	// Target corresponds to the JSON schema field "target".
-	Target TransportMode `json:"target"`
+	Target HopTransport `json:"target"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3480,25 +3686,59 @@ func (j *Knee) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Every vLLM serve flag that is a knob (one value, not one servtuner sets itself),
-// with its description, type, default and limits taken from vLLM's own source at
-// the pinned version. servtuner knobs prints it from the catalog it embeds; the
-// api serves it at GET /knobs.
+// Every serve flag of one model server (vLLM or SGLang) that is a knob (one value,
+// not one servtuner sets itself), with its description, type, default and limits
+// taken from the server's own source at the pinned version. servtuner knobs
+// [--server sglang] prints it from the catalogs it embeds; the api serves it at
+// GET /knobs[?server=sglang].
 type KnobCatalog struct {
+	// The server's source commit at that release.
+	Commit string `json:"commit"`
+
 	// Knobs corresponds to the JSON schema field "knobs".
 	Knobs []KnobDescription `json:"knobs"`
 
-	// Every other spelling vLLM accepts at this version: the flags that are not knobs
-	// (JSON and list flags, the ones servtuner sets), with their aliases and off
-	// spellings, sorted. With the knobs' flags it is how a base flag is told from a
-	// typo.
+	// Every other spelling the server accepts at this version: the flags that are not
+	// knobs (JSON and list flags, the ones servtuner sets), with their aliases and
+	// off spellings, sorted. With the knobs' flags it is how a base flag is told from
+	// a typo.
 	OtherFlags []string `json:"other_flags"`
 
-	// VllmCommit corresponds to the JSON schema field "vllm_commit".
-	VllmCommit string `json:"vllm_commit"`
+	// The model server the catalog describes.
+	Server KnobCatalogServer `json:"server"`
 
-	// The vLLM release the catalog was read from.
-	VllmVersion string `json:"vllm_version"`
+	// The server release the catalog was read from.
+	Version string `json:"version"`
+}
+
+type KnobCatalogServer string
+
+const KnobCatalogServerSglang KnobCatalogServer = "sglang"
+const KnobCatalogServerVllm KnobCatalogServer = "vllm"
+
+var enumValues_KnobCatalogServer = []interface{}{
+	"vllm",
+	"sglang",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KnobCatalogServer) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_KnobCatalogServer {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_KnobCatalogServer, v)
+	}
+	*j = KnobCatalogServer(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3507,28 +3747,31 @@ func (j *KnobCatalog) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
+	if _, ok := raw["commit"]; raw != nil && !ok {
+		return fmt.Errorf("field commit in KnobCatalog: required")
+	}
 	if _, ok := raw["knobs"]; raw != nil && !ok {
 		return fmt.Errorf("field knobs in KnobCatalog: required")
 	}
 	if _, ok := raw["other_flags"]; raw != nil && !ok {
 		return fmt.Errorf("field other_flags in KnobCatalog: required")
 	}
-	if _, ok := raw["vllm_commit"]; raw != nil && !ok {
-		return fmt.Errorf("field vllm_commit in KnobCatalog: required")
+	if _, ok := raw["server"]; raw != nil && !ok {
+		return fmt.Errorf("field server in KnobCatalog: required")
 	}
-	if _, ok := raw["vllm_version"]; raw != nil && !ok {
-		return fmt.Errorf("field vllm_version in KnobCatalog: required")
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in KnobCatalog: required")
 	}
 	type Plain KnobCatalog
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if matched, _ := regexp.MatchString(`^[0-9a-f]{40}$`, string(plain.VllmCommit)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "VllmCommit", `^[0-9a-f]{40}$`)
+	if matched, _ := regexp.MatchString(`^[0-9a-f]{40}$`, string(plain.Commit)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Commit", `^[0-9a-f]{40}$`)
 	}
-	if utf8.RuneCountInString(string(plain.VllmVersion)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "vllm_version", 1)
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
 	}
 	*j = KnobCatalog(plain)
 	return nil
@@ -3667,7 +3910,8 @@ type KnobDescription struct {
 	// Limits corresponds to the JSON schema field "limits".
 	Limits *KnobLimits `json:"limits,omitempty,omitzero"`
 
-	// The knob's name: vllm.<vLLM's field name>.
+	// The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or
+	// sglang.mem_fraction_static.
 	Name string `json:"name"`
 
 	// The spellings that turn a boolean off (--no-x, --disable-x).
@@ -3728,8 +3972,8 @@ func (j *KnobDescription) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.Label)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "label", 1)
 	}
-	if matched, _ := regexp.MatchString(`^vllm\.[a-z0-9_]+$`, string(plain.Name)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^vllm\.[a-z0-9_]+$`)
+	if matched, _ := regexp.MatchString(`^(vllm|sglang)\.[a-z0-9_]+$`, string(plain.Name)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^(vllm|sglang)\.[a-z0-9_]+$`)
 	}
 	if v, ok := raw["negative_flags"]; !ok || v == nil {
 		plain.NegativeFlags = []string{}
@@ -4240,8 +4484,10 @@ type Manifest struct {
 	// BenchVersion corresponds to the JSON schema field "bench_version".
 	BenchVersion string `json:"bench_version"`
 
-	// Changes only on a breaking change to the bundle layout.
-	BundleVersion int `json:"bundle_version"`
+	// Changes only on a breaking change to the bundle layout. 2 (servtuner 0.2)
+	// records each hop's transport in environment.json as {tls, client_cert}; 1
+	// (servtuner 0.1) recorded a mode string. Readers accept both.
+	BundleVersion ManifestBundleVersion `json:"bundle_version"`
 
 	// Error corresponds to the JSON schema field "error".
 	Error *Failure `json:"error,omitempty,omitzero"`
@@ -4266,6 +4512,33 @@ type Manifest struct {
 
 	// Storage corresponds to the JSON schema field "storage".
 	Storage *BundleLocation `json:"storage,omitempty,omitzero"`
+}
+
+type ManifestBundleVersion int
+
+var enumValues_ManifestBundleVersion = []interface{}{
+	1,
+	2,
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ManifestBundleVersion) UnmarshalJSON(value []byte) error {
+	var v int
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ManifestBundleVersion {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ManifestBundleVersion, v)
+	}
+	*j = ManifestBundleVersion(v)
+	return nil
 }
 
 type ManifestFile struct {
@@ -4344,9 +4617,6 @@ func (j *Manifest) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.BenchVersion)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "bench_version", 1)
 	}
-	if plain.BundleVersion != 1 {
-		return fmt.Errorf("field %s: must be equal to %v", "bundle_version", 1)
-	}
 	if plain.Name != nil && utf8.RuneCountInString(string(*plain.Name)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
 	}
@@ -4413,7 +4683,8 @@ func (j *MetricName) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// What the model is valid for: a plan inherits this scope (Guard rails 3).
+// What the model is valid for: a plan inherits this scope (its hardware, workload
+// and traffic).
 type ModelIdentity struct {
 	// ArrivalProcess corresponds to the JSON schema field "arrival_process".
 	ArrivalProcess Pacing `json:"arrival_process"`
@@ -4647,6 +4918,499 @@ func (j *ModelQueueing) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be > %v", "w_p99_seconds", 0)
 	}
 	*j = ModelQueueing(plain)
+	return nil
+}
+
+// The KV cache one token takes, from config.json: 2 (key and value) x layers x KV
+// heads x head size x the dtype's bytes, or for multi-head latent attention layers
+// x (kv_lora_rank + qk_rope_head_dim) x the dtype's bytes.
+type ModelSizeKvCache struct {
+	// Attention corresponds to the JSON schema field "attention".
+	Attention ModelSizeKvCacheAttention `json:"attention"`
+
+	// BytesPerToken corresponds to the JSON schema field "bytes_per_token".
+	BytesPerToken int `json:"bytes_per_token"`
+
+	// HeadDim corresponds to the JSON schema field "head_dim".
+	HeadDim *int `json:"head_dim,omitempty,omitzero"`
+
+	// True when some layers use sliding-window or linear attention (config.json's
+	// layer_types or sliding_window): they hold less than full attention, so the real
+	// cache is smaller.
+	IsUpperBound bool `json:"is_upper_bound"`
+
+	// KvHeads corresponds to the JSON schema field "kv_heads".
+	KvHeads *int `json:"kv_heads,omitempty,omitzero"`
+
+	// Layers corresponds to the JSON schema field "layers".
+	Layers int `json:"layers"`
+}
+
+type ModelSizeKvCacheAttention string
+
+const ModelSizeKvCacheAttentionLatent ModelSizeKvCacheAttention = "latent"
+const ModelSizeKvCacheAttentionStandard ModelSizeKvCacheAttention = "standard"
+
+var enumValues_ModelSizeKvCacheAttention = []interface{}{
+	"standard",
+	"latent",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeKvCacheAttention) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ModelSizeKvCacheAttention {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ModelSizeKvCacheAttention, v)
+	}
+	*j = ModelSizeKvCacheAttention(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeKvCache) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["attention"]; raw != nil && !ok {
+		return fmt.Errorf("field attention in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["bytes_per_token"]; raw != nil && !ok {
+		return fmt.Errorf("field bytes_per_token in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["is_upper_bound"]; raw != nil && !ok {
+		return fmt.Errorf("field is_upper_bound in ModelSizeKvCache: required")
+	}
+	if _, ok := raw["layers"]; raw != nil && !ok {
+		return fmt.Errorf("field layers in ModelSizeKvCache: required")
+	}
+	type Plain ModelSizeKvCache
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.BytesPerToken {
+		return fmt.Errorf("field %s: must be >= %v", "bytes_per_token", 1)
+	}
+	if plain.HeadDim != nil && 1 > *plain.HeadDim {
+		return fmt.Errorf("field %s: must be >= %v", "head_dim", 1)
+	}
+	if plain.KvHeads != nil && 1 > *plain.KvHeads {
+		return fmt.Errorf("field %s: must be >= %v", "kv_heads", 1)
+	}
+	if 1 > plain.Layers {
+		return fmt.Errorf("field %s: must be >= %v", "layers", 1)
+	}
+	*j = ModelSizeKvCache(plain)
+	return nil
+}
+
+// Where the files were read from: the source's kind and its location (no
+// credentials).
+type ModelSizeLocation struct {
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ModelSizeSourceKind `json:"kind"`
+
+	// Location corresponds to the JSON schema field "location".
+	Location string `json:"location"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeLocation) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ModelSizeLocation: required")
+	}
+	if _, ok := raw["location"]; raw != nil && !ok {
+		return fmt.Errorf("field location in ModelSizeLocation: required")
+	}
+	type Plain ModelSizeLocation
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Location)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "location", 1)
+	}
+	*j = ModelSizeLocation(plain)
+	return nil
+}
+
+// servtuner model-size's input: a model and where its files are, as a managed
+// server's weights source names them. bench reads config.json and the safetensors
+// headers only, never the weights. Secrets are named, never inlined; bench reads
+// them from --secrets-dir.
+type ModelSizeRequest struct {
+	// A Secret holding a Hugging Face token, for a gated or private model on Hugging
+	// Face or a mirror.
+	HfToken *ModelSizeSecretKey `json:"hf_token,omitempty,omitzero"`
+
+	// The model's Hugging Face ID (org/name). For an object store it only names the
+	// result: the files are under the source's uri.
+	Model string `json:"model"`
+
+	// The branch, tag or commit to read from Hugging Face or a mirror. Absent means
+	// main.
+	Revision *string `json:"revision,omitempty,omitzero"`
+
+	// Source corresponds to the JSON schema field "source".
+	Source ModelSizeSource `json:"source"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeRequest) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ModelSizeRequest: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in ModelSizeRequest: required")
+	}
+	type Plain ModelSizeRequest
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Model)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "model", 256)
+	}
+	if plain.Revision != nil && utf8.RuneCountInString(string(*plain.Revision)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "revision", 1)
+	}
+	if plain.Revision != nil && utf8.RuneCountInString(string(*plain.Revision)) > 256 {
+		return fmt.Errorf("field %s length: must be <= %d", "revision", 256)
+	}
+	*j = ModelSizeRequest(plain)
+	return nil
+}
+
+// servtuner model-size's output: the model's weight size and the shape of its KV
+// cache, read from config.json and the safetensors headers. When the files cannot
+// be read, readable is false and reason says why; nothing else is guessed.
+type ModelSizeResult struct {
+	// config.json's first architectures entry.
+	Architecture *string `json:"architecture,omitempty,omitzero"`
+
+	// config.json's torch_dtype (or dtype): what the server loads the weights as by
+	// default.
+	Dtype *string `json:"dtype,omitempty,omitzero"`
+
+	// The weight files' size on disk, headers included: what a model cache must hold
+	// for the weights (a tied head the server skips is still stored).
+	FileBytes *int `json:"file_bytes,omitempty,omitzero"`
+
+	// KvCache corresponds to the JSON schema field "kv_cache".
+	KvCache *ModelSizeKvCache `json:"kv_cache,omitempty,omitzero"`
+
+	// Why kv_cache is absent: config.json lacks a field it needs.
+	KvCacheReason *string `json:"kv_cache_reason,omitempty,omitzero"`
+
+	// config.json's max_position_embeddings: the longest context the model takes.
+	MaxContext *int `json:"max_context,omitempty,omitzero"`
+
+	// Model corresponds to the JSON schema field "model".
+	Model string `json:"model"`
+
+	// The number of tensor elements. A quantised model packs several weights into one
+	// element, so this undercounts its weights.
+	Parameters *int `json:"parameters,omitempty,omitzero"`
+
+	// Tensor elements by safetensors dtype (BF16, F16, F32, I32, F8_E4M3, ...).
+	ParametersByDtype ModelSizeResultParametersByDtype `json:"parameters_by_dtype,omitempty,omitzero"`
+
+	// config.json's quantization_config.quant_method, when the model is quantised.
+	Quantization *string `json:"quantization,omitempty,omitzero"`
+
+	// Readable corresponds to the JSON schema field "readable".
+	Readable bool `json:"readable"`
+
+	// Why the files could not be read (readable false), in one sentence for people.
+	Reason *string `json:"reason,omitempty,omitzero"`
+
+	// Source corresponds to the JSON schema field "source".
+	Source ModelSizeLocation `json:"source"`
+
+	// The safetensors files read.
+	WeightFiles []string `json:"weight_files,omitempty,omitzero"`
+
+	// The tensors' total size in bytes, from the safetensors headers: what the
+	// weights take in GPU memory when loaded as stored. When config.json states
+	// tie_word_embeddings true and the output head is stored beside its embedding
+	// twin, the head is counted once, as the server loads it.
+	WeightsBytes *int `json:"weights_bytes,omitempty,omitzero"`
+}
+
+// Tensor elements by safetensors dtype (BF16, F16, F32, I32, F8_E4M3, ...).
+type ModelSizeResultParametersByDtype map[string]int
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeResult) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in ModelSizeResult: required")
+	}
+	if _, ok := raw["readable"]; raw != nil && !ok {
+		return fmt.Errorf("field readable in ModelSizeResult: required")
+	}
+	if _, ok := raw["source"]; raw != nil && !ok {
+		return fmt.Errorf("field source in ModelSizeResult: required")
+	}
+	type Plain ModelSizeResult
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Architecture != nil && utf8.RuneCountInString(string(*plain.Architecture)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "architecture", 1)
+	}
+	if plain.Dtype != nil && utf8.RuneCountInString(string(*plain.Dtype)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "dtype", 1)
+	}
+	if plain.FileBytes != nil && 0 > *plain.FileBytes {
+		return fmt.Errorf("field %s: must be >= %v", "file_bytes", 0)
+	}
+	if plain.KvCacheReason != nil && utf8.RuneCountInString(string(*plain.KvCacheReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kv_cache_reason", 1)
+	}
+	if plain.MaxContext != nil && 1 > *plain.MaxContext {
+		return fmt.Errorf("field %s: must be >= %v", "max_context", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if plain.Parameters != nil && 0 > *plain.Parameters {
+		return fmt.Errorf("field %s: must be >= %v", "parameters", 0)
+	}
+	if plain.Quantization != nil && utf8.RuneCountInString(string(*plain.Quantization)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "quantization", 1)
+	}
+	if plain.Reason != nil && utf8.RuneCountInString(string(*plain.Reason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "reason", 1)
+	}
+	if plain.WeightsBytes != nil && 0 > *plain.WeightsBytes {
+		return fmt.Errorf("field %s: must be >= %v", "weights_bytes", 0)
+	}
+	*j = ModelSizeResult(plain)
+	return nil
+}
+
+type ModelSizeSecretKey struct {
+	// The key in it. Absent means token.
+	Key *string `json:"key,omitempty,omitzero"`
+
+	// The Secret's name.
+	Secret string `json:"secret"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSecretKey) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["secret"]; raw != nil && !ok {
+		return fmt.Errorf("field secret in ModelSizeSecretKey: required")
+	}
+	type Plain ModelSizeSecretKey
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Key != nil && utf8.RuneCountInString(string(*plain.Key)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "key", 1)
+	}
+	if plain.Key != nil && utf8.RuneCountInString(string(*plain.Key)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "key", 253)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret", 253)
+	}
+	*j = ModelSizeSecretKey(plain)
+	return nil
+}
+
+// Where the model's files are: Hugging Face (online installs), a mirror (an
+// HF_ENDPOINT-compatible server), an object store, or a PersistentVolumeClaim (not
+// readable outside the server's pod; the result says so).
+type ModelSizeSource struct {
+	// pvc: the claim's name, for the reason only.
+	Claim *string `json:"claim,omitempty,omitzero"`
+
+	// Credentials corresponds to the JSON schema field "credentials".
+	Credentials *ModelSizeStoreKeys `json:"credentials,omitempty,omitzero"`
+
+	// mirror: the mirror's URL. object_store: an S3-compatible store's URL (absent
+	// for AWS S3). Never for hub, which is https://huggingface.co.
+	Endpoint *string `json:"endpoint,omitempty,omitzero"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind ModelSizeSourceKind `json:"kind"`
+
+	// object_store: the bucket's region. Absent means AWS_REGION, else us-east-1
+	// (S3-compatible stores ignore it).
+	Region *string `json:"region,omitempty,omitzero"`
+
+	// Whether the connection to endpoint uses TLS: true needs https://, false
+	// http://. Required with endpoint; never inferred.
+	Tls *bool `json:"tls,omitempty,omitzero"`
+
+	// object_store: where the model's files are, s3://bucket/prefix (gs:// and az://
+	// are accepted and answered as not readable yet).
+	Uri *string `json:"uri,omitempty,omitzero"`
+}
+
+type ModelSizeSourceKind string
+
+const ModelSizeSourceKindHub ModelSizeSourceKind = "hub"
+const ModelSizeSourceKindMirror ModelSizeSourceKind = "mirror"
+const ModelSizeSourceKindObjectStore ModelSizeSourceKind = "object_store"
+const ModelSizeSourceKindPvc ModelSizeSourceKind = "pvc"
+
+var enumValues_ModelSizeSourceKind = []interface{}{
+	"hub",
+	"mirror",
+	"object_store",
+	"pvc",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSourceKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ModelSizeSourceKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ModelSizeSourceKind, v)
+	}
+	*j = ModelSizeSourceKind(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kind"]; raw != nil && !ok {
+		return fmt.Errorf("field kind in ModelSizeSource: required")
+	}
+	type Plain ModelSizeSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Claim != nil && utf8.RuneCountInString(string(*plain.Claim)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "claim", 1)
+	}
+	if plain.Claim != nil && utf8.RuneCountInString(string(*plain.Claim)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "claim", 253)
+	}
+	if plain.Endpoint != nil {
+		if matched, _ := regexp.MatchString(`^https?://\S+$`, string(*plain.Endpoint)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Endpoint", `^https?://\S+$`)
+		}
+	}
+	if plain.Endpoint != nil && utf8.RuneCountInString(string(*plain.Endpoint)) > 512 {
+		return fmt.Errorf("field %s length: must be <= %d", "endpoint", 512)
+	}
+	if plain.Region != nil && utf8.RuneCountInString(string(*plain.Region)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "region", 1)
+	}
+	if plain.Region != nil && utf8.RuneCountInString(string(*plain.Region)) > 64 {
+		return fmt.Errorf("field %s length: must be <= %d", "region", 64)
+	}
+	if plain.Uri != nil {
+		if matched, _ := regexp.MatchString(`^(s3|gs|az)://[^/\s]+(/\S*)?$`, string(*plain.Uri)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Uri", `^(s3|gs|az)://[^/\s]+(/\S*)?$`)
+		}
+	}
+	if plain.Uri != nil && utf8.RuneCountInString(string(*plain.Uri)) > 1024 {
+		return fmt.Errorf("field %s length: must be <= %d", "uri", 1024)
+	}
+	*j = ModelSizeSource(plain)
+	return nil
+}
+
+// object_store: a Secret with the access keys. Absent means the pod's own
+// identity.
+type ModelSizeStoreKeys struct {
+	// AccessKeyIdKey corresponds to the JSON schema field "access_key_id_key".
+	AccessKeyIdKey *string `json:"access_key_id_key,omitempty,omitzero"`
+
+	// Secret corresponds to the JSON schema field "secret".
+	Secret string `json:"secret"`
+
+	// SecretAccessKeyKey corresponds to the JSON schema field
+	// "secret_access_key_key".
+	SecretAccessKeyKey *string `json:"secret_access_key_key,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ModelSizeStoreKeys) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["secret"]; raw != nil && !ok {
+		return fmt.Errorf("field secret in ModelSizeStoreKeys: required")
+	}
+	type Plain ModelSizeStoreKeys
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.AccessKeyIdKey != nil && utf8.RuneCountInString(string(*plain.AccessKeyIdKey)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "access_key_id_key", 1)
+	}
+	if plain.AccessKeyIdKey != nil && utf8.RuneCountInString(string(*plain.AccessKeyIdKey)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "access_key_id_key", 253)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Secret)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret", 253)
+	}
+	if plain.SecretAccessKeyKey != nil && utf8.RuneCountInString(string(*plain.SecretAccessKeyKey)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "secret_access_key_key", 1)
+	}
+	if plain.SecretAccessKeyKey != nil && utf8.RuneCountInString(string(*plain.SecretAccessKeyKey)) > 253 {
+		return fmt.Errorf("field %s length: must be <= %d", "secret_access_key_key", 253)
+	}
+	*j = ModelSizeStoreKeys(plain)
 	return nil
 }
 
@@ -5902,7 +6666,8 @@ type PlanTier struct {
 	// Confidence corresponds to the JSON schema field "confidence".
 	Confidence PlanTierConfidence `json:"confidence"`
 
-	// Hpa corresponds to the JSON schema field "hpa".
+	// Absent for a model server (vllm, sglang): it is planned as one server, with no
+	// autoscaler.
 	Hpa *PlanTierHpa `json:"hpa,omitempty,omitzero"`
 
 	// A guard rail stops this tier; blocked_reason says which and what run would
@@ -5944,7 +6709,8 @@ type PlanTier struct {
 	// scale-out.
 	Scope []string `json:"scope"`
 
-	// Replicas at +25%, +50% and +100% traffic.
+	// Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm,
+	// sglang): it is planned as one server.
 	Sensitivity []PlanTierSensitivityElem `json:"sensitivity,omitempty,omitzero"`
 
 	// TargetType corresponds to the JSON schema field "target_type".
@@ -5992,6 +6758,8 @@ func (j *PlanTierConfidence) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Absent for a model server (vllm, sglang): it is planned as one server, with no
+// autoscaler.
 type PlanTierHpa struct {
 	// CpuUtilizationPercent corresponds to the JSON schema field
 	// "cpu_utilization_percent".
@@ -8267,6 +9035,11 @@ type RpsHint struct {
 	// A GPU class label such as a100-80gb.
 	GpuClass string `json:"gpu_class"`
 
+	// When set, start_rps was read off the named class or classes ("a", or "a and b"
+	// when interpolated between them) by memory bandwidth; servtuner presets fills it
+	// in from the GPU catalog. Absent, the preset gives the rate itself.
+	ScaledFrom *string `json:"scaled_from,omitempty,omitzero"`
+
 	// Offered RPS of the first ladder stage.
 	StartRps float64 `json:"start_rps"`
 }
@@ -8290,6 +9063,9 @@ func (j *RpsHint) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.GpuClass)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "gpu_class", 1)
+	}
+	if plain.ScaledFrom != nil && utf8.RuneCountInString(string(*plain.ScaledFrom)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "scaled_from", 1)
 	}
 	if 0 >= plain.StartRps {
 		return fmt.Errorf("field %s: must be > %v", "start_rps", 0)
@@ -8541,8 +9317,8 @@ func (j *RunSpec) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.ApiVersion != "servtuner.dev/v1" {
-		return fmt.Errorf("field %s: must be equal to %s", "apiVersion", "servtuner.dev/v1")
+	if plain.ApiVersion != "servtuner.dev/v2" {
+		return fmt.Errorf("field %s: must be equal to %s", "apiVersion", "servtuner.dev/v2")
 	}
 	if plain.Experiment != nil && utf8.RuneCountInString(string(*plain.Experiment)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "experiment", 1)
@@ -8751,9 +9527,11 @@ func (j *ScrapedJob) UnmarshalJSON(value []byte) error {
 }
 
 // space.yaml, the input of servtuner propose: what a tuning session may change and
-// how. Beyond the schema, servtuner propose checks that every knob is a vLLM knob,
-// that a knob lists values or bounds but not both, that only max_num_seqs,
-// max_num_batched_tokens and max_model_len take bounds, and that no knob is both
+// how. Beyond the schema, servtuner propose checks that every knob is a vLLM or an
+// SGLang knob and the space tunes one server, that a knob lists values or bounds
+// but not both, that only the range-tuned knobs (vLLM's max_num_seqs,
+// max_num_batched_tokens and max_model_len; SGLang's max_running_requests,
+// chunked_prefill_size and context_length) take bounds, and that no knob is both
 // in base and tuned. Defaults: objective slo_rps_per_gpu, noise_floor 0.05,
 // confirm top 3 and repeats 3; ladder probe_rps 1 to 128 doubling, screen_factors
 // [0.7, 0.85, 1, 1.15, 1.3], full_factors [0.5, 0.7, 0.85, 0.95, 1, 1.05, 1.15,
@@ -8820,6 +9598,9 @@ type SearchSpaceTemplateFits struct {
 
 	// Placements corresponds to the JSON schema field "placements".
 	Placements []SearchSpaceTemplateFitsPlacementsElem `json:"placements"`
+
+	// The model servers it tunes (its knobs are theirs); vLLM when absent.
+	Servers []SearchSpaceTemplateFitsServersElem `json:"servers,omitempty,omitzero"`
 }
 
 type SearchSpaceTemplateFitsPlacementsElem string
@@ -8852,6 +9633,36 @@ func (j *SearchSpaceTemplateFitsPlacementsElem) UnmarshalJSON(value []byte) erro
 	return nil
 }
 
+type SearchSpaceTemplateFitsServersElem string
+
+const SearchSpaceTemplateFitsServersElemSglang SearchSpaceTemplateFitsServersElem = "sglang"
+const SearchSpaceTemplateFitsServersElemVllm SearchSpaceTemplateFitsServersElem = "vllm"
+
+var enumValues_SearchSpaceTemplateFitsServersElem = []interface{}{
+	"vllm",
+	"sglang",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SearchSpaceTemplateFitsServersElem) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_SearchSpaceTemplateFitsServersElem {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_SearchSpaceTemplateFitsServersElem, v)
+	}
+	*j = SearchSpaceTemplateFitsServersElem(v)
+	return nil
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *SearchSpaceTemplateFits) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
@@ -8874,6 +9685,14 @@ func (j *SearchSpaceTemplateFits) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Placements != nil && len(plain.Placements) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "placements", 1)
+	}
+	if v, ok := raw["servers"]; !ok || v == nil {
+		plain.Servers = []SearchSpaceTemplateFitsServersElem{
+			"vllm",
+		}
+	}
+	if plain.Servers != nil && len(plain.Servers) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "servers", 1)
 	}
 	*j = SearchSpaceTemplateFits(plain)
 	return nil
@@ -9947,8 +10766,9 @@ type StageQuality struct {
 	// True when the stage is left out of the capacity model.
 	IsExcluded bool `json:"is_excluded"`
 
-	// A trustworthy stage: achieved RPS, send lag and client_bound are all within
-	// thresholds.
+	// A usable stage: the client sent the offered rate on time (achieved RPS and send
+	// lag within thresholds) and was not the bottleneck (client_bound), and the
+	// target neither fell behind (target_saturated) nor stalled (target_stalled).
 	IsValid bool `json:"is_valid"`
 
 	// Issues corresponds to the JSON schema field "issues".
@@ -10001,8 +10821,9 @@ type StageSummary struct {
 	// IsClientBound corresponds to the JSON schema field "is_client_bound".
 	IsClientBound bool `json:"is_client_bound"`
 
-	// A trustworthy stage: achieved RPS, send lag and client_bound are all within
-	// thresholds.
+	// The client sent the offered rate on time (achieved RPS and send lag within
+	// thresholds) and was not the bottleneck (client_bound), with at least one
+	// request.
 	IsValid bool `json:"is_valid"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
@@ -10446,7 +11267,8 @@ func (j *TargetCheck) UnmarshalJSON(value []byte) error {
 
 // What the workload reports about itself.
 type TargetInfo struct {
-	// vLLM cache_config_info labels.
+	// vLLM cache_config_info labels, or SGLang's KV pool from /server_info
+	// (max_total_num_tokens, page_size).
 	CacheConfig TargetInfoCacheConfig `json:"cache_config,omitempty,omitzero"`
 
 	// Model ids from /v1/models.
@@ -10456,7 +11278,8 @@ type TargetInfo struct {
 	Version *string `json:"version,omitempty,omitzero"`
 }
 
-// vLLM cache_config_info labels.
+// vLLM cache_config_info labels, or SGLang's KV pool from /server_info
+// (max_total_num_tokens, page_size).
 type TargetInfoCacheConfig map[string]string
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -10578,6 +11401,7 @@ type TargetType string
 const TargetTypeBifrost TargetType = "bifrost"
 const TargetTypeLitellm TargetType = "litellm"
 const TargetTypeOpenaiCompatible TargetType = "openai-compatible"
+const TargetTypeSglang TargetType = "sglang"
 const TargetTypeVllm TargetType = "vllm"
 
 var enumValues_TargetType = []interface{}{
@@ -10585,6 +11409,7 @@ var enumValues_TargetType = []interface{}{
 	"litellm",
 	"bifrost",
 	"openai-compatible",
+	"sglang",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -10751,102 +11576,97 @@ func (j *TimeWindow) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Transport security of one connection, discriminated by mode. Required wherever
-// it appears: the mode is never inferred.
+// Transport security of one connection on which servtuner is the client,
+// discriminated by enabled. Required wherever it appears: it is never inferred.
 type Tls interface{}
 
-// mtls: present a client certificate from the named kubernetes.io/tls Secret and
-// verify the server.
-type TlsMtls struct {
-	// Mode corresponds to the JSON schema field "mode".
-	Mode string `json:"mode"`
-
+// A client certificate to present: the tls.crt and tls.key of the named
+// kubernetes.io/tls Secret.
+type TlsClientCert struct {
 	// SecretRef corresponds to the JSON schema field "secretRef".
 	SecretRef SecretRef `json:"secretRef"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *TlsMtls) UnmarshalJSON(value []byte) error {
+func (j *TlsClientCert) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["mode"]; raw != nil && !ok {
-		return fmt.Errorf("field mode in TlsMtls: required")
-	}
 	if _, ok := raw["secretRef"]; raw != nil && !ok {
-		return fmt.Errorf("field secretRef in TlsMtls: required")
+		return fmt.Errorf("field secretRef in TlsClientCert: required")
 	}
-	type Plain TlsMtls
+	type Plain TlsClientCert
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.Mode != "mtls" {
-		return fmt.Errorf("field %s: must be equal to %s", "mode", "mtls")
-	}
-	*j = TlsMtls(plain)
+	*j = TlsClientCert(plain)
 	return nil
 }
 
-// platform: plain HTTP, encryption asserted by the platform. Carries no
-// certificate settings.
-type TlsPlatform struct {
-	// Mode corresponds to the JSON schema field "mode".
-	Mode string `json:"mode"`
+// enabled false: plain HTTP or TCP, with no TLS from servtuner. Use it where a
+// service mesh or an encrypted CNI encrypts the connection, or for local testing.
+// Carries no certificate settings.
+type TlsDisabled struct {
+	// Enabled corresponds to the JSON schema field "enabled".
+	Enabled bool `json:"enabled"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *TlsPlatform) UnmarshalJSON(value []byte) error {
+func (j *TlsDisabled) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["mode"]; raw != nil && !ok {
-		return fmt.Errorf("field mode in TlsPlatform: required")
+	if _, ok := raw["enabled"]; raw != nil && !ok {
+		return fmt.Errorf("field enabled in TlsDisabled: required")
 	}
-	type Plain TlsPlatform
+	type Plain TlsDisabled
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.Mode != "platform" {
-		return fmt.Errorf("field %s: must be equal to %s", "mode", "platform")
+	if plain.Enabled != false {
+		return fmt.Errorf("field %s: must be equal to %t", "enabled", false)
 	}
-	*j = TlsPlatform(plain)
+	*j = TlsDisabled(plain)
 	return nil
 }
 
-// tls: server-authenticated TLS. Verify the server against the system pool plus
-// SSL_CERT_FILE, and the optional ca.crt of caSecretRef; present no client
-// certificate, so there is no secretRef.
-type TlsServer struct {
+// enabled true: TLS. The server is verified against the system pool plus
+// SSL_CERT_FILE, and the ca.crt of caSecretRef when it is set; the certificate of
+// clientCert is presented when it is set.
+type TlsEnabled struct {
 	// A Secret whose ca.crt is the private CA that signed the server certificate.
 	// Only ca.crt is read.
 	CaSecretRef *SecretRef `json:"caSecretRef,omitempty,omitzero"`
 
-	// Mode corresponds to the JSON schema field "mode".
-	Mode string `json:"mode"`
+	// ClientCert corresponds to the JSON schema field "clientCert".
+	ClientCert *TlsClientCert `json:"clientCert,omitempty,omitzero"`
+
+	// Enabled corresponds to the JSON schema field "enabled".
+	Enabled bool `json:"enabled"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *TlsServer) UnmarshalJSON(value []byte) error {
+func (j *TlsEnabled) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["mode"]; raw != nil && !ok {
-		return fmt.Errorf("field mode in TlsServer: required")
+	if _, ok := raw["enabled"]; raw != nil && !ok {
+		return fmt.Errorf("field enabled in TlsEnabled: required")
 	}
-	type Plain TlsServer
+	type Plain TlsEnabled
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.Mode != "tls" {
-		return fmt.Errorf("field %s: must be equal to %s", "mode", "tls")
+	if plain.Enabled != true {
+		return fmt.Errorf("field %s: must be equal to %t", "enabled", true)
 	}
-	*j = TlsServer(plain)
+	*j = TlsEnabled(plain)
 	return nil
 }
 
@@ -11231,38 +12051,6 @@ func (j *TokenPricing) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-type TransportMode string
-
-const TransportModeMtls TransportMode = "mtls"
-const TransportModePlatform TransportMode = "platform"
-const TransportModeTls TransportMode = "tls"
-
-var enumValues_TransportMode = []interface{}{
-	"mtls",
-	"platform",
-	"tls",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TransportMode) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_TransportMode {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_TransportMode, v)
-	}
-	*j = TransportMode(v)
-	return nil
-}
-
 type TuningBootOutcome string
 
 const TuningBootOutcomeFeasible TuningBootOutcome = "feasible"
@@ -11305,7 +12093,8 @@ type TuningBootResult struct {
 	// KvSizing corresponds to the JSON schema field "kv_sizing".
 	KvSizing *TuningKvSizing `json:"kv_sizing,omitempty,omitzero"`
 
-	// NumGpuBlocks corresponds to the JSON schema field "num_gpu_blocks".
+	// The KV cache's size in vLLM blocks, or SGLang's KV pool in pages
+	// (max_total_num_tokens / page_size): boots of equal size are one configuration.
 	NumGpuBlocks *int `json:"num_gpu_blocks,omitempty,omitzero"`
 
 	// Outcome corresponds to the JSON schema field "outcome".

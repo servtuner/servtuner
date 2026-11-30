@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -167,5 +168,118 @@ func TestRenderingsReevaluate(t *testing.T) {
 		if node.Kind == spec.DerivationNodeKindDerived && (node.Rendered == nil || !strings.Contains(*node.Rendered, " = ")) {
 			t.Errorf("%s has no rendering", node.Id)
 		}
+	}
+}
+
+// modelServer is the fixture's model as one vLLM server outside Kubernetes (one ready replica).
+func modelServer() spec.RunCapacityModel {
+	m := model()
+	m.Identity.TargetType, m.ReadyReplicas, m.ScaleOut.ReplicaCounts = spec.TargetTypeVllm, 1, []int{1}
+	return m
+}
+
+// A model server is planned as one server: no availability replicas, zones, HPA, sensitivity or
+// totals (they would repeat its per-server requests), whatever the request asks.
+func TestAModelServerIsPlannedAsOneServer(t *testing.T) {
+	// 100 RPS at a TTFT p95 of 5 s: 150 RPS per server × (1 − 0.2) = 120 holds it.
+	plan := makePlan(t, `{"peak_rps": 100, "baseline_rps": 30, "slos": {"ttft_p95": "5s"}, "availability": {"min_replicas": 3, "spare": true, "zones": 3}}`, modelServer())
+	tier := plan.Tiers[0]
+	if tier.IsBlocked || *tier.ReplicasPeak != 1 || tier.ReplicasBaseline != nil || tier.Hpa != nil || tier.Sensitivity != nil {
+		t.Fatalf("tier = %+v", tier)
+	}
+	if tier.Totals != nil || tier.PerReplica == nil || tier.PerReplica.CpuRequestCores != 0.5 {
+		t.Errorf("totals %+v, per server %+v: want no totals and the server's requests", tier.Totals, tier.PerReplica)
+	}
+	for _, scope := range tier.Scope {
+		if strings.Contains(scope, "scale-out") {
+			t.Errorf("one server carries no scale-out caveat: %q", scope)
+		}
+	}
+	for _, node := range plan.Derivation.Nodes {
+		if strings.HasSuffix(node.Id, "."+nodeMinimum) || strings.HasSuffix(node.Id, "."+nodeZones) || strings.HasSuffix(node.Id, "."+nodeSpare) {
+			t.Errorf("availability node %s in a one-server plan", node.Id)
+		}
+	}
+	if !hasCheck(plan.Checks, spec.PlanCheckStatusOk, "One server holds the peak") {
+		t.Errorf("checks = %+v", plan.Checks)
+	}
+}
+
+// When one model server does not hold the peak, the plan is blocked and says how many servers it
+// would take and what one holds, rather than planning several copies of the model.
+func TestAPeakBeyondOneModelServerIsBlocked(t *testing.T) {
+	// 400 / (150 × 0.8) = 3.33 → 4 servers.
+	plan := makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, modelServer())
+	tier := plan.Tiers[0]
+	if !tier.IsBlocked || *tier.ReplicasPeak != 1 {
+		t.Fatalf("tier = %+v", tier)
+	}
+	if !hasCheck(plan.Checks, spec.PlanCheckStatusBlocked, "400 RPS takes 4 of these servers: one holds 120 RPS keeping 20% headroom") {
+		t.Errorf("checks = %+v", plan.Checks)
+	}
+}
+
+// A router keeps its replicas: the one-server rule is a model server's.
+func TestARouterIsStillPlannedInReplicas(t *testing.T) {
+	tier := makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`).Tiers[0]
+	if tier.IsBlocked || *tier.ReplicasPeak != 4 || tier.Hpa == nil {
+		t.Errorf("router tier = %+v", tier)
+	}
+}
+
+func hasCheck(checks []spec.PlanCheck, status spec.PlanCheckStatus, prefix string) bool {
+	for _, check := range checks {
+		if check.Status == status && strings.HasPrefix(check.Text, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// The planner's checks and reasons are shown as they are: they must not cite servtuner's own design
+// notes ("Guard rail 4", "§2.11"), which a reader of the planner does not have.
+func TestPlanTextCitesNoInternalNotes(t *testing.T) {
+	internal := regexp.MustCompile(`§|\bGuard rails?\b|\bRule [A-Z]\b|\bANALYSIS\b`)
+	degraded, unusable := model(), model()
+	degraded.Identity.QualityGrade, unusable.Identity.QualityGrade = spec.QualityGradeDegraded, spec.QualityGradeUnusable
+	unusable.RunId, unusable.Identity.Knobs = "run-2", spec.ModelIdentityKnobs{"x": 1}
+	for _, plan := range []spec.Plan{
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, degraded),
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, unusable),
+		makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`, modelServer()),
+	} {
+		for _, check := range plan.Checks {
+			if internal.MatchString(check.Text) {
+				t.Errorf("check cites an internal note: %q", check.Text)
+			}
+		}
+		for _, tier := range plan.Tiers {
+			if tier.BlockedReason != nil && internal.MatchString(*tier.BlockedReason) {
+				t.Errorf("blocked reason cites an internal note: %q", *tier.BlockedReason)
+			}
+		}
+	}
+}
+
+// A one-server plan renders for people and as values: no HPA row or key, one replica with its requests.
+func TestAOneServerPlanRenders(t *testing.T) {
+	raw := `{"peak_rps": 100, "slos": {"ttft_p95": "5s"}}`
+	plan := makePlan(t, raw, modelServer())
+	markdown := string(RenderMarkdown(request(t, raw), plan))
+	if !strings.Contains(markdown, "| SLO-max of the server | 150 RPS |") || !strings.Contains(markdown, "on one server") {
+		t.Errorf("markdown:\n%s", markdown)
+	}
+	for _, absent := range []string{"HPA", "Replicas at peak", "Requests in total"} {
+		if strings.Contains(markdown, absent) {
+			t.Errorf("markdown has %q:\n%s", absent, markdown)
+		}
+	}
+	values, err := RenderValues(request(t, raw), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(values)
+	if !strings.Contains(text, "replicas: 1") || !strings.Contains(text, "cpu: 500m") || strings.Contains(text, "hpa:") {
+		t.Errorf("values:\n%s", text)
 	}
 }

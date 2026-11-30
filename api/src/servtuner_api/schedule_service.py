@@ -10,7 +10,7 @@ from datetime import datetime
 from servtuner_api.database import RunRow, ScheduleRow
 from servtuner_api.errors import InvalidDocumentError, ScheduleBusyError, UnknownRunsError
 from servtuner_api.ids import new_ulid
-from servtuner_api.indexing import RUN_STAGE, VALUE
+from servtuner_api.indexing import GRADES, QUALITY_GRADE, RUN_STAGE, VALUE
 from servtuner_api.models import SchemaValidationError, parse_run_spec
 from servtuner_api.records.base import RunFilters, RunStatus, is_final, utc_now
 from servtuner_api.records.repository import RunRepository
@@ -36,6 +36,7 @@ def measurements(repository: RunRepository, run_ids: list[str]) -> dict[str, Mea
         run_id: Measurement(
             slo_max_rps=values.get((run_id, "slo_max_rps")),
             is_excluded=values.get((run_id, "is_excluded_from_comparison"), 0.0) > 0,
+            quality_grade=GRADES.get(values.get((run_id, QUALITY_GRADE), -1.0)),
         )
         for run_id in run_ids
     }
@@ -104,8 +105,20 @@ class ScheduleService:
         return self._repository.update_schedule(schedule_id, **changes)
 
     def _check_baseline(self, run_id: str | None) -> None:
-        if run_id is not None and self._repository.get(run_id) is None:
+        """A baseline must exist and have a usable SLO-max: against one without, every later run
+        reads "no baseline" and the schedule never flags a regression."""
+        if run_id is None:
+            return
+        if self._repository.get(run_id) is None:
             raise UnknownRunsError([run_id])
+        measured = measurements(self._repository, [run_id])[run_id]
+        if not measured.is_usable or measured.slo_max_rps is None:
+            raise InvalidDocumentError(
+                [
+                    f"baseline_run_id: run {run_id} has no usable SLO-max, so nothing could be "
+                    "judged against it: pick a succeeded run that measured one, or leave it empty"
+                ]
+            )
 
     def trigger(self, schedule_id: str) -> RunRow | None:
         """Launch the schedule now, outside its slots; None when there is no such schedule."""

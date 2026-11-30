@@ -33,7 +33,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from servtuner_api.auth.attribution import acting_user_id
-from servtuner_api.settings.models import DatabaseSettings, DatabaseSslMode, TlsSettings
+from servtuner_api.settings.models import Connection, DatabaseSettings, DatabaseSslMode, TlsSettings
 
 DRIVER = "postgresql+psycopg"
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -156,10 +156,10 @@ class TargetRow(Base):
 
 
 class ManagedTargetRow(Base):
-    """A managed target: a vLLM servtuner deploys itself.
+    """A managed target: a model server servtuner deploys itself.
 
-    ``spec`` is the validated ManagedTargetSpec. One managed target per
-    namespace, so its objects never share a namespace with another's.
+    ``spec`` is the validated spec. Names are unique: a Kubernetes server's objects are named after
+    it, and many share servtuner's one managed namespace.
     """
 
     __tablename__ = "managed_targets"
@@ -167,7 +167,7 @@ class ManagedTargetRow(Base):
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     name: Mapped[str] = mapped_column(String(63), unique=True)
     description: Mapped[str | None] = mapped_column(String, nullable=True)
-    namespace: Mapped[str] = mapped_column(String(63), unique=True)
+    namespace: Mapped[str] = mapped_column(String(63))
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # The last deploy: {knobs, args, deployed_at}; None before the first.
     deployment: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
@@ -366,15 +366,15 @@ class RunMetricRow(Base):
 
 
 def build_database_url(database: DatabaseSettings, tls: TlsSettings) -> URL:
-    """The Postgres hop: ``verify-full`` with the api's client certificate, or ``disable``."""
+    """The Postgres connection: ``verify-full``, with the api's client certificate when it presents
+    one (certificate auth), or ``disable``."""
     query: dict[str, str] = {"sslmode": database.ssl_mode.value}
     if database.ssl_mode is DatabaseSslMode.VERIFY_FULL:
-        assert tls.cert_file and tls.key_file and tls.ca_bundle_file  # settings guarantee these
-        query |= {
-            "sslcert": str(tls.cert_file),
-            "sslkey": str(tls.key_file),
-            "sslrootcert": str(tls.ca_bundle_file),
-        }
+        assert tls.ca_bundle_file  # settings guarantee it
+        query["sslrootcert"] = str(tls.ca_bundle_file)
+        if tls.presents_cert(Connection.POSTGRES):
+            assert tls.cert_file and tls.key_file  # settings guarantee these
+            query |= {"sslcert": str(tls.cert_file), "sslkey": str(tls.key_file)}
     return URL.create(
         DRIVER,
         username=database.user,

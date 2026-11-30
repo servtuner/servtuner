@@ -5,9 +5,10 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
 from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, WorkloadPreset
+from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
 from servtuner_api.resources.planning import PlanCreate, ScenarioCreate, ScenarioResource
-from servtuner_api.resources.runs import RunDefaults, SpecValidationResource
+from servtuner_api.resources.runs import Capabilities, RunDefaults, SpecValidationResource
 from servtuner_api.routes.common import Service, json_body_schema, unprocessable
 from servtuner_api.service import RunService
 from servtuner_api.specs import ValidatorUnavailableError
@@ -105,14 +106,19 @@ async def validate_spec(request: Request, service: Service) -> SpecValidationRes
 
 
 @router.get("/knobs", response_model_exclude_none=True)
-def knob_catalog(service: Service) -> KnobCatalog:
-    """Every vLLM flag as a knob: label, kind, default, limits and vLLM's own description,
-    read from vLLM's source at the pinned version. Built-in knobs are the
-    ones servtuner captures from a running target."""
+def knob_catalog(service: Service, server: KnobServer = KnobServer.vllm) -> KnobCatalog:
+    """Every flag of a model server (vllm, the default, or sglang) as a knob: label, kind,
+    default, limits and the server's own description, read from its source at the pinned
+    version. Built-in knobs are the ones servtuner captures from a running target."""
     try:
-        return service.knob_catalog()
+        return service.knob_catalog(server)
     except ValidatorUnavailableError as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
+
+
+# Why runs would miss something on this install, for /run-defaults' capabilities.
+NO_PROMETHEUS = "no Prometheus: runs collect no server-side series (the chart's prometheus.url)"
+NO_PRICES = "no prices: runs carry no infrastructure cost (the price book)"
 
 
 @router.get("/run-defaults", response_model_exclude_none=True)
@@ -125,6 +131,13 @@ def run_defaults(service: Service) -> RunDefaults:
         token_pricing=service.price_book.token_pricing(),
         offline=service.offline,
         image_registry=service.image_registry,
+        managed_namespace=service.managed_targets.managed_namespace,
+        capabilities=Capabilities(
+            deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,
+            deploy_hosts=service.managed_targets.host_deploy_unavailable,
+            prometheus=None if service.default_prometheus else NO_PROMETHEUS,
+            pricing=None if service.price_book.infra_pricing() else NO_PRICES,
+        ),
     )
 
 

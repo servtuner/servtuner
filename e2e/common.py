@@ -11,12 +11,12 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import httpx2
 
-from servtuner_api.settings.models import TransportMode
 from tests.support.specs import example_bytes
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -30,10 +30,28 @@ TERMINAL_STATES = {"succeeded", "failed", "cancelled"}
 # The seven steps of bench's run pipeline, read from the schema so they are defined once.
 EVENTS_SCHEMA = REPOSITORY / "schema" / "json" / "events.schema.json"
 PIPELINE_STEPS = json.loads(EVENTS_SCHEMA.read_text())["definitions"]["pipelineStep"]["enum"]
-# An example whose target TLS mode matches the hop under test; the null engine never connects.
+
+
+class Security(StrEnum):
+    """The two end-to-end setups: TLS with client certificates on every connection, or no TLS."""
+
+    MUTUAL_TLS = "mutual-tls"
+    TLS_OFF = "tls-off"
+
+    @property
+    def tls(self) -> bool:
+        return self is Security.MUTUAL_TLS
+
+    @property
+    def tls_flag(self) -> str:
+        """SERVTUNER_TLS_ENABLED and the chart's tls.enabled: true or false."""
+        return "true" if self.tls else "false"
+
+
+# An example whose target TLS matches the hop under test; the null engine never connects.
 EXAMPLE_FOR_MODE = {
-    TransportMode.MTLS: "minimal-vllm-mtls",
-    TransportMode.PLATFORM: "router-bifrost-platform",
+    Security.MUTUAL_TLS: "minimal-vllm-client-cert",
+    Security.TLS_OFF: "router-bifrost-tls-off",
 }
 
 
@@ -78,6 +96,16 @@ def create_first_admin(client: httpx2.Client) -> None:
     )
 
 
+def check_version(client: httpx2.Client, version: str, commit: str) -> None:
+    """GET /version reports the build that is running: the version and commit it was built from."""
+    reported = client.get("/version")
+    check(
+        reported.status_code == 200 and reported.json() == {"version": version, "commit": commit},
+        f"GET /version reports {version} at {commit[:12]} "
+        f"({reported.status_code}: {reported.text})",
+    )
+
+
 def scratch_directory() -> tempfile.TemporaryDirectory[str]:
     return tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX)
 
@@ -98,6 +126,18 @@ def check(condition: bool, description: str) -> None:
     if not condition:
         raise AssertionError(description)
     print(f"ok   {description}", flush=True)
+
+
+def polled_json(response: httpx2.Response) -> Any:
+    """A polled response's JSON body, or None to poll again. Right after an install or a pod
+    change the ingress or gateway answers 503 for a few seconds, and a port-forward can reset:
+    neither is the result being waited for. A real failure still ends the wait with its timeout."""
+    if not response.is_success:
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
 
 
 def wait_for(
@@ -134,9 +174,9 @@ def refuse_without_client_certificate(base_url: str, authority_certificate: Path
         ) as client:
             client.get("/healthz")
     except httpx2.TransportError:
-        check(True, "mtls: a request without a client certificate is refused")
+        check(True, "mutual-tls: a request without a client certificate is refused")
     else:
-        raise AssertionError("mtls: a request without a client certificate was served")
+        raise AssertionError("mutual-tls: a request without a client certificate was served")
 
 
 def check_manifest_succeeded(manifest: dict[str, Any]) -> None:
@@ -145,7 +185,7 @@ def check_manifest_succeeded(manifest: dict[str, Any]) -> None:
 
 def exercise_run(
     client: httpx2.Client,
-    mode: TransportMode,
+    mode: Security,
     check_bundle: Callable[[str], None],
     document: bytes | None = None,
     timeout_seconds: float = TIMEOUT_SECONDS,
@@ -164,8 +204,8 @@ def exercise_run(
     run_id: str = created.json()["id"]
 
     def terminal_run() -> dict[str, object] | None:
-        run = client.get(f"/runs/{run_id}").json()
-        return run if run["status"] in TERMINAL_STATES else None
+        run = polled_json(client.get(f"/runs/{run_id}"))
+        return run if run and run["status"] in TERMINAL_STATES else None
 
     run = wait_for(f"run {run_id} to finish", terminal_run, timeout_seconds)
     check(run["status"] == "succeeded", f"run {run_id} succeeded (was {run['status']})")
@@ -185,20 +225,23 @@ def exercise_run(
 
 def exercise_schedule(
     client: httpx2.Client,
-    mode: TransportMode,
+    mode: Security,
     timeout_seconds: float = SCHEDULE_TIMEOUT_SECONDS,
+    spec: dict[str, Any] | None = None,
 ) -> str:
     """Create a schedule due now and wait for the api's scheduler to launch and finish its run.
 
     The scheduler wakes every 30 s, so this proves the loop itself, not only the routes.
+    ``spec`` is the schedule's RunSpec; by default the mode's schema example, as in exercise_run.
     """
-    spec = json.loads(example_bytes("runspec", "valid", EXAMPLE_FOR_MODE[mode]))
+    spec = spec or json.loads(example_bytes("runspec", "valid", EXAMPLE_FOR_MODE[mode]))
     created = client.post("/schedules", json={"name": "e2e", "spec": spec, "every_hours": 24})
     check(created.status_code == 201, f"POST /schedules accepted ({created.status_code})")
     schedule_id: str = created.json()["id"]
 
     def finished_run() -> dict[str, Any] | None:
-        runs = client.get(f"/schedules/{schedule_id}").json()["runs"]
+        schedule = polled_json(client.get(f"/schedules/{schedule_id}"))
+        runs = schedule["runs"] if schedule else []
         return runs[0] if runs and runs[0]["status"] in TERMINAL_STATES else None
 
     description = f"schedule {schedule_id} to launch and finish a run"

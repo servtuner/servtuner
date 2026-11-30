@@ -109,3 +109,19 @@ UNCHECKED_PRINCIPAL = Principal(
 
 def run_token_principal(run_id: str) -> Principal:
     return Principal(auth_method=AuthMethod.RUN_TOKEN, actions=RUN_TOKEN_ACTIONS, run_id=run_id)
+
+
+def refused_because(action: Action, role: Role | None) -> str:
+    """Why a role may not do an action, in the roles' own words: "only admins can do this; you are
+    signed in as a viewer". The action's name stays out: it is the api's, not the UI's."""
+    allowed = [held for held in Role if action in ROLE_ACTIONS[held]]
+    names = {Role.VIEWER: "viewers", Role.OPERATOR: "operators", Role.ADMIN: "admins"}
+    if not allowed:
+        return "only a run's own bench job can do this, with its run token"
+    if len(allowed) == len(Role):
+        return "only signed-in users can do this"  # every role may: a run token asked
+    who = " and ".join(names[held] for held in allowed)  # at most two roles here
+    if role is None:
+        return f"only {who} can do this"
+    article = "an" if role.value[0] in "aeiou" else "a"
+    return f"only {who} can do this; you are signed in as {article} {role.value}"

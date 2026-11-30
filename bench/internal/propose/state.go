@@ -74,14 +74,48 @@ type state struct {
 	// every percentile lacked the samples Rule A asks for, so "no SLO met"
 	// would blame the target for a ladder too short or too slow.
 	unjudged bool
+	// shortStages counts stages that missed no SLO they could judge but left one unjudged (too few
+	// requests for its percentile): with them, "no SLO met" would blame the SLOs for stages too short.
+	shortStages int
 }
 
-// noSLOJudged is true when there are runs and none of their stages judged an SLO.
+// stagesShortOfSamples counts, in each run's ladder order, the stages before its first judged miss
+// that left an SLO unjudged (too few requests for its percentile, Rule A): low rates that could not
+// count as meeting. Stages after a miss are the target's limit, not a short ladder, so they never
+// count: a collapsed target is not told to lengthen its stages.
+func stagesShortOfSamples(evidence []Evidence) int {
+	short := 0
+	for _, item := range evidence {
+		for _, stage := range item.Run.Analysis.Stages {
+			unjudged, missed := false, false
+			for _, result := range stage.SloResults {
+				switch {
+				case result.Observed == nil:
+					unjudged = true
+				case !result.IsMet:
+					missed = true
+				}
+			}
+			if missed {
+				break
+			}
+			if unjudged {
+				short++
+			}
+		}
+	}
+	return short
+}
+
+// noSLOJudged is true when there are runs and none of their stages judged an SLO: every result
+// lacks an observed value (the analysis writes one per configured SLO, observed or not).
 func noSLOJudged(evidence []Evidence) bool {
 	for _, item := range evidence {
 		for _, stage := range item.Run.Analysis.Stages {
-			if len(stage.SloResults) > 0 {
-				return false
+			for _, result := range stage.SloResults {
+				if result.Observed != nil {
+					return false
+				}
 			}
 		}
 	}
@@ -89,7 +123,7 @@ func noSLOJudged(evidence []Evidence) bool {
 }
 
 func newState(space SearchSpace, boots BootResults, evidence []Evidence) (*state, error) {
-	s := &state{space: space, boots: boots, byKey: map[string]*configuration{}, advice: map[string][]Advice{}, unjudged: noSLOJudged(evidence)}
+	s := &state{space: space, boots: boots, byKey: map[string]*configuration{}, advice: map[string][]Advice{}, unjudged: noSLOJudged(evidence), shortStages: stagesShortOfSamples(evidence)}
 	s.foldSameCapacity()
 	sorted := append([]Evidence(nil), evidence...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Run.ID < sorted[j].Run.ID })

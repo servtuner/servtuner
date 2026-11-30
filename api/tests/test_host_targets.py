@@ -61,6 +61,8 @@ class FakeLauncher:
         self.log_tails: list[str | None] = []
         self.refuse: str | None = None
         self.machine: dict[str, Any] | None = MACHINE
+        # A launcher from before servtuner 0.2: the token works, but it has no /server routes.
+        self.legacy = False
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -68,6 +70,8 @@ class FakeLauncher:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.method, request.url.path, body))
         self.log_tails.append(request.url.params.get("tail"))
+        if self.legacy and request.url.path.startswith("/server"):
+            return httpx2.Response(404, text="404 page not found")
         if request.method == "PUT":
             if self.refuse:
                 return httpx2.Response(400, json={"error": self.refuse})
@@ -81,9 +85,9 @@ class FakeLauncher:
             if self.machine is None:  # a launcher older than the endpoint
                 return httpx2.Response(404, text="404 page not found")
             return httpx2.Response(200, json=self.machine)
-        if request.url.path == "/vllm/log":
+        if request.url.path == "/server/log":
             return httpx2.Response(200, text=self.log)
-        if request.url.path == "/vllm/version":
+        if request.url.path == "/server/version":
             if self.version is None:  # a launcher older than the endpoint
                 return httpx2.Response(404, text="404 page not found")
             return httpx2.Response(200, json={"version": self.version})
@@ -94,14 +98,14 @@ def deployer(tmp_path: Path, launcher: FakeLauncher, view: Any = None) -> Launch
     store = FileSecretStore(tmp_path / "store")
     store.put("launcher-token", {"token": TOKEN}, "target")
     return LauncherDeployer(
-        render_knobs=lambda knobs: (
+        render_knobs=lambda knobs, server: (
             [f"--max-num-seqs={knobs['vllm.max_num_seqs']}"] if knobs else []
         ),
         checker=FakeChecker(view or check_view("ok")),
         store=store,
         prometheus={
             "url": "http://kps-prometheus.monitoring.svc:9090",
-            "tls": {"mode": "platform"},
+            "tls": {"enabled": False},
         },
         transport=httpx2.MockTransport(launcher.handle),
     )
@@ -118,7 +122,7 @@ def test_the_run_target_selects_the_hosts_series_and_names_its_key() -> None:
             "pod": "vllm-lan",
             "node": "vllm-lan-gpu",
         },
-        "tls": {"mode": "platform"},
+        "tls": {"enabled": False},
         "auth": {"secretRef": {"name": "vllm-key", "key": "token"}},
     }
 
@@ -136,7 +140,47 @@ def test_deploy_starts_vllm_with_the_rendered_args(tmp_path: Path) -> None:
         "--max-model-len=4096",
         "--max-num-seqs=64",
     ]
-    assert launcher.requests == [("PUT", "/vllm", {"args": args, "env": {}})]
+    assert launcher.requests == [("PUT", "/server", {"server": "vllm", "args": args, "env": {}})]
+
+
+SGLANG_SPEC = SPEC.model_copy(update={"server": "sglang", "base_flags": ["--schedule-policy=lpm"]})
+
+
+def test_an_sglang_host_target_starts_sglang(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    args = deployer(tmp_path, launcher).deploy("rtx3070", "servtuner-external", SGLANG_SPEC, {})
+    assert args == [
+        "--model-path=Qwen/Qwen2.5-0.5B-Instruct",
+        "--host=0.0.0.0",
+        "--port=8000",
+        "--enable-metrics",
+        "--served-model-name=tiny",
+        "--schedule-policy=lpm",
+    ]
+    assert launcher.requests == [("PUT", "/server", {"server": "sglang", "args": args, "env": {}})]
+    assert run_target("rtx3070", "servtuner-external", SGLANG_SPEC)["type"] == "sglang"
+
+
+def test_an_sglang_host_boot_failure_reads_with_sglangs_rules(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    launcher.status = {"state": "exited", "exit_code": 137}
+    # SGLang 0.5.23's words, recorded live (bench/internal/target/testdata/sglang/).
+    launcher.log = (
+        "ValueError: Loaded weights leave no GPU memory for the KV cache under"
+        " --mem-fraction-static=0.05.\n"
+    )
+    readiness = deployer(tmp_path, launcher).poll(
+        "t", "rtx3070", "servtuner-external", SGLANG_SPEC, []
+    )
+    assert readiness.state == "infeasible"
+    assert readiness.reason.startswith("kv-pool-empty")
+
+
+def test_an_sglang_host_target_refuses_the_flags_servtuner_sets() -> None:
+    with pytest.raises(ValueError, match="--model-path"):
+        HostTargetSpec.model_validate(
+            {**SPEC.model_dump(), "server": "sglang", "base_flags": ["--model-path=other"]}
+        )
 
 
 def test_an_offline_install_never_lets_flashinfer_download_on_a_host(tmp_path: Path) -> None:
@@ -144,7 +188,7 @@ def test_an_offline_install_never_lets_flashinfer_download_on_a_host(tmp_path: P
     offline = dataclasses.replace(deployer(tmp_path, launcher), offline=True)
     args = offline.deploy("rtx3070", "servtuner-external", SPEC, {})
     assert launcher.requests == [
-        ("PUT", "/vllm", {"args": args, "env": {"FLASHINFER_NO_DOWNLOAD": "1"}})
+        ("PUT", "/server", {"server": "vllm", "args": args, "env": {"FLASHINFER_NO_DOWNLOAD": "1"}})
     ]
 
 
@@ -168,7 +212,7 @@ def test_poll_reads_the_launcher(tmp_path: Path) -> None:
     )
     infeasible = deployed.poll("t", "rtx3070", "servtuner-external", SPEC, args)
     assert (infeasible.state, infeasible.failure.rule) == ("infeasible", "not-enough-free-memory")  # type: ignore[union-attr]
-    assert ("GET", "/vllm/log", None) in launcher.requests
+    assert ("GET", "/server/log", None) in launcher.requests
 
 
 def test_metrics_not_yet_visible_keep_it_pending(tmp_path: Path) -> None:
@@ -183,7 +227,7 @@ def test_scale_to_zero_stops_vllm(tmp_path: Path) -> None:
     deployed = deployer(tmp_path, launcher)
     deployed.deploy("rtx3070", "servtuner-external", SPEC, {})
     deployed.scale_to_zero("rtx3070", "servtuner-external", SPEC)
-    assert launcher.requests[-1][:2] == ("DELETE", "/vllm")
+    assert launcher.requests[-1][:2] == ("DELETE", "/server")
 
 
 def test_refusals_and_failures(tmp_path: Path) -> None:
@@ -219,7 +263,7 @@ def client(
         host_deployer = deployer(tmp_path, launcher)
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
-            (),  # no tuning namespace: host targets need none
+            None,  # no managed namespace: host targets need none
             host_deployer=host_deployer,
             secret_store=host_deployer.store,
         )
@@ -319,7 +363,7 @@ def test_check_launcher_explains_what_is_wrong(
     launcher.status = {"state": "running", "args": ["Qwen/Qwen2.5-0.5B-Instruct"]}
     assert api.post(check).json() == {
         "status": "ok",
-        "message": "reached, token accepted: running vLLM",
+        "message": "token accepted; vLLM is running",
         "vllm_state": "running",
         "vllm_args": ["Qwen/Qwen2.5-0.5B-Instruct"],
     }
@@ -330,6 +374,16 @@ def test_check_launcher_explains_what_is_wrong(
     tokenless = api.post("/managed-targets", json=without).json()
     no_token = api.post(f"/managed-targets/{tokenless['id']}/check-launcher").json()
     assert no_token["status"] == "no_token" and "launcher token" in no_token["message"]
+
+
+def test_an_outdated_launcher_says_how_to_upgrade(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    launcher.legacy = True
+    check = deployer(tmp_path, launcher).check(SPEC)
+    assert check.status == "outdated"
+    assert "tls_mode" in check.message and "upgrade-the-launcher" in check.message
+    with pytest.raises(LauncherError, match="older than this api"):
+        deployer(tmp_path, launcher).poll("t", "rtx3070", "servtuner-external", SPEC, [])
 
 
 def test_the_launcher_reports_the_installed_vllm_version(tmp_path: Path) -> None:
@@ -458,6 +512,58 @@ def test_a_host_record_is_priced_read_from_its_launcher_and_kept_while_used(
     assert api.get(route).status_code == 404
 
 
+def test_a_new_host_is_read_through_a_launcher_no_target_names_yet(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    api, launcher = client
+    body = {
+        "name": "gpu-box",
+        "launcher_url": HOST["spec"]["launcher_url"],
+        "launcher_token": TOKEN,
+    }
+    created = api.post("/hosts/read-machine", json=body)
+    assert created.status_code == 201, created.text
+    host = created.json()
+    assert host["name"] == "gpu-box"
+    assert host["hardware"]["source"] == "launcher"
+    assert host["hardware"]["gpus"][0]["model"] == "NVIDIA GeForce RTX 3070"
+    assert host["target_ids"] == []
+    assert ("GET", "/machine", None) in launcher.requests
+    # The token was used for the call only: nothing the api serves carries it.
+    assert TOKEN not in api.get(f"/hosts/{host['id']}").text
+    assert TOKEN not in api.get("/hosts").text
+
+    # A taken name is refused before the launcher is asked.
+    asked = len(launcher.requests)
+    taken = api.post("/hosts/read-machine", json=body)
+    assert taken.status_code == 409
+    assert len(launcher.requests) == asked
+
+    wrong = api.post(
+        "/hosts/read-machine", json={**body, "name": "other", "launcher_token": "nope"}
+    )
+    assert wrong.status_code == 422
+    assert "refused the token" in wrong.text
+    assert (
+        api.post(
+            "/hosts/read-machine", json={**body, "name": "x", "launcher_token": ""}
+        ).status_code
+        == 422
+    )
+    assert (
+        api.post(
+            "/hosts/read-machine", json={**body, "name": "x", "launcher_url": "vllm-host:9123"}
+        ).status_code
+        == 422
+    )
+
+    launcher.machine = None
+    old = api.post("/hosts/read-machine", json={**body, "name": "old-box"})
+    assert old.status_code == 422
+    assert "too old" in old.text
+    assert [h["name"] for h in api.get("/hosts").json()] == ["gpu-box"]
+
+
 def test_a_host_target_names_a_host_that_exists(client: tuple[TestClient, FakeLauncher]) -> None:
     api, _ = client
     # The install's price book prices Kubernetes nodes, never a host.
@@ -492,3 +598,12 @@ def test_a_cpu_vllm_ranks_by_slo_max_rps_and_never_per_gpu() -> None:
     assert "slo_rps_per_gpu" not in cpu and "tokens_per_s_per_gpu" not in cpu
     gpu = session_objectives(ManagedTargetSpec.model_validate({**base, "gpus": 1}), None, False)
     assert gpu[0] == "slo_rps_per_gpu"
+
+
+def test_the_launcher_check_says_what_its_server_is_doing() -> None:
+    from servtuner_api.deployer.launcher import _server_state
+
+    assert _server_state("vLLM", "running") == "vLLM is running"
+    assert _server_state("vLLM", "stopped") == "vLLM is stopped"
+    assert _server_state("SGLang", "none") == "no SGLang started yet"
+    assert _server_state("vLLM", "exited") == "vLLM exited on its own"

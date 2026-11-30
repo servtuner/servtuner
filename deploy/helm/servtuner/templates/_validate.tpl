@@ -1,6 +1,6 @@
 {{/*
 All value validation lives here and is included once, from validate.yaml. Errors are
-collected so one render reports every contradiction. Transport modes never mix on a
+collected so one render reports every contradiction. TLS and plain settings never mix on a
 connection and are never inferred.
 */}}
 {{- define "servtuner.validate" -}}
@@ -9,45 +9,84 @@ connection and are never inferred.
 {{- $root := . -}}
 {{- $tls := $values.tls -}}
 
-{{- /* tls.mode, tls.source, tls.hops.* */ -}}
-{{- if not (has $tls.mode (list "mtls" "platform")) -}}
-  {{- $errors = append $errors (printf "tls.mode %q is unknown; use mtls or platform" $tls.mode) -}}
+{{- /* tls.enabled, tls.clientAuth, tls.source, tls.connections.*, postgres.auth */ -}}
+{{- $tlsValid := true -}}
+{{- if hasKey $tls "mode" -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors (printf "tls.mode %q was replaced in servtuner 0.2: set tls.enabled (true or false) and tls.clientAuth (required, optional or none)" (toString $tls.mode)) -}}
+{{- end -}}
+{{- if not (kindIs "bool" $tls.enabled) -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors (printf "tls.enabled must be true or false, not %q" (toString $tls.enabled)) -}}
+{{- end -}}
+{{- if not (has $tls.clientAuth (list "required" "optional" "none")) -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors (printf "tls.clientAuth %q is unknown; use required, optional or none" (toString $tls.clientAuth)) -}}
 {{- end -}}
 {{- if not (has $tls.source (list "cert-manager" "secret")) -}}
+  {{- $tlsValid = false -}}
   {{- $errors = append $errors (printf "tls.source %q is unknown; use cert-manager or secret" $tls.source) -}}
 {{- end -}}
-{{- range $hop, $mode := $tls.hops -}}
-  {{- if not (has $mode (list "" "mtls" "platform")) -}}
-    {{- $errors = append $errors (printf "tls.hops.%s %q is unknown; use mtls, platform, or empty to inherit tls.mode" $hop $mode) -}}
-  {{- end -}}
+{{- if (((.Values.rbac).tuning).namespaces) -}}
+  {{- $errors = append $errors "rbac.tuning.namespaces was replaced in servtuner 0.2 by managedServers.namespace: one namespace (default: the release namespace) for every managed server" -}}
 {{- end -}}
-
-{{- if and (has $tls.mode (list "mtls" "platform")) (has $tls.source (list "cert-manager" "secret")) -}}
-  {{- /* The api has one listener, so its two inbound hops must agree. */ -}}
-  {{- if ne (include "servtuner.hopMode" (dict "root" $root "hop" "benchApi")) (include "servtuner.hopMode" (dict "root" $root "hop" "ingressApi")) -}}
-    {{- $errors = append $errors "tls.hops.benchApi and tls.hops.ingressApi must be the same mode: the api has a single listener" -}}
-  {{- end -}}
-
-  {{- /* Cert Secrets set for a role no mtls hop uses (for example platform with Secrets). */ -}}
-  {{- range $role, $secretName := $tls.secrets -}}
-    {{- if and $secretName (not (include "servtuner.roleNeeded" (dict "root" $root "role" $role))) -}}
-      {{- $errors = append $errors (printf "tls.secrets.%s is set but no mtls hop uses it (platform mode must not carry certificate Secrets)" $role) -}}
+{{- if hasKey $tls "hops" -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors "tls.hops was replaced in servtuner 0.2: set tls.connections.<name>: true|false (benchApi, benchPrometheus, ingressApi, objectStore, postgres); each component presents its one certificate with TLS, and postgres.auth (certificate or password) replaces tls.hops.postgres.clientCert" -}}
+{{- end -}}
+{{- $names := include "servtuner.connectionNames" $root | fromJsonArray -}}
+{{- if not (kindIs "map" ($tls.connections | default dict)) -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors "tls.connections must be a map of connection names to true or false" -}}
+{{- else -}}
+  {{- range $connection, $value := $tls.connections -}}
+    {{- if not (has $connection $names) -}}
+      {{- $tlsValid = false -}}
+      {{- $errors = append $errors (printf "tls.connections.%s is unknown; the connections are %s" $connection (join ", " $names)) -}}
+    {{- else if not (kindIs "bool" $value) -}}
+      {{- $tlsValid = false -}}
+      {{- $errors = append $errors (printf "tls.connections.%s must be true or false, not %q" $connection (toString $value)) -}}
     {{- end -}}
   {{- end -}}
-  {{- if and $tls.caSecretRef (not (include "servtuner.anyMtls" $root)) -}}
-    {{- $errors = append $errors "tls.caSecretRef is set but every hop is platform (platform mode must not carry certificate Secrets)" -}}
+{{- end -}}
+{{- if not (has (toString $values.postgres.auth) (list "certificate" "password")) -}}
+  {{- $tlsValid = false -}}
+  {{- $errors = append $errors (printf "postgres.auth %q is unknown; use certificate or password" (toString $values.postgres.auth)) -}}
+{{- end -}}
+
+{{- if $tlsValid -}}
+  {{- /* The api has one listener, so its two inbound connections must agree. */ -}}
+  {{- if ne (include "servtuner.connectionTls" (dict "root" $root "connection" "benchApi")) (include "servtuner.connectionTls" (dict "root" $root "connection" "ingressApi")) -}}
+    {{- $errors = append $errors "tls.connections.benchApi and tls.connections.ingressApi must agree: the api has a single listener" -}}
+  {{- end -}}
+  {{- /* A client certificate is sent only over TLS. */ -}}
+  {{- if and (eq $values.postgres.auth "certificate") (not (include "servtuner.connectionTls" (dict "root" $root "connection" "postgres"))) -}}
+    {{- $errors = append $errors "postgres.auth is certificate but the postgres connection does not use TLS: use password, or TLS on the postgres connection" -}}
+  {{- end -}}
+  {{- if and (eq $values.postgres.auth "password") (eq $values.postgres.mode "external") (not $values.postgres.external.passwordSecretRef.name) -}}
+    {{- $errors = append $errors "postgres.auth is password, so postgres.external.passwordSecretRef.name is required" -}}
   {{- end -}}
 
-  {{- /* mtls hops need certificates from the chosen source. */ -}}
+  {{- /* Cert Secrets set for a role no connection uses (for example with TLS off). */ -}}
+  {{- range $role, $secretName := $tls.secrets -}}
+    {{- if and $secretName (not (include "servtuner.roleNeeded" (dict "root" $root "role" $role))) -}}
+      {{- $errors = append $errors (printf "tls.secrets.%s is set but no connection uses it (a connection without TLS must not carry certificate Secrets)" $role) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and $tls.caSecretRef (not (include "servtuner.anyTls" $root)) -}}
+    {{- $errors = append $errors "tls.caSecretRef is set but no connection uses TLS (a connection without TLS must not carry certificate Secrets)" -}}
+  {{- end -}}
+
+  {{- /* Connections with TLS need certificates from the chosen source. */ -}}
   {{- if eq $tls.source "secret" -}}
     {{- range $role := list "api" "bench" "ingress" "postgres" "postgresReplication" -}}
       {{- if and (include "servtuner.roleNeeded" (dict "root" $root "role" $role)) (not (get $tls.secrets $role)) -}}
-        {{- $errors = append $errors (printf "tls.source is secret and a mtls hop needs tls.secrets.%s, which is empty" $role) -}}
+        {{- $errors = append $errors (printf "tls.source is secret and a connection with TLS needs tls.secrets.%s, which is empty" $role) -}}
       {{- end -}}
     {{- end -}}
-  {{- else if include "servtuner.anyMtls" $root -}}
+  {{- else if include "servtuner.anyTls" $root -}}
     {{- if not $tls.certManager.issuerRef.name -}}
-      {{- $errors = append $errors "tls.source is cert-manager and a hop is mtls, so tls.certManager.issuerRef.name is required" -}}
+      {{- $errors = append $errors "tls.source is cert-manager and a connection uses TLS, so tls.certManager.issuerRef.name is required" -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -105,7 +144,7 @@ connection and are never inferred.
   {{- /* The chart owns the backend TLS annotations: a user value must never weaken them. */ -}}
   {{- range $key, $_ := $values.ingress.annotations -}}
     {{- if or (hasSuffix "/backend-protocol" $key) (contains "/proxy-ssl-" $key) -}}
-      {{- $errors = append $errors (printf "ingress.annotations.%s is set by the chart from tls.hops.ingressApi; remove it" $key) -}}
+      {{- $errors = append $errors (printf "ingress.annotations.%s is set by the chart from tls.connections.ingressApi; remove it" $key) -}}
     {{- end -}}
   {{- end -}}
   {{- /* An api path equal to, or a prefix of, the UI path would shadow the UI. */ -}}
@@ -160,8 +199,16 @@ connection and are never inferred.
   {{- if not ($root.Capabilities.APIVersions.Has "gateway.networking.k8s.io/v1") -}}
     {{- $errors = append $errors "gateway.enabled but gateway.networking.k8s.io/v1 is not available: install a Gateway API implementation (Envoy Gateway)" -}}
   {{- end -}}
-  {{- if and (eq (include "servtuner.hopMode" (dict "root" $root "hop" "ingressApi")) "mtls") (not ($root.Capabilities.APIVersions.Has "gateway.envoyproxy.io/v1alpha1")) -}}
-    {{- $errors = append $errors "gateway.enabled in mtls needs Envoy Gateway's gateway.envoyproxy.io/v1alpha1 (Backend carries the gateway's client certificate)" -}}
+  {{- if and (include "servtuner.connectionTls" (dict "root" $root "connection" "ingressApi")) (not ($root.Capabilities.APIVersions.Has "gateway.envoyproxy.io/v1alpha1")) -}}
+    {{- $errors = append $errors "gateway.enabled with TLS to the api needs Envoy Gateway's gateway.envoyproxy.io/v1alpha1 (its Backend carries the TLS settings and the gateway's client certificate)" -}}
+  {{- end -}}
+  {{- if $gateway.certificate.secretName -}}
+    {{- if not (($values.tls.certManager).issuerRef).name -}}
+      {{- $errors = append $errors "gateway.certificate.secretName needs tls.certManager.issuerRef to issue it: name the issuer, or leave the Secret to the site and secretName empty" -}}
+    {{- end -}}
+    {{- if not ($root.Capabilities.APIVersions.Has "cert-manager.io/v1") -}}
+      {{- $errors = append $errors "gateway.certificate.secretName needs cert-manager (cert-manager.io/v1) to issue the Gateway's certificate" -}}
+    {{- end -}}
   {{- end -}}
   {{- with $gateway.envoy.extAuth -}}
   {{- if and .enabled (or (not .service.name) (not .service.port)) -}}
@@ -191,6 +238,19 @@ connection and are never inferred.
 {{- end -}}
 {{- if gt (int $auth.session.idleTimeoutSeconds) (int $auth.session.absoluteLifetimeSeconds) -}}
   {{- $errors = append $errors "auth.session.idleTimeoutSeconds may not exceed auth.session.absoluteLifetimeSeconds" -}}
+{{- end -}}
+
+{{- /* prometheus.url: its scheme says whether the connection is TLS, and it must agree with the
+     connection's setting, as bench checks every RunSpec it gets (tlsconfig.CheckScheme). */ -}}
+{{- $prometheusURL := toString (($values.prometheus).url | default "") -}}
+{{- $prometheusScheme := lower $prometheusURL -}}{{- /* schemes are case-insensitive, as in bench */ -}}
+{{- if and $tlsValid $prometheusURL -}}
+  {{- $prometheusTls := include "servtuner.connectionTls" (dict "root" $root "connection" "benchPrometheus") -}}
+  {{- if and $prometheusTls (not (hasPrefix "https://" $prometheusScheme)) -}}
+    {{- $errors = append $errors (printf "prometheus.url %q is not https:// but the bench → Prometheus connection uses TLS: use https://, or set tls.connections.benchPrometheus: false for a Prometheus that serves plain HTTP" $prometheusURL) -}}
+  {{- else if and (not $prometheusTls) (not (hasPrefix "http://" $prometheusScheme)) -}}
+    {{- $errors = append $errors (printf "prometheus.url %q is not http:// but the bench → Prometheus connection has no TLS: use http://, or turn TLS on for tls.connections.benchPrometheus" $prometheusURL) -}}
+  {{- end -}}
 {{- end -}}
 
 {{- if $errors -}}

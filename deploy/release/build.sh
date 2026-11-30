@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Build a servtuner release:
 #
-#   deploy/release/build.sh VERSION [--with-vllm] [--with-flashinfer [--sm SM]...]
+#   deploy/release/build.sh VERSION [--with-vllm] [--with-sglang] [--with-flashinfer [--sm SM]...]
 #                               [--from-registry REGISTRY [--verify-identity REGEX]]
 #
-# By default servtuner's images are built here (just _image-api _image-frontend). With --from-registry they are the
-# published ones instead, REGISTRY/servtuner-{api,bench,frontend}:VERSION (the release workflow passes
+# By default servtuner's images are built here (just _image-api _image-frontend _image-mock). With --from-registry
+# they are the published ones instead, REGISTRY/servtuner-{api,bench,frontend,mock}:VERSION (the release workflow passes
 # ghcr.io/servtuner after pushing them), so the archive holds exactly what a connected install pulls, with its
 # signatures and attestations. --verify-identity checks each image's cosign keyless signature as it is added: the
 # signing workflow's certificate identity must match REGEX (GitHub Actions' OIDC issuer).
@@ -14,6 +14,7 @@
 #   servtuner-VERSION.tar.zst          the core Hauler archive: servtuner's images, every image in
 #                                   deploy/release/images.lock [core], the deploy bundle and bench
 #   servtuner-vllm-VERSION.tar.zst     with --with-vllm: the managed vLLM images ([vllm])
+#   servtuner-sglang-VERSION.tar.zst   with --with-sglang: the managed SGLang image ([sglang])
 #   servtuner-flashinfer-*.tar.zst     with --with-flashinfer: FlashInfer's GPU kernels as wheels, for a
 #                                   host's vLLM or a custom image (flashinfer.sh; --sm narrows it)
 #   servtuner-deploy-VERSION.tar.gz   the deploy bundle (also inside the core archive)
@@ -24,10 +25,11 @@
 # environment installs with no chart repository. Needs docker, helm, hauler and network access.
 set -euo pipefail
 
-usage="usage: build.sh VERSION [--with-vllm] [--with-flashinfer [--sm SM]...] [--from-registry REGISTRY [--verify-identity REGEX]]"
+usage="usage: build.sh VERSION [--with-vllm] [--with-sglang] [--with-flashinfer [--sm SM]...] [--from-registry REGISTRY [--verify-identity REGEX]]"
 version="${1:?$usage}"
 shift
 with_vllm=""
+with_sglang=""
 with_flashinfer=""
 architectures=()
 from_registry=""
@@ -35,6 +37,7 @@ verify_identity=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --with-vllm) with_vllm="--with-vllm" ;;
+    --with-sglang) with_sglang="--with-sglang" ;;
     --with-flashinfer) with_flashinfer=1 ;;
     --sm) architectures+=("${2:?--sm needs an architecture, e.g. sm90a}"); shift ;;
     --from-registry) from_registry="${2:?--from-registry needs a registry, e.g. ghcr.io/servtuner}"; shift ;;
@@ -69,7 +72,7 @@ if [ -n "$from_registry" ]; then
   bench_image="$from_registry/servtuner-bench:$version"
 else
   step "building servtuner's images as $version"
-  (cd "$root" && SERVTUNER_IMAGE_TAG="$version" SERVTUNER_VERSION="$version" just _image-api _image-frontend)
+  (cd "$root" && SERVTUNER_IMAGE_TAG="$version" SERVTUNER_VERSION="$version" just _image-api _image-frontend _image-mock)
   bench_image="servtuner-bench:$version"
 fi
 
@@ -79,9 +82,13 @@ mkdir -p "$bundle/deploy/charts" "$bundle/deploy/helm"
 cp "$deploy/helmfile.yaml.gotmpl" "$bundle/deploy/"
 cp -r "$deploy/helmfile" "$bundle/deploy/"
 cp -r "$deploy/helm/servtuner" "$bundle/deploy/helm/"
-cp "$deploy/kind/envoy-gateway-class.yaml" "$bundle/deploy/helmfile/"
+# The mock target's chart, so an air-gapped site can try servtuner without GPUs (its image is in the core archive).
+mkdir -p "$bundle/deploy/mocks"
+cp -r "$deploy/mocks/chart" "$bundle/deploy/mocks/"
+sed -i "s/^version: .*/version: $version/; s/^appVersion: .*/appVersion: \"$version\"/" "$bundle/deploy/mocks/chart/Chart.yaml"
 sed -i "s/^servtunerVersion: .*/servtunerVersion: $version/" "$bundle/deploy/helmfile/env/common.yaml"
-sed -i "s/^appVersion: .*/appVersion: \"$version\"/" "$bundle/deploy/helm/servtuner/Chart.yaml"
+# The chart's version is the release's too, so helm list shows servtuner-<version>.
+sed -i "s/^version: .*/version: $version/; s/^appVersion: .*/appVersion: \"$version\"/" "$bundle/deploy/helm/servtuner/Chart.yaml"
 helm pull cert-manager --version "$(value certManager)" -d "$bundle/deploy/charts" --repo https://charts.jetstack.io
 helm pull cloudnative-pg --version "$(value cnpg)" -d "$bundle/deploy/charts" --repo https://cloudnative-pg.github.io/charts
 helm pull kube-prometheus-stack --version "$(value prometheus)" -d "$bundle/deploy/charts" --repo https://prometheus-community.github.io/helm-charts
@@ -97,7 +104,7 @@ images() { awk -v section="[$1]" '/^\[/ {current = $0; next} current == section 
 
 step "the core archive"
 store="$work/core-store"
-for name in api bench frontend; do
+for name in api bench frontend mock; do
   if [ -n "$from_registry" ]; then
     verify=()
     [ -z "$verify_identity" ] || verify=(--certificate-identity-regexp "$verify_identity"
@@ -119,6 +126,12 @@ if [ "$with_vllm" = "--with-vllm" ]; then
   hauler store -s "$work/vllm-store" save -f "$out/servtuner-vllm-$version.tar.zst"
 fi
 
+if [ "$with_sglang" = "--with-sglang" ]; then
+  step "the SGLang archive"
+  hauler store -s "$work/sglang-store" sync -f "$deploy/hauler/sglang.yaml"
+  hauler store -s "$work/sglang-store" save -f "$out/servtuner-sglang-$version.tar.zst"
+fi
+
 if [ -n "$with_flashinfer" ]; then
   step "the FlashInfer kernel archive"
   "$deploy/release/flashinfer.sh" "$out" "${architectures[@]}"
@@ -130,6 +143,7 @@ step "notices, install guide and checksums"
   echo "Exact images"
   images core | sed 's/^/  /'
   [ "$with_vllm" = "--with-vllm" ] && images vllm | sed 's/^/  /'
+  [ "$with_sglang" = "--with-sglang" ] && images sglang | sed 's/^/  /'
   if [ -n "$with_flashinfer" ]; then
     echo
     echo "FlashInfer kernel wheels (the optional kernel archive)"

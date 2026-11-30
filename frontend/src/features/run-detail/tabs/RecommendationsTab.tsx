@@ -1,12 +1,13 @@
 import { Alert, Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useApiClient, useRunDocument, useRunFiles } from "../../../api/hooks";
 import type { Recommendations, RunStatus } from "../../../api/types";
-import { formatBytes, formatNumber } from "../../../components/format";
+import { formatNumber } from "../../../components/format";
 import { QueueTermBadge, QueueTerms } from "../../../components/QueueTerms";
 import { mentionsQueueTerms } from "../../../components/queueTermDefinitions";
 import { canFollowUp } from "../../followup/canFollowUp";
 import { FollowupButton } from "../../followup/FollowupButton";
 import { WithDocument } from "./NotAnalysed";
+import { recommendationValue } from "./recommendationValue";
 
 type Recommendation = Recommendations["recommendations"][number];
 type DerivationNode = NonNullable<Recommendations["derivation"]>["nodes"][number];
@@ -38,15 +39,22 @@ function RecommendationList({
   const point = document.operating_point;
   // Caveats about the operating point are said once here, not on every card.
   const shared = (point?.caveats ?? []).map(String);
+  const isSized = point?.rps != null;
+  const hasAdvice = document.recommendations.length > 0;
+  // One message: what was sized (or why nothing was), and whether there is advice.
+  const summary = isSized
+    ? `Sized for ${formatNumber(point.rps ?? 0)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
+    : hasAdvice
+      ? "No stage was valid and met the SLOs, so nothing is sized. The advice below still applies."
+      : "Nothing to size or change: no stage was valid and met the SLOs, and nothing in this run calls for a change.";
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="start">
         <Text size="sm" maw={640}>
-          {point?.rps != null
-            ? `Sized for ${formatNumber(point.rps)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
-            : "No stage was valid and met the SLOs, so nothing is sized; the advice below still applies."}
+          {summary}
         </Text>
-        <PatchLinks runId={runId} status={status} />
+        {/* A patch only carries sizes, so there is nothing to download when nothing is sized. */}
+        {isSized && <PatchLinks runId={runId} status={status} />}
       </Group>
       {shared.length > 0 && (
         <Alert variant="light" color="orange" title="About the load these sizes are for">
@@ -62,8 +70,8 @@ function RecommendationList({
       {mentionsQueueTerms(
         document.recommendations.flatMap((r) => [...r.caveats.map(String), ...r.evidence.map((e) => e.text)]),
       ) && <QueueTerms />}
-      {document.recommendations.length === 0 ? (
-        <Text c="dimmed">No recommendations: nothing in this run calls for a change.</Text>
+      {!hasAdvice ? (
+        isSized && <Text c="dimmed">No recommendations: nothing in this run calls for a change.</Text>
       ) : (
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
           {document.recommendations.map((recommendation) => (
@@ -96,14 +104,6 @@ function PatchLinks({ runId, status }: { runId: string; status: RunStatus | unde
       ))}
     </Group>
   );
-}
-
-function value(raw: Recommendation["recommended"] | undefined, unit: string | null | undefined): string {
-  if (raw == null) return "–";
-  const number = typeof raw === "number" ? raw : /^\d+(\.\d+)?$/.test(String(raw)) ? Number(raw) : null;
-  if (unit === "bytes" && number != null) return formatBytes(number);
-  if (number == null) return String(raw);
-  return unit ? `${formatNumber(number)} ${unit}` : formatNumber(number);
 }
 
 const CONFIDENCE_LABELS = {
@@ -163,7 +163,7 @@ function RecommendationCard({
           {recommendation.current != null && (
             <>
               <Text size="lg" c="dimmed" td="line-through">
-                {value(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null)}
+                {recommendationValue(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null)}
               </Text>
               <Text c="dimmed" aria-hidden>
                 to
@@ -171,11 +171,12 @@ function RecommendationCard({
             </>
           )}
           <Text size="xl" fw={700}>
-            {value(recommendation.recommended, recommendation.unit)}
+            {recommendationValue(recommendation.recommended, recommendation.unit)}
           </Text>
           {(recommendation.min != null || recommendation.max != null) && (
             <Text size="xs" c="dimmed">
-              range {value(recommendation.min, recommendation.unit)} to {value(recommendation.max, recommendation.unit)}
+              range {recommendationValue(recommendation.min, recommendation.unit)} to{" "}
+              {recommendationValue(recommendation.max, recommendation.unit)}
             </Text>
           )}
         </Group>

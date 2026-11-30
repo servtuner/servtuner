@@ -26,13 +26,17 @@ import type {
   FollowupCreate,
   Host,
   HostCreate,
+  HostReadInput,
   HostCredentialSlot,
   PriceBook,
   PriceBookResource,
   InFlightChart,
   KnobCatalog,
+  KnobServer,
   LatencyHistograms,
   LauncherCheck,
+  FitEstimate,
+  FitEstimateRequest,
   ListRunEventsResponse,
   ListRunsQuery,
   ListRunsResponse,
@@ -65,59 +69,59 @@ import type {
   TuningSession,
   TuningSessionCreate,
   UnsavedTargetCheck,
+  VersionResource,
   VllmKnobs,
   WorkloadPreset,
 } from "./types";
 
+import { describeBody, describeStatus } from "./problems";
+
 // A small hand-written wrapper instead of openapi-fetch: every type comes from schema.d.ts,
 // and it keeps the dependency list short.
 
+/**
+ * A refused or failed request. ``message`` is for people: what was wrong, in sentences (see
+ * problems.ts). ``request`` and ``detail`` keep the raw method, URL and body for a Details view.
+ */
 export class ApiError extends Error {
+  /** The method, URL and status, for Details. */
+  readonly request: string;
+
   constructor(
     readonly status: number,
     readonly url: string,
+    /** The body as the api sent it. */
     readonly detail?: string,
     method = "GET",
     /** An auth refusal's code: "setup_required", "forbidden", "cross_site", ... */
     readonly code?: string,
+    /** What was wrong, one sentence each. */
+    readonly problems: string[] = [],
+    /** The problems about one field, by its api name (launcher_url), for a form to show there. */
+    readonly fields: Record<string, string> = {},
   ) {
-    super(
-      detail ? `${method} ${url} failed with HTTP ${status}: ${detail}` : `${method} ${url} failed with HTTP ${status}`,
-    );
+    super(problems.length > 0 ? problems.join(" ") : (detail ?? describeStatus(status)));
     this.name = "ApiError";
+    this.request = `${method} ${url} failed with HTTP ${status}`;
   }
 }
 
-interface ErrorBody {
-  detail?: string;
-  code?: string;
-}
-
-/** FastAPI's {"detail": …}: text to show, and an auth refusal's code and message. */
-async function errorBody(response: Response): Promise<ErrorBody> {
+/** FastAPI's {"detail": …}: the raw text for Details, and what it says in sentences. */
+async function apiError(response: Response, url: string, method: string): Promise<ApiError> {
+  const raw = await response.text().catch(() => "");
+  let body: unknown;
   try {
-    const body: unknown = await response.json();
-    if (body && typeof body === "object" && "detail" in body) {
-      const detail = (body as { detail: unknown }).detail;
-      if (typeof detail === "string") return { detail };
-      if (detail && typeof detail === "object" && "code" in detail && "message" in detail) {
-        const refusal = detail as { code: unknown; message: unknown };
-        return { detail: String(refusal.message), code: String(refusal.code) };
-      }
-      return { detail: JSON.stringify(detail) };
-    }
+    body = JSON.parse(raw);
   } catch {
     // Not JSON: the status alone says it.
   }
-  return {};
-}
-
-async function apiError(response: Response, url: string, method: string): Promise<ApiError> {
-  const { detail, code } = await errorBody(response);
-  return new ApiError(response.status, url, detail, method, code);
+  const { problems, fields, code } = describeBody(body);
+  return new ApiError(response.status, url, raw || undefined, method, code, problems, fields);
 }
 
 export interface ApiClient {
+  /** The running api build, for the header and the version check. */
+  getVersion(): Promise<VersionResource>;
   /** Which screen the app shows: setup, login, or the app. */
   getAuthStatus(): Promise<AuthStatus>;
   login(body: LoginRequest): Promise<AuthUser>;
@@ -151,6 +155,8 @@ export interface ApiClient {
   listFiles(runId: string): Promise<BundleFile[]>;
   /** The URL that downloads one bundle file (the API may redirect to a presigned link). */
   fileUrl(runId: string, path: string): string;
+  /** A bundle file as text, or null when the bundle has no such file. */
+  getFileText(runId: string, path: string): Promise<string | null>;
   compareRuns(runIds: string[]): Promise<RunComparison>;
   createFollowup(runId: string, request: FollowupCreate): Promise<Followup>;
   confirmApplied(runId: string): Promise<RunResource>;
@@ -160,6 +166,7 @@ export interface ApiClient {
   evaluateScenario(body: PlanCreate): Promise<Plan>;
   listScenarios(): Promise<Scenario[]>;
   getScenario(id: string): Promise<Scenario>;
+  deleteScenario(id: string): Promise<void>;
   saveScenario(body: ScenarioCreate): Promise<Scenario>;
   listSchedules(): Promise<Schedule[]>;
   getSchedule(id: string): Promise<ScheduleDetail>;
@@ -180,6 +187,8 @@ export interface ApiClient {
   deleteHost(id: string): Promise<void>;
   /** Read the machine through the launcher of a target on it, and keep it as the host's hardware. */
   readHostMachine(id: string): Promise<Host>;
+  /** A new host read through a launcher no target names yet (the token is never kept). */
+  createHostRead(body: HostReadInput): Promise<Host>;
   getPriceBook(): Promise<PriceBookResource>;
   /** Replace the install's price book; runs already made keep their prices. */
   savePriceBook(body: PriceBook): Promise<PriceBookResource>;
@@ -187,7 +196,7 @@ export interface ApiClient {
   uploadDatasheet(file: Blob): Promise<PriceBookResource>;
   deleteDatasheet(): Promise<void>;
   listSearchSpaces(): Promise<SearchSpaceTemplate[]>;
-  getKnobCatalog(): Promise<KnobCatalog>;
+  getKnobCatalog(server?: KnobServer): Promise<KnobCatalog>;
   getRunDefaults(): Promise<RunDefaults>;
   createManagedTarget(body: ManagedTargetCreate): Promise<ManagedTarget>;
   getManagedTarget(id: string): Promise<ManagedTarget>;
@@ -198,7 +207,10 @@ export interface ApiClient {
   deployManagedTarget(id: string, knobs: VllmKnobs): Promise<ManagedTarget>;
   getManagedTargetReadiness(id: string): Promise<ManagedTargetReadiness>;
   getManagedTargetLogs(id: string, tailLines: number): Promise<ManagedTargetLog>;
+  getRunLog(runId: string, tailLines: number): Promise<ManagedTargetLog>;
   checkManagedTargetLauncher(id: string): Promise<LauncherCheck>;
+  /** Whether a model fits a managed server's GPUs: a lower bound, read from the model's files. */
+  estimateManagedTarget(body: FitEstimateRequest): Promise<FitEstimate>;
   scaleDownManagedTarget(id: string): Promise<void>;
   listTuningSessions(): Promise<TuningSession[]>;
   getTuningSession(id: string): Promise<TuningSession>;
@@ -217,12 +229,25 @@ export interface ApiClient {
   getExperiment(name: string): Promise<ExperimentDetail>;
   getRunDeleteImpact(runId: string): Promise<RunDeleteImpact>;
   deleteRun(runId: string): Promise<void>;
+  cancelRun(runId: string): Promise<RunResource>;
   getExperimentDeleteImpact(name: string): Promise<ExperimentDeleteImpact>;
   deleteExperiment(name: string, deleteScenarios: boolean): Promise<void>;
   analyzeExperiment(name: string, request: ExperimentAnalyze): Promise<ExperimentAnalysis>;
 }
 
 export function createApiClient(baseUrl: string): ApiClient {
+  const fileUrl = (runId: string, path: string) =>
+    `${baseUrl}${run(runId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+  /** A bundle file as text, or null when the bundle has no such file. */
+  async function getFileText(runId: string, path: string) {
+    const url = fileUrl(runId, path);
+    const response = await fetch(url);
+    if (response.status === 404) return null;
+    if (!response.ok) throw await apiError(response, url, "GET");
+    return response.text();
+  }
+
   async function get<Body>(path: string, query: Record<string, string | number | null | undefined> = {}) {
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries(query)) {
@@ -280,6 +305,7 @@ export function createApiClient(baseUrl: string): ApiClient {
   const managedTarget = (id: string) => `/managed-targets/${encodeURIComponent(id)}`;
   const user = (id: string) => `/users/${encodeURIComponent(id)}`;
   return {
+    getVersion: () => get<VersionResource>("/version"),
     getAuthStatus: () => get<AuthStatus>("/auth/status"),
     login: (body) => post<AuthUser>("/auth/login", body),
     logout: async () => {
@@ -325,6 +351,9 @@ export function createApiClient(baseUrl: string): ApiClient {
     evaluateScenario: (body) => post<Plan>("/scenarios/evaluate", body),
     listScenarios: () => get<Scenario[]>("/scenarios"),
     getScenario: (id) => get<Scenario>(`/scenarios/${encodeURIComponent(id)}`),
+    deleteScenario: async (id) => {
+      await send("DELETE", `/scenarios/${encodeURIComponent(id)}`);
+    },
     saveScenario: (body) => post<Scenario>("/scenarios", body),
     listSchedules: () => get<Schedule[]>("/schedules"),
     getSchedule: (id) => get<ScheduleDetail>(schedule(id)),
@@ -347,8 +376,9 @@ export function createApiClient(baseUrl: string): ApiClient {
       await send("DELETE", `/hosts/${encodeURIComponent(id)}`);
     },
     readHostMachine: (id) => post<Host>(`/hosts/${encodeURIComponent(id)}/read-machine`, {}),
+    createHostRead: (body) => post<Host>("/hosts/read-machine", body),
     listSearchSpaces: () => get<SearchSpaceTemplate[]>("/search-spaces"),
-    getKnobCatalog: () => get<KnobCatalog>("/knobs"),
+    getKnobCatalog: (server = "vllm") => get<KnobCatalog>(`/knobs?server=${server}`),
     getRunDefaults: () => get<RunDefaults>("/run-defaults"),
     getPriceBook: () => get<PriceBookResource>("/price-book"),
     savePriceBook: async (body) => (await (await send("PUT", "/price-book", body)).json()) as PriceBookResource,
@@ -379,7 +409,9 @@ export function createApiClient(baseUrl: string): ApiClient {
     getManagedTargetReadiness: (id) => get<ManagedTargetReadiness>(`${managedTarget(id)}/readiness`),
     getManagedTargetLogs: (id, tailLines) =>
       get<ManagedTargetLog>(`${managedTarget(id)}/logs`, { tail_lines: tailLines }),
+    getRunLog: (runId, tailLines) => get<ManagedTargetLog>(`${run(runId)}/logs`, { tail_lines: tailLines }),
     checkManagedTargetLauncher: (id) => post<LauncherCheck>(`${managedTarget(id)}/check-launcher`, {}),
+    estimateManagedTarget: (body) => post<FitEstimate>("/managed-targets/estimate", body),
     scaleDownManagedTarget: async (id) => {
       await send("POST", `${managedTarget(id)}/scale-down`);
     },
@@ -403,13 +435,8 @@ export function createApiClient(baseUrl: string): ApiClient {
     validateSpec: (text) => postText<SpecValidation>("/specs/validate", text),
     listWorkloadPresets: () => get<WorkloadPreset[]>("/workload-presets"),
     createRun: (document) => post<RunResource>("/runs", document),
-    getSubmittedSpec: async (runId) => {
-      const url = `${baseUrl}${run(runId)}/files/spec.yaml`;
-      const response = await fetch(url);
-      if (response.status === 404) return null;
-      if (!response.ok) throw await apiError(response, url, "GET");
-      return response.text();
-    },
+    getSubmittedSpec: (runId) => getFileText(runId, "spec.yaml"),
+    getFileText,
     confirmApplied: (runId) => post<RunResource>(`${run(runId)}/confirm-applied`, {}),
     compareRuns: (runIds) => get<RunComparison>("/compare", { runs: runIds.join(",") }),
     listExperiments: () => get<ExperimentResource[]>("/experiments"),
@@ -418,11 +445,12 @@ export function createApiClient(baseUrl: string): ApiClient {
     deleteRun: async (runId) => {
       await send("DELETE", run(runId));
     },
+    cancelRun: (runId) => post<RunResource>(`/runs/${encodeURIComponent(runId)}/cancel`, {}),
     getExperimentDeleteImpact: (name) => get<ExperimentDeleteImpact>(`${experiment(name)}/delete-impact`),
     deleteExperiment: async (name, deleteScenarios) => {
       await send("DELETE", `${experiment(name)}${deleteScenarios ? "?delete_scenarios=true" : ""}`);
     },
     analyzeExperiment: (name, request) => post<ExperimentAnalysis>(`${experiment(name)}/analyze`, request),
-    fileUrl: (runId, path) => `${baseUrl}${run(runId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`,
+    fileUrl,
   };
 }

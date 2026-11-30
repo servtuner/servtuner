@@ -1,8 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Schedule, ScheduleCreate, ScheduleDetail, ScheduleUpdate } from "../../api/types";
+import { succeededRun } from "../../test/fixtures";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -71,10 +73,115 @@ describe("schedules", () => {
     expect(await screen.findByRole("link", { name: "nightly vllm" })).toBeInTheDocument();
     expect(screen.getByText("every day")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "weekly");
+    expect(screen.getByText("To create it, pick a run to repeat.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Or paste a RunSpec instead" }));
     await userEvent.type(screen.getByRole("textbox", { name: /RunSpec/ }), "name: weekly{enter}labels: {{}");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
     expect(created).toEqual([{ name: "weekly", spec: { name: "weekly", labels: {} }, every_hours: 24 }]);
+  });
+
+  it("creates one by picking a run to repeat", async () => {
+    const created: ScheduleCreate[] = [];
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      // With an SLO-max, so it can be the baseline.
+      http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 20 }])),
+      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.post(`${API}/schedules`, async ({ request }) => {
+        created.push((await request.json()) as ScheduleCreate);
+        return HttpResponse.json(schedule, { status: 201 });
+      }),
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+    );
+    renderApp("/schedules");
+    const repeat = await screen.findByRole("combobox", { name: /Run to repeat/ });
+    await userEvent.click(repeat);
+    // Baseline run lists the same runs: pick from Run to repeat's own list.
+    const list = document.getElementById(repeat.getAttribute("aria-controls")!)!;
+    await userEvent.click(
+      await within(list).findByRole("option", { name: new RegExp(succeededRun.name), hidden: true }),
+    );
+    // The spec comes from the run; the name is suggested from it.
+    const name = await screen.findByRole("textbox", { name: /Name/ });
+    expect(name).toHaveValue(`regression of ${succeededRun.id}`);
+    expect(screen.queryByRole("textbox", { name: /RunSpec/ })).toBeNull(); // folded: no YAML needed
+    // The run to repeat is the baseline unless another is picked; a tolerance in percent.
+    expect(screen.getByRole("combobox", { name: /^Baseline run/ })).toHaveValue(
+      `${succeededRun.name} (${succeededRun.id})`,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "15");
+    await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
+    expect(created[0]).toMatchObject({
+      spec: { name: "picked", labels: {} },
+      baseline_run_id: succeededRun.id,
+      regression_tolerance: 0.15,
+    });
+  });
+
+  it("leaves the baseline to the schedule when the run to repeat has no SLO-max", async () => {
+    const created: ScheduleCreate[] = [];
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])), // no slo_max_rps
+      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.post(`${API}/schedules`, async ({ request }) => {
+        created.push((await request.json()) as ScheduleCreate);
+        return HttpResponse.json(schedule, { status: 201 });
+      }),
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+    );
+    renderApp(`/schedules?from=${succeededRun.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Create schedule" }));
+    await screen.findByRole("heading", { name: "nightly vllm" });
+    expect(created[0]).not.toHaveProperty("baseline_run_id");
+  });
+
+  it("deletes a schedule only after asking", async () => {
+    let deleted = 0;
+    let askedAfterDelete = 0;
+    server.use(
+      http.get(`${API}/schedules/${ID}`, () => {
+        if (deleted > 0) askedAfterDelete += 1;
+        return HttpResponse.json(detail);
+      }),
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.delete(`${API}/schedules/${ID}`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { router } = renderApp(`/schedules/${ID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/The runs it made are kept/)).toBeInTheDocument();
+    expect(deleted).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/schedules"));
+    expect(deleted).toBe(1);
+    expect(askedAfterDelete).toBe(0); // the deleted schedule isn't asked for again (a 404)
+  });
+
+  it("disables every change for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(detail)),
+      http.get(`${API}/schedules`, () => HttpResponse.json([schedule])),
+    );
+    const { unmount } = renderApp(`/schedules/${ID}`);
+    await screen.findByText("The latest run regressed");
+    const controls = [
+      screen.getByRole("switch", { name: "Enabled" }),
+      screen.getByRole("button", { name: "Run now" }),
+      screen.getByRole("button", { name: "Delete" }),
+      ...screen.getAllByRole("button", { name: "Use as baseline" }),
+    ];
+    for (const control of controls) expect(control).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("title", "Not available to you as a viewer");
+    unmount();
+    renderApp("/schedules");
+    expect(await screen.findByRole("button", { name: "Create schedule" })).toBeDisabled();
   });
 
   it("flags a regression and moves the baseline", async () => {

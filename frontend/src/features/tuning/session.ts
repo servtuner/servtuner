@@ -1,4 +1,4 @@
-import type { TuningSession } from "../../api/types";
+import type { TuningSession, WorkloadPreset } from "../../api/types";
 
 type Status = TuningSession["status"];
 
@@ -12,7 +12,7 @@ export const STATUS_BADGE: Record<Status, { label: string; color: string }> = {
 };
 
 /** A host running servtuner launcher, added in host mode, then on to New session with it picked. */
-export const ADD_HOST_FOR_TUNING = "/managed-targets?add=host&next=tuning";
+export const ADD_HOST_FOR_TUNING = "/managed-targets/new?placement=host&next=tuning";
 
 export function isActive(session: Pick<TuningSession, "status">): boolean {
   return session.status === "running" || session.status === "awaiting_approval";
@@ -39,10 +39,35 @@ export function describeStep(step: Step | null | undefined): string {
     case "deploy":
       return `Deploying for the ${what}`;
     case "booting":
-      return `Starting vLLM for the ${what}${step.waiting ? `: ${step.waiting}` : ""}`;
+      return `Starting the server for the ${what}${step.waiting ? `: ${step.waiting}` : ""}`;
     case "running":
       return `Running repeat ${(step.repeat ?? 0) + 1} of ${proposed?.config_id}`;
     default:
       return step.phase ?? "Unknown";
   }
+}
+
+/** A new session's budget, unless the user changes it. */
+export const DEFAULT_MAX_RUNS = 40;
+export const DEFAULT_MAX_HOURS = 8;
+
+/** The SLOs a session form asks for, by the RunSpec's name. */
+export const SLO_FIELDS = [
+  ["ttft_p95", "TTFT p95"],
+  ["itl_p95", "ITL p95"],
+  ["e2e_p95", "E2E p95"],
+] as const;
+
+/** A preset's suggested SLOs, as the text fields hold them. */
+export function slosOf(preset: WorkloadPreset): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(preset.slos)
+      .filter(([, value]) => value != null)
+      .map(([key, value]) => [key, String(value)]),
+  );
+}
+
+/** The SLOs a session is sent: the fields the user filled. */
+export function filledSlos(slos: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(slos).filter(([, value]) => value.trim()));
 }

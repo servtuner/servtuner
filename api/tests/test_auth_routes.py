@@ -235,3 +235,12 @@ def test_mode_none_checks_nothing() -> None:
     assert unchecked.authorize(request(), Action.USERS_ADMIN) is UNCHECKED_PRINCIPAL
     assert UNCHECKED_PRINCIPAL.is_bypassed and UNCHECKED_PRINCIPAL.user_id is None
     assert not unchecked.is_setup_required()
+
+
+def test_a_runs_log_is_read_like_its_bundle_but_a_servers_log_needs_logs_read() -> None:
+    assert (
+        ROUTE_ACCESS[("GET", "/runs/{run_id}/logs")]
+        == ROUTE_ACCESS[("GET", "/runs/{run_id}/files")]
+    )
+    assert ROUTE_ACCESS[("GET", "/runs/{run_id}/logs")] == Action.READ
+    assert ROUTE_ACCESS[("GET", "/managed-targets/{target_id}/logs")] == Action.LOGS_READ

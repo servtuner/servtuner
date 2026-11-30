@@ -17,11 +17,16 @@ import {
   recommendations,
   timeseries,
 } from "../../test/bundles";
-import { succeededRun } from "../../test/fixtures";
+import { succeededRun, succeededRunDetail } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const RUN = `${TEST_API_BASE_URL}/runs/:runId`;
+
+/** The run as a router's (Bifrost): routers scale out, so their capacity is a replica table. */
+function serveRouterRun() {
+  server.use(http.get(RUN, () => HttpResponse.json({ ...succeededRunDetail, target_type: "bifrost" })));
+}
 
 function serveAnalysed(analysis = degradedAnalysis) {
   server.use(
@@ -92,6 +97,18 @@ describe("run detail tabs", () => {
     expect(await screen.findByText("No stage statistics yet")).toBeInTheDocument();
   });
 
+  it("says once that there is nothing to chart when no stage completed a request", async () => {
+    const empty = structuredClone(degradedAnalysis);
+    for (const stage of empty.stages) Object.assign(stage, { requests: 0, errors: 0 });
+    serveAnalysed(empty);
+    renderApp(`/runs/${succeededRun.id}?tab=latency`);
+    expect(await screen.findByText("Nothing to chart")).toBeInTheDocument();
+    expect(screen.getByText(/^No stage completed requests, so there is nothing to chart/)).toBeInTheDocument();
+    expect(screen.queryByText("Latency over time")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Config" }));
+    expect(screen.queryByText("Nothing to chart")).toBeNull(); // only chart tabs give way
+  });
+
   it("shows recommendation cards with their derivation and only the patches the bundle has", async () => {
     serveAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
@@ -102,6 +119,27 @@ describe("run detail tabs", () => {
     const patch = await screen.findByRole("link", { name: "Download resources patch" });
     expect(patch).toHaveAttribute("href", `${TEST_API_BASE_URL}/runs/${succeededRun.id}/files/patches/resources.yaml`);
     expect(screen.queryByRole("link", { name: "Download bifrost config patch" })).toBeNull();
+  });
+
+  it("says one thing when nothing is sized and nothing calls for a change, with no patch to download", async () => {
+    serveAnalysed();
+    const document = { ...structuredClone(recommendations), operating_point: undefined, recommendations: [] };
+    server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(document)));
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    expect(await screen.findByText(/^Nothing to size or change:/)).toBeInTheDocument();
+    expect(screen.queryByText(/No recommendations/)).toBeNull();
+    expect(screen.queryByText(/advice below/)).toBeNull();
+    // The bundle has a resources patch, but it carries no size: no download.
+    expect(screen.queryByRole("link", { name: "Download resources patch" })).toBeNull();
+  });
+
+  it("keeps advice when nothing is sized, and says it still applies", async () => {
+    serveAnalysed();
+    const document = { ...structuredClone(recommendations), operating_point: undefined };
+    server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(document)));
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    expect(await screen.findByText(/nothing is sized\. The advice below still applies\./)).toBeInTheDocument();
+    expect(screen.getByText("cpu.request")).toBeInTheDocument();
   });
 
   it("shows a memory recommendation and its range in binary units", async () => {
@@ -133,8 +171,9 @@ describe("run detail tabs", () => {
     expect(screen.getByText("The CPU peak is a 1-minute average.")).toBeInTheDocument();
   });
 
-  it("prices the capacity rows and shows how a replica was priced", async () => {
+  it("prices a router's capacity rows and shows how a replica was priced", async () => {
     serveAnalysed();
+    serveRouterRun();
     server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
     renderApp(`/runs/${succeededRun.id}?tab=capacity`);
     expect(await screen.findByRole("columnheader", { name: "Cost per hour" })).toBeInTheDocument();
@@ -150,7 +189,7 @@ describe("run detail tabs", () => {
     serveAnalysed();
     server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
     const { unmount } = renderApp(`/runs/${succeededRun.id}`);
-    expect(await screen.findByText("$1.40 per replica-hour (aws prices)")).toBeInTheDocument();
+    expect(await screen.findByText("$1.40 per server-hour (aws prices)")).toBeInTheDocument();
     expect(screen.getByText(/Tokens: \$0\.5 per 1k requests/)).toBeInTheDocument();
     unmount();
     server.use(
@@ -162,14 +201,63 @@ describe("run detail tabs", () => {
     expect(await screen.findByText(/Not priced: the RunSpec names no prices/)).toBeInTheDocument();
   });
 
-  it("highlights the capacity row that covers the traffic entered", async () => {
+  it("highlights the router capacity row that covers the traffic entered", async () => {
     serveAnalysed();
+    serveRouterRun();
     renderApp(`/runs/${succeededRun.id}?tab=capacity`);
     await userEvent.type(await screen.findByRole("textbox", { name: /Your traffic/ }), "90");
     const covering = screen.getByRole("row", { current: true });
     expect(within(covering).getByText(/100 RPS/)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Your traffic/ }), "0");
     expect(screen.getByText(/900 RPS is beyond the table/)).toBeInTheDocument();
+  });
+
+  it("sizes a model server as one server: what it holds, whether traffic fits, what it costs", async () => {
+    serveAnalysed();
+    server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`); // a vLLM run
+    // 50 RPS per replica with 20% headroom: one server covers 40 RPS.
+    expect(
+      await screen.findByText("One server holds 50 RPS within its SLOs, or 40 RPS keeping 20% headroom."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/takes .* with 1 GPU, at \$1\.40 per hour\./)).toBeInTheDocument();
+    expect(screen.getByText(/g5\.12xlarge at 5\.6 USD\/h ÷ 4 GPUs/)).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Replicas" })).toBeNull();
+    expect(screen.queryByText(/replica-hour/)).toBeNull();
+    const traffic = screen.getByRole("textbox", { name: /Your traffic/ });
+    await userEvent.type(traffic, "40");
+    expect(screen.getByText("40 RPS fits on one server.")).toBeInTheDocument();
+    await userEvent.type(traffic, "1");
+    expect(screen.getByText(/^401 RPS is more than one server holds/)).toBeInTheDocument();
+  });
+
+  it("keeps the replica table for an OpenAI-compatible endpoint, which bench sizes in replicas", async () => {
+    serveAnalysed();
+    server.use(http.get(RUN, () => HttpResponse.json({ ...succeededRunDetail, target_type: "openai-compatible" })));
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`);
+    expect(await screen.findByRole("columnheader", { name: "Replicas" })).toBeInTheDocument();
+    expect(screen.queryByText(/^One server holds/)).toBeNull();
+  });
+
+  it("reads one server's capacity with no workload sized (a server outside Kubernetes)", async () => {
+    serveAnalysed();
+    server.use(
+      http.get(`${RUN}/capacity`, () =>
+        HttpResponse.json({
+          analyzer_version: "test",
+          rows: [],
+          caveats: [],
+          rps_per_replica: 8.6,
+          replica_headroom: 0.2,
+          reason: "no container of the target workload was sized, so there are no per-replica requests to scale",
+        }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`);
+    expect(
+      await screen.findByText("One server holds 8.6 RPS within its SLOs, or 6.88 RPS keeping 20% headroom."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no per-replica requests/)).toBeNull();
   });
 
   it("shows declared against actual knobs, the transport per hop and the target", async () => {
@@ -184,17 +272,25 @@ describe("run detail tabs", () => {
     expect(screen.queryByText(/HF_TOKEN=/)).toBeNull();
   });
 
-  it("shows a tls hop as TLS, never as plain on the wire", async () => {
+  it("shows how each hop was secured", async () => {
     serveAnalysed();
     server.use(
       http.get(`${RUN}/environment`, () =>
-        HttpResponse.json({ ...environment, transport: { ...environment.transport, target: "tls" } }),
+        HttpResponse.json({
+          ...environment,
+          transport: {
+            target: { tls: true, client_cert: false },
+            prometheus: { tls: false, client_cert: false },
+            api: { tls: true, client_cert: true },
+          },
+        }),
       ),
     );
     renderApp(`/runs/${succeededRun.id}?tab=config`);
     const target = await screen.findByRole("row", { name: /^Target/ });
     expect(within(target).getByText("TLS")).toBeInTheDocument();
-    expect(within(target).queryByText("Platform")).toBeNull();
+    expect(within(screen.getByRole("row", { name: /^Prometheus/ })).getByText("No TLS")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /^API/ })).getByText("TLS + client certificate")).toBeInTheDocument();
   });
 
   it("puts the model tested first, checked against what the server listed", async () => {
@@ -214,7 +310,7 @@ describe("run detail tabs", () => {
     renderApp(`/runs/${succeededRun.id}?tab=config`);
     const card = await screen.findByLabelText("Model tested");
     expect(within(card).getByLabelText("Model example/model-8b")).toBeInTheDocument();
-    expect(within(card).getByText("Listed by the server")).toBeInTheDocument();
+    expect(await within(card).findByText("Listed by the server")).toBeInTheDocument();
     expect(within(card).getByText(/vllm 0\.0\.0 at/)).toBeInTheDocument();
     expect(within(card).getByText("chat, streaming, input 256 ± 32 and output 128 tokens")).toBeInTheDocument();
     // The model also leads the run header, on every tab.

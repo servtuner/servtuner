@@ -5,14 +5,14 @@ is built or uploaded by hand.
 
 | Published | Where |
 |---|---|
-| `servtuner-api`, `servtuner-bench`, `servtuner-frontend` (linux/amd64, linux/arm64; provenance and SBOM attached; cosign-signed) | `ghcr.io/servtuner/<image>:<version>`, also `:<major>.<minor>` and, for the newest stable release, `:latest` |
-| The Helm chart (cosign-signed) | `oci://ghcr.io/servtuner/charts/servtuner`, version = the release |
-| The `servtuner` CLI for linux and darwin, amd64 and arm64 | the GitHub Release |
+| `servtuner-api`, `servtuner-bench`, `servtuner-frontend`, `servtuner-mock` (linux/amd64, linux/arm64; provenance and SBOM attached; cosign-signed) | `ghcr.io/servtuner/<image>:<version>`, also `:<major>.<minor>` and, for the newest stable release, `:latest` |
+| The Helm charts (cosign-signed): servtuner, and the mock target | `oci://ghcr.io/servtuner/charts/servtuner` and `charts/servtuner-mock`, version = the release |
+| The `servtuner` CLI and the `servtuner-mock` target for linux and darwin, amd64 and arm64 | the GitHub Release |
 | The air-gapped archive, the deploy bundle, `SHA256SUMS`, `THIRD_PARTY_NOTICES`, `INSTALL.md` | the GitHub Release |
 | `checksums.txt` over every Release file, and its cosign bundle `checksums.txt.sigstore.json` | the GitHub Release |
 
-Every binary and image reports the release version (`servtuner --version`, and `bench_version` in every run
-bundle).
+Every binary and image reports the release version (`servtuner --version`, `servtuner-mock --version`, and
+`bench_version` in every run bundle).
 
 ## Versions
 
@@ -27,8 +27,9 @@ bundle).
 - **Tag protection:** add a repository ruleset for tags matching `v*` that allows only maintainers to create
   them and blocks updates and deletions. A pushed tag publishes.
 - **Packages:** after the first release, an organization owner makes each package public (Organization →
-  Packages → each `servtuner-*` image and `charts/servtuner` → Package settings → Change visibility). Until then,
-  only members can pull.
+  Packages → each `servtuner-*` image and chart → Package settings → Change visibility). Until then, only members
+  can pull. A package published for the first time (such as `servtuner-mock` and `charts/servtuner-mock`) starts
+  private too.
 
 ## Steps
 
@@ -42,16 +43,32 @@ bundle).
    git push origin v0.1.0-rc.1
    ```
 
-   The workflow reruns every CI gate on the tagged commit, then publishes. Install the pre-release on a fresh kind
-   cluster from what was published (the chart, the images, the Release's archive) and run the quickstart with the
-   downloaded CLI.
-3. **Release.** When the candidate is good, tag the same commit `v0.1.0` and push it.
+   The workflow reruns every CI gate on the tagged commit, then publishes. Make the packages public (a package
+   published for the first time starts private), then verify the candidate the way a public user installs it,
+   from what was published only:
+
+   ```sh
+   just verify-release 0.1.0-rc.1 --cluster
+   git worktree add ../servtuner-v0.1.0-rc.1 v0.1.0-rc.1      # the air-gapped run uses the tag's own e2e
+   (cd ../servtuner-v0.1.0-rc.1 && just verify-release 0.1.0-rc.1 --airgap)
+   ```
+
+   Each step passes or says why it was skipped. A failure is fixed on `main`, in the app, the chart or the docs,
+   and goes into the next candidate.
+3. **Release.** When the candidate is good, tag the same commit `v0.1.0`, push it, and run
+   `just verify-release 0.1.0 --cluster` before announcing it.
 4. **Docs.** In servtuner/docs: `npm run cut-version -- <servtuner checkout> v0.1.0`, review, push the branch.
 
 A tag that is not on `main` is refused. If a step fails, fix it on `main` and tag the next pre-release; never
 move or reuse a pushed tag.
 
 ## Verify a release
+
+`just verify-release <version>` (`e2e/verify_release.py`) runs these checks and more with an empty `HOME` and
+no registry logins: the signed checksums and every download, the CLI's and the mock's versions, every image (both
+platforms) and chart signed, and a quickstart run. `--cluster` adds a new kind cluster (`servtuner-verify`, its own
+kubeconfig) installed from the deploy bundle, with the UI, the API, `GET /version` and a benchmark through the
+Gateway; `--airgap` adds the air-gapped archive. By hand:
 
 ```sh
 identity='^https://github\.com/servtuner/servtuner/\.github/workflows/release\.yml@refs/tags/v'

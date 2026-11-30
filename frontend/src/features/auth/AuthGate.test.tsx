@@ -91,6 +91,34 @@ describe("the auth gate", () => {
     expect(await screen.findByRole("banner")).toBeInTheDocument();
   });
 
+  it("says so when the api signs in but the browser drops the session cookie (plain HTTP)", async () => {
+    serveStatus(local()); // the status never gets a user: the cookie was not kept
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json<AuthUser>(user())));
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Username/), "ada");
+    await userAction.type(screen.getByLabelText(/Password/), "right password");
+    await userAction.click(screen.getByRole("button", { name: "Sign in" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("your browser didn't keep the session cookie");
+    expect(alert).toHaveTextContent("needs HTTPS");
+  });
+
+  it("says so when the first admin is created but the browser drops the session cookie", async () => {
+    serveStatus(local({ setup_required: true })); // setup goes through, but the status stays signed out
+    server.use(http.post(`${API}/auth/setup`, () => HttpResponse.json<AuthUser>(user(), { status: 201 })));
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Setup token/), "the-token");
+    await userAction.type(screen.getByLabelText(/Admin username/), "ada");
+    await userAction.type(screen.getByLabelText(/^Password/), "correct horse battery");
+    await userAction.type(screen.getByLabelText(/Repeat the password/), "correct horse battery");
+    await userAction.click(screen.getByRole("button", { name: "Create admin" }));
+    expect(
+      await screen.findByText(/The admin was created, but your browser didn.t keep the session cookie/),
+    ).toBeInTheDocument();
+  });
+
   it("tells a proxy user with no account who the proxy said they are", async () => {
     serveStatus(local({ methods: ["forward_header"], refused_subject: "CN=Jo,O=Example" }));
     renderApp("/runs");

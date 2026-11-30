@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
@@ -39,6 +40,27 @@ def quantity_value(quantity: str) -> float:
     number = re.match(r"^[0-9]+(\.[0-9]+)?", quantity)
     assert number is not None
     return float(number.group(0)) * QUANTITY_FACTORS[quantity[number.end() :]]
+
+
+def cpu_quantity(cores: float) -> str:
+    """Cores as Kubernetes writes them: whole cores plainly, else millicores (bench's sizing
+    package writes its patches the same way)."""
+    if cores == int(cores):
+        return str(int(cores))
+    return f"{round(cores * 1000)}m"
+
+
+# Binary units, largest first: a memory quantity takes the largest one that divides it.
+MEMORY_UNITS = (("Gi", 1024**3), ("Mi", 1024**2), ("Ki", 1024))
+
+
+def memory_quantity(size: float) -> str:
+    """Bytes in the largest binary unit that divides them, as bench's sizing package writes them."""
+    whole = math.ceil(size)
+    for suffix, unit in MEMORY_UNITS:
+        if whole % unit == 0:
+            return f"{whole // unit}{suffix}"
+    return str(whole)
 
 
 # An image with a tag or a digest. "latest" is refused separately: runs must
@@ -116,7 +138,7 @@ class SecretKeyRef(BaseModel):
 
 
 class Toleration(BaseModel):
-    """A pod toleration, as Kubernetes spells it."""
+    """A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -124,6 +146,27 @@ class Toleration(BaseModel):
     operator: Literal["Exists", "Equal"] = "Equal"
     value: str | None = None
     effect: Literal["NoSchedule", "PreferNoSchedule", "NoExecute"] | None = None
+    # How long a NoExecute taint is tolerated before eviction; Kubernetes' own name (a negative
+    # value means zero there, so it is taken as given).
+    tolerationSeconds: int | None = None  # noqa: N815
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_a_value_for_exists(cls, data: Any) -> Any:
+        # The API server refuses Exists with a value, and an earlier servtuner stored such
+        # tolerations without complaint: dropping the value keeps what Exists means and lets those
+        # stored servers load, deploy and be edited.
+        if isinstance(data, dict) and data.get("operator") == "Exists" and data.get("value"):
+            return {key: value for key, value in data.items() if key != "value"}
+        return data
+
+    @model_validator(mode="after")
+    def _as_kubernetes_accepts(self) -> Toleration:
+        # The API server refuses it, and would fail every pod created with it. None is stored: the
+        # field was refused until it was added.
+        if self.tolerationSeconds is not None and self.effect != "NoExecute":
+            raise ValueError("tolerationSeconds applies to effect NoExecute only")
+        return self
 
 
 class ModelCache(BaseModel):
@@ -210,21 +253,24 @@ class IssuerRef(BaseModel):
     group: str = "cert-manager.io"
 
 
-class PlatformTransport(BaseModel):
-    """Plain HTTP (the default): the platform is trusted with the hop."""
+class PlainTransport(BaseModel):
+    """Plain HTTP (the default): no TLS from vLLM. Use it where a mesh or an encrypted network
+    encrypts the hop, or for local testing."""
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["platform"] = "platform"
+    enabled: Literal[False] = False
 
 
 class TlsTransport(BaseModel):
-    """Server-authenticated TLS with the target's own certificate: from a
-    cert-manager issuer, or a kubernetes.io/tls Secret only this target uses."""
+    """vLLM serves TLS with the target's own certificate: from a cert-manager issuer, or a
+    kubernetes.io/tls Secret only this target uses. Client certificates are not offered yet
+    (client_auth is none), so the shape can take them later without changing."""
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["tls"]
+    enabled: Literal[True]
+    client_auth: Literal["none"] = "none"
     issuer: IssuerRef | None = None
     secret: str | None = Field(default=None, pattern=DNS_LABEL)
 
@@ -235,7 +281,10 @@ class TlsTransport(BaseModel):
         return self
 
 
-Transport = Annotated[PlatformTransport | TlsTransport, Field(discriminator="mode")]
+# A plain union, not a discriminated one: OpenAPI discriminators are strings, so a boolean one
+# would reach the frontend's types as "true" and "false". The Literal enabled fields and
+# extra="forbid" already make the two unambiguous.
+Transport = PlainTransport | TlsTransport
 
 
 def checked_env(env: dict[str, str]) -> dict[str, str]:
@@ -251,6 +300,35 @@ def checked_env(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+# The flags the deployer sets on an SGLang server (manifests.serving_args), kept out of its base
+# flags for the same reason.
+SGLANG_OWNED_FLAGS = frozenset(
+    {
+        "--model-path",
+        "--model",
+        "--served-model-name",
+        "--host",
+        "--port",
+        "--download-dir",
+        "--enable-metrics",
+        "--ssl-keyfile",
+        "--ssl-certfile",
+        "--ssl-ca-certs",
+        "--enable-ssl-refresh",
+    }
+)
+
+# The model servers a managed target can run.
+ModelServer = Literal["vllm", "sglang"]
+
+
+def checked_sglang_flags(flags: list[str]) -> None:
+    """An SGLang target's base flags: none of the flags servtuner sets on SGLang."""
+    owned = sorted({flag.split("=", 1)[0] for flag in flags} & SGLANG_OWNED_FLAGS)
+    if owned:
+        raise ValueError(f"servtuner sets {', '.join(owned)} itself")
+
+
 def checked_base_flags(flags: list[str]) -> list[str]:
     """Flags never tuned, and none the deployer sets itself."""
     owned = sorted({flag.split("=", 1)[0] for flag in flags} & SERVTUNER_OWNED_FLAGS)
@@ -260,12 +338,14 @@ def checked_base_flags(flags: list[str]) -> list[str]:
 
 
 class ManagedTargetSpec(BaseModel):
-    """A vLLM on Kubernetes: the image, model and resources the deployer creates, and the
-    flags never tuned."""
+    """A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the
+    deployer creates, and the flags never tuned."""
 
     model_config = ConfigDict(extra="forbid")
 
     placement: Literal["kubernetes"] = "kubernetes"
+    # Which server the image runs; targets stored before SGLang support are vLLM.
+    server: ModelServer = "vllm"
     image: str = Field(pattern=IMAGE, max_length=512)
     model: str = Field(min_length=1, max_length=256)
     served_model_name: str | None = Field(default=None, min_length=1, max_length=256)
@@ -283,7 +363,7 @@ class ManagedTargetSpec(BaseModel):
     # Where the weights live: the cache servtuner creates (hub, mirror), or a seeded claim (pvc).
     model_cache: ModelCache | None = None
     model_source: ModelSource = Field(default_factory=HubModel)
-    transport: Transport = Field(default_factory=PlatformTransport)
+    transport: Transport = Field(default_factory=PlainTransport)
     # /dev/shm, a memory-backed volume: tensor parallel workers (NCCL) and large models exchange
     # data through it. Unset, it is unbounded (up to the memory limit, which it counts against).
     shm_size: str | None = Field(default=None, pattern=QUANTITY)
@@ -301,6 +381,17 @@ class ManagedTargetSpec(BaseModel):
             flag.split("=", 1)[0] == "--load-format" for flag in self.base_flags
         ):
             raise ValueError("an object_store model source sets --load-format itself")
+        return self
+
+    @model_validator(mode="after")
+    def _sglang_flags(self) -> ManagedTargetSpec:
+        if self.server != "sglang":
+            return self
+        if isinstance(self.model_source, ObjectStoreModel):
+            raise ValueError(
+                "an SGLang target cannot stream from an object store: use hub, mirror or pvc"
+            )
+        checked_sglang_flags(self.base_flags)
         return self
 
     @model_validator(mode="after")
@@ -347,13 +438,16 @@ class TargetMetricsRef(BaseModel):
 
 
 class HostTargetSpec(BaseModel):
-    """A vLLM on a host outside Kubernetes, run by ``servtuner launcher`` there. The launcher's
-    token and vLLM's API key are Secrets in the runs namespace, by name only."""
+    """A model server (vLLM, or SGLang) on a host outside Kubernetes, run by ``servtuner
+    launcher`` there. The launcher's token and the server's API key are Secrets in the runs
+    namespace, by name only."""
 
     model_config = ConfigDict(extra="forbid")
 
     placement: Literal["host"]
-    # The host record this vLLM runs on: its hardware and price. Optional: targets
+    # Which server the launcher starts; targets stored before hosts could run SGLang are vLLM.
+    server: ModelServer = "vllm"
+    # The host record this server runs on: its hardware and price. Optional: targets
     # saved before hosts existed have none.
     host_id: str | None = Field(default=None, min_length=26, max_length=26)
     launcher_url: str = Field(pattern=r"^https?://[^/\s]+/?$", max_length=512)
@@ -379,6 +473,12 @@ class HostTargetSpec(BaseModel):
     @classmethod
     def _base_flags(cls, flags: list[str]) -> list[str]:
         return checked_base_flags(flags)
+
+    @model_validator(mode="after")
+    def _sglang_flags(self) -> HostTargetSpec:
+        if self.server == "sglang":
+            checked_sglang_flags(self.base_flags)
+        return self
 
 
 def _placement(value: Any) -> str:

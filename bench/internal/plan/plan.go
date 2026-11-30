@@ -155,7 +155,8 @@ func (t *tierPlan) node(name string) string { return t.key + "." + name }
 
 func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 	if t.model.Identity.QualityGrade == spec.QualityGradeUnusable {
-		t.blocked = "the model's run is graded unusable (Guard rail 4)"
+		// A run graded unusable has no usable stage; a degraded one is planned, with a warning.
+		t.blocked = "the run it comes from is graded unusable: no stage gave a usable measurement, so there is nothing to plan from"
 		return
 	}
 	if t.model.ReadyReplicas < 1 {
@@ -171,28 +172,43 @@ func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 	availability := availabilityOf(t.request)
 	zero, one, almostOne := 0.0, 1.0, 0.95
 	stage := capacity.stageIndex
-	graph.AddMeasured(t.node(nodeRPSPerReplica), "SLO-max RPS per replica at the requested SLO", "requests/s", capacity.rps, &derive.Source{StageIndex: &stage, File: "capacity_model.json"})
-	graph.AddParameter(t.node(nodeHeadroom), "Replica headroom", "", t.request.ReplicaHeadroom, &derive.Bounds{Min: &zero, Max: &almostOne}, "sizing policy: replicas and HPA")
+	unit := "replica"
+	if t.isOneServer() {
+		unit = "server"
+	}
+	graph.AddMeasured(t.node(nodeRPSPerReplica), "SLO-max RPS per "+unit+" at the requested SLO", "requests/s", capacity.rps, &derive.Source{StageIndex: &stage, File: "capacity_model.json"})
+	graph.AddParameter(t.node(nodeHeadroom), "Headroom per "+unit, "", t.request.ReplicaHeadroom, &derive.Bounds{Min: &zero, Max: &almostOne}, "sizing policy: replicas and HPA")
 	graph.AddParameter(t.node(nodePeak), "Peak traffic", "requests/s", t.request.PeakRps, &derive.Bounds{Min: &zero}, "plan request peak_rps")
-	graph.AddParameter(t.node(nodeMinimum), "Minimum replicas for availability", "replicas", float64(availability.MinReplicas), &derive.Bounds{Min: &one}, "availability policy")
-	graph.AddParameter(t.node(nodeSpare), "Spare replicas (N+1)", "replicas", boolNumber(availability.Spare), &derive.Bounds{Min: &zero}, "availability policy")
-	graph.AddParameter(t.node(nodeZones), "Zones to spread across", "zones", float64(availability.Zones), &derive.Bounds{Min: &one}, "availability policy")
-	graph.AddDerived(t.node(nodeNeeded), "Replicas the peak needs", "replicas",
-		fmt.Sprintf("max(1, ceil(%s / (%s * (1 - %s))))", t.node(nodePeak), t.node(nodeRPSPerReplica), t.node(nodeHeadroom)))
-	graph.AddDerived(t.node(nodeReplicasPeak), "Replicas at peak", "replicas", replicasAt(t.key, t.node(nodePeak)))
-	graph.AddDerived(t.node(nodeUtilization), "Per-replica load at peak over the SLO-max", "",
+	needed := fmt.Sprintf("max(1, ceil(%s / (%s * (1 - %s))))", t.node(nodePeak), t.node(nodeRPSPerReplica), t.node(nodeHeadroom))
+	if t.isOneServer() {
+		// A model server is sized as one server: no availability replicas, zones or spares; the
+		// servers the peak needs say whether one is enough (checks).
+		graph.AddDerived(t.node(nodeNeeded), "Servers the peak needs", "servers", needed)
+		graph.AddParameter(t.node(nodeReplicasPeak), "Servers at peak", "servers", 1, &derive.Bounds{Min: &one, Max: &one},
+			"a model server is sized as one server")
+	} else {
+		graph.AddParameter(t.node(nodeMinimum), "Minimum replicas for availability", "replicas", float64(availability.MinReplicas), &derive.Bounds{Min: &one}, "availability policy")
+		graph.AddParameter(t.node(nodeSpare), "Spare replicas (N+1)", "replicas", boolNumber(availability.Spare), &derive.Bounds{Min: &zero}, "availability policy")
+		graph.AddParameter(t.node(nodeZones), "Zones to spread across", "zones", float64(availability.Zones), &derive.Bounds{Min: &one}, "availability policy")
+		graph.AddDerived(t.node(nodeNeeded), "Replicas the peak needs", "replicas", needed)
+		graph.AddDerived(t.node(nodeReplicasPeak), "Replicas at peak", "replicas", replicasAt(t.key, t.node(nodePeak)))
+	}
+	graph.AddDerived(t.node(nodeUtilization), "Load per "+unit+" at peak over the SLO-max", "",
 		fmt.Sprintf("%s / (%s * %s)", t.node(nodePeak), t.node(nodeReplicasPeak), t.node(nodeRPSPerReplica)))
-	if t.request.BaselineRps != nil {
+	if t.request.BaselineRps != nil && !t.isOneServer() {
 		graph.AddParameter(t.node(nodeBaseline), "Baseline traffic", "requests/s", *t.request.BaselineRps, &derive.Bounds{Min: &zero}, "plan request baseline_rps")
 		graph.AddDerived(t.node(nodeReplicasBase), "Replicas at baseline", "replicas", replicasAt(t.key, t.node(nodeBaseline)))
 	}
 	if queue := t.model.Queueing; queue != nil {
 		graph.AddMeasured(t.node(nodeWMean), "Mean time in system", "s", queue.WMeanSeconds, &derive.Source{StageIndex: &stage, File: "capacity_model.json"})
-		graph.AddDerived(t.node(nodeConcurrency), "Concurrency per replica at the planned load (Poisson)", "requests",
+		graph.AddDerived(t.node(nodeConcurrency), "Concurrency per "+unit+" at the planned load (Poisson)", "requests",
 			fmt.Sprintf("max(1, ceil(poisson_q(0.99, %s / %s * %s) * %s))", t.node(nodePeak), t.node(nodeReplicasPeak), t.node(nodeWMean), derive.FormatNumber(queueSafety)))
 		t.addMemory(graph)
 	}
 }
+
+// isOneServer says whether the tier is a model server, planned as one server (spec.TargetType.IsModelServer).
+func (t *tierPlan) isOneServer() bool { return t.model.Identity.TargetType.IsModelServer() }
 
 func availabilityOf(request spec.PlanRequest) spec.PlanRequestAvailability {
 	if request.Availability == nil {
@@ -228,13 +244,22 @@ func (t *tierPlan) result(evaluated *derive.Result) (spec.PlanTier, []spec.PlanC
 	if t.capacity.limitingSLO != "" {
 		tier.LimitingSlo = &t.capacity.limitingSLO
 	}
+	tier.PerReplica = t.model.PerReplica
+	if concurrency, ok := evaluated.Value(t.node(nodeConcurrency)); ok {
+		tier.Queue = &spec.PlanTierQueue{Concurrency: int(concurrency)}
+	}
+	if t.isOneServer() {
+		// One server: no autoscaler, totals (they would equal the server's own) or sensitivity.
+		checks := t.checks(evaluated, utilization, &tier)
+		tier.Confidence = t.confidence(evaluated)
+		return tier, checks, nil
+	}
 	hpa := &spec.PlanTierHpa{MinReplicas: int(value(nodeMinimum)), MaxReplicas: peakReplicas}
 	if t.request.BaselineRps != nil {
 		baseline := int(value(nodeReplicasBase))
 		tier.ReplicasBaseline, hpa.MinReplicas = &baseline, baseline
 	}
 	if perReplica := t.model.PerReplica; perReplica != nil {
-		tier.PerReplica = perReplica
 		hpa.CpuUtilizationPercent = perReplica.HpaCpuUtilizationPercent
 		totals := &spec.PlanTierTotals{
 			CpuRequestCores: math.Round(float64(peakReplicas)*perReplica.CpuRequestCores*1e9) / 1e9, MemoryRequestBytes: float64(peakReplicas) * perReplica.MemoryRequestBytes,
@@ -251,9 +276,6 @@ func (t *tierPlan) result(evaluated *derive.Result) (spec.PlanTier, []spec.PlanC
 		return spec.PlanTier{}, nil, err
 	}
 	tier.Sensitivity = sensitivity
-	if concurrency, ok := evaluated.Value(t.node(nodeConcurrency)); ok {
-		tier.Queue = &spec.PlanTierQueue{Concurrency: int(concurrency)}
-	}
 	checks := t.checks(evaluated, utilization, &tier)
 	tier.Confidence = t.confidence(evaluated)
 	return tier, checks, nil
@@ -292,11 +314,13 @@ func (t *tierPlan) checks(evaluated *derive.Result, utilization float64, tier *s
 			tier.Warnings = append(tier.Warnings, text)
 		}
 	}
-	if utilization > 1 {
-		// Guard rail 1: no replica busier than it was ever measured.
+	if t.isOneServer() {
+		t.oneServerCheck(evaluated, utilization, tier, add)
+	} else if utilization > 1 {
+		// No replica busier than it was ever measured: more traffic means more replicas.
 		add(spec.PlanCheckStatusBlocked, fmt.Sprintf("Each replica would run at %.0f%% of its measured SLO-max: more traffic needs more replicas, never busier ones.", 100*utilization))
 		tier.IsBlocked = true
-		reason := "a replica would run past its measured SLO-max (Guard rail 1)"
+		reason := "a replica would run past its measured SLO-max"
 		tier.BlockedReason = &reason
 	} else {
 		add(spec.PlanCheckStatusOk, fmt.Sprintf("Each replica runs at %.0f%% of its measured SLO-max at peak.", 100*utilization))
@@ -308,13 +332,32 @@ func (t *tierPlan) checks(evaluated *derive.Result, utilization float64, tier *s
 		add(spec.PlanCheckStatusWarning, fmt.Sprintf("No measured stage failed the SLO: %s RPS per replica is a floor, so this plan may hold more replicas than needed. A heavier stage would show the real limit.", derive.FormatNumber(t.capacity.rps)))
 	}
 	if t.model.Identity.QualityGrade == spec.QualityGradeDegraded {
-		add(spec.PlanCheckStatusWarning, "The model's run is graded degraded (Guard rail 4).")
+		add(spec.PlanCheckStatusWarning, "The run it comes from is graded degraded: some of its measurements are less certain, so check the quality issues on the run's page.")
 	}
 	tier.Memory = t.memoryResult(evaluated, add)
 	return checks
 }
 
-// scope are the labels every number of the tier carries (Guard rail 3).
+// oneServerCheck says whether one model server holds the peak with its headroom kept free. When it
+// takes more, the plan is blocked: servtuner does not plan several copies of a model server.
+func (t *tierPlan) oneServerCheck(evaluated *derive.Result, utilization float64, tier *spec.PlanTier, add func(spec.PlanCheckStatus, string)) {
+	needed, _ := evaluated.Value(t.node(nodeNeeded))
+	headroom, _ := evaluated.Value(t.node(nodeHeadroom))
+	peak, _ := evaluated.Value(t.node(nodePeak))
+	if needed <= 1 {
+		add(spec.PlanCheckStatusOk, fmt.Sprintf("One server holds the peak: it runs at %.0f%% of its measured SLO-max.", 100*utilization))
+		return
+	}
+	holds := t.capacity.rps * (1 - headroom)
+	add(spec.PlanCheckStatusBlocked, fmt.Sprintf(
+		"%s RPS takes %s of these servers: one holds %s RPS keeping %.0f%% headroom, and servtuner sizes a model server as one server. Tune it to hold more, or plan the extra servers yourself.",
+		derive.FormatNumber(peak), derive.FormatNumber(needed), derive.FormatNumber(math.Round(holds*100)/100), 100*headroom))
+	tier.IsBlocked = true
+	reason := "one server does not hold the peak, and servtuner sizes a model server as one server"
+	tier.BlockedReason = &reason
+}
+
+// scope are the labels every number of the tier carries: the traffic, hardware and workload it holds for.
 func (t *tierPlan) scope() []string {
 	scope := []string{}
 	if t.model.Identity.ArrivalProcess == spec.PacingPoisson {
@@ -322,7 +365,7 @@ func (t *tierPlan) scope() []string {
 	} else {
 		scope = append(scope, "for traffic as smooth as "+string(t.model.Identity.ArrivalProcess)+" pacing")
 	}
-	if !t.model.ScaleOut.IsVerified {
+	if !t.model.ScaleOut.IsVerified && !t.isOneServer() {
 		scope = append(scope, "linear scale-out, unverified: run at two replica counts to verify it")
 	}
 	if t.model.Identity.HardwareProfileId != nil {

@@ -21,16 +21,23 @@ User auth: auth.mode={{ .Values.auth.mode }}{{ if eq .Values.auth.mode "local" }
 NetworkPolicies limit who reaches the api; they need a CNI that enforces NetworkPolicy.
 {{- end }}
 
-Transport security: tls.mode={{ .Values.tls.mode }}, source={{ .Values.tls.source }}
-{{- range $hop := keys .Values.tls.hops | sortAlpha }}
-  {{ $hop }}: {{ include "servtuner.hopMode" (dict "root" $ "hop" $hop) }}
+Transport security: tls.enabled={{ .Values.tls.enabled }}, clientAuth={{ .Values.tls.clientAuth }}, source={{ .Values.tls.source }}
+{{- range $connection := include "servtuner.connectionNames" . | fromJsonArray }}
+  {{ $connection }}: {{ ternary "TLS" "no TLS" (eq (include "servtuner.connectionTls" (dict "root" $ "connection" $connection)) "true") }}{{ if include "servtuner.connectionClientCert" (dict "root" $ "connection" $connection) }}, client certificate{{ end }}
 {{- end }}
+Postgres sign-in: {{ .Values.postgres.auth }}
 {{- if include "servtuner.isNodePinned" . }}
 
 WARNING: the data volume is ReadWriteOnce. bench Jobs are pinned to the api pod's node
 with pod affinity, so the load generator shares a node with the api, and a run records
 storage.node_pinned=true. Use ReadWriteMany storage (NFS, EFS, CephFS, Longhorn RWX) to
 let Jobs run on any node.
+{{- end }}
+{{- if and (eq (include "servtuner.tuningMonitor" .) "podmonitor") (not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1")) }}
+
+WARNING: tuning.monitor is podmonitor, but this cluster has no Prometheus Operator
+(monitoring.coreos.com/v1): deploying a managed server will fail until you install it (the
+helmfile's kube-prometheus-stack), or set tuning.monitor: scrape-annotations.
 {{- end }}
 {{- if and (eq .Values.storage.backend "file") .Values.storage.file.pvc.existingClaim }}
 

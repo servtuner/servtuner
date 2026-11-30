@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import threading
+from collections import deque
 from collections.abc import Iterator
 from typing import Any
 
@@ -42,6 +43,7 @@ from servtuner_api.experiments import ExperimentService
 from servtuner_api.followups import followup_document, target_patch
 from servtuner_api.hosts import HostService
 from servtuner_api.ids import new_ulid
+from servtuner_api.legacy import upgrade_bundle_document, upgrade_legacy_run_spec_raw
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.models import (
     Event,
@@ -56,6 +58,8 @@ from servtuner_api.models import (
     validate,
 )
 from servtuner_api.models.generated.bundle.recommendations_schema import Recommendation
+from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
+from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
 from servtuner_api.planner import Planner
 from servtuner_api.price_book import PriceBookService
 from servtuner_api.records.base import (
@@ -127,7 +131,7 @@ class RunService:
             None,
             TargetChecker(None, None, None, None, checked_from="the api process"),
         )
-        self.managed_targets = managed_targets or ManagedTargetService(repository, ())
+        self.managed_targets = managed_targets or ManagedTargetService(repository, None)
         self.hosts = HostService(repository)
         self.price_book = PriceBookService(repository, offline=offline)
         self.schedules = ScheduleService(repository, self.create_run)
@@ -193,6 +197,7 @@ class RunService:
                 self._store.uri(run.bundle_key),
                 measured[run.id].slo_max_rps if measured[run.id].is_usable else None,
                 usernames.get(run.created_by) if run.created_by else None,
+                measured[run.id].quality_grade,
             )
             for run in runs
         ]
@@ -208,6 +213,8 @@ class RunService:
         document = read_bundle_json(self._store, bundle_key(self._store, run), path)
         if document is None:
             return None
+        # A bundle servtuner 0.1 wrote is read in today's shape (legacy.py).
+        document = upgrade_bundle_document(schema_name, document)
         try:
             validate(schema_name, document)
         except SchemaValidationError as error:
@@ -346,13 +353,17 @@ class RunService:
         """The workload presets the bench binary carries."""
         return self._validator.workload_presets()
 
-    def knob_catalog(self) -> KnobCatalog:
-        """Every vLLM flag as a knob, from vLLM's source at the pinned version."""
-        return self._validator.knob_catalog()
+    def knob_catalog(self, server: KnobServer = KnobServer.vllm) -> KnobCatalog:
+        """Every flag of a model server as a knob, from its source at the pinned version."""
+        return self._validator.knob_catalog(server)
 
     def search_space_templates(self) -> list[SearchSpaceTemplate]:
         """The starting search spaces the bench binary carries."""
         return self._validator.search_space_templates()
+
+    def gpu_catalog(self) -> GpuCatalog:
+        """The GPU catalog the bench binary carries."""
+        return self._validator.gpu_catalog()
 
     def confirm_applied(self, run_id: str) -> RunRow:
         """The user applied the change a follow-up run tests: launch it (its run token is minted
@@ -361,7 +372,8 @@ class RunService:
         run = self._repository.get(run_id)
         if not released or run is None:
             raise NotAwaitingError(f"run {run_id} is not waiting for a config change")
-        self._launch(run.id, run.spec_raw)
+        # A run created by servtuner 0.1 kept its v1 RunSpec; bench reads only v2.
+        self._launch(run.id, upgrade_legacy_run_spec_raw(run.spec_raw))
         return self._repository.get(run_id) or run
 
     def _build_row(self, spec: RunSpec, document: object, spec_raw: bytes) -> RunRow:
@@ -395,6 +407,13 @@ class RunService:
         """A user's delete: raises DeleteBlockedError while anything needs it."""
         return delete_experiment(
             self._repository, self._store, name, delete_scenarios=delete_scenarios
+        )
+
+    def run_log(self, run: RunRow, tail_lines: int) -> list[str]:
+        """The end of bench's log while the runner still has it (a Job's leader pod, or the
+        subprocess runner's file); empty once it is gone. bench.log in the bundle keeps it after."""
+        return list(
+            deque(self._runner.logs(RunHandle(run.id, run.id), tail_lines), maxlen=tail_lines)
         )
 
     def cancel_run(self, run_id: str) -> RunRow | None:

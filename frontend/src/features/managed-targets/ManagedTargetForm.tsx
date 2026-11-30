@@ -1,6 +1,5 @@
 import {
   Accordion,
-  Alert,
   Anchor,
   Button,
   Group,
@@ -16,11 +15,25 @@ import {
   Textarea,
 } from "@mantine/core";
 import { useState } from "react";
-import { type ManagedTargetSave, useHosts, useKnobCatalog, useRunDefaults } from "../../api/hooks";
+import { ApiError } from "../../api/client";
+import {
+  type ManagedTargetSave,
+  useCreateHostRead,
+  useHosts,
+  useKnobCatalog,
+  useManagedTargets,
+  useRunDefaults,
+} from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { QueryError } from "../../components/QueryError";
 import { unknownFlags } from "../knobs/baseFlags";
+import { generateName } from "./names";
 import {
+  missingRequired,
+  type MissingFields,
+  serverLabel,
+  type ModelServer,
   buildBody,
   type CertificateSource,
   DEFAULT_GPUS,
@@ -28,24 +41,55 @@ import {
   type FormState,
   initialState,
   HOST_METRICS_NAMESPACE,
+  hostNameFrom,
+  isSuggestedEndpoint,
   MAX_GPUS,
   needsCpuImage,
   pastedCredentials,
   formError,
   type Placement,
   VLLM_CPU_IMAGE,
+  VLLM_DEFAULT_PORT,
   withRegistry,
   withLauncherUrl,
+  withServer,
 } from "./form";
+import { FitEstimateLine } from "./FitEstimateLine";
+import { useGate } from "../../api/auth";
 
 type FieldProps = {
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  /** What the api refused about this field, shown under it. */
+  error?: string;
+};
+
+// The fields always shown; every other refused field opens Advanced.
+const ESSENTIAL_API_FIELDS = new Set(["name", "model", "image", "gpus", "launcher_url", "endpoint", "host_id"]);
+
+// The api's name for each form field, so a refused field shows its problem where it is typed.
+const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
+  name: "name",
+  description: "description",
+  namespace: "namespace",
+  model: "model",
+  servedModelName: "served_model_name",
+  baseFlags: "base_flags",
+  env: "env",
+  image: "image",
+  cpu: "cpu",
+  memory: "memory",
+  shmSize: "shm_size",
+  nodeSelector: "node_selector",
+  tolerations: "tolerations",
+  launcherUrl: "launcher_url",
+  endpoint: "endpoint",
+  hostId: "host_id",
 };
 type Field = (key: keyof FormFields) => FieldProps;
 
 /**
- * Create or edit a managed vLLM: on Kubernetes, in a namespace the chart granted, or on a
+ * Create or edit a managed server: on Kubernetes, in a namespace the chart granted, or on a
  * host through its servtuner launcher.
  */
 type FormProps = {
@@ -54,7 +98,7 @@ type FormProps = {
   initialPlacement?: Placement;
   submitLabel: string;
   isPending: boolean;
-  error: string | undefined;
+  error: Error | null | undefined;
   onSubmit: (save: ManagedTargetSave) => void;
   onCancel: () => void;
 };
@@ -64,11 +108,14 @@ type FormProps = {
 export function ManagedTargetForm(props: FormProps) {
   const defaults = useRunDefaults();
   if (defaults.isPending) return <Loader size="sm" aria-label="Loading" />;
-  return <FormBody {...props} registry={defaults.data?.image_registry} />;
+  return (
+    <FormBody {...props} registry={defaults.data?.image_registry} managedNamespace={defaults.data?.managed_namespace} />
+  );
 }
 
 function FormBody({
   registry,
+  managedNamespace,
   existing,
   initialPlacement,
   submitLabel,
@@ -76,19 +123,51 @@ function FormBody({
   error,
   onSubmit,
   onCancel,
-}: FormProps & { registry: string | null | undefined }) {
+}: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
+  const saveGate = useGate("targets.write");
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
-  const update = (change: Partial<FormState>) => setState((current) => ({ ...current, ...change }));
+  // A refused save's errors go stale once the user changes the form; required fields left empty are
+  // marked on Save without a request.
+  const [staleError, setStaleError] = useState<Error | null>(null);
+  const shownError = error && error !== staleError ? error : null;
+  const [missing, setMissing] = useState<MissingFields>({});
+  const touch = (key?: keyof FormFields) => {
+    if (error && error !== staleError) setStaleError(error);
+    if (key && missing[key])
+      setMissing((current) => {
+        const rest = { ...current };
+        delete rest[key];
+        return rest;
+      });
+  };
+  const update = (change: Partial<FormState>) => {
+    touch();
+    setState((current) => ({ ...current, ...change }));
+  };
+  const refused = shownError instanceof ApiError ? shownError.fields : {};
+  // Advanced opens by itself on an edit (it holds the server's settings) or for a refused field in it.
+  const [advancedToggled, setIsAdvancedOpen] = useState<boolean | null>(null);
+  const refusesAdvanced = Object.keys(refused).some((name) => !ESSENTIAL_API_FIELDS.has(name));
+  const isAdvancedOpen = refusesAdvanced || (advancedToggled ?? Boolean(existing));
   const field: Field = (key) => ({
     value: state.fields[key],
+    error: missing[key] ?? (API_FIELDS[key] ? refused[API_FIELDS[key]] : undefined),
     onChange: (event) => {
       // Read now: React clears currentTarget before a state updater runs.
       const value = event.currentTarget.value;
+      touch(key);
       setState((current) => ({ ...current, fields: { ...current.fields, [key]: value } }));
     },
   });
   const isHost = state.placement === "host";
-  const knobCatalog = useKnobCatalog();
+  const targets = useManagedTargets();
+  const rename = () => {
+    const taken = (targets.data ?? []).map((target) => target.name);
+    setState((current) => ({ ...current, fields: { ...current.fields, name: generateName(taken) } }));
+  };
+  const server = state.server;
+  const serverName = serverLabel(server);
+  const knobCatalog = useKnobCatalog(server);
   const unknown = knobCatalog.data ? unknownFlags(state.fields.baseFlags.split("\n"), knobCatalog.data) : [];
   const problem = formError(state);
   return (
@@ -107,27 +186,47 @@ function FormBody({
         />
         <Text size="sm" c="dimmed">
           {isHost
-            ? "servtuner starts and stops vLLM through the launcher on that host, with the args it renders. The launcher's token is a Secret in the runs namespace."
-            : "servtuner creates this vLLM itself, in a namespace the chart granted (rbac.tuning.namespaces), and never touches objects it did not create. Pin the image to a version."}
+            ? `servtuner starts and stops ${serverName} through the launcher on that host, with the args it renders. The launcher's token is a Secret in the runs namespace.`
+            : `servtuner creates this ${serverName} itself, in ${managedNamespace ? `the namespace ${managedNamespace}` : "its managed namespace"} with every managed server, and never touches objects it did not create. Pin the image to a version.`}
         </Text>
       </Stack>
-      <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-        <TextInput label="Name" required {...field("name")} />
-        {!isHost && (
-          <TextInput
-            label="Namespace"
-            description="One managed target per namespace"
-            required
-            {...field("namespace")}
-          />
-        )}
-        <TextInput label="Model" placeholder="Qwen/Qwen3-32B" required {...field("model")} />
-        <TextInput label="Description" {...field("description")} />
-        <TextInput
-          label="Served model name"
-          description="Optional: the name clients ask for, if not the model's"
-          {...field("servedModelName")}
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          Model server
+        </Text>
+        <SegmentedControl
+          value={state.server}
+          onChange={(value) => {
+            touch();
+            setState((current) => withServer(current, value as ModelServer, registry));
+          }}
+          data={[
+            { value: "vllm", label: "vLLM" },
+            { value: "sglang", label: "SGLang" },
+          ]}
         />
+        {state.server === "sglang" && (
+          <Text size="sm" c="dimmed">
+            {isHost
+              ? "The launcher runs SGLang from the Python its sglang setting names. Its metrics are always on, and its knobs come from SGLang's own flags."
+              : "The image runs python3 -m sglang.launch_server: use an SGLang image (lmsysorg/sglang), pinned to a version. Its metrics are always on, and its knobs come from SGLang's own flags."}
+          </Text>
+        )}
+      </Stack>
+      <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
+        <TextInput
+          label="Name"
+          required
+          description={
+            existing ? undefined : (
+              <Anchor component="button" type="button" size="xs" onClick={rename}>
+                Pick another name
+              </Anchor>
+            )
+          }
+          {...field("name")}
+        />
+        <TextInput label="Model" placeholder="e.g. Qwen/Qwen3-32B" required {...field("model")} />
       </SimpleGrid>
       {isHost ? (
         <HostFields
@@ -142,44 +241,74 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      <Textarea
-        label="Base flags"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description="One per line; never tuned, e.g. --max-model-len=32768"
-        autosize
-        minRows={2}
-        {...field("baseFlags")}
-      />
-      {unknown.length > 0 && (
-        // A warning, not a refusal: the image may be a newer vLLM than the catalog.
-        <Text size="xs" c="yellow.8" mt={-8}>
-          vLLM {knobCatalog.data?.vllm_version} has no {unknown.join(", ")}: check the spelling, unless the image runs a
-          newer vLLM.
-        </Text>
-      )}
-      <Textarea
-        label="Environment"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description="Optional, NAME=value per line, e.g. VLLM_USE_V1=1; never a secret"
-        autosize
-        minRows={1}
-        {...field("env")}
-      />
+      <FitEstimateLine state={state} />
+      <Accordion
+        variant="contained"
+        chevronPosition="left"
+        value={isAdvancedOpen ? "advanced" : null}
+        onChange={(value) => setIsAdvancedOpen(value === "advanced")}
+      >
+        <Accordion.Item value="advanced">
+          <Accordion.Control>
+            {isHost
+              ? "Advanced: description, served model name, base flags, environment"
+              : "Advanced: resources, weights, transport, scheduling, flags, environment"}
+          </Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="sm">
+              <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
+                <TextInput label="Description" {...field("description")} />
+                <TextInput
+                  label="Served model name"
+                  description="Optional: the name clients ask for, if not the model's"
+                  {...field("servedModelName")}
+                />
+              </SimpleGrid>
+              {!isHost && <KubernetesAdvanced field={field} state={state} update={update} />}
+              <Textarea
+                label="Base flags"
+                spellCheck={false} // code-like text: no misspelling underlines
+                description="One per line; never tuned, e.g. --max-model-len=32768"
+                autosize
+                minRows={2}
+                {...field("baseFlags")}
+              />
+              {unknown.length > 0 && (
+                // A warning, not a refusal: the image may be a newer vLLM than the catalog.
+                <Text size="xs" c="yellow.8" mt={-8}>
+                  {serverName} {knobCatalog.data?.version} has no {unknown.join(", ")}: check the spelling, unless the
+                  image runs a newer {serverName}.
+                </Text>
+              )}
+              <Textarea
+                label="Environment"
+                spellCheck={false} // code-like text: no misspelling underlines
+                description="Optional, NAME=value per line, e.g. VLLM_USE_V1=1; never a secret"
+                autosize
+                minRows={1}
+                {...field("env")}
+              />
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
       {problem && (
         <Text size="sm" c="red" role="alert">
           {problem}
         </Text>
       )}
-      {error && (
-        <Alert color="red" title="Not saved">
-          {error}
-        </Alert>
-      )}
+      {shownError && <QueryError title="Not saved" error={shownError} />}
       <Group>
         <Button
-          onClick={() => onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) })}
+          onClick={() => {
+            const gaps = missingRequired(state);
+            setMissing(gaps);
+            if (Object.keys(gaps).length === 0)
+              onSubmit({ body: buildBody(state, existing), credentials: pastedCredentials(state) });
+          }}
           loading={isPending}
-          disabled={!!problem}
+          disabled={!!problem || saveGate.disabled}
+          title={saveGate.title}
         >
           {submitLabel}
         </Button>
@@ -234,6 +363,25 @@ function KubernetesFields({
           value={state.gpus}
           onChange={(value) => update({ gpus: typeof value === "number" ? value : DEFAULT_GPUS })}
         />
+      </SimpleGrid>
+    </>
+  );
+}
+
+/** A Kubernetes server's settings with defaults: resources, weights, transport and scheduling. */
+function KubernetesAdvanced({
+  field,
+  state,
+  update,
+}: {
+  field: Field;
+  state: FormState;
+  update: (change: Partial<FormState>) => void;
+}) {
+  const serverName = serverLabel(state.server);
+  return (
+    <>
+      <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <TextInput label="CPU" {...field("cpu")} />
         <TextInput label="Memory" {...field("memory")} />
         <TextInput
@@ -244,7 +392,7 @@ function KubernetesFields({
         />
         <Select
           label="Weights"
-          description="Where vLLM gets the model (an install with no internet access: a mirror or a seeded claim)"
+          description={`Where ${serverName} gets the model (an install with no internet access: a mirror or a seeded claim)`}
           data={[
             { value: "hub", label: "Download from Hugging Face" },
             { value: "mirror", label: "Download from an internal mirror" },
@@ -265,8 +413,8 @@ function KubernetesFields({
         {state.fields.modelSource === "mirror" && (
           <TextInput
             label="Mirror URL"
-            description="A Hugging Face mirror vLLM can reach (HF_ENDPOINT)"
-            placeholder="https://hf-mirror.example.internal"
+            description={`A Hugging Face mirror ${serverName} can reach (HF_ENDPOINT)`}
+            placeholder="e.g. https://hf-mirror.example.internal"
             spellCheck={false}
             {...field("mirrorEndpoint")}
           />
@@ -276,14 +424,14 @@ function KubernetesFields({
             <TextInput
               label="Weights location"
               description="Safetensors someone put there; vLLM streams them into GPU memory (Run:ai Model Streamer)"
-              placeholder="s3://models/qwen3-32b"
+              placeholder="e.g. s3://models/qwen3-32b"
               spellCheck={false}
               {...field("objectUri")}
             />
             <TextInput
               label="S3-compatible endpoint"
               description="Optional: for RustFS, Ceph, MinIO and the like; empty for AWS S3, GCS or Azure"
-              placeholder="https://s3.example.internal:9000"
+              placeholder="e.g. https://s3.example.internal:9000"
               spellCheck={false}
               {...field("objectEndpoint")}
             />
@@ -317,7 +465,7 @@ function KubernetesFields({
           value={state.transport}
           onChange={(value) => update({ transport: value as CertificateSource })}
           data={[
-            { value: "platform", label: "Plain HTTP" },
+            { value: "plain", label: "Plain HTTP" },
             { value: "issuer", label: "TLS from a cert-manager ClusterIssuer" },
             { value: "secret", label: "TLS from a Secret" },
           ]}
@@ -368,22 +516,26 @@ function HostFields({
   setHostId: (hostId: string) => void;
 }) {
   const hosts = useHosts();
+  const readHost = useCreateHostRead();
+  const serverName = serverLabel(state.server);
+  // Add this host reads the machine through the launcher, so it needs the URL and a pasted token.
+  const newHostName = hostNameFrom(state.fields.launcherUrl);
+  const token = state.fields.launcherToken.trim();
+  const cannotRead = !newHostName || !token ? "Set the launcher URL and token first" : null;
+  const addHost = () =>
+    readHost.mutate(
+      { name: newHostName, launcher_url: state.fields.launcherUrl.trim(), launcher_token: token },
+      { onSuccess: (host) => setHostId(host.id) },
+    );
+  const endpointHint = isSuggestedEndpoint(state.fields)
+    ? `Same host as the launcher, port ${VLLM_DEFAULT_PORT}. Change it if a port proxy is between.`
+    : `The base URL runs reach, ending in /v1: the launcher's host and ${serverName}'s port unless a port proxy is between`;
   const isSet = (slot: HostCredentialSlot) => existing?.credentials?.[slot]?.is_set ?? false;
   const credentialHint = (slot: HostCredentialSlot, what: string) =>
     isSet(slot) ? `Set. Paste a new one to replace it; servtuner never shows it.` : what;
   return (
     <Stack gap="sm">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-        <Select
-          label="Host"
-          description="The machine it runs on: its hardware and price (Hosts, below the managed vLLMs)"
-          placeholder={hosts.data?.length ? "None" : "No host saved yet"}
-          clearable
-          data={(hosts.data ?? []).map((host) => ({ value: host.id, label: host.name }))}
-          value={state.fields.hostId || null}
-          onChange={(hostId) => setHostId(hostId ?? "")}
-          comboboxProps={{ withinPortal: false }}
-        />
         <TextInput
           label="Launcher URL"
           description="Where servtuner launcher listens, e.g. http://gpu-host.localtest.me:9123"
@@ -400,15 +552,44 @@ function HostFields({
           autoComplete="off"
           {...field("launcherToken")}
         />
-        <TextInput
-          label="vLLM endpoint"
-          description="The base URL runs reach, ending in /v1: the launcher's host and vLLM's port unless a port proxy is between"
-          required
-          {...field("endpoint")}
-        />
+        <Stack gap={4}>
+          <Group gap="xs" align="end" wrap="nowrap">
+            <Select
+              label="Host"
+              description="The machine it runs on: its hardware and price (Settings, Hosts)"
+              placeholder={hosts.data?.length ? "None" : "No host saved yet"}
+              clearable
+              data={(hosts.data ?? []).map((host) => ({ value: host.id, label: host.name }))}
+              value={state.fields.hostId || null}
+              onChange={(hostId) => setHostId(hostId ?? "")}
+              comboboxProps={{ withinPortal: false }}
+              style={{ flex: 1 }}
+            />
+            {!state.fields.hostId && (
+              <Button
+                variant="default"
+                onClick={addHost}
+                loading={readHost.isPending}
+                disabled={cannotRead !== null}
+                title={cannotRead ?? `Reads ${newHostName}'s GPUs, CPU and memory through the launcher`}
+              >
+                Add this host
+              </Button>
+            )}
+          </Group>
+          {readHost.isError && (
+            <Text size="xs" c="red" role="alert">
+              {readHost.error.message}
+            </Text>
+          )}
+        </Stack>
+        <TextInput label={`${serverName} endpoint`} description={endpointHint} required {...field("endpoint")} />
         <PasswordInput
-          label="vLLM API key"
-          description={credentialHint("api_key", "Optional: the key vLLM was given (its api key file), sent by runs.")}
+          label={`${serverName} API key`}
+          description={credentialHint(
+            "api_key",
+            `Optional: the key ${serverName} was given (the launcher's api key file), sent by runs.`,
+          )}
           autoComplete="off"
           {...field("apiKey")}
         />
@@ -421,7 +602,7 @@ function HostFields({
               <TextInput
                 label="Metrics namespace label"
                 description="The namespace label your scrape config gives its series"
-                placeholder={HOST_METRICS_NAMESPACE}
+                placeholder={`Default: ${HOST_METRICS_NAMESPACE}`}
                 {...field("namespace")}
               />
               <TextInput
@@ -433,7 +614,7 @@ function HostFields({
               <TextInput
                 label="Metrics pod label"
                 description="The pod label your scrape config gives its series; the target's name if empty"
-                placeholder={state.fields.name || undefined}
+                placeholder={state.fields.name ? `Default: ${state.fields.name}` : undefined}
                 {...field("metricsPod")}
               />
               <TextInput
@@ -447,7 +628,7 @@ function HostFields({
                 {...field("launcherTokenSecret")}
               />
               <TextInput
-                label="vLLM API key Secret"
+                label={`${serverName} API key Secret`}
                 description="Instead of pasting: a Secret in the runs namespace, key token"
                 {...field("apiKeySecret")}
               />

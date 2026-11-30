@@ -37,11 +37,30 @@ class LauncherError(RuntimeError):
 
 
 def host_args(spec: HostTargetSpec, knob_args: list[str]) -> list[str]:
-    """vllm serve's args on a host: the model, where it listens, the base flags, then the knobs."""
-    args = [spec.model, "--host=0.0.0.0", f"--port={spec.port}"]
+    """The server's args on a host: the model, where it listens, the base flags, then the knobs.
+    vllm serve takes the model first; SGLang takes --model-path and needs --enable-metrics for
+    the series runs read. The launcher adds the program and passes the API key itself."""
+    if spec.server == "sglang":
+        args = [f"--model-path={spec.model}", "--host=0.0.0.0", f"--port={spec.port}"]
+        args.append("--enable-metrics")
+    else:
+        args = [spec.model, "--host=0.0.0.0", f"--port={spec.port}"]
     if spec.served_model_name:
         args.append(f"--served-model-name={spec.served_model_name}")
     return args + spec.base_flags + knob_args
+
+
+# How messages name each model server.
+SERVER_NAMES = {"vllm": "vLLM", "sglang": "SGLang"}
+
+
+# What servtuner says about a launcher from before servtuner 0.2: it accepts the token but has no
+# /server routes (it served /vllm), and its config's tls_mode is refused by the current one.
+OUTDATED_LAUNCHER = (
+    "the launcher is older than this api: it has no /server routes. Install the current servtuner"
+    " binary on the host, replace tls_mode with tls (true or false) in its launcher.yaml, and"
+    " restart it (https://docs.servtuner.dev/deployment/launcher/#upgrade-the-launcher)"
+)
 
 
 HTTP_UNAUTHORIZED = 401
@@ -54,7 +73,7 @@ HTTP_FORBIDDEN = 403
 class LauncherCheck:
     """Can the api work this host's launcher: reached, token accepted, and what vLLM is doing."""
 
-    status: Literal["ok", "unreachable", "refused", "no_token", "error"]
+    status: Literal["ok", "unreachable", "refused", "no_token", "outdated", "error"]
     message: str
     vllm_state: str | None = None
     vllm_args: list[str] | None = None
@@ -64,7 +83,7 @@ class LauncherCheck:
 class LauncherDeployer(BootProbes):
     """Deploys a host target through its ``servtuner launcher``: same interface as ``Deployer``."""
 
-    render_knobs: Callable[[Mapping[str, Any]], list[str]]
+    render_knobs: Callable[[Mapping[str, Any], str], list[str]]
     checker: Checker
     store: SecretStore | None
     prometheus: dict[str, Any] | None = None
@@ -76,9 +95,11 @@ class LauncherDeployer(BootProbes):
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
         spec = host_spec(any_spec)
-        args = host_args(spec, self.render_knobs(knobs))
+        args = host_args(spec, self.render_knobs(knobs, spec.server))
         env = offline_env(spec.env, self.offline)
-        response = self._call(spec, "PUT", "/vllm", json={"args": args, "env": env})
+        response = self._call(
+            spec, "PUT", "/server", json={"server": spec.server, "args": args, "env": env}
+        )
         if response.status_code == HTTP_BAD_REQUEST:
             raise DeployInputError([f"the launcher refused the request: {response.text.strip()}"])
         self._expect_ok(response)
@@ -87,7 +108,7 @@ class LauncherDeployer(BootProbes):
     @override
     def boot_log(self, name: str, namespace: str, any_spec: AnySpec) -> str:
         response = self._call(
-            host_spec(any_spec), "GET", "/vllm/log", params={"tail": str(SIZING_LOG_TAIL_LINES)}
+            host_spec(any_spec), "GET", "/server/log", params={"tail": str(SIZING_LOG_TAIL_LINES)}
         )
         return response.text if response.status_code == HTTP_OK else ""
 
@@ -95,7 +116,8 @@ class LauncherDeployer(BootProbes):
         """The host's vLLM version before it boots (`vllm --version` through the launcher), or
         None when the launcher cannot say: unreachable, no token, or a launcher too old for it."""
         try:
-            response = self._call(host_spec(any_spec), "GET", "/vllm/version")
+            spec = host_spec(any_spec)
+            response = self._call(spec, "GET", "/server/version", params={"server": spec.server})
         except LauncherError, DeployInputError:
             return None
         if response.status_code != HTTP_OK:
@@ -105,7 +127,18 @@ class LauncherDeployer(BootProbes):
 
     def machine(self, any_spec: AnySpec) -> HostMachine:
         """The host's GPUs, CPU and memory as its launcher reads them (GET /machine)."""
-        response = self._call(host_spec(any_spec), "GET", "/machine")
+        return self._read_machine(self._call(host_spec(any_spec), "GET", "/machine"))
+
+    def machine_at(self, launcher_url: str, token: str) -> HostMachine:
+        """The same, through a launcher no target names yet, with a pasted token (used for this
+        one call, never kept): the add form's Add a host."""
+        return self._read_machine(self._request(launcher_url, token, "GET", "/machine"))
+
+    def _read_machine(self, response: httpx2.Response) -> HostMachine:
+        if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+            raise DeployInputError(
+                ["the launcher refused the token: it is not the one it was started with"]
+            )
         if response.status_code == HTTP_NOT_FOUND:
             raise DeployInputError(
                 [
@@ -120,7 +153,7 @@ class LauncherDeployer(BootProbes):
         """One status call with the token, explained for a person (Check launcher)."""
         spec = host_spec(any_spec)
         try:
-            response = self._call(spec, "GET", "/vllm")
+            response = self._call(spec, "GET", "/server")
         except DeployInputError as error:
             return LauncherCheck("no_token", "; ".join(error.problems))
         except LauncherError as error:
@@ -129,6 +162,8 @@ class LauncherDeployer(BootProbes):
             return LauncherCheck(
                 "refused", "the launcher refused the token: it is not the one it was started with"
             )
+        if response.status_code == HTTP_NOT_FOUND:
+            return LauncherCheck("outdated", OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
             return LauncherCheck(
                 "error",
@@ -136,10 +171,11 @@ class LauncherDeployer(BootProbes):
             )
         status: dict[str, Any] = response.json()
         state = str(status.get("state", "unknown"))
-        running = "running vLLM" if state == "running" else f"vLLM {state}"
+        # The launcher names the server it started; one from before SGLang support ran only vLLM.
+        server_name = SERVER_NAMES.get(str(status.get("server", "vllm")), "the server")
         return LauncherCheck(
             "ok",
-            f"reached, token accepted: {running}",
+            f"token accepted; {_server_state(server_name, state)}",
             vllm_state=state,
             vllm_args=status.get("args"),
         )
@@ -147,7 +183,7 @@ class LauncherDeployer(BootProbes):
     @override
     def recent_log(self, name: str, namespace: str, any_spec: AnySpec, tail_lines: int) -> VllmLog:
         spec = host_spec(any_spec)
-        response = self._call(spec, "GET", "/vllm/log", params={"tail": str(tail_lines)})
+        response = self._call(spec, "GET", "/server/log", params={"tail": str(tail_lines)})
         self._expect_ok(response)
         return VllmLog(source=f"launcher {spec.launcher_url}", text=response.text)
 
@@ -156,7 +192,8 @@ class LauncherDeployer(BootProbes):
         self, target_id: str, name: str, namespace: str, any_spec: AnySpec, args: list[str]
     ) -> Readiness:
         spec = host_spec(any_spec)
-        response = self._call(spec, "GET", "/vllm")
+        server_name = SERVER_NAMES[spec.server]
+        response = self._call(spec, "GET", "/server")
         self._expect_ok(response)
         status: dict[str, Any] = response.json()
         state = status.get("state")
@@ -165,18 +202,18 @@ class LauncherDeployer(BootProbes):
         if state == "exited":
             exit_code = status.get("exit_code")
             if exit_code == 0:
-                return Readiness("failed", "vLLM exited cleanly before it was ready")
-            log = self._call(spec, "GET", "/vllm/log", params={"tail": str(LOG_TAIL_LINES)})
+                return Readiness("failed", f"{server_name} exited cleanly before it was ready")
+            log = self._call(spec, "GET", "/server/log", params={"tail": str(LOG_TAIL_LINES)})
             self._expect_ok(log)
-            failure = classify_boot_failure(log.text, exit_code, None)
+            failure = classify_boot_failure(log.text, exit_code, None, server=spec.server)
             state_name = "infeasible" if failure.kind == "infeasible" else "failed"
             return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
         if state != "running":
-            return Readiness("failed", f"vLLM is {state} on the host")
+            return Readiness("failed", f"{server_name} is {state} on the host")
         if status.get("args") != args:
-            return Readiness(
-                "failed", f"vLLM runs other args than rendered: {status.get('args')} != {args}"
-            )
+            ran = status.get("args")
+            reason = f"{server_name} runs other args than rendered: {ran} != {args}"
+            return Readiness("failed", reason)
         request: dict[str, Any] = {"target": run_target(name, namespace, spec)}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
@@ -192,15 +229,19 @@ class LauncherDeployer(BootProbes):
         """Free the GPU: stop the host's vLLM."""
         if spec is None:
             raise TypeError("a host target's scale-down needs its spec (the launcher's address)")
-        self._expect_ok(self._call(host_spec(spec), "DELETE", "/vllm"))
+        self._expect_ok(self._call(host_spec(spec), "DELETE", "/server"))
 
     def teardown(self, name: str, namespace: str, any_spec: AnySpec, **_: Any) -> None:
         self.scale_to_zero(name, namespace, any_spec)
 
     def _call(self, spec: HostTargetSpec, method: str, path: str, **kwargs: Any) -> httpx2.Response:
-        token = self._token(spec)
+        return self._request(spec.launcher_url, self._token(spec), method, path, **kwargs)
+
+    def _request(
+        self, launcher_url: str, token: str, method: str, path: str, **kwargs: Any
+    ) -> httpx2.Response:
         with httpx2.Client(
-            base_url=spec.launcher_url.rstrip("/"),
+            base_url=launcher_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
             timeout=LAUNCHER_TIMEOUT_SECONDS,
             follow_redirects=False,  # a redirect could carry the token elsewhere
@@ -210,7 +251,7 @@ class LauncherDeployer(BootProbes):
                 return client.request(method, path, **kwargs)
             except httpx2.TransportError as error:
                 raise LauncherError(
-                    f"the launcher at {spec.launcher_url} is unreachable: {error}"
+                    f"the launcher at {launcher_url} is unreachable: {error}"
                 ) from None
 
     def _token(self, spec: HostTargetSpec) -> str:
@@ -231,7 +272,21 @@ class LauncherDeployer(BootProbes):
 
     @staticmethod
     def _expect_ok(response: httpx2.Response) -> None:
+        # Every route the api uses is under /server: a 404 there is a launcher that predates them.
+        is_server_route = response.request.url.path.startswith("/server")
+        if response.status_code == HTTP_NOT_FOUND and is_server_route:
+            raise LauncherError(OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
             raise LauncherError(
                 f"the launcher answered {response.status_code}: {response.text.strip()[:200]}"
             )
+
+
+def _server_state(server_name: str, state: str) -> str:
+    """What the launcher says its server is doing, as a sentence ("vLLM is running"); "none" is a
+    launcher that has started nothing yet."""
+    if state == "none":
+        return f"no {server_name} started yet"
+    if state == "exited":
+        return f"{server_name} exited on its own"
+    return f"{server_name} is {state}"

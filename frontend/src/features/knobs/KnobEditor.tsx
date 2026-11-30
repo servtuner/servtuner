@@ -172,13 +172,13 @@ export function KnobHelp({ knob, name }: { knob: KnobDescription | undefined; na
   );
 }
 
-/** What vLLM takes and its default, under a knob's input. */
+/** What the server takes and its default, under a knob's input. */
 export function KnobLimits({ knob }: { knob: KnobDescription | undefined }) {
   const limits = knob && describeLimits(knob);
   return (
     <Text size="xs" c="dimmed">
-      {limits ? `vLLM takes ${limits}. ` : ""}
-      Default: {knob?.default === undefined || knob.default === null ? "vLLM decides" : String(knob.default)}
+      {limits ? `The server takes ${limits}. ` : ""}
+      Default: {knob?.default === undefined || knob.default === null ? "the server decides" : String(knob.default)}
     </Text>
   );
 }
@@ -252,7 +252,7 @@ function KnobInput({
         onChange={(value) => onSet(value === "true")}
       />
     );
-  if (kind === "switch") return <Text size="sm">On: vLLM has no flag that turns it off.</Text>;
+  if (kind === "switch") return <Text size="sm">On: the server has no flag that turns it off.</Text>;
   if (kind === "choice")
     return (
       <Select

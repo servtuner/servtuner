@@ -3,6 +3,7 @@
 
 components := "schema bench api frontend deploy"
 jscpd_version := `awk '$1 == "jscpd" {print $2}' .tool-versions`
+zizmor_version := `awk '$1 == "zizmor" {print $2}' .tool-versions`
 # One tag for every image. Not "latest": the chart's IfNotPresent pull policy must find an image loaded into kind.
 image_tag := env("SERVTUNER_IMAGE_TAG", "e2e")
 # The version stamped into the images (bench_version in every bundle); a release sets it from its tag.
@@ -17,8 +18,8 @@ setup: (_each "setup")
 # Regenerate generated code in every present component.
 gen: (_each "gen")
 
-# Lint every present component, then check duplication across the repo.
-lint: (_each "lint") jscpd large-files
+# Lint every present component, then check duplication across the repo and the workflows' security.
+lint: (_each "lint") jscpd large-files lint-workflows
 
 # Run the tests of every present component.
 test: (_each "test")
@@ -33,6 +34,12 @@ gen-check: gen images-check
 large-files:
     @large="$(git ls-files -z | xargs -0 -r stat --format '%s %n' | awk '$1 > 1048576')"; if [ -n "$large" ]; then echo "tracked files over 1 MiB:"; echo "$large"; exit 1; fi
 
+# Security lint of .github (config in .github/zizmor.yml): actions pinned to commit SHAs, no dangerous triggers
+# such as pull_request_target, no credentials left in checkouts. Offline without GH_TOKEN; CI sets it, which adds
+# the online audits (for example that each pinned SHA belongs to the action's own repository).
+lint-workflows:
+    uvx zizmor@{{zizmor_version}} {{ if env("GH_TOKEN", "") == "" { "--offline" } else { "" } }} --format plain .github
+
 # Duplication check across languages; threshold lives in .jscpd.json.
 jscpd:
     npx --yes jscpd@{{jscpd_version}} --config .jscpd.json .
@@ -44,9 +51,15 @@ jscpd:
 vllm-catalog vllm_src venv version:
     VLLM_TARGET_DEVICE=cpu {{venv}}/bin/python -I tools/vllm-catalog/dump.py {{vllm_src}} {{version}} > bench/internal/target/vllm_catalog.json
 
+# Regenerate bench's SGLang knob catalog from SGLang's own field declarations when the pinned SGLang
+# changes. Dev-time only, never in CI: it needs an SGLang checkout at the tag (git clone --branch
+# v0.5.23 https://github.com/sgl-project/sglang). It parses the source; it imports neither SGLang nor torch.
+sglang-catalog sglang_src version:
+    python3 -I tools/sglang-catalog/dump.py {{sglang_src}} {{version}} > bench/internal/target/sglang_catalog.json
+
 # Local end to end, no cluster: Postgres container + api + the real bench binary (needs docker, go, openssl).
-e2e-local-mtls: (_e2e-local "mtls")
-e2e-local-platform: (_e2e-local "platform")
+e2e-local-mutual-tls: (_e2e-local "mutual-tls")
+e2e-local-tls-off: (_e2e-local "tls-off")
 
 # The frontend's Playwright smoke test against the real api and bench (needs docker, go, node, Chrome).
 e2e-smoke:
@@ -64,21 +77,25 @@ image-test:
     e2e/test-images.sh {{image_tag}} {{image_version}}
 
 # Cluster end to end on the kube context SERVTUNER_KUBE_CONTEXT (default kind-kind); see e2e/cluster.py.
-e2e-mtls: (_e2e-cluster "mtls")
-e2e-platform: (_e2e-cluster "platform")
+e2e-mutual-tls: (_e2e-cluster "mutual-tls")
+e2e-tls-off: (_e2e-cluster "tls-off")
 
 # Forward-header auth on kind: ingress-nginx auth-url with a stub auth service,
 # setup through the proxy, a forged header, a linked viewer, a run, and a NetworkPolicy probe.
 e2e-forward-header:
-    PYTHONPATH=api uv run --project api python e2e/cluster.py platform --forward-header --image-tag {{image_tag}}
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --forward-header --image-tag {{image_tag}}
 
 # Through Envoy Gateway instead of ingress-nginx: HTTPRoutes, Envoy's external auth for
-# forward-header auth, and in mtls the gateway's client certificate and a BackendTLSPolicy name check.
-e2e-gateway-forward-header:
-    PYTHONPATH=api uv run --project api python e2e/cluster.py platform --gateway --forward-header --image-tag {{image_tag}}
+# forward-header auth, and with mutual TLS the gateway's client certificate and a BackendTLSPolicy name check.
+# An SGLang target on kind: the mock as SGLang and one null-engine run read by bench's adapter (no load).
+e2e-sglang:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --sglang --image-tag {{image_tag}}
 
-e2e-gateway-mtls:
-    PYTHONPATH=api uv run --project api python e2e/cluster.py mtls --gateway --image-tag {{image_tag}}
+e2e-gateway-forward-header:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --gateway --forward-header --image-tag {{image_tag}}
+
+e2e-gateway-mutual-tls:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py mutual-tls --gateway --image-tag {{image_tag}}
 
 # servtuner with no internet access: its own kind cluster (servtuner-airgap) and registry, egress
 # blocked and proven, `helmfile -e airgap sync` from the release, priced runs, a compare and a plan.
@@ -86,17 +103,29 @@ e2e-gateway-mtls:
 e2e-airgap version *flags:
     PYTHONPATH=api uv run --project api python e2e/airgap.py {{version}} {{flags}}
 
+# Verify a published release the way a public user installs it (e2e/verify_release.py): downloads, signatures,
+# the quickstart; --cluster adds a kind trial from the deploy bundle, --airgap the archive (from a checkout at the tag).
+verify-release version *flags:
+    PYTHONPATH=api uv run --project api python e2e/verify_release.py {{version}} {{flags}}
+
+# The tuning loop against the mock as a managed SGLang on kind (needs kube-prometheus-stack: `just
+# kind-prometheus`, as the vLLM session does): boot probes, an infeasible tp=4 boot, runs, a
+# recommendation and teardown.
+e2e-tuning-sglang:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server sglang --image-tag {{image_tag}}
+
 # The managed vLLM from the UI on kind (Playwright, needs node and Chrome): add the mock as a
 # managed vLLM, deploy, read its log, redeploy, benchmark, tune and delete it. About 30 minutes.
+# Needs `just kind-up` and `just kind-prometheus` first (its PodMonitors need the Prometheus Operator).
 e2e-managed-ui:
-    PYTHONPATH=api uv run --project api python e2e/cluster.py platform --runner kubernetes --tuning --ui --image-tag {{image_tag}}
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --ui --image-tag {{image_tag}}
 
-# Install servtuner on the kind cluster for manual testing and leave it running (platform mode, real load
+# Install servtuner on the kind cluster for manual testing and leave it running (without TLS, real load
 # engine, the mock and servtuner's Bifrost as targets). Reachable from the LAN at http://<host>/servtuner/ through
 # kind's host port 80: on the other machine, map <host> to this machine's IP in /etc/hosts. Prints the
 # cleanup command at the end.
 deploy-local host="servtuner.localtest.me":
-    SERVTUNER_E2E_HOST={{host}} PYTHONPATH=api uv run --project api python e2e/cluster.py platform --image-tag {{image_tag}} --load --keep
+    SERVTUNER_E2E_HOST={{host}} PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --image-tag {{image_tag}} --load --keep
     @echo "servtuner: http://{{host}}/servtuner/"
 
 # The image lock: render every release in deploy/helmfile.yaml.gotmpl, pin each image by digest
@@ -110,7 +139,7 @@ images-check:
     python3 deploy/release/images.py check
 
 # A release for installs with or without internet access: dist/servtuner-<version>/ with the
-# core Hauler archive, SHA256SUMS, THIRD_PARTY_NOTICES and INSTALL.md; --with-vllm adds the vLLM archive,
+# core Hauler archive, SHA256SUMS, THIRD_PARTY_NOTICES and INSTALL.md; --with-vllm adds the vLLM archive, --with-sglang the SGLang one,
 # --with-flashinfer [--sm sm90a ...] FlashInfer's GPU kernels for a host's vLLM or a custom image.
 release version *flags:
     deploy/release/build.sh {{version}} {{flags}}
@@ -124,10 +153,15 @@ model-archive name cache_dir license:
 kind-up:
     deploy/kind/kind-up.sh
 
+# kube-prometheus-stack on that cluster (deploy/kind/README.md, "Prometheus"): e2e-managed-ui needs it for its
+# PodMonitors; the CI jobs don't. SERVTUNER_KIND_CLUSTER names the cluster, as for kind-up.
+kind-prometheus:
+    deploy/kind/kind-prometheus.sh
+
 # The images are defined once, in docker-bake.hcl; these build them for this machine and load them into docker.
 [private]
 _bake +targets:
-    TAG={{image_tag}} VERSION={{image_version}} docker buildx bake --load {{targets}}
+    TAG={{image_tag}} VERSION={{image_version}} COMMIT="$(git rev-parse HEAD)" docker buildx bake --load {{targets}}
 
 [private]
 _image-bench: (_bake "bench")

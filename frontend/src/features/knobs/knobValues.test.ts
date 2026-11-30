@@ -19,7 +19,7 @@ describe("knob values", () => {
   });
 
   it("never invents a starting number vLLM does not give", () => {
-    expect(initialValue(knob("vllm.max_num_seqs"))).toBeNull(); // vLLM decides at start-up
+    expect(initialValue(knob("vllm.max_num_seqs"))).toBeNull(); // the server decides at start-up
     expect(initialValue(knob("vllm.dtype"))).toBe("auto");
     expect(initialValue(knob("vllm.enable_prefix_caching"))).toBe(true);
   });

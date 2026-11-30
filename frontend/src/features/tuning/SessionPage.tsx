@@ -1,49 +1,23 @@
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Table,
-  Text,
-  Title,
-} from "@mantine/core";
-import { Link, useNavigate, useParams } from "react-router";
-import { useManagedTarget, useManagedTargetActions, useTuningSession, useTuningSessionActions } from "../../api/hooks";
-import type { TuningSession, VllmKnobs } from "../../api/types";
+import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
+import { Link, useParams } from "react-router";
+import { useGate } from "../../api/auth";
+import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
+import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { STATUS_BADGE, describeStep, isActive } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
+import { OBJECTIVE_LABELS } from "../experiments/objectives";
+import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
+import { ConfirmButton } from "../../components/ConfirmButton";
 
-type Recommendation = {
-  command: string;
-  /** The winner's knobs, as POST /managed-targets/{id}/deploy takes them. */
-  knobs: VllmKnobs;
-  confirmed: boolean;
-  evidence: {
-    confidence?: string;
-    is_significant?: boolean;
-    objective_value?: number;
-    run_ids?: string[];
-  };
-  infeasible: { knobs: Record<string, unknown>; reason?: string }[];
-  /** servtuner propose's findings, such as utilizations that booted the same configuration. */
-  notes?: string[];
-  /** How vLLM sized the winner's KV cache, when it logged it (vLLM 0.34+). */
-  kv_sizing?: {
-    bound: "memory" | "utilization";
-    kv_cache_gib: number;
-    requested_gib: number;
-  } | null;
-};
+// The widths below which the session's tables scroll sideways inside their box (pixels): the
+// Steps table's reasons need room to read; the Pareto table is four short columns.
+const STEPS_TABLE_MIN_WIDTH = 720;
+const PARETO_TABLE_MIN_WIDTH = 480;
+
 type HistoryEntry = {
   action: string;
   config_id: string;
@@ -64,6 +38,7 @@ export function SessionPage() {
 
 function SessionView({ session }: { session: TuningSession }) {
   const actions = useTuningSessionActions(session.id);
+  const gate = useGate("tuning.write"); // approve and cancel
   const outcome = (session.outcome ?? {}) as {
     reason?: string;
     outcome?: string;
@@ -71,6 +46,7 @@ function SessionView({ session }: { session: TuningSession }) {
     pareto?: ParetoConfiguration[];
     comparison?: { objective: string };
     pareto_error?: string;
+    progress?: Progress;
   };
   const history = session.history as HistoryEntry[];
   return (
@@ -88,33 +64,46 @@ function SessionView({ session }: { session: TuningSession }) {
         </Group>
         <Group>
           {session.status === "awaiting_approval" && (
-            <Button onClick={() => actions.approve.mutate()} loading={actions.approve.isPending}>
+            <Button onClick={() => actions.approve.mutate()} loading={actions.approve.isPending} {...gate}>
               Run this step
             </Button>
           )}
           {isActive(session) && (
-            <Button
-              variant="default"
-              color="red"
-              onClick={() => actions.cancel.mutate()}
-              loading={actions.cancel.isPending}
-            >
-              Cancel session
-            </Button>
+            <ConfirmButton
+              label="Cancel session"
+              title={`Cancel ${session.experiment}?`}
+              message="servtuner stops its current step and frees the server. Finished steps and their runs are kept, and it gives no recommendation."
+              confirmLabel="Cancel session"
+              isPending={actions.cancel.isPending}
+              gate={gate}
+              onConfirm={() => actions.cancel.mutate()}
+            />
           )}
         </Group>
       </Group>
       <Text size="sm">
         Tunes <TargetLink targetId={session.managed_target_id} />.{" "}
-        {describeStep(session.step as Parameters<typeof describeStep>[0])}. {session.runs_started} of{" "}
-        {session.request.budget.max_runs} runs used. Started <TimeValue timestamp={session.created_at} />.{" "}
-        <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
-          Its experiment
-        </Anchor>
+        {isActive(session)
+          ? describeStep(session.step as Parameters<typeof describeStep>[0])
+          : STATUS_BADGE[session.status].label}
+        . {session.runs_started} of {session.request.budget.max_runs} runs used. Started{" "}
+        <TimeValue timestamp={session.created_at} />.{" "}
+        {/* The experiment exists once the first run has started (its row comes with the run). */}
+        {session.runs_started > 0 ? (
+          <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
+            Its experiment
+          </Anchor>
+        ) : isActive(session) ? (
+          "Its experiment appears with the first run."
+        ) : (
+          "No run started, so it has no experiment."
+        )}
       </Text>
       {outcome.recommendation && (
-        <RecommendationCard
+        <AnswerCard
           recommendation={outcome.recommendation}
+          experiment={session.experiment}
+          progress={outcome.progress}
           // The api refuses a deploy while the session holds the target (backlog U1).
           deployTo={isActive(session) ? undefined : session.managed_target_id}
         />
@@ -127,7 +116,8 @@ function SessionView({ session }: { session: TuningSession }) {
           experiment={session.experiment}
         />
       )}
-      {!outcome.recommendation && outcome.reason && (
+      {/* A cancelled session's reason is just "cancelled": the badge already says it. */}
+      {!outcome.recommendation && outcome.reason && outcome.reason !== session.status && (
         <Alert
           color={session.status === "failed" ? "red" : "gray"}
           title={session.status === "failed" ? "The session failed" : "Ended"}
@@ -138,31 +128,44 @@ function SessionView({ session }: { session: TuningSession }) {
       <Title order={4}>Steps</Title>
       {history.length === 0 ? (
         <Text size="sm" c="dimmed">
-          No step finished yet.
+          {!isActive(session) && session.runs_started > 0 ? (
+            <>
+              No step finished. The run it started is in{" "}
+              <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
+                its experiment
+              </Anchor>
+              .
+            </>
+          ) : (
+            "No step finished yet."
+          )}
         </Text>
       ) : (
-        <Table verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Configuration</Table.Th>
-              <Table.Th>Knobs</Table.Th>
-              <Table.Th>Why</Table.Th>
-              <Table.Th>Result</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {history.map((entry, index) => (
-              <Table.Tr key={index}>
-                <Table.Td ff="monospace">{entry.config_id}</Table.Td>
-                <Table.Td fz="xs">
-                  <KnobValues knobs={entry.knobs} />
-                </Table.Td>
-                <Table.Td fz="sm">{entry.rationale?.text ?? entry.rationale?.kind ?? "–"}</Table.Td>
-                <Table.Td fz="sm">{resultOf(entry)}</Table.Td>
+        // Wider than a phone: it scrolls sideways inside its box, never the page.
+        <Table.ScrollContainer minWidth={STEPS_TABLE_MIN_WIDTH}>
+          <Table verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Configuration</Table.Th>
+                <Table.Th>Knobs</Table.Th>
+                <Table.Th>Why</Table.Th>
+                <Table.Th>Result</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {history.map((entry, index) => (
+                <Table.Tr key={index}>
+                  <Table.Td ff="monospace">{entry.config_id}</Table.Td>
+                  <Table.Td fz="xs">
+                    <KnobValues knobs={entry.knobs} />
+                  </Table.Td>
+                  <Table.Td fz="sm">{entry.rationale?.text ?? entry.rationale?.kind ?? "–"}</Table.Td>
+                  <Table.Td fz="sm">{resultOf(entry)}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
     </Stack>
   );
@@ -176,103 +179,7 @@ function resultOf(entry: HistoryEntry): string {
   return "–";
 }
 
-function RecommendationCard({
-  recommendation,
-  deployTo,
-}: {
-  recommendation: Recommendation;
-  deployTo: string | undefined;
-}) {
-  return (
-    <Paper withBorder p="lg" radius="sm" style={{ borderColor: "var(--mantine-color-teal-6)", borderWidth: 2 }}>
-      <Stack gap={8}>
-        <Group gap="xs">
-          <Text fw={600}>Recommended command line</Text>
-          <Badge variant="light" color={badgeOf(recommendation).color}>
-            {badgeOf(recommendation).label}
-          </Badge>
-        </Group>
-        <Group gap="xs" align="start" wrap="nowrap">
-          <Code block style={{ flex: 1 }}>
-            {recommendation.command}
-          </Code>
-          <CopyButton value={recommendation.command}>
-            {({ copied, copy }) => (
-              <Button variant="default" size="xs" onClick={copy}>
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            )}
-          </CopyButton>
-        </Group>
-        {deployTo && <DeployRecommendation targetId={deployTo} knobs={recommendation.knobs} />}
-        {recommendation.kv_sizing && (
-          <Text size="sm">
-            KV cache: {recommendation.kv_sizing.kv_cache_gib} GiB,{" "}
-            {recommendation.kv_sizing.bound === "memory"
-              ? `sized by the memory free after warmup, below the ${recommendation.kv_sizing.requested_gib} GiB gpu_memory_utilization allows: a higher utilization would not add any`
-              : `sized by gpu_memory_utilization (${recommendation.kv_sizing.requested_gib} GiB requested)`}
-            .
-          </Text>
-        )}
-        {(recommendation.notes ?? []).map((note) => (
-          <Text key={note} size="sm" c="dimmed">
-            {note}
-          </Text>
-        ))}
-        {recommendation.infeasible.length > 0 && (
-          <Text size="sm" c="dimmed">
-            {recommendation.infeasible.length} configuration
-            {recommendation.infeasible.length === 1 ? "" : "s"} did not boot; the steps below say why.
-          </Text>
-        )}
-      </Stack>
-    </Paper>
-  );
-}
-
-/** Repeats that ran but did not separate the top configurations are not a confirmation: the
- * command line is the best mean, and the badge says the difference was within noise. */
-function badgeOf(recommendation: Recommendation): {
-  label: string;
-  color: string;
-} {
-  if (!recommendation.confirmed) return { label: "Unconfirmed: the budget ran out first", color: "yellow" };
-  if (recommendation.evidence.is_significant === false)
-    return {
-      label: "Repeated, no significant winner: the best mean, within noise of the runner-up",
-      color: "yellow",
-    };
-  return {
-    label: `Confirmed, ${recommendation.evidence.confidence ?? "medium"} confidence`,
-    color: "teal",
-  };
-}
-
-/** Deploys the winner on the session's managed target, then opens the target to watch it boot. */
-function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: VllmKnobs }) {
-  const { deploy } = useManagedTargetActions(targetId);
-  const navigate = useNavigate();
-  return (
-    <Stack gap={4}>
-      <Group>
-        <Button
-          size="xs"
-          loading={deploy.isPending}
-          onClick={() => deploy.mutate(knobs, { onSuccess: () => navigate(`/managed-targets/${targetId}`) })}
-        >
-          Deploy this configuration
-        </Button>
-      </Group>
-      {deploy.isError && (
-        <Text size="sm" c="red" role="alert">
-          {deploy.error.message}
-        </Text>
-      )}
-    </Stack>
-  );
-}
-
-/** The managed vLLM a session tunes, by name, linked to its page (its id while it loads). */
+/** The managed server a session tunes, by name, linked to its page (its id while it loads). */
 function TargetLink({ targetId }: { targetId: string }) {
   const target = useManagedTarget(targetId);
   return (
@@ -301,6 +208,7 @@ function ParetoCard({
   error: string | undefined;
   experiment: string;
 }) {
+  const label = objective ? (OBJECTIVE_LABELS[objective as ObjectiveName] ?? objective) : "the objective";
   const fullComparison = (
     <Anchor component={Link} to={`/experiments/${encodeURIComponent(experiment)}`}>
       the full comparison
@@ -313,33 +221,43 @@ function ParetoCard({
         <Text size="sm" c="dimmed">
           No comparison of this session&apos;s runs ({error}); its experiment page can run one.
         </Text>
+      ) : pareto.length === 0 ? (
+        // The comparison places configurations only when every one has both figures: the objective,
+        // and a p95 TTFT at the highest stage valid in every run. A figure can be missing, or no
+        // run kept a usable stage at all; the outcome does not say which.
+        <Text size="sm" c="dimmed">
+          No Pareto set: the configurations cannot all be placed on both {label} and p95 TTFT at a stage valid in every
+          run (a figure is missing, or no run kept a usable stage); see {fullComparison}.
+        </Text>
       ) : (
         <>
           <Text size="sm" c="dimmed">
-            No other configuration was better on both {objective ?? "the objective"} and p95 TTFT; see {fullComparison}.
+            No other configuration was better on both {label} and p95 TTFT; see {fullComparison}.
           </Text>
-          <Table maw={900} verticalSpacing={6}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Knobs</Table.Th>
-                <Table.Th>{objective ?? "Objective"}</Table.Th>
-                <Table.Th>p95 TTFT</Table.Th>
-                <Table.Th>Runs</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {pareto.map((configuration) => (
-                <Table.Tr key={configuration.run_ids.join(",")}>
-                  <Table.Td>
-                    <KnobValues knobs={configuration.knobs} />
-                  </Table.Td>
-                  <Table.Td>{formatNumber(configuration.objective_value)}</Table.Td>
-                  <Table.Td>{formatSeconds(configuration.ttft_p95_seconds)}</Table.Td>
-                  <Table.Td>{configuration.run_ids.length}</Table.Td>
+          <Table.ScrollContainer minWidth={PARETO_TABLE_MIN_WIDTH}>
+            <Table maw={900} verticalSpacing={6}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Knobs</Table.Th>
+                  <Table.Th>{objective ?? "Objective"}</Table.Th>
+                  <Table.Th>p95 TTFT</Table.Th>
+                  <Table.Th>Runs</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {pareto.map((configuration) => (
+                  <Table.Tr key={configuration.run_ids.join(",")}>
+                    <Table.Td>
+                      <KnobValues knobs={configuration.knobs} />
+                    </Table.Td>
+                    <Table.Td>{formatNumber(configuration.objective_value)}</Table.Td>
+                    <Table.Td>{formatSeconds(configuration.ttft_p95_seconds)}</Table.Td>
+                    <Table.Td>{configuration.run_ids.length}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </>
       )}
     </Stack>

@@ -1,6 +1,6 @@
 # servtuner launcher as a system service on a bare-metal GPU host: a dedicated user, the
 # config in /etc/servtuner/launcher.yaml, the token and vLLM's key as systemd credentials (readable by
-# this service only, under $CREDENTIALS_DIRECTORY). Install steps: deploy/launcher/README.md.
+# this service only, under $CREDENTIALS_DIRECTORY). Install steps: README.md beside this file.
 [Unit]
 Description=servtuner launcher: starts and stops vllm serve for the api
 After=network-online.target
@@ -10,7 +10,7 @@ Wants=network-online.target
 Type=simple
 User=servtuner
 Group=servtuner
-# /var/lib/servtuner-launcher for vllm.log (log_dir in the config), owned by the service user.
+# /var/lib/servtuner-launcher for server.log (log_dir in the config), owned by the service user.
 StateDirectory=servtuner-launcher
 WorkingDirectory=/var/lib/servtuner-launcher
 LoadCredential=launcher-token:/etc/servtuner/launcher-token

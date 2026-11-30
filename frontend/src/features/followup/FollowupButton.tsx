@@ -13,6 +13,7 @@ import {
 } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";
+import { useGate } from "../../api/auth";
 import { useConfirmApplied, useCreateFollowup, useRun } from "../../api/hooks";
 import type { Followup, Recommendations } from "../../api/types";
 
@@ -25,9 +26,10 @@ type Recommendation = Recommendations["recommendations"][number];
  */
 export function FollowupButton({ runId, recommendation }: { runId: string; recommendation: Recommendation }) {
   const [opened, setOpened] = useState(false);
+  const gate = useGate("runs.write");
   return (
     <>
-      <Button size="xs" variant="light" onClick={() => setOpened(true)}>
+      <Button size="xs" variant="light" {...gate} onClick={() => setOpened(true)}>
         Confirm with an experiment
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Confirm with an experiment" size="lg">
@@ -76,7 +78,7 @@ function FollowupForm({
               ? "The runs join this run's experiment unless you name another."
               : "This run has no experiment. Leave it empty and servtuner names one after the run and the knob."
           }
-          placeholder="named after this run and the knob"
+          placeholder="Default: named after this run and the knob"
           value={experiment}
           onChange={(event) => setExperiment(event.currentTarget.value)}
         />

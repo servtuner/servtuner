@@ -1,7 +1,8 @@
-import { Alert, Button, Group, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, SegmentedControl, SimpleGrid, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 import type { Host, HostCreate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { QueryError } from "../../components/QueryError";
 import { type HostFields, hostBody, hostFields, hostFormError } from "./summary";
 
 /** Create or edit a host: its name, what the machine is, and what it costs per hour. */
@@ -16,7 +17,7 @@ export function HostForm({
   existing?: Host;
   submitLabel: string;
   isPending: boolean;
-  error: string | undefined;
+  error: Error | null | undefined;
   onSubmit: (body: HostCreate) => void;
   onCancel: () => void;
 }) {
@@ -39,10 +40,10 @@ export function HostForm({
         Hardware
       </Text>
       <Text size="xs" c="dimmed" mt={-8}>
-        Or leave it and read it from the machine's launcher once a managed vLLM runs on it.
+        Or leave it and read it from the machine's launcher once a managed server runs on it.
       </Text>
       <SimpleGrid cols={{ base: 1, md: 3 }} style={FIELD_GRID_STYLE}>
-        <TextInput label="GPU model" placeholder="NVIDIA GeForce RTX 3070" {...field("gpuModel")} />
+        <TextInput label="GPU model" placeholder="e.g. NVIDIA GeForce RTX 3070" {...field("gpuModel")} />
         <TextInput label="GPUs" inputMode="numeric" {...field("gpuCount")} />
         <TextInput label="GPU memory (GiB)" inputMode="decimal" {...field("gpuMemoryGib")} />
         <TextInput label="CPU cores" inputMode="numeric" {...field("cpuCores")} />
@@ -86,11 +87,7 @@ export function HostForm({
           <TextInput label="Electricity (USD/kWh)" inputMode="decimal" {...field("usdPerKwh")} />
         </SimpleGrid>
       )}
-      {error && (
-        <Alert color="red" title="Not saved">
-          {error}
-        </Alert>
-      )}
+      {error && <QueryError title="Not saved" error={error} />}
       <Group>
         <Button
           loading={isPending}

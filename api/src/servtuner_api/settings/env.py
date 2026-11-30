@@ -1,9 +1,12 @@
 """The environment variable names the api reads (the chart's environment contract), defined once."""
 
-from servtuner_api.settings.models import Hop
+from servtuner_api.settings.models import Connection
 
 # Environment variable names, defined once.
 ENV_API_PORT = "SERVTUNER_API_PORT"
+# The build, set in the api image by docker-bake.hcl: the release version and the commit.
+ENV_VERSION = "SERVTUNER_VERSION"
+ENV_COMMIT = "SERVTUNER_COMMIT"
 
 
 ENV_API_URL = "SERVTUNER_API_URL"
@@ -56,7 +59,22 @@ ENV_AWS_ACCESS_KEY_ID = "AWS_ACCESS_KEY_ID"
 ENV_AWS_SECRET_ACCESS_KEY = "AWS_SECRET_ACCESS_KEY"
 
 
-ENV_TLS_MODE = "SERVTUNER_TLS_MODE"
+# Whether connections use TLS ("true" or "false"); each connection can override it.
+ENV_TLS_ENABLED = "SERVTUNER_TLS_ENABLED"
+
+
+# The api listener's client-certificate policy: required, optional or none.
+ENV_TLS_CLIENT_AUTH = "SERVTUNER_TLS_CLIENT_AUTH"
+
+
+# How the api signs in to Postgres: certificate (its client certificate; needs TLS) or password.
+ENV_DATABASE_AUTH = "SERVTUNER_DATABASE_AUTH"
+
+
+# servtuner 0.1's names, refused with their replacement.
+LEGACY_ENV_TLS_MODE = "SERVTUNER_TLS_MODE"
+# servtuner 0.1's list of namespaces, one managed target each; 0.2 has one managed namespace.
+LEGACY_ENV_TUNING_NAMESPACES = "SERVTUNER_TUNING_NAMESPACES"
 
 
 ENV_TLS_CERT_FILE = "SERVTUNER_TLS_CERT_FILE"
@@ -115,17 +133,17 @@ ENV_PROMETHEUS_URL = "SERVTUNER_PROMETHEUS_URL"
 
 
 # Air-gapped installs: the registry the chart rewrote every image to (offered as the
-# managed vLLM image registry), and whether the install has no internet access.
+# managed server image registry), and whether the install has no internet access.
 ENV_IMAGE_REGISTRY = "SERVTUNER_IMAGE_REGISTRY"
 ENV_OFFLINE = "SERVTUNER_OFFLINE"
 
 
-# Comma-separated namespaces where servtuner may deploy managed targets; the
-# chart sets it from rbac.tuning.namespaces, so it matches the Roles granted.
-ENV_TUNING_NAMESPACES = "SERVTUNER_TUNING_NAMESPACES"
+# The one namespace where servtuner deploys every Kubernetes managed server; the chart sets
+# it from managedServers.namespace (default: the release namespace), where its Role is.
+ENV_MANAGED_NAMESPACE = "SERVTUNER_MANAGED_NAMESPACE"
 
 
-# How Prometheus finds a managed vLLM: podmonitor (the Prometheus Operator, the default) or
+# How Prometheus finds a managed server: podmonitor (the Prometheus Operator, the default) or
 # scrape-annotations (the community chart's servtuner-targets job), from tuning.monitor.
 ENV_TUNING_MONITOR = "SERVTUNER_TUNING_MONITOR"
 
@@ -158,6 +176,10 @@ ENV_BENCH_JOB_TTL_SECONDS = "SERVTUNER_BENCH_JOB_TTL_SECONDS"
 
 
 ENV_BENCH_START_TIMEOUT_SECONDS = "SERVTUNER_BENCH_START_TIMEOUT_SECONDS"
+# Where bench Jobs may run, as JSON in Kubernetes' shapes: {"pool": "load"}, and a list of
+# tolerations.
+ENV_BENCH_NODE_SELECTOR = "SERVTUNER_BENCH_NODE_SELECTOR"
+ENV_BENCH_TOLERATIONS = "SERVTUNER_BENCH_TOLERATIONS"
 
 
 ENV_IMAGE_PULL_SECRETS = "SERVTUNER_IMAGE_PULL_SECRETS"
@@ -232,5 +254,12 @@ ENV_AUTH_FORWARD_EMAIL_HEADER = "SERVTUNER_AUTH_FORWARD_EMAIL_HEADER"
 ENV_AUTH_FORWARD_PROVISIONING = "SERVTUNER_AUTH_FORWARD_PROVISIONING"
 
 
-def hop_env_name(hop: Hop) -> str:
+def connection_env_name(connection: Connection) -> str:
+    """Whether one connection uses TLS, overriding SERVTUNER_TLS_ENABLED:
+    SERVTUNER_TLS_CONNECTION_<NAME>, true or false."""
+    return f"SERVTUNER_TLS_CONNECTION_{connection.name}"
+
+
+def legacy_hop_env_name(hop: Connection) -> str:
+    """servtuner 0.1's per-hop mode, refused with its replacement."""
     return f"SERVTUNER_TLS_HOP_{hop.name}"

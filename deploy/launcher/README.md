@@ -2,6 +2,13 @@
 
 `servtuner launcher` runs on a GPU host outside Kubernetes and starts and stops
 `vllm serve` for the api.
+
+It runs SGLang too when `sglang` (`--sglang`) names the Python of SGLang's virtualenv:
+`PUT /server` says which server to start (`{"server": "vllm"|"sglang", "args", "env"}`), and
+`GET /server/version?server=sglang` reads the installed SGLang's version. SGLang reads no API key from
+its environment, so the launcher writes the key to `sglang-api-key.yaml` (0600) in `log_dir` and passes
+it as `--config`: the key is never in the process's argv.
+
 Two systemd units keep it running: it starts at boot, restarts if it fails,
 and logs to the journal. A stop (or a reboot) stops vLLM first, so the GPU is
 freed.
@@ -11,11 +18,21 @@ freed.
 | `servtuner-launcher-system.service` | a bare-metal host: a system service, user `servtuner` | `/etc/servtuner/launcher.yaml` | systemd credentials (`LoadCredential=`) |
 | `servtuner-launcher.service` | a workstation or WSL2: a user service | `~/.config/servtuner/launcher.yaml` | files in `~/servtuner-launcher` |
 
+## Before tuning: GPU kernels
+
+vLLM's FlashInfer kernels must be installed on the host, or buildable there. FlashInfer downloads most of
+them, but builds some on first use (fp8 KV cache prefill, for one), which needs a CUDA toolkit (`nvcc`) and
+`ninja`. Install the prebuilt kernels for the host's GPU with `vllm download-kernels` (the command vLLM's own
+warning names), or the `flashinfer-cubin` and per-GPU `flashinfer-jit-cache` wheels as INSTALL.md's "GPU
+kernels" shows, or install a CUDA toolkit and
+`ninja`. Otherwise a tuning session marks the configurations that need a built kernel infeasible. Without
+internet access, see INSTALL.md, "GPU kernels (FlashInfer)".
+
 ## The config file
 
 `launcher.yaml` here is a commented example. Every key matches a flag
-(`listen`, `tls_mode`, `tls_cert_file`, `tls_key_file`, `token_file`,
-`api_key_file`, `vllm`, `log_dir`), and a flag on the command line wins.
+(`listen`, `tls`, `client_auth`, `tls_cert_file`, `tls_key_file`, `tls_client_ca_file`, `token_file`,
+`api_key_file`, `vllm`, `sglang`, `log_dir`), and a flag on the command line wins.
 Unknown keys are refused. The launcher reads the first of:
 
 1. `--config <file>`,
@@ -48,7 +65,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now servtuner-launcher
 
 For vLLM's API key, put it in `/etc/servtuner/vllm-api-key` (0600) and
 uncomment its `LoadCredential=` line. Logs: `journalctl -u servtuner-launcher -f`;
-vLLM's own log is `/var/lib/servtuner-launcher/vllm.log`, which the api's log
+The server's own log is `/var/lib/servtuner-launcher/server.log`, which the api's log
 panel reads.
 
 ## Install as a user service (a workstation, WSL2)
@@ -81,7 +98,7 @@ panel reads.
 
 5. Check it: `systemctl --user status servtuner-launcher`, and its log with
    `journalctl --user -u servtuner-launcher -f` (vLLM's own log stays in
-   `~/servtuner-launcher/vllm.log`, which the api's log panel reads).
+   `~/servtuner-launcher/server.log`, which the api's log panel reads).
 
 ## WSL2
 
@@ -115,6 +132,14 @@ panel reads.
 
 ## TLS
 
-For `--tls-mode=tls`, replace `--tls-mode=platform` with `--tls-mode=tls
---tls-cert-file=... --tls-key-file=...` (the launcher's own
-certificate). There is no skip-verify on the api side.
+The launcher serves plain HTTP with `tls: false` (`--tls=false`), and TLS with
+`tls: true` plus its own certificate: `tls_cert_file` and `tls_key_file`
+(`--tls-cert-file`, `--tls-key-file`). With TLS, `client_auth` (`--client-auth`)
+sets client certificates: `none`, `optional` (a certificate that is sent is
+verified against `tls_client_ca_file`) or `required`. servtuner's api presents
+no client certificate to launchers yet, so use `none`, or `optional` if other
+clients have one; `required` would refuse the api. There is no skip-verify on
+the api side.
+
+servtuner 0.1's `tls_mode` was replaced: `platform` is `tls: false`, and `tls`
+is `tls: true` with `client_auth: none`.

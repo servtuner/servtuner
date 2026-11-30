@@ -24,7 +24,7 @@ class FakeRunner:
     def cancel(self, handle: RunHandle) -> None:
         self.cancelled.append(handle.run_id)
 
-    def logs(self, handle: RunHandle) -> Iterator[str]:
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         yield from (f"log of {handle.run_id}",)
 
     def finish(self, run_id: str, state: RunnerState, exit_code: int | None = None) -> None:

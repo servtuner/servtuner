@@ -1,4 +1,4 @@
-"""Process entry point: migrate, build the app, serve over mTLS or plain HTTP."""
+"""Process entry point: migrate, build the app, serve over TLS or plain HTTP."""
 
 import logging
 import os
@@ -21,12 +21,13 @@ from servtuner_api.database import (
     create_session_factory,
     upgrade_database,
 )
-from servtuner_api.deployer.base import bench_vllm_args
+from servtuner_api.deployer.base import bench_server_args
 from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
 from servtuner_api.deployer.launcher import LauncherDeployer
 from servtuner_api.kubernetes_runner.cluster import LightkubeCluster
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig
 from servtuner_api.kubernetes_runner.runner import KubernetesJobRunner
+from servtuner_api.managed_targets.node_gpus import LightkubeNodeLister
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.planner import Planner
 from servtuner_api.records.repository import RunRepository
@@ -35,11 +36,10 @@ from servtuner_api.secret_store import FileSecretStore, KubernetesSecretStore, S
 from servtuner_api.service import RunService
 from servtuner_api.settings.models import (
     ConfigError,
-    Hop,
+    Connection,
     RunnerKind,
     SecretStoreKind,
     Settings,
-    TransportMode,
 )
 from servtuner_api.specs import SpecValidator
 from servtuner_api.targets.checker import TargetChecker
@@ -73,17 +73,20 @@ def build_secret_store(settings: Settings) -> SecretStore | None:
 def default_prometheus(settings: Settings) -> dict[str, Any] | None:
     """The Prometheus a saved target's check asks, as a RunSpec prometheus block.
 
-    mtls needs bench's client certificate Secret, which only the Kubernetes
-    runner names; without it the check skips the metrics checks and says so.
+    With TLS, bench presents its one certificate, from the Secret the Kubernetes runner names;
+    without that Secret (the subprocess runner) the check asks over TLS with no certificate.
     """
     if settings.prometheus_url is None:
         return None
-    if settings.tls.mode_of(Hop.BENCH_PROMETHEUS) is TransportMode.PLATFORM:
-        return {"url": settings.prometheus_url, "tls": {"mode": "platform"}}
+    if not settings.tls.uses_tls(Connection.BENCH_PROMETHEUS):
+        return {"url": settings.prometheus_url, "tls": {"enabled": False}}
     secret = settings.kubernetes.bench_tls_secret if settings.kubernetes else None
     if secret is None:
-        return None
-    return {"url": settings.prometheus_url, "tls": {"mode": "mtls", "secretRef": {"name": secret}}}
+        return {"url": settings.prometheus_url, "tls": {"enabled": True}}
+    return {
+        "url": settings.prometheus_url,
+        "tls": {"enabled": True, "clientCert": {"secretRef": {"name": secret}}},
+    }
 
 
 def checked_from(settings: Settings, env: Mapping[str, str]) -> str:
@@ -98,7 +101,7 @@ def checked_from(settings: Settings, env: Mapping[str, str]) -> str:
 def build_store(settings: Settings) -> BundleStore:
     """The bundle store bench writes to: the data directory, or S3."""
     if settings.s3 is not None:
-        return S3BundleStore(settings.s3, settings.tls.mode_of(Hop.OBJECT_STORE), settings.tls)
+        return S3BundleStore(settings.s3, settings.tls)
     return FileBundleStore(settings.data_dir)
 
 
@@ -133,10 +136,12 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             targets=TargetService(repository, secret_store, checker, default_prometheus(settings)),
             managed_targets=ManagedTargetService(
                 repository,
-                settings.tuning_namespaces,
+                settings.managed_namespace,
                 build_deployer(settings, secret_store, checker),
                 host_deployer=build_host_deployer(settings, secret_store, checker),
                 secret_store=secret_store,
+                # In Kubernetes, the fit estimate reads the nodes' GPU labels when allowed.
+                node_lister=LightkubeNodeLister() if settings.kubernetes is not None else None,
             ),
             proposer=Proposer(settings.bench_binary, store),
             default_prometheus=default_prometheus(settings),
@@ -151,14 +156,14 @@ def build_deployer(
     settings: Settings, secret_store: SecretStore | None, checker: TargetChecker
 ) -> Deployer | None:
     """The deployer exists only where it can work: in Kubernetes (the kubernetes runner), with
-    a bench binary for the flags, and with at least one tuning namespace granted."""
+    a bench binary for the flags, and with a managed namespace."""
     if settings.kubernetes is None or settings.bench_binary is None:
         return None
-    if not settings.tuning_namespaces:
+    if settings.managed_namespace is None:
         return None
     return Deployer(
         cluster=LightkubeManagedCluster(),
-        render_knobs=bench_vllm_args(settings.bench_binary),
+        render_knobs=bench_server_args(settings.bench_binary),
         checker=checker,
         store=secret_store,
         prometheus=default_prometheus(settings),
@@ -180,7 +185,7 @@ def build_host_deployer(
     if settings.bench_binary is None or secret_store is None:
         return None
     return LauncherDeployer(
-        render_knobs=bench_vllm_args(settings.bench_binary),
+        render_knobs=bench_server_args(settings.bench_binary),
         checker=checker,
         store=secret_store,
         prometheus=default_prometheus(settings),

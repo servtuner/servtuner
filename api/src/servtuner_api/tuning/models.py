@@ -10,7 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.spec import DNS_LABEL
+from servtuner_api.models.generated.common_schema import Duration
 from servtuner_api.tuning.proposer import PRESET_REFERENCE
+
+# The schema's one duration rule (common.schema.json), from its generated model.
+DURATION_PATTERN: str = Duration.model_json_schema()["pattern"]
 
 SESSION_LABEL = "servtuner.dev/tuning-session"
 
@@ -46,8 +50,9 @@ class SessionCreate(BaseModel):
     space: dict[str, Any]
     budget: SessionBudget
     mode: Literal["auto", "manual"] = "auto"
-    stage_duration: str = "90s"
-    warmup: str = "30s"
+    # Go durations, as a RunSpec's: refused here, not at the session's first run.
+    stage_duration: str = Field(default="90s", pattern=DURATION_PATTERN)
+    warmup: str = Field(default="30s", pattern=DURATION_PATTERN)
     experiment: str | None = Field(default=None, pattern=DNS_LABEL)
     # Earlier sessions whose boot results and runs seed this one: same managed target,
     # preset and SLOs, the target not edited since they started, and on a host the same vLLM.

@@ -8,7 +8,7 @@ stacks. It lets them:
 - watch runs progress,
 - inspect one run in depth,
 - **compare runs across knobs**, to answer "which configuration is best?",
-- tune managed vLLM targets and plan capacity,
+- tune managed server targets and plan capacity,
 - and read sizing and cost recommendations.
 
 It is a pure client of `api`. It holds no business logic that the API doesn't
@@ -77,6 +77,23 @@ src/
   numbers, binary units for bytes. `IntervalValue` renders "n/a (n=…)" for too
   few samples, never a number.
 
+## Wording
+
+One name for one thing, the same on every page (the api keeps its own names):
+
+| Say | Not | Means |
+|---|---|---|
+| managed server | managed target | a server servtuner deploys itself (`/managed-targets` in the api) |
+| target | system, endpoint (as a noun) | a server, router or API someone else runs, saved under Targets |
+| run | benchmark (as a noun), job | one execution of a RunSpec |
+| host server | host vLLM | a managed server on a machine with servtuner launcher |
+| the server | vLLM, when SGLang works too | `serverLabel(server)` when the server is known |
+
+- Each page opens with one sentence and a "Learn more" link to its docs page (`components/PageIntro.tsx`).
+- Placeholders are examples ("e.g. …") or what an empty field means ("Default: …"), never values.
+- A disabled control says why (its `title`, and a line nearby when the reason matters).
+- `src/app/Wording.test.ts` fails on "managed target" in UI code.
+
 ## Context path
 
 The one image is hosted under any context path with no rebuild. The rule:
@@ -109,10 +126,10 @@ The one image is hosted under any context path with no rebuild. The rule:
   the real api with bench's null engine, and the dev server with
   `SERVTUNER_DEV_API` proxying `/api`. It creates and watches a run, opens its
   tabs, the runs list and the planner, deletes the run, and exercises a managed
-  vLLM's pages. Playwright uses the installed Chrome (`channel: "chrome"`);
+  server's pages. Playwright uses the installed Chrome (`channel: "chrome"`);
   `PLAYWRIGHT_CHANNEL=""` uses its own Chromium.
 - `just e2e-managed-ui` (root; kind, about 30 minutes): add, deploy, log,
-  redeploy, benchmark, free, tune and delete a managed vLLM in the browser.
+  redeploy, benchmark, free, tune and delete a managed server in the browser.
 
 ## Tests
 

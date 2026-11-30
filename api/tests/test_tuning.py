@@ -199,7 +199,7 @@ def service(engine: Engine, runner: FakeRunner, data_dir: Path) -> Iterator[RunS
     run_service = build_service(engine, runner, data_dir)
     run_service.managed_targets = ManagedTargetService(
         run_service._repository,  # noqa: SLF001 - the test assembles the service by hand
-        ("servtuner-tune-qwen",),
+        "servtuner-tune-qwen",
     )
     yield run_service
     run_service.stop()
@@ -309,6 +309,10 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
     assert recommendation["winner_steps"][0]["rationale"]["kind"] == "baseline"
     containers = recommendation["deployment_patch"]["spec"]["template"]["spec"]["containers"]
     assert containers[0]["args"] == recommendation["args"]
+    # The scripted winner's runs (r1, r2) do not exist, so nothing is sized, and it says so.
+    assert recommendation["resources"]["gpus"] == 2
+    assert recommendation["resources"]["reason"].startswith("No run")
+    assert recommendation["summary_markdown"].startswith("## Tuned configuration")
     assert len(proposer.calls[3][0]) == 2  # the two succeeded runs' bundles
     assert managed.scaled_down == 1
     # No bench binary here: the comparison cannot run, and the outcome says so.
@@ -568,6 +572,10 @@ def test_the_api_starts_lists_and_cancels_sessions(service: RunService) -> None:
         assert client.get("/tuning-sessions/nope").status_code == 404
         bad = new_session_body(target.id) | {"preset": "chat-tiny"}
         assert client.post("/tuning-sessions", json=bad).status_code == 422
+        # A stage duration or warmup that isn't a Go duration is refused at creation.
+        for field in ("stage_duration", "warmup"):
+            untimed = new_session_body(target.id) | {field: "30"}
+            assert client.post("/tuning-sessions", json=untimed).status_code == 422
 
 
 def test_a_users_changes_to_a_target_wait_for_its_session(service: RunService) -> None:
@@ -616,3 +624,41 @@ def test_a_space_ranks_by_an_objective_the_targets_runs_can_compute() -> None:
         SessionConflictError, match="can rank by slo_max_rps, p95_ttft_at_target_rps"
     ):
         checked_space({"knobs": knobs, "objective": "slo_rps_per_gpu"}, bare_host)
+
+
+def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
+    from servtuner_api.tuning.outcome import _progress
+
+    winner = {"config_id": "c-0000cccc", "knobs": {"vllm.max_num_seqs": 512}}
+    history = [BOOT, {**RUN, "run_ids": ["01R"]}, {**RUN, **winner, "run_ids": ["01S"]}]
+    row = type("Row", (), {"history": history})()
+
+    def configuration(knobs: dict[str, Any], value: float, lower: bool = False) -> dict[str, Any]:
+        estimate = {"value": value, "is_lower_bound": lower}
+        return {"knobs": knobs, "objectives": [{"objective": "slo_max_rps", "estimate": estimate}]}
+
+    comparison = {
+        "configurations": [
+            # Stored as 512.0 by the comparison: still the winner's configuration.
+            configuration({"vllm.max_num_seqs": 512.0}, 24.4),
+            configuration(RUN["knobs"], 4.7, lower=True),
+        ]
+    }
+    progress = _progress(row, {"winner": winner}, comparison, "slo_max_rps")  # type: ignore[arg-type]
+    assert progress == {
+        "progress": {
+            "objective": "slo_max_rps",
+            "reached": {"value": 24.4, "is_lower_bound": False},
+            "baseline": {"config_id": "c-0000bbbb", "value": 4.7, "is_lower_bound": True},
+        }
+    }
+    # The answer is the baseline itself: reached, and nothing to compare it with.
+    first = {"config_id": RUN["config_id"], "knobs": RUN["knobs"]}
+    alone = _progress(row, {"leader": first}, comparison, "slo_max_rps")  # type: ignore[arg-type]
+    assert alone == {
+        "progress": {"objective": "slo_max_rps", "reached": {"value": 4.7, "is_lower_bound": True}}
+    }
+    # No run with runs yet, or no figure for the objective: nothing to say.
+    unrun = type("Row", (), {"history": [BOOT, RUN]})()
+    assert _progress(unrun, {"winner": winner}, comparison, "slo_max_rps") == {}  # type: ignore[arg-type]
+    assert _progress(row, {"winner": winner}, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]

@@ -1,6 +1,7 @@
 import { Alert, Anchor, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { useDeleteHost, useHost, useManagedTargets, useReadHostMachine, useSaveHost } from "../../api/hooks";
 import type { Host } from "../../api/types";
 import { ConfirmButton } from "../../components/ConfirmButton";
@@ -9,7 +10,7 @@ import { TimeValue } from "../../components/TimeValue";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
 
-/** One host: what the machine is, what it costs, and the managed vLLMs on it. */
+/** One host: what the machine is, what it costs, and the managed servers on it. */
 export function HostPage() {
   const { hostId = "" } = useParams();
   const host = useHost(hostId);
@@ -18,8 +19,8 @@ export function HostPage() {
     return (
       <Stack>
         <QueryError title="Could not load the host" error={host.error} />
-        <Anchor component={Link} to="/managed-targets">
-          Back to managed vLLM
+        <Anchor component={Link} to="/settings">
+          Back to Settings
         </Anchor>
       </Stack>
     );
@@ -31,6 +32,7 @@ function HostView({ host }: { host: Host }) {
   const save = useSaveHost(host.id);
   const read = useReadHostMachine(host.id);
   const remove = useDeleteHost();
+  const gate = useGate("targets.write"); // reading the machine, editing and deleting a host
   const navigate = useNavigate();
   const targets = useManagedTargets();
   // Whether targets use it comes from the host itself; their names from the targets list.
@@ -39,8 +41,8 @@ function HostView({ host }: { host: Host }) {
   const hardware = host.hardware;
   return (
     <Stack gap="lg">
-      <Anchor component={Link} to="/managed-targets" size="sm">
-        Managed vLLM
+      <Anchor component={Link} to="/settings" size="sm">
+        Settings
       </Anchor>
       <Group justify="space-between" align="end">
         <Stack gap={0}>
@@ -56,13 +58,13 @@ function HostView({ host }: { host: Host }) {
             <Button
               variant="default"
               loading={read.isPending}
-              disabled={!isUsed}
-              title={isUsed ? undefined : "No managed vLLM runs on it yet"}
+              disabled={!isUsed || gate.disabled}
+              title={gate.title ?? (isUsed ? undefined : "No managed server runs on it yet")}
               onClick={() => read.mutate()}
             >
               Read from the launcher
             </Button>
-            <Button variant="default" onClick={() => setIsEditing(true)}>
+            <Button variant="default" {...gate} onClick={() => setIsEditing(true)}>
               Edit
             </Button>
           </Group>
@@ -79,7 +81,7 @@ function HostView({ host }: { host: Host }) {
           existing={host}
           submitLabel="Save host"
           isPending={save.isPending}
-          error={save.error?.message}
+          error={save.error}
           onSubmit={(body) => save.mutate(body, { onSuccess: () => setIsEditing(false) })}
           onCancel={() => setIsEditing(false)}
         />
@@ -111,10 +113,10 @@ function HostView({ host }: { host: Host }) {
               <Table.Td>{priceLine(host)}</Table.Td>
             </Table.Tr>
             <Table.Tr>
-              <Table.Th>Managed vLLM on it</Table.Th>
+              <Table.Th>Managed servers on it</Table.Th>
               <Table.Td>
                 {!isUsed
-                  ? "None yet: pick this host on a host vLLM's form"
+                  ? "None yet: pick this host on a host server's form"
                   : onHost.map((target, index) => (
                       <span key={target.id}>
                         {index > 0 && ", "}
@@ -139,13 +141,14 @@ function HostView({ host }: { host: Host }) {
           title={`Delete ${host.name}?`}
           message={
             isUsed
-              ? "Managed vLLMs still run on it: point them at another host first."
+              ? "Managed servers still run on it: point them at another host first."
               : "Its hardware and price go. Past runs keep what they recorded."
           }
           confirmLabel="Delete"
           isPending={remove.isPending}
           isConfirmDisabled={isUsed}
-          onConfirm={() => remove.mutate(host.id, { onSuccess: () => navigate("/managed-targets") })}
+          gate={gate}
+          onConfirm={() => remove.mutate(host.id, { onSuccess: () => navigate("/settings") })}
         />
       </Group>
     </Stack>

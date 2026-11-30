@@ -1,4 +1,5 @@
 import {
+  Select,
   Alert,
   Anchor,
   Badge,
@@ -16,14 +17,18 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
-import { useCreateSchedule, useSchedules, useSubmittedSpec } from "../../api/hooks";
+import { useGate } from "../../api/auth";
+import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
+import { PageIntro } from "../../components/PageIntro";
 
 const DEFAULT_EVERY_HOURS = 24;
 const MIN_EVERY_HOURS = 1;
 const MAX_EVERY_HOURS = 720; // thirty days, the api's limit
+const MIN_TOLERANCE_PERCENT = 1; // a smaller drop is within run-to-run noise
+const MAX_TOLERANCE_PERCENT = 50; // the api's limit on regression_tolerance (0.5)
 
 /** Scheduled regression runs: each re-runs one RunSpec and flags an SLO-max drop. */
 export function SchedulesPage() {
@@ -34,10 +39,9 @@ export function SchedulesPage() {
   return (
     <Stack>
       <Title order={2}>Schedules</Title>
-      <Text c="dimmed" maw={680} size="sm">
-        A schedule re-runs one RunSpec on an interval and compares each run's SLO-max RPS with a baseline, so a target
-        that got slower is caught. A slot is skipped while the previous run is still going.
-      </Text>
+      <PageIntro docs="guides/schedules">
+        A schedule re-runs one RunSpec on an interval and flags a run whose SLO-max RPS fell below its baseline.
+      </PageIntro>
       {schedules.isPending && <Loader aria-label="Loading schedules" />}
       {schedules.isError && <QueryError title="Could not load schedules" error={schedules.error} />}
       {schedules.isSuccess && schedules.data.length > 0 && (
@@ -74,7 +78,7 @@ export function SchedulesPage() {
       )}
       {schedules.isSuccess && schedules.data.length === 0 && !from && (
         <Text c="dimmed" size="sm">
-          No schedules yet. Open a run and choose "Schedule this spec", or paste a RunSpec below.
+          No schedules yet. Pick a run to repeat below.
         </Text>
       )}
       {from && clone.isPending ? (
@@ -89,10 +93,21 @@ export function SchedulesPage() {
 function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSpec: string }) {
   const navigate = useNavigate();
   const create = useCreateSchedule();
+  const gate = useGate("runs.write");
   const [name, setName] = useState(from ? `regression of ${from}` : "");
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
+  // undefined until the user picks: then the run to repeat is the baseline, but only when it is listed
+  // with an SLO-max (a run without one could judge nothing); otherwise the schedule's first run.
+  const [pickedBaseline, setPickedBaseline] = useState<string | null | undefined>(undefined);
+  // Empty sends nothing: the api's default tolerance (a 10% drop) applies.
+  const [tolerancePercent, setTolerancePercent] = useState<number | "">("");
   const [startAt, setStartAt] = useState("");
   const [specText, setSpecText] = useState(initialSpec);
+  // A run's spec is the usual start, so its YAML stays folded; without a run, the user pastes one.
+  const [isEditingSpec, setIsEditingSpec] = useState(false);
+  const runs = useRuns({ status: "succeeded" });
+  const fromRun = (runs.data ?? []).find((run) => run.id === from && run.slo_max_rps != null);
+  const baselineId = pickedBaseline === undefined ? (fromRun?.id ?? null) : pickedBaseline;
   const [parseError, setParseError] = useState<string | null>(null);
 
   function submit() {
@@ -114,14 +129,28 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
         spec: spec as Record<string, unknown>,
         every_hours: everyHours,
         start_at: startAt ? new Date(startAt).toISOString() : undefined,
+        ...(baselineId ? { baseline_run_id: baselineId } : {}),
+        ...(tolerancePercent !== "" ? { regression_tolerance: tolerancePercent / 100 } : {}),
       },
       { onSuccess: (schedule) => navigate(`/schedules/${schedule.id}`) },
     );
   }
 
+  const missing = [!specText.trim() && "pick a run to repeat", !name.trim() && "name it"].filter(Boolean) as string[];
   return (
     <Stack gap="sm" maw={760}>
       <Title order={3}>New schedule</Title>
+      <Select
+        label="Run to repeat"
+        description="Its RunSpec is repeated on the schedule, and its result is the first baseline"
+        placeholder={runs.isPending ? "Loading runs" : "Choose a run"}
+        searchable
+        data={(runs.data ?? []).map((run) => ({ value: run.id, label: `${run.name} (${run.id})` }))}
+        value={from}
+        onChange={(id) => id && navigate(`/schedules?from=${encodeURIComponent(id)}`)}
+        nothingFoundMessage="No finished run matches"
+        maw={520}
+      />
       <Group align="end">
         <TextInput
           label="Name"
@@ -148,26 +177,68 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           w={240}
         />
       </Group>
-      <Textarea
-        label="RunSpec"
-        spellCheck={false} // code-like text: no misspelling underlines
-        description={from ? `From run ${from}` : "YAML or JSON, as for a new run"}
-        required
-        autosize
-        minRows={8}
-        maxRows={24}
-        styles={{
-          input: { fontFamily: "var(--mantine-font-family-monospace)" },
-        }}
-        value={specText}
-        onChange={(event) => setSpecText(event.currentTarget.value)}
-      />
+      <Group align="end">
+        <Select
+          label="Baseline run"
+          description="Later runs are judged against its SLO-max; empty: the schedule's first run with one"
+          placeholder="The schedule's first run"
+          searchable
+          clearable
+          // Only runs with an SLO-max can be a baseline (the api refuses others).
+          data={(runs.data ?? [])
+            .filter((run) => run.slo_max_rps != null)
+            .map((run) => ({ value: run.id, label: `${run.name} (${run.id})` }))}
+          value={baselineId}
+          onChange={setPickedBaseline}
+          w={420}
+        />
+        <NumberInput
+          label="Regression tolerance"
+          description="A drop in SLO-max beyond this is a regression"
+          placeholder="Default: 10%"
+          suffix="%"
+          min={MIN_TOLERANCE_PERCENT}
+          max={MAX_TOLERANCE_PERCENT}
+          value={tolerancePercent}
+          onChange={(value) => setTolerancePercent(typeof value === "number" ? value : "")}
+          w={200}
+        />
+      </Group>
+      <Anchor component="button" type="button" size="sm" onClick={() => setIsEditingSpec((open) => !open)}>
+        {isEditingSpec ? "Hide the spec" : from ? "Edit the spec" : "Or paste a RunSpec instead"}
+      </Anchor>
+      {isEditingSpec && (
+        <Textarea
+          label="RunSpec"
+          spellCheck={false} // code-like text: no misspelling underlines
+          description={from ? `From run ${from}` : "YAML or JSON, as for a new run"}
+          required
+          autosize
+          minRows={8}
+          maxRows={24}
+          styles={{
+            input: { fontFamily: "var(--mantine-font-family-monospace)" },
+          }}
+          value={specText}
+          onChange={(event) => setSpecText(event.currentTarget.value)}
+        />
+      )}
       {parseError && <Alert color="red">{parseError}</Alert>}
       {create.isError && <QueryError title="Could not create the schedule" error={create.error} />}
       <Group>
-        <Button onClick={submit} loading={create.isPending} disabled={!name.trim() || !specText.trim()}>
+        <Button
+          onClick={submit}
+          loading={create.isPending}
+          disabled={missing.length > 0 || gate.disabled}
+          title={gate.title}
+        >
           Create schedule
         </Button>
+        {missing.length > 0 && (
+          <Text size="sm" c="dimmed">
+            To create it, {missing.join(" and ")}.
+          </Text>
+        )}
       </Group>
     </Stack>
   );

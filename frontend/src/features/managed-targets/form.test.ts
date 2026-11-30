@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { ManagedTarget } from "../../api/types";
 import { managedTarget } from "../../test/fixtures";
-import { buildBody, formError, initialState, parseKeyValues, parseTolerations } from "./form";
+import {
+  buildBody,
+  formError,
+  hostNameFrom,
+  initialState,
+  isSuggestedEndpoint,
+  parseKeyValues,
+  parseTolerations,
+  withServer,
+} from "./form";
 
 const hostTarget: ManagedTarget = {
   ...managedTarget,
@@ -9,6 +18,7 @@ const hostTarget: ManagedTarget = {
   namespace: "vllm-lan",
   spec: {
     placement: "host",
+    server: "vllm",
     launcher_url: "http://gpu-host.localtest.me:9123",
     launcher_token: { name: "launcher-token", key: "launcher" },
     endpoint: "http://gpu-host.localtest.me:8000/v1",
@@ -47,28 +57,51 @@ describe("managed target form body", () => {
     ]);
   });
 
+  it("runs SGLang when chosen, round-trips it on edit, and refuses SGLang streaming from a store", () => {
+    const state = initialState();
+    expect(state.server).toBe("vllm");
+    state.fields = { ...state.fields, name: "s", namespace: "n", model: "m", image: "lmsysorg/sglang:v0.5.23" };
+    state.server = "sglang";
+    const spec = buildBody(state).spec as Record<string, unknown>;
+    expect(spec.server).toBe("sglang");
+    const stored = { ...managedTarget, spec: { ...managedTarget.spec, server: "sglang" } } as ManagedTarget;
+    expect(initialState(stored).server).toBe("sglang");
+    expect(initialState(hostTarget).server).toBe("vllm");
+    state.fields = { ...state.fields, modelSource: "object_store", objectUri: "s3://models/q" };
+    expect(formError(state)).toMatch(/SGLang cannot stream/);
+  });
+
+  it("moves a default image to the chosen server's, and keeps one the user typed", () => {
+    const state = initialState(undefined, "kubernetes", "registry.example.internal:5000");
+    const sglang = withServer(state, "sglang", "registry.example.internal:5000");
+    expect(sglang.fields.image).toBe("registry.example.internal:5000/lmsysorg/sglang:v0.5.23-runtime");
+    expect(withServer(sglang, "vllm", "registry.example.internal:5000").fields.image).toBe(state.fields.image);
+    const typed = { ...state, fields: { ...state.fields, image: "my/vllm:custom" } };
+    expect(withServer(typed, "sglang").fields.image).toBe("my/vllm:custom");
+  });
+
   it("builds a new Kubernetes target, leaving cleared optional fields out", () => {
     const state = initialState();
     state.fields = {
       ...state.fields,
       name: " qwen ",
-      namespace: "servtuner-tune-qwen",
       image: "vllm/vllm-openai:v0.34.0",
     };
     state.fields.model = "Qwen/Qwen3-32B";
     state.fields.baseFlags = "--max-model-len=32768\n\n";
+    // No namespace: the api puts every Kubernetes server in its managed namespace.
     expect(buildBody(state)).toEqual({
       name: "qwen",
-      namespace: "servtuner-tune-qwen",
       spec: {
         placement: "kubernetes",
+        server: "vllm",
         image: "vllm/vllm-openai:v0.34.0",
         model: "Qwen/Qwen3-32B",
         gpus: 1,
         cpu: "8",
         memory: "64Gi",
         model_cache: { size: "200Gi" },
-        transport: { mode: "platform" },
+        transport: { enabled: false },
         base_flags: ["--max-model-len=32768"],
       },
     });
@@ -84,6 +117,13 @@ describe("managed target form body", () => {
     });
   });
 
+  it("saves a host target's server, so the launcher can start SGLang", () => {
+    const sglang = { ...initialState(hostTarget), server: "sglang" as const };
+    expect(buildBody(sglang, hostTarget).spec).toMatchObject({ placement: "host", server: "sglang" });
+    const stored = { ...hostTarget, spec: { ...hostTarget.spec, server: "sglang" as const } };
+    expect(initialState(stored).server).toBe("sglang");
+  });
+
   it("keeps a stored Secret key, issuer kind and storage class on edit", () => {
     const tls: ManagedTarget = {
       ...managedTarget,
@@ -93,7 +133,11 @@ describe("managed target form body", () => {
         hf_token: { name: "hf", key: "hf_token" },
         model_cache: { size: "200Gi", storage_class: "fast" },
         node_selector: { "nvidia.com/gpu.product": "NVIDIA-H200" },
-        transport: { mode: "tls", issuer: { kind: "Issuer", name: "local-ca", group: "cert-manager.io" } },
+        transport: {
+          enabled: true,
+          client_auth: "none",
+          issuer: { kind: "Issuer", name: "local-ca", group: "cert-manager.io" },
+        },
       } as ManagedTarget["spec"],
     };
     const state = initialState(tls);
@@ -104,7 +148,7 @@ describe("managed target form body", () => {
     expect(spec.model_cache).toEqual({ size: "300Gi", storage_class: "fast" });
     expect(spec.node_selector).toEqual({ "nvidia.com/gpu.product": "NVIDIA-H200" });
     expect(spec.transport).toEqual({
-      mode: "tls",
+      enabled: true,
       issuer: { kind: "Issuer", name: "local-ca", group: "cert-manager.io" },
     });
   });
@@ -176,5 +220,21 @@ describe("managed target form body", () => {
     expect(editing.fields.shmSize).toBe("16Gi");
     editing.fields.shmSize = "";
     expect(buildBody(editing, sized).spec.shm_size).toBeNull();
+  });
+});
+
+describe("a host target's derived fields", () => {
+  it("names a new host after the launcher's address, as a DNS label", () => {
+    expect(hostNameFrom("http://gpu-host.localtest.me:9123")).toBe("gpu-host");
+    expect(hostNameFrom("https://GPU_Box.lan")).toBe("gpu-box");
+    expect(hostNameFrom("http://10.0.0.7:9123")).toBe("host-10-0-0-7");
+    expect(hostNameFrom("not a url")).toBe("");
+  });
+
+  it("knows when the endpoint is the one the launcher URL suggests", () => {
+    const fields = { ...initialState().fields, launcherUrl: "http://a:9123" };
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8000/v1" })).toBe(true);
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8080/v1" })).toBe(false);
+    expect(isSuggestedEndpoint({ ...fields, endpoint: "" })).toBe(false);
   });
 });

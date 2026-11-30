@@ -90,11 +90,11 @@ def run_target(
         if spec.metrics.node:
             metrics["node"] = spec.metrics.node
         target: dict[str, Any] = {
-            "type": "vllm",
+            "type": spec.server,
             "endpoint": spec.endpoint,
             "model": spec.served_model_name or spec.model,
             "metrics": metrics,
-            "tls": {"mode": "platform"},  # endpoint is http:// (plain by default)
+            "tls": {"enabled": False},  # endpoint is http:// (plain by default)
         }
         if spec.auth:
             target["auth"] = {"secretRef": {"name": spec.auth.name, "key": spec.auth.key}}
@@ -104,12 +104,12 @@ def run_target(
     is_tls = isinstance(spec.transport, TlsTransport)
     scheme = "https" if is_tls else "http"
     tls: dict[str, Any] = (
-        {"mode": "tls", "caSecretRef": {"name": ca_secret_name(name)}}
+        {"enabled": True, "caSecretRef": {"name": ca_secret_name(name)}}
         if is_tls
-        else {"mode": "platform"}
+        else {"enabled": False}
     )
     return {
-        "type": "vllm",
+        "type": spec.server,
         "endpoint": f"{scheme}://{name}.{namespace}.svc:{SERVING_PORT}/v1",
         "model": spec.served_model_name or spec.model,
         "workload": {"namespace": namespace, "selector": {MANAGED_TARGET_LABEL: name}},

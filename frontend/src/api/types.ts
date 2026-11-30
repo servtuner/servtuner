@@ -115,13 +115,19 @@ export type ManagedTarget = components["schemas"]["ManagedTargetResource"];
 /** A machine servtuner runs vLLM on, its hardware and price. */
 export type Host = components["schemas"]["HostResource"];
 export type HostCreate = components["schemas"]["HostCreate"];
+export type HostReadInput = components["schemas"]["HostReadInput"];
 export type HostPrice = NonNullable<HostCreate["price"]>;
 export type ManagedTargetSpec = components["schemas"]["ManagedTargetSpec"];
 export type ManagedTargetReadiness = components["schemas"]["ReadinessView"];
 export type ManagedTargetLog = components["schemas"]["LogView"];
 export type LauncherCheck = components["schemas"]["LauncherCheckView"];
+/** POST /managed-targets/estimate: whether a model fits, before it is deployed. */
+export type FitEstimate = components["schemas"]["EstimateView"];
+export type FitEstimateRequest = Partial<components["schemas"]["EstimateRequest"]> & { model: string };
 export type SearchSpaceTemplate = components["schemas"]["SearchSpaceTemplate"];
 export type KnobCatalog = components["schemas"]["KnobCatalog"];
+/** The model server a knob catalog describes (GET /knobs?server=). */
+export type KnobServer = KnobCatalog["server"];
 export type KnobDescription = components["schemas"]["KnobDescription"];
 export type RunDefaults = components["schemas"]["RunDefaults"];
 type GeneratedPriceBook = components["schemas"]["PriceBook"];
@@ -142,7 +148,8 @@ export type VllmKnobs = Record<string, string | number | boolean>;
 export type ManagedTargetCreate = {
   name: string;
   description?: string;
-  namespace: string;
+  /** A host target's series namespace label; absent for Kubernetes, which the api places. */
+  namespace?: string;
   spec: Record<string, unknown>;
 };
 export type TuningSession = components["schemas"]["SessionResource"];
@@ -165,6 +172,7 @@ export type UnsavedTargetCheck = {
 
 // User auth.
 export type AuthStatus = components["schemas"]["AuthStatus"];
+export type VersionResource = components["schemas"]["VersionResource"];
 export type AuthUser = components["schemas"]["UserView"];
 export type Action = components["schemas"]["Action"];
 export type Role = components["schemas"]["Role"];

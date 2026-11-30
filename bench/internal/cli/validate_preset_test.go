@@ -21,8 +21,8 @@ func TestValidateExpandsPresetsAndRejectsBadOnes(t *testing.T) {
 		"engine":          {"inference-perf", `{"preset": "chat-multiturn@1", "streaming": true}`}, // loadgen only
 	}
 	for name, c := range cases {
-		document := `{"apiVersion":"servtuner.dev/v1","kind":"RunSpec","name":"x",
-"target":{"type":"vllm","endpoint":"http://vllm.inference.svc:8000/v1","model":"m","tls":{"mode":"platform"}},
+		document := `{"apiVersion":"servtuner.dev/v2","kind":"RunSpec","name":"x",
+"target":{"type":"vllm","endpoint":"http://vllm.inference.svc:8000/v1","model":"m","tls":{"enabled":false}},
 "engine":{"type":"` + c.engine + `"},"workload":` + c.workload + `,"load":{"stages":[{"rate":1,"duration":"90s"}]}}`
 		path := filepath.Join(t.TempDir(), "spec.json")
 		if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
@@ -74,7 +74,7 @@ func TestSpacesPrintsTheEmbeddedCatalog(t *testing.T) {
 	for _, template := range printed {
 		names = append(names, template.Name)
 	}
-	want := []string{"memory-bound", "no-gpu", "single-gpu", "two-gpu-tensor-parallel"}
+	want := []string{"memory-bound", "no-gpu", "sglang-single-gpu", "single-gpu", "two-gpu-tensor-parallel"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("printed %v, want %v (sorted by name)", names, want)
 	}
@@ -94,7 +94,27 @@ func TestKnobsPrintsTheCatalog(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.stdout), &printed); err != nil {
 		t.Fatal(err)
 	}
-	if printed.VllmVersion == "" || len(printed.Knobs) < 250 {
-		t.Errorf("vLLM %q, %d knobs: want every single-value flag of the pinned version", printed.VllmVersion, len(printed.Knobs))
+	if printed.Server != spec.KnobCatalogServerVllm || printed.Version == "" || len(printed.Knobs) < 250 {
+		t.Errorf("%s %q, %d knobs: want every single-value vLLM flag of the pinned version", printed.Server, printed.Version, len(printed.Knobs))
+	}
+}
+
+func TestKnobsPrintsSGLangsCatalog(t *testing.T) {
+	got := run("knobs", "--server", "sglang")
+	if got.code != ExitOK {
+		t.Fatalf("exit %d: %s", got.code, got.stderr)
+	}
+	if err := spec.Validate(spec.SchemaKnobCatalog, []byte(got.stdout)); err != nil {
+		t.Fatalf("breaks its schema: %v", err)
+	}
+	var printed spec.KnobCatalog
+	if err := json.Unmarshal([]byte(got.stdout), &printed); err != nil {
+		t.Fatal(err)
+	}
+	if printed.Server != spec.KnobCatalogServerSglang || printed.Version != "v0.5.23" || len(printed.Knobs) < 300 {
+		t.Errorf("%s %q, %d knobs", printed.Server, printed.Version, len(printed.Knobs))
+	}
+	if got := run("knobs", "--server", "tgi"); got.code == ExitOK {
+		t.Error("an unknown server must fail")
 	}
 }

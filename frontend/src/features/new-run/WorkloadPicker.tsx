@@ -7,11 +7,12 @@ import {
   LADDER_FACTORS,
   LADDER_STAGE_DURATION,
   presetChanges,
+  hintBasis,
   presetReference,
   startingLadder,
   type Workload,
 } from "./presets";
-import type { Change } from "./TargetPicker";
+import type { Change } from "./savedTarget";
 
 /** The Select value for a workload written out by hand (no preset). */
 const CUSTOM = "custom";
@@ -94,7 +95,11 @@ export function WorkloadPicker({
           <Group align="end">
             <Select
               label="GPU class"
-              description="For a starting ladder from the preset's hint"
+              description={
+                hint
+                  ? `${hint.start_rps} RPS to start: ${hintBasis(hint)}`
+                  : "For a starting ladder from the preset's hint"
+              }
               data={preset.rps_hint.map((candidate) => candidate.gpu_class)}
               value={gpuClass}
               onChange={setGpuClass}

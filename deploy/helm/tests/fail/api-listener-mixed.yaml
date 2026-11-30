@@ -1,3 +1,4 @@
-# expect: tls.hops.benchApi and tls.hops.ingressApi must be the same mode
-tls: {mode: platform, hops: {benchApi: mtls}, source: cert-manager, certManager: {issuerRef: {name: x}}}
+# expect: tls.connections.benchApi and tls.connections.ingressApi must agree
+tls: {enabled: false, connections: {benchApi: true}, source: cert-manager, certManager: {issuerRef: {name: x}}}
 storage: {file: {pvc: {create: true}}}
+postgres: {auth: password}

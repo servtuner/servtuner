@@ -16,6 +16,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
     document = json.loads(render_openapi())
     assert set(document["paths"]) == {
         "/healthz",
+        "/version",
         "/auth/status",
         "/auth/login",
         "/auth/logout",
@@ -37,6 +38,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/runs/{run_id}/cancel",
         "/runs/{run_id}/files",
         "/runs/{run_id}/files/{path}",
+        "/runs/{run_id}/logs",
         "/plans",
         "/targets",
         "/targets/check",
@@ -61,6 +63,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/specs/validate",
         "/workload-presets",
         "/managed-targets",
+        "/managed-targets/estimate",
         "/managed-targets/{target_id}",
         "/managed-targets/{target_id}/deploy",
         "/managed-targets/{target_id}/readiness",
@@ -72,6 +75,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/experiments/{name}/delete-impact",
         "/managed-targets/{target_id}/check-launcher",
         "/hosts",
+        "/hosts/read-machine",
         "/hosts/{host_id}",
         "/hosts/{host_id}/read-machine",
         "/price-book",

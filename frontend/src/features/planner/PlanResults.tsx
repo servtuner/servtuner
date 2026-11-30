@@ -76,14 +76,24 @@ function Delta({
 
 function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
   const count = (n: number) => n.toLocaleString("en-US");
+  // bench plans a model server as one server, with no autoscaler: its tier has no hpa, replica counts or
+  // totals, and its figures are the server's.
+  const oneServer = tier.hpa == null;
+  const unit = oneServer ? "server" : "replica";
+  const replicaRows = (...entries: [string, ReactNode][]) => (oneServer ? [] : entries);
   const rows: [string, ReactNode][] = [
-    ["Replicas at peak", <Delta key="peak" value={tier.replicas_peak} before={before?.replicas_peak} format={count} />],
+    ...replicaRows(
+      [
+        "Replicas at peak",
+        <Delta key="peak" value={tier.replicas_peak} before={before?.replicas_peak} format={count} />,
+      ],
+      [
+        "Replicas at baseline",
+        <Delta key="base" value={tier.replicas_baseline} before={before?.replicas_baseline} format={count} />,
+      ],
+    ),
     [
-      "Replicas at baseline",
-      <Delta key="base" value={tier.replicas_baseline} before={before?.replicas_baseline} format={count} />,
-    ],
-    [
-      "RPS per replica at the SLO",
+      `RPS per ${unit} at the SLO`,
       <>
         <Delta
           key="rps"
@@ -100,7 +110,7 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
       </>,
     ],
     ["Limiting SLO", tier.limiting_slo ?? "–"],
-    [
+    ...replicaRows([
       "HPA",
       tier.hpa
         ? `min ${tier.hpa.min_replicas}, max ${tier.hpa.max_replicas}${
@@ -109,16 +119,16 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
               : ""
           }`
         : "–",
-    ],
+    ]),
     [
-      "Per replica",
+      `Per ${unit}`,
       tier.per_replica
         ? `${formatCores(tier.per_replica.cpu_request_cores)}, ${formatBytes(tier.per_replica.memory_request_bytes)}${
-            tier.per_replica.gpus ? `, ${tier.per_replica.gpus} GPU` : ""
+            tier.per_replica.gpus ? `, ${tier.per_replica.gpus} ${tier.per_replica.gpus === 1 ? "GPU" : "GPUs"}` : ""
           }`
         : "–",
     ],
-    [
+    ...replicaRows([
       "Totals",
       tier.totals ? (
         <>
@@ -140,7 +150,7 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
       ) : (
         "–"
       ),
-    ],
+    ]),
     [
       "Utilization at peak",
       <Delta
@@ -151,7 +161,7 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
       />,
     ],
     [
-      "Router queue per replica",
+      oneServer ? "Concurrency at peak" : "Router queue per replica",
       tier.queue ? (
         <>
           concurrency (C){" "}

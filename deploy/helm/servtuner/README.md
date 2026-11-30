@@ -8,11 +8,11 @@ Render tests: `deploy/helm/test.sh` (offline; contacts no cluster). Values are d
 the frontend, and the api path (prefix stripped) goes to the api. The api path is `<basePath>/api` by default (for
 example `/servtuner/api`), so the image's relative `config.json` default (`api`, resolved against the base URI) reaches it
 under any context path, including one a proxy adds with `X-Forwarded-Prefix`; `config.json` is not overridden. Setting
-`frontend.apiBaseUrl`, or an explicit `ingress.apiPath` (never `/`), writes `config.json` from the chart. When the ingress -> api hop is
-`mtls`, the api Ingress uses backend mTLS: `backend-protocol: HTTPS`, `proxy-ssl-secret` is the chart's ingress
+`frontend.apiBaseUrl`, or an explicit `ingress.apiPath` (never `/`), writes `config.json` from the chart. When the ingress -> api connection uses
+TLS, the api Ingress uses backend TLS: `backend-protocol: HTTPS`, `proxy-ssl-secret` is the chart's ingress
 certificate Secret (it must carry `ca.crt`; with `tls.source: secret` that is your responsibility),
-`proxy-ssl-verify: "on"`, and `proxy-ssl-name` is the api Service's `<name>.<namespace>.svc` certificate SAN. In
-`platform` it is plain HTTP. No snippet annotations are used. The api certificate also carries the SAN
+`proxy-ssl-verify: "on"`, and `proxy-ssl-name` is the api Service's `<name>.<namespace>.svc` certificate SAN. Without
+TLS it is plain HTTP. No snippet annotations are used. The api certificate also carries the SAN
 `localhost`, because api settings give the SubprocessRunner's bench `https://localhost:<port>`; with `tls.source: secret`
 your api certificate must include `localhost` too while the SubprocessRunner is used. `ingress.annotations` may not
 contain `backend-protocol` or `proxy-ssl-*` (the chart owns them), and an explicit `ingress.apiPath` may not equal or
@@ -49,8 +49,11 @@ when `subprocess.secrets` is set under another runner.
     `auth-response-headers: X-Auth-Request-User`, and set
     `auth.forwardHeader.userHeader: X-Auth-Request-User`.
   - Client certificates: let the ingress verify them and pass the subject DN in the user header.
+- **Gateway certificate** (`gateway.certificate.secretName`): a cert-manager Certificate for
+  `gateway.hostname`, from `tls.certManager.issuerRef`, into the Secret the Gateway's HTTPS listener serves
+  (the helmfile sets it). Empty: none.
 - **Gateway API** (`gateway.*`; ingress-nginx is retired): HTTPRoutes attached to
-  `gateway.parentRefs`, for `gateway.hostname`, in place of the Ingresses. In `mtls`, Envoy
+  `gateway.parentRefs`, for `gateway.hostname`, in place of the Ingresses. With TLS, Envoy
   Gateway's `Backend` presents the chart's ingress certificate to the api and a `BackendTLSPolicy`
   checks the api's name (install Envoy Gateway with `enableBackend`). Forward-header auth goes through
   Envoy's external authorization: `gateway.envoy.extAuth` renders a `SecurityPolicy` whose
@@ -79,27 +82,30 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | Name | Meaning | Values | Read by |
 |---|---|---|---|
 | `SERVTUNER_BASE_PATH` | context path the UI is hosted under (`frontend.basePath`); validated at start, an invalid value stops the container. Served under this path and also at `/`, so an ingress may pass the prefix through or strip it | `/` (default), `/servtuner/`, `/tools/servtuner/ui/` | frontend |
+| `SERVTUNER_VERSION`, `SERVTUNER_COMMIT` | the build, reported by `GET /version`; the api image sets them from the release tag and commit, the chart does not | version (`0.0.0-dev` unstamped), full commit (`unknown`) | api |
 | `SERVTUNER_SCHEMA_DIR` | directory of the RunSpec and event schemas (`schema/json`); the api image sets it, the chart does not | path | api |
 | `SERVTUNER_API_PORT` | api listen port | integer | api |
 | `SERVTUNER_SECRET_STORE` | where saved targets' keys live (`secretStore`): Secrets in the runs namespace, files under the data directory (local development only), or nowhere | `kubernetes` (chart default), `file`, `none` (the api's own default) | api |
 | `SERVTUNER_RUN_SECRETS_DIR` | where a subprocess run or a target check gets the Secrets it names, as files for `servtuner run --secrets-dir`; deleted when the run or check ends. The chart mounts a memory-backed `emptyDir` there | path; default `<data dir>/run-secrets` | api |
 | `SERVTUNER_RUNNER` | runner implementation. The api's own default is `subprocess` (dev, single node, CI); the chart sets `kubernetes` | `subprocess`, `kubernetes` | api |
 | `SERVTUNER_BENCH_BINARY` | path to the `servtuner` binary; required for the `subprocess` runner | path | api (runner) |
-| `SERVTUNER_API_URL` | URL bench uses to reach the api. Subprocess runner: default `https://localhost:<port>` (`http://` in `platform`). Kubernetes runner: required; the chart sets the api Service, `<scheme>://<fullname>-api.<namespace>.svc:<port>` | URL | api (runner) |
+| `SERVTUNER_API_URL` | URL bench uses to reach the api. Subprocess runner: default `https://localhost:<port>` (`http://` without TLS). Kubernetes runner: required; the chart sets the api Service, `<scheme>://<fullname>-api.<namespace>.svc:<port>` | URL | api (runner) |
 | `SERVTUNER_ENGINE_OVERRIDE` | **dev and e2e only, never set by the chart.** Passed to bench as `--engine-override`, so a run needs no real load engine | `null` | api (runner) |
 | `SERVTUNER_RUNS_NAMESPACE` | namespace for bench Jobs, ConfigMaps, Secrets | namespace name (release namespace by default) | api |
 | `SERVTUNER_BENCH_SERVICE_ACCOUNT` | ServiceAccount for bench Jobs | name | api (runner) |
 | `SERVTUNER_BENCH_IMAGE` | bench image for Jobs | image reference | api (runner) |
-| `SERVTUNER_IMAGE_REGISTRY` | `global.imageRegistry` without a trailing slash, or empty; offered as the registry of managed vLLM images | host[:port][/path] | api |
+| `SERVTUNER_IMAGE_REGISTRY` | `global.imageRegistry` without a trailing slash, or empty; offered as the registry of managed server images | host[:port][/path] | api |
 | `SERVTUNER_OFFLINE` | `offline`: no public datasheet fallback, AWS pricing refused; passed to bench Jobs | `true` / `false` | api, bench |
 | `SERVTUNER_BENCH_CPU`, `_MEMORY` | the bench pod's requests, equal to its limits (Guaranteed QoS); `bench.resources` | Kubernetes quantities; default `2`, `2Gi` | api (runner) |
 | `SERVTUNER_BENCH_TARGET_ANTI_AFFINITY` | keep the bench pod off the nodes of the workloads under test (`target.workload` and every upstream's); `bench.targetAntiAffinity` | `required` (default), `preferred` (single-node clusters) | api (runner) |
 | `SERVTUNER_BENCH_JOB_TTL_SECONDS` | `ttlSecondsAfterFinished` of bench Jobs; the spec ConfigMap and token Secret are owned by the Job and go with it | seconds; default `3600` | api (runner) |
 | `SERVTUNER_BENCH_START_TIMEOUT_SECONDS` | a bench pod that has not started by then (unschedulable, image pull failing) fails the run with the reason, and its Job is deleted | seconds; default `300` | api (runner) |
+| `SERVTUNER_BENCH_NODE_SELECTOR` | the node selector of every bench pod (`bench.nodeSelector`), beside the anti-affinity from the targets | JSON object of label to value; default `{}` (none) | api (runner) |
+| `SERVTUNER_BENCH_TOLERATIONS` | the tolerations of every bench pod (`bench.tolerations`), for a tainted load generator pool | JSON list in Kubernetes' toleration shape; default `[]` (none) | api (runner) |
 | `SERVTUNER_IMAGE_PULL_SECRETS` | `global.imagePullSecrets` and `imagePullSecrets` names for bench pods, comma-separated, each once | names | api (runner) |
 | `SERVTUNER_DATA_FS_GROUP` | the bench pod's `fsGroup`, so it can write the data volume (`api.fsGroup`) | integer; default `10001` | api (runner) |
 | `SERVTUNER_PROMETHEUS_URL` | Prometheus base URL, used as a RunSpec default | URL | api, bench |
-| `SERVTUNER_TUNING_MONITOR` | How Prometheus finds a managed vLLM: `podmonitor` (Prometheus Operator) or `scrape-annotations` (community chart), from `tuning.monitor` | `podmonitor` \| `scrape-annotations` | api |
+| `SERVTUNER_TUNING_MONITOR` | How Prometheus finds a managed server: `podmonitor` (Prometheus Operator) or `scrape-annotations` (community chart), from `tuning.monitor` | `podmonitor` \| `scrape-annotations` | api |
 | `SERVTUNER_AUTH_MODE` | User auth: `local` checks every route; `none` checks nothing, the explicit opt-out | `local` (default) \| `none` | api |
 | `SERVTUNER_AUTH_METHODS` | How users sign in under `local`, in chain order | comma list of `local`, `forward_header`; default `local` | api |
 | `SERVTUNER_AUTH_SETUP_TOKEN_FILE` | The setup token that creates the first admin (read from a Secret file, never stored); without it no admin can be created | path | api |
@@ -112,7 +118,7 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_AUTH_FORWARD_DISPLAY_NAME_HEADER` | Optional header with a new user's display name | header name | api |
 | `SERVTUNER_AUTH_FORWARD_EMAIL_HEADER` | Optional header with a new user's email | header name | api |
 | `SERVTUNER_AUTH_FORWARD_PROVISIONING` | What a forwarded subject with no servtuner user gets | `refuse` (default) \| `viewer` | api |
-| `SERVTUNER_TUNING_NAMESPACES` | Namespaces where managed vLLM targets may be stored and deployed, from `rbac.tuning.namespaces`; unset grants none | comma-separated names | api |
+| `SERVTUNER_MANAGED_NAMESPACE` | The one namespace where every Kubernetes managed server is stored and deployed, from `managedServers.namespace` (default: the release namespace); unset turns them off | a namespace | api |
 | `SERVTUNER_STORAGE_BACKEND` | bundle store | `file`, `s3` | api, bench |
 | `SERVTUNER_DATA_DIR` | data directory (file backend) | path | api, bench |
 | `SERVTUNER_DATA_CLAIM` | PVC to mount in Jobs at the data directory (file backend) | claim name | api (runner) |
@@ -125,17 +131,19 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_S3_PRESIGN` | download links (`storage.s3.presign`) | `true`: `GET /runs/{id}/files/{path}` answers 307 to a 5-minute presigned GET (SigV4); `false` (default): the api streams the file | api |
 | `SERVTUNER_S3_CREDENTIALS_SECRET`, `_ACCESS_KEY_KEY`, `_SECRET_KEY_KEY` | the Secret (in the runs namespace) and the two keys bench Jobs read `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from, by reference; credentials source `secret` only | Secret name, key names | api (runner) |
 | `SERVTUNER_S3_CREDENTIALS_SOURCE` | credential source | `secret` (keys in `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`), `ambient` (default credential chain) | api, bench |
-| `SERVTUNER_TLS_MODE` | default transport mode | `mtls`, `platform` | api |
-| `SERVTUNER_TLS_HOP_BENCH_API`, `_BENCH_PROMETHEUS`, `_INGRESS_API`, `_OBJECT_STORE`, `_POSTGRES` | effective mode of each hop, never inferred | `mtls`, `platform` | api; runner passes bench's hops to Jobs |
-| `SERVTUNER_TLS_CERT_FILE`, `SERVTUNER_TLS_KEY_FILE` | api certificate and key (mounted `kubernetes.io/tls` Secret) | path; set only when an mtls hop needs it | api |
-| `SERVTUNER_TLS_CLIENT_CA_FILE` | private CA the api listener verifies client certificates against (never the combined bundle, which admits public CAs). Default: `ca.crt` beside `SERVTUNER_TLS_CERT_FILE`. The chart sets it when the ingress/bench-api hops are mtls, pointing at the `ca.crt` of the CA Secret (`tls.caSecretRef`, else the api certificate Secret) | path; mtls only | api |
+| `SERVTUNER_TLS_ENABLED` | whether connections use TLS: each connection's default, never inferred | `true`, `false` | api |
+| `SERVTUNER_TLS_CLIENT_AUTH` | the api listener's client-certificate policy (`ingressApi`, `benchApi`); bench presents its certificate unless it is `none` | `required` (default), `optional`, `none` | api; runner |
+| `SERVTUNER_TLS_CONNECTION_BENCH_API`, `_BENCH_PROMETHEUS`, `_INGRESS_API`, `_OBJECT_STORE`, `_POSTGRES` | whether each connection uses TLS, overriding `SERVTUNER_TLS_ENABLED`. With TLS, each component presents its one certificate; the server decides whether to ask for it | `true`, `false` | api; runner passes bench's connections to Jobs |
+| `SERVTUNER_TLS_CERT_FILE`, `SERVTUNER_TLS_KEY_FILE` | api certificate and key (mounted `kubernetes.io/tls` Secret) | path; set only when a connection uses the api's certificate | api |
+| `SERVTUNER_TLS_CLIENT_CA_FILE` | private CA the api listener verifies client certificates against (never the combined bundle, which admits public CAs). Default: `ca.crt` beside `SERVTUNER_TLS_CERT_FILE`. The chart sets it when the api listener checks client certificates (TLS, and `tls.clientAuth` not `none`), pointing at the `ca.crt` of the CA Secret (`tls.caSecretRef`, else the api certificate Secret) | path; only when client certificates are checked | api |
 | `SERVTUNER_TLS_BENCH_SECRET` | name of the bench client-certificate Secret, in the runs namespace | Secret name; set only when needed | api (runner) |
-| `SERVTUNER_TLS_CA_SECRET` | Secret in the runs namespace whose `ca.crt` verifies the api for bench (`servtuner run --tls-ca-file`): `tls.caSecretRef`, else the bench Secret (cert-manager writes the issuing CA into it). With `tls.caSecretRef` and a separate runs namespace, that Secret must exist in the runs namespace too | Secret name; bench-api hop `mtls` only | api (runner) |
+| `SERVTUNER_TLS_CA_SECRET` | Secret in the runs namespace whose `ca.crt` verifies the api for bench (`servtuner run --tls-ca-file`): `tls.caSecretRef`, else the bench Secret (cert-manager writes the issuing CA into it). With `tls.caSecretRef` and a separate runs namespace, that Secret must exist in the runs namespace too | Secret name; only when the bench-api connection uses TLS | api (runner) |
 | `POD_NAMESPACE` | the api pod's namespace (downward API), for the RWO pod affinity to the api pod | namespace | api (runner) |
-| `SSL_CERT_FILE` | combined system + private CA bundle built by the init container | `/etc/servtuner/ca/bundle.crt`; set only when some hop is mtls | api (standard) |
+| `SSL_CERT_FILE` | combined system + private CA bundle built by the init container | `/etc/servtuner/ca/bundle.crt`; set only when some connection uses TLS | api (standard) |
 | `SERVTUNER_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER` | Postgres connection | strings | api |
-| `SERVTUNER_DATABASE_SSLMODE` | Postgres TLS | `verify-full` (client cert), `disable` | api |
-| `SERVTUNER_DATABASE_PASSWORD` | database password; set only when the postgres hop is `platform` | from a Secret | api |
+| `SERVTUNER_DATABASE_SSLMODE` | Postgres TLS; must agree with the postgres connection | `verify-full`, `disable` | api |
+| `SERVTUNER_DATABASE_AUTH` | how the api signs in to Postgres (chart `postgres.auth`): its client certificate, whose CN is the user (needs TLS), or a password | `certificate` (default), `password` | api |
+| `SERVTUNER_DATABASE_PASSWORD` | database password; set only with `SERVTUNER_DATABASE_AUTH=password` | from a Secret | api |
 
 ### Request headers
 

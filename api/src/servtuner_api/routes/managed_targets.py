@@ -1,11 +1,16 @@
 """Managed targets: vLLMs servtuner deploys itself."""
 
+import logging
+import subprocess
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, MAX_LOG_TAIL_LINES
+from servtuner_api.managed_targets.estimate import EstimateRequest, EstimateView, estimate_fit
+from servtuner_api.managed_targets.node_gpus import product_memory
 from servtuner_api.managed_targets.views import (
     BootProbeRequest,
     BootProbeView,
@@ -25,7 +30,10 @@ from servtuner_api.routes.common import (
     target_errors,
 )
 from servtuner_api.service import RunService
+from servtuner_api.specs import ValidatorUnavailableError
+from servtuner_api.targets.common import parse_body
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -47,10 +55,56 @@ def list_managed_targets(service: Service) -> list[ManagedTargetResource]:
     openapi_extra=json_body_schema(ManagedTargetCreate),
 )
 async def create_managed_target(request: Request, service: Service) -> ManagedTargetResource:
-    """Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces)."""
+    """Store a managed server; a Kubernetes one goes in the managed namespace
+    (the chart's managedServers.namespace)."""
     body = await request.body()
     with target_errors():
         return service.managed_targets.resource(service.managed_targets.create(body))
+
+
+@router.post(
+    "/managed-targets/estimate",
+    response_model_exclude_none=True,
+    openapi_extra=json_body_schema(EstimateRequest),
+)
+async def estimate_managed_target(request: Request, service: Service) -> EstimateView:
+    """Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower
+    bound read with servtuner model-size from where its weights come from. Nothing is stored."""
+    raw = await request.body()
+    with target_errors():
+        body = parse_body(raw, EstimateRequest)
+        return await run_in_threadpool(_estimate, body, service)
+
+
+def _estimate(body: EstimateRequest, service: RunService) -> EstimateView:
+    """The estimate, in the threadpool: it runs servtuner model-size, and the GPU catalog's
+    first read runs servtuner gpus."""
+    return estimate_fit(
+        body,
+        service.targets.checker,
+        service.hosts,
+        offline=service.offline,
+        nodes=service.managed_targets.node_lister,
+        products=_gpu_products(service),
+    )
+
+
+def _gpu_products(service: RunService) -> dict[str, int]:
+    """The GPU catalog's product names for the estimate's node matching. Without a bench to read
+    it from, names that state their size and GPU Feature Discovery's measured memory still
+    answer, so the estimate goes on without it."""
+    try:
+        return product_memory(service.gpu_catalog())
+    except (
+        ValidatorUnavailableError,
+        OSError,
+        subprocess.SubprocessError,
+        ValidationError,
+    ) as error:
+        logger.warning(
+            "the GPU catalog is unreadable, so node product names are not matched: %s", error
+        )
+        return {}
 
 
 @router.get("/managed-targets/{target_id}", response_model_exclude_none=True)

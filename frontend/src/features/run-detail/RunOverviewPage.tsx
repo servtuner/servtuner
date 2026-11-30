@@ -1,12 +1,12 @@
 import { ModelName } from "../../components/ModelName";
 import { PresetName } from "../../components/PresetName";
-import { Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Accordion, Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
 import { lazy, Suspense } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
-import { useManagedTarget, useRun, useRunEvents } from "../../api/hooks";
+import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../api/hooks";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
-import { targetTypeLabel } from "../../api/runStatus";
+import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
@@ -17,10 +17,14 @@ import { DeleteRunButton } from "./DeleteRunButton";
 import { StatusTimeline } from "./StatusTimeline";
 import { RunCost } from "./RunCost";
 import { CapacityTab } from "./tabs/CapacityTab";
+import { ChartTabLabel, RunDataGate } from "./tabs/RunDataGate";
+import { BenchLogPanel } from "./BenchLogPanel";
 import { ConfigTab } from "./tabs/ConfigTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
+import { CancelRunButton } from "./CancelRunButton";
+import { NextActions, TopRecommendation, Verdict } from "./Verdict";
 
 // The chart tabs pull in ECharts, so they load when first opened.
 const LatencyTab = lazy(() =>
@@ -58,6 +62,15 @@ const TABS = [
   { value: "files", label: "Files" },
 ] as const;
 type TabValue = (typeof TABS)[number]["value"];
+// Tabs that only chart a run's requests: with none completed, they say so instead of drawing axes.
+const CHART_TABS: ReadonlySet<TabValue> = new Set([
+  "latency",
+  "throughput",
+  "server",
+  "resources",
+  "queueing",
+  "capacity",
+]);
 
 function isTab(value: string | null): value is TabValue {
   return TABS.some((tab) => tab.value === value);
@@ -92,16 +105,10 @@ function KeyValues({ entries }: { entries: Record<string, string | number | bool
   );
 }
 
-function RunMetadata({ run }: { run: RunDetail }) {
+/** What the run measured, next to its answer. */
+function RunContext({ run }: { run: RunDetail }) {
   return (
     <Stack gap="xs">
-      <Field label="Status">
-        <StatusBadge status={run.status} />
-        {run.phase && <> phase: {run.phase}</>}
-      </Field>
-      <Field label="ID">
-        <Code>{run.id}</Code>
-      </Field>
       <Field label="Experiment">
         {run.experiment ? (
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(run.experiment)}`}>
@@ -112,13 +119,33 @@ function RunMetadata({ run }: { run: RunDetail }) {
         )}
       </Field>
       <MadeBy labels={run.labels} />
-      <Field label="Model">
-        <ModelName model={run.model} />
-      </Field>
       <Field label="Workload">
         {run.workload_preset ? <PresetName preset={run.workload_preset} /> : "Custom (see the Config tab)"}
       </Field>
       <Field label="Target type">{targetTypeLabel(run.target_type)}</Field>
+      <Field label="Knobs">
+        <KeyValues entries={run.knobs} />
+      </Field>
+      {run.status === "succeeded" && (
+        <Field label="Cost">
+          <RunCost runId={run.id} status={run.status} targetType={run.target_type} />
+        </Field>
+      )}
+    </Stack>
+  );
+}
+
+/** The record of the run, for reference: identifiers, times, labels and how it went. */
+function RunDetails({ run, events }: { run: RunDetail; events: ReturnType<typeof useRunEvents> }) {
+  return (
+    <Stack gap="xs">
+      <Field label="Status">
+        <StatusBadge status={run.status} grade={run.quality_grade} />
+        {run.phase && <> phase: {run.phase}</>}
+      </Field>
+      <Field label="ID">
+        <Code>{run.id}</Code>
+      </Field>
       <Field label="Created">
         <TimeValue timestamp={run.created_at} />
       </Field>
@@ -128,26 +155,18 @@ function RunMetadata({ run }: { run: RunDetail }) {
       <Field label="Finished">
         <TimeValue timestamp={run.finished_at} />
       </Field>
-      <Field label="Knobs">
-        <KeyValues entries={run.knobs} />
-      </Field>
-      {run.status === "succeeded" && (
-        <Field label="Cost">
-          <RunCost runId={run.id} status={run.status} />
-        </Field>
-      )}
       <Field label="Labels">
         <KeyValues entries={run.labels} />
       </Field>
       <Field label="Spec hash">
         <Code>{run.spec_hash}</Code>
       </Field>
-      {run.failure_message && (
-        <Field label="Failure">
-          {run.failure_message}
-          {run.exit_code != null && <> (exit code {run.exit_code})</>}
-        </Field>
-      )}
+      <Title order={4} mt="sm">
+        Status timeline
+      </Title>
+      {events.isPending && <Loader aria-label="Loading events" />}
+      {events.isError && <QueryError title="Could not load events" error={events.error} />}
+      {events.isSuccess && <StatusTimeline events={events.data} />}
     </Stack>
   );
 }
@@ -155,6 +174,11 @@ function RunMetadata({ run }: { run: RunDetail }) {
 export function RunOverviewPage() {
   const { runId = "" } = useParams();
   const run = useRun(runId);
+  // Why a finished run measured nothing usable: its first run-level quality issue, else its first
+  // stage's (a run that completed no request says so on each stage).
+  const analysis = useRunDocument("getAnalysis", runId, run.data?.status);
+  const quality = analysis.data?.quality;
+  const reason = quality?.issues?.[0]?.message ?? quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message;
   const events = useRunEvents(runId, run.data?.status);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("tab");
@@ -187,9 +211,10 @@ export function RunOverviewPage() {
         <Group gap="sm" align="center">
           <Title order={2}>{run.data.name}</Title>
           <ModelName model={run.data.model} size="lg" />
-          <StatusBadge status={status} />
+          <StatusBadge status={status} grade={run.data.quality_grade} reason={reason} />
         </Group>
         <Group gap="md">
+          {!RUN_STATUS_META[status].isTerminal && <CancelRunButton runId={runId} name={run.data.name} />}
           <Anchor component={Link} to={`/runs/new?from=${encodeURIComponent(runId)}`} size="sm">
             Clone this run
           </Anchor>
@@ -198,6 +223,12 @@ export function RunOverviewPage() {
           </Anchor>
         </Group>
       </Group>
+      {hasNoUsableResult(status, run.data.quality_grade) && (
+        <Text c="orange.8" size="sm">
+          {NO_USABLE_RESULT}
+          {reason ? `: ${reason}` : ": no stage gave a usable measurement."}
+        </Text>
+      )}
       <AwaitingConfigBanner run={run.data} />
       <Tabs
         value={tab}
@@ -209,43 +240,59 @@ export function RunOverviewPage() {
         <Tabs.List mb="md">
           {TABS.map((entry) => (
             <Tabs.Tab key={entry.value} value={entry.value}>
-              {entry.label}
+              {CHART_TABS.has(entry.value) ? (
+                <ChartTabLabel runId={runId} status={status} label={entry.label} />
+              ) : (
+                entry.label
+              )}
             </Tabs.Tab>
           ))}
         </Tabs.List>
         <Tabs.Panel value="overview">
-          <Overview run={run.data} events={events} />
+          <Overview run={run.data} events={events} reason={reason} />
         </Tabs.Panel>
         <Tabs.Panel value="latency">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <LatencyTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <LatencyTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="throughput">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ThroughputTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <ThroughputTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="server">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ServerPanels runId={runId} status={status} group="server" />
+            <RunDataGate runId={runId} status={status}>
+              <ServerPanels runId={runId} status={status} group="server" />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="resources">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <ServerPanels runId={runId} status={status} group="resources" />
+            <RunDataGate runId={runId} status={status}>
+              <ServerPanels runId={runId} status={status} group="resources" />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="queueing">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
-            <QueueingTab runId={runId} status={status} />
+            <RunDataGate runId={runId} status={status}>
+              <QueueingTab runId={runId} status={status} />
+            </RunDataGate>
           </Suspense>
         </Tabs.Panel>
         <Tabs.Panel value="recommendations">
           <RecommendationsTab runId={runId} status={status} />
         </Tabs.Panel>
         <Tabs.Panel value="capacity">
-          <CapacityTab runId={runId} status={status} />
+          <RunDataGate runId={runId} status={status}>
+            <CapacityTab runId={runId} status={status} targetType={run.data.target_type} />
+          </RunDataGate>
         </Tabs.Panel>
         <Tabs.Panel value="config">
           <ConfigTab runId={runId} status={status} />
@@ -254,6 +301,7 @@ export function RunOverviewPage() {
           <FilesTab runId={runId} status={status} />
         </Tabs.Panel>
       </Tabs>
+      <BenchLogPanel runId={runId} status={status} />
       <Group>
         <Allowed action="runs.delete">
           <DeleteRunButton runId={runId} name={run.data.name} />
@@ -263,32 +311,49 @@ export function RunOverviewPage() {
   );
 }
 
-function Overview({ run, events }: { run: RunDetail; events: ReturnType<typeof useRunEvents> }) {
+/** The answer first (verdict, top recommendation, what next), then the stages, then the record. */
+function Overview({
+  run,
+  events,
+  reason,
+}: {
+  run: RunDetail;
+  events: ReturnType<typeof useRunEvents>;
+  reason: string | undefined;
+}) {
+  const analysis = useRunDocument("getAnalysis", run.id, run.status);
   return (
     <Stack>
-      <RunMetadata run={run} />
-      <Title order={3}>Status timeline</Title>
-      {events.isPending && <Loader aria-label="Loading events" />}
-      {events.isError && <QueryError title="Could not load events" error={events.error} />}
-      {events.isSuccess && <StatusTimeline events={events.data} />}
+      <Verdict run={run} reason={reason} />
+      <TopRecommendation run={run} />
+      <NextActions run={run} />
       {run.summary && (
         <>
-          <Title order={3}>Summary</Title>
-          <StageSummaryTable summary={run.summary} />
+          <Title order={3}>Stages</Title>
+          <StageSummaryTable summary={run.summary} analysis={analysis.data} />
         </>
       )}
+      <RunContext run={run} />
+      <Accordion variant="contained" chevronPosition="left">
+        <Accordion.Item value="details">
+          <Accordion.Control>Run details: ID, spec hash, labels, times and status timeline</Accordion.Control>
+          <Accordion.Panel>
+            <RunDetails run={run} events={events} />
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
     </Stack>
   );
 }
 
-/** The managed vLLM a run measured and the tuning session that started it, from its labels. */
+/** The managed server a run measured and the tuning session that started it, from its labels. */
 function MadeBy({ labels }: { labels: Record<string, string> }) {
   const targetId = idFromLabel(labels[MANAGED_TARGET_RUN_LABEL]);
   const sessionId = idFromLabel(labels[TUNING_SESSION_LABEL]);
   return (
     <>
       {targetId && (
-        <Field label="Managed vLLM">
+        <Field label="Managed server">
           <ManagedTargetLink targetId={targetId} />
         </Field>
       )}

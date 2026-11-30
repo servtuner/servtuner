@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import type { CredentialInput, SavedTarget, TargetCheckView, TargetCreate } from "../../api/types";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -20,7 +21,7 @@ const saved: SavedTarget = {
     type: "vllm",
     endpoint: "http://vllm.example:8080/v1",
     model: "tiny",
-    tls: { mode: "platform" },
+    tls: { enabled: false },
     metrics: { namespace: "servtuner-external", pod: "vllm-lan", node: "vllm-lan-gpu", job: "servtuner-external" },
     upstreams: [],
   } as SavedTarget["target"],
@@ -28,7 +29,7 @@ const saved: SavedTarget = {
     type: "vllm",
     endpoint: "http://vllm.example:8080/v1",
     model: "tiny",
-    tls: { mode: "platform" },
+    tls: { enabled: false },
     metrics: { namespace: "servtuner-external", pod: "vllm-lan", node: "vllm-lan-gpu", job: "servtuner-external" },
     upstreams: [],
   } as SavedTarget["target"],
@@ -86,8 +87,8 @@ describe("targets", () => {
     const row = (await screen.findByRole("link", { name: "vllm-lan" })).closest("tr")!;
     expect(within(row).getByText("API key set")).toBeInTheDocument();
     expect(within(row).getByText("not checked")).toBeInTheDocument();
-    // A vLLM servtuner should deploy belongs under Managed vLLM; the page says so.
-    expect(screen.getAllByRole("link", { name: "Managed vLLM" })).toHaveLength(2); // nav and the hint
+    // A vLLM servtuner should deploy belongs under Managed Servers; the page says so.
+    expect(screen.getAllByRole("link", { name: "Managed Servers" })).toHaveLength(2); // nav and the hint
 
     await userEvent.click(screen.getByRole("button", { name: "New target" }));
     await userEvent.type(screen.getByLabelText(/^Name/), "litellm-prod");
@@ -102,11 +103,17 @@ describe("targets", () => {
         type: "vllm",
         endpoint: "http://litellm.example:4000/v1",
         model: "gpt-4o-mini",
-        tls: { mode: "platform" },
+        tls: { enabled: false },
       },
       pricing: null,
     });
     expect(JSON.stringify(created)).not.toContain("auth");
+  });
+
+  it("opens the new target form from ?new (the home page's start)", async () => {
+    renderApp("/targets?new");
+    expect(await screen.findByRole("heading", { name: "New target" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save target" })).toBeInTheDocument();
   });
 
   it("saves a tls target with its CA Secret and no client certificate", async () => {
@@ -124,13 +131,17 @@ describe("targets", () => {
     await userEvent.type(screen.getByLabelText(/^Name/), "vllm-tls");
     await userEvent.type(screen.getByLabelText(/^Endpoint/), "https://vllm.example:8000/v1");
     await userEvent.type(screen.getByLabelText(/^Model/), "tiny");
-    await userEvent.click(screen.getByText("TLS", { exact: true }));
-    expect(screen.queryByLabelText(/Client certificate Secret/)).not.toBeInTheDocument();
+    // A new target starts as plain HTTP, with no certificate fields until TLS is on.
+    const tls = screen.getByRole("switch");
+    expect(tls).not.toBeChecked();
+    expect(screen.queryByLabelText(/^CA Secret/)).not.toBeInTheDocument();
+    await userEvent.click(tls);
+    // With no client certificate named, none is presented.
     await userEvent.type(screen.getByLabelText(/^CA Secret/), "vllm-ca");
     await userEvent.click(screen.getByRole("button", { name: "Save target" }));
 
     await screen.findByRole("heading", { name: "vllm-lan" });
-    expect(created?.target.tls).toEqual({ mode: "tls", caSecretRef: { name: "vllm-ca" } });
+    expect(created?.target.tls).toEqual({ enabled: true, caSecretRef: { name: "vllm-ca" } });
   });
 
   it("sets a key write-only, clears the field, and shows only the masked preview", async () => {
@@ -155,6 +166,19 @@ describe("targets", () => {
     expect(screen.getByLabelText(/^New api key/)).toHaveValue("");
     expect(document.body.textContent).not.toContain(KEY);
     expect(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
+  });
+
+  it("leaves an operator the key test but not setting or removing a key", async () => {
+    signedInAs("operator");
+    server.use(http.get(`${API}/targets/${ID}`, () => HttpResponse.json(withKey)));
+    renderApp(`/targets/${ID}`);
+    await userEvent.type(await screen.findByLabelText(/^New api key/), KEY);
+    expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
+    for (const name of ["Replace key", "Remove"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as an operator");
+    }
   });
 
   it("tests a typed key once before setting it", async () => {

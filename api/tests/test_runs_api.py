@@ -103,7 +103,7 @@ def test_every_invalid_example_is_rejected(client: TestClient) -> None:
 
 
 def test_valid_examples_are_accepted(client: TestClient) -> None:
-    for name in ("minimal-vllm-mtls", "full-vllm-mtls", "router-bifrost-platform"):
+    for name in ("minimal-vllm-client-cert", "full-vllm-client-cert", "router-bifrost-tls-off"):
         create(client, example_bytes("runspec", "valid", name))
 
 
@@ -115,7 +115,7 @@ def test_get_unknown_run_is_404(client: TestClient) -> None:
 def test_list_filters(client: TestClient) -> None:
     create(client, run_spec_bytes(name="a", experiment="exp-1", labels={"team": "red"}))
     create(client, run_spec_bytes(name="b", experiment="exp-2", labels={"team": "blue"}))
-    router = json.loads(example_bytes("runspec", "valid", "router-bifrost-platform"))
+    router = json.loads(example_bytes("runspec", "valid", "router-bifrost-tls-off"))
     create(client, json.dumps(router).encode())
 
     def names(query: str) -> list[str]:
@@ -186,11 +186,34 @@ def test_a_restarted_api_watches_runs_left_running(
 
 def test_run_defaults_name_the_installs_prometheus(engine: Engine, data_dir: Path) -> None:
     """New run fills these in, so its runs collect what tuning sessions' runs do."""
-    prometheus = {"url": "http://prometheus.example:9090", "tls": {"mode": "platform"}}
+    prometheus = {"url": "http://prometheus.example:9090", "tls": {"enabled": False}}
     service = build_service(engine, FakeRunner(), data_dir)
     service.default_prometheus = prometheus
     with TestClient(create_app(lambda: service)) as client:
-        assert client.get("/run-defaults").json() == {"prometheus": prometheus, "offline": False}
+        defaults = client.get("/run-defaults").json()
+    assert defaults["prometheus"] == prometheus and defaults["offline"] is False
+    assert "prometheus" not in defaults["capabilities"]  # available: no reason
     service.default_prometheus = None
     with TestClient(create_app(lambda: service)) as client:
-        assert client.get("/run-defaults").json() == {"offline": False}
+        defaults = client.get("/run-defaults").json()
+    assert "prometheus" not in defaults
+    assert defaults["capabilities"]["prometheus"].startswith("no Prometheus")
+
+
+def test_run_defaults_say_what_this_install_cannot_do(engine: Engine, data_dir: Path) -> None:
+    """A plain install has no deployer, so the UI can say so before anyone clicks Deploy."""
+    with TestClient(create_app(lambda: build_service(engine, FakeRunner(), data_dir))) as client:
+        capabilities = client.get("/run-defaults").json()["capabilities"]
+    assert capabilities["deploy_kubernetes"].startswith("no deployer")
+    assert capabilities["deploy_hosts"].startswith("no host deployer")
+    assert capabilities["pricing"].startswith("no prices")
+
+
+def test_a_runs_log_comes_from_its_runner(client: TestClient) -> None:
+    run = create(client, run_spec_bytes())
+    wait_until(lambda: status_of(client, run["id"]) == "running", "run to be running")
+    log = client.get(f"/runs/{run['id']}/logs")
+    assert log.status_code == 200, log.text
+    assert log.json() == {"source": "bench", "lines": [f"log of {run['id']}"]}
+    assert client.get(f"/runs/{run['id']}/logs?tail_lines=0").status_code == 422
+    assert client.get("/runs/01ARZ3NDEKTSV4RRFFQ69G5FAV/logs").status_code == 404

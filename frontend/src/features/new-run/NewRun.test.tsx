@@ -47,18 +47,13 @@ describe("new run", () => {
     expect(text).toContain("shared_prefix:");
   });
 
-  it("validates with bench and creates the run as JSON", async () => {
+  it("validates with bench when creating, then creates the run as JSON", async () => {
     let validated = "";
     let created: unknown = null;
     server.use(
       http.post(`${TEST_API_BASE_URL}/specs/validate`, async ({ request }) => {
         validated = await request.text();
-        return HttpResponse.json({
-          valid: true,
-          name: "my-run",
-          errors: [],
-          warnings: ["load.stages[0].duration 60s is short"],
-        });
+        return HttpResponse.json({ valid: true, name: "my-run", errors: [], warnings: [] });
       }),
       http.post(`${TEST_API_BASE_URL}/runs`, async ({ request }) => {
         created = await request.json();
@@ -66,20 +61,82 @@ describe("new run", () => {
       }),
     );
     const { router } = renderApp("/runs/new");
-    await userEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create run" }));
+    await screen.findByRole("heading", { name: succeededRun.name });
+    expect(validated).toContain("apiVersion: servtuner.dev/v2");
+    expect(created).toMatchObject({ apiVersion: "servtuner.dev/v2", kind: "RunSpec", load: { pacing: "poisson" } });
+    expect(router.state.location.pathname).toBe(`/runs/${succeededRun.id}`);
+  });
+
+  it("creates nothing for a refused spec and shows each problem by its field until it is edited", async () => {
+    let creates = 0;
+    server.use(
+      http.post(`${TEST_API_BASE_URL}/specs/validate`, () =>
+        HttpResponse.json({
+          valid: false,
+          errors: [
+            "at '/target/model': minLength: got 0, want 1",
+            "at '/slos/ttft_p95': 'fast' does not match pattern '^([0-9]+(\\\\.[0-9]+)?(ns|us|ms|s|m|h))+$'",
+          ],
+          warnings: [],
+        }),
+      ),
+      http.post(`${TEST_API_BASE_URL}/runs`, () => {
+        creates += 1;
+        return HttpResponse.json(succeededRun, { status: 201 });
+      }),
+    );
+    renderApp("/runs/new");
+    await userEvent.click(await screen.findByRole("button", { name: "Create run" }));
+    expect(await screen.findByText("Not created: fix these first")).toBeInTheDocument();
+    expect(creates).toBe(0);
+    const model = screen.getByRole("textbox", { name: "Model" });
+    expect(model).toHaveAttribute("aria-invalid", "true");
+    expect(model).toHaveAccessibleDescription("Model is required.");
+    expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveAccessibleDescription(
+      "TTFT p95 must be a duration such as 90s or 1m30s.",
+    );
+    await userEvent.type(model, "Qwen/Qwen2.5-0.5B-Instruct");
+    expect(model).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("checks the YAML on its own on the YAML tab only", async () => {
+    server.use(
+      http.post(`${TEST_API_BASE_URL}/specs/validate`, () =>
+        HttpResponse.json({ valid: true, errors: [], warnings: ["load.stages[0].duration 60s is short"] }),
+      ),
+    );
+    renderApp("/runs/new");
+    await screen.findByRole("button", { name: "Create run" });
+    expect(screen.queryByRole("button", { name: "Check YAML" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "YAML" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check YAML" }));
     expect(await screen.findByText("Valid, with warnings")).toBeInTheDocument();
     expect(screen.getByText(/Warning: load.stages\[0\]/)).toBeInTheDocument();
-    expect(validated).toContain("apiVersion: servtuner.dev/v1");
-    await userEvent.click(screen.getByRole("button", { name: "Create run" }));
+  });
+
+  it("still creates on an install that cannot run servtuner validate", async () => {
+    let created = false;
+    server.use(
+      http.post(`${TEST_API_BASE_URL}/specs/validate`, () =>
+        HttpResponse.json({ detail: "no bench binary" }, { status: 503 }),
+      ),
+      http.post(`${TEST_API_BASE_URL}/runs`, () => {
+        created = true;
+        return HttpResponse.json({ ...succeededRun, status: "pending" }, { status: 201 });
+      }),
+    );
+    renderApp("/runs/new");
+    await userEvent.click(await screen.findByRole("button", { name: "Create run" }));
     await screen.findByRole("heading", { name: succeededRun.name });
-    expect(created).toMatchObject({ apiVersion: "servtuner.dev/v1", kind: "RunSpec", load: { pacing: "poisson" } });
-    expect(router.state.location.pathname).toBe(`/runs/${succeededRun.id}`);
+    expect(created).toBe(true);
   });
 
   it("clones a run from its submitted spec and blocks a YAML that does not parse", async () => {
     server.use(
       http.get(`${TEST_API_BASE_URL}/runs/:runId/files/spec.yaml`, () =>
-        HttpResponse.text("apiVersion: servtuner.dev/v1\nkind: RunSpec\nname: cloned-run\n"),
+        HttpResponse.text("apiVersion: servtuner.dev/v2\nkind: RunSpec\nname: cloned-run\n"),
       ),
     );
     renderApp(`/runs/new?from=${succeededRun.id}`);

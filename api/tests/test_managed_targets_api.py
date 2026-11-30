@@ -4,13 +4,14 @@ Storage and checks only: the deployer creates the Kubernetes objects.
 """
 
 import copy
+import json
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError, ObjectRef
@@ -21,7 +22,8 @@ from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
 from tests.support.managed import NAME, NAMESPACE, FakeChecker, FakeCluster, check_view
 
-TUNING_NAMESPACES = ("servtuner-tune-qwen", "servtuner-tune-llama")
+# servtuner's one managed namespace, where every Kubernetes managed server goes.
+MANAGED_NAMESPACE = "servtuner-tune-qwen"
 
 QWEN: dict[str, Any] = {
     "name": "qwen",
@@ -48,7 +50,7 @@ def client(engine: Engine, data_dir: Path) -> Iterator[TestClient]:
         service = build_service(engine, FakeRunner(), data_dir)
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
-            TUNING_NAMESPACES,
+            MANAGED_NAMESPACE,
         )
         return service
 
@@ -66,7 +68,7 @@ def test_create_defaults_to_plain_http_and_derives_the_run_target(client: TestCl
     created = client.post("/managed-targets", json=QWEN)
     assert created.status_code == 201, created.text
     target = created.json()
-    assert target["spec"]["transport"] == {"mode": "platform"}
+    assert target["spec"]["transport"] == {"enabled": False}
     assert target["run_target"] == {
         "type": "vllm",
         "endpoint": "http://qwen.servtuner-tune-qwen.svc:8000/v1",
@@ -75,7 +77,7 @@ def test_create_defaults_to_plain_http_and_derives_the_run_target(client: TestCl
             "namespace": "servtuner-tune-qwen",
             "selector": {"servtuner.dev/managed-target": "qwen"},
         },
-        "tls": {"mode": "platform"},
+        "tls": {"enabled": False},
         "upstreams": [],
     }
     assert target["run_labels"] == {"servtuner.managed-target": target["id"].lower()}
@@ -85,22 +87,24 @@ def test_create_defaults_to_plain_http_and_derives_the_run_target(client: TestCl
 
 def test_tls_uses_the_targets_own_certificate_and_a_ca_copy_for_bench(client: TestClient) -> None:
     body = with_spec(
-        transport={"mode": "tls", "issuer": {"kind": "ClusterIssuer", "name": "servtuner-ca"}},
+        transport={"enabled": True, "issuer": {"kind": "ClusterIssuer", "name": "servtuner-ca"}},
         served_model_name="qwen",
     )
     target = client.post("/managed-targets", json=body).json()
     assert target["run_target"]["endpoint"] == "https://qwen.servtuner-tune-qwen.svc:8000/v1"
     assert target["run_target"]["model"] == "qwen"
     assert target["run_target"]["tls"] == {
-        "mode": "tls",
+        "enabled": True,
         "caSecretRef": {"name": "servtuner-managed-qwen-ca"},
     }
+    # Client certificates are not offered yet: the policy is none, in the spec's own shape.
+    assert target["spec"]["transport"]["client_auth"] == "none"
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        ({"namespace": "default"}, "not a tuning namespace"),
+        ({"namespace": "default"}, "managed servers run in servtuner-tune-qwen"),
         ({"spec": {**QWEN["spec"], "image": "vllm/vllm-openai"}}, "pin the image"),
         ({"spec": {**QWEN["spec"], "image": "vllm/vllm-openai:latest"}}, "latest tag moves"),
         ({"spec": {**QWEN["spec"], "base_flags": ["--port", "9000"]}}, "servtuner sets --port"),
@@ -108,7 +112,17 @@ def test_tls_uses_the_targets_own_certificate_and_a_ca_copy_for_bench(client: Te
         ({"spec": {**QWEN["spec"], "gpus": 9}}, "gpus"),
         ({"spec": {**QWEN["spec"], "memory": "lots"}}, "memory"),
         ({"spec": {**QWEN["spec"], "transport": {"mode": "mtls"}}}, "transport"),
-        ({"spec": {**QWEN["spec"], "transport": {"mode": "tls"}}}, "exactly one certificate"),
+        ({"spec": {**QWEN["spec"], "transport": {"enabled": True}}}, "exactly one certificate"),
+        (
+            {
+                "spec": {
+                    **QWEN["spec"],
+                    "transport": {"enabled": True, "client_auth": "required", "secret": "c"},
+                }
+            },
+            "client_auth",
+        ),
+        ({"spec": {**QWEN["spec"], "transport": {"enabled": False, "secret": "c"}}}, "transport"),
         ({"spec": {**QWEN["spec"], "hf_token": {"name": "hf", "key": "t", "value": "x"}}}, "value"),
     ],
 )
@@ -120,23 +134,27 @@ def test_rejects_what_cannot_be_deployed_safely(
     assert reason in response.text
 
 
-def test_one_target_per_name_and_per_namespace(client: TestClient) -> None:
+def test_many_servers_share_the_managed_namespace_and_names_stay_unique(client: TestClient) -> None:
     assert client.post("/managed-targets", json=QWEN).status_code == 201
-    same_namespace = {**QWEN, "name": "qwen-2"}
-    assert client.post("/managed-targets", json=same_namespace).status_code == 409
-    same_name = {**QWEN, "namespace": "servtuner-tune-llama"}
-    assert client.post("/managed-targets", json=same_name).status_code == 409
+    no_namespace = {key: value for key, value in QWEN.items() if key != "namespace"}
+    second = client.post("/managed-targets", json={**no_namespace, "name": "qwen-2"})
+    assert second.status_code == 201, second.text
+    assert second.json()["namespace"] == MANAGED_NAMESPACE  # filled in
+    assert client.post("/managed-targets", json=QWEN).status_code == 409  # the same name
+    elsewhere = client.post("/managed-targets", json={**QWEN, "name": "q3", "namespace": "other"})
+    assert elsewhere.status_code == 422
+    assert f"managed servers run in {MANAGED_NAMESPACE}" in elsewhere.text
 
 
 def test_update_and_delete(client: TestClient) -> None:
     target = client.post("/managed-targets", json=QWEN).json()
     moved = client.put(
         f"/managed-targets/{target['id']}",
-        json={**QWEN, "namespace": "servtuner-tune-llama", "spec": {**QWEN["spec"], "gpus": 1}},
+        json={**QWEN, "spec": {**QWEN["spec"], "gpus": 1}},
     )
     assert moved.status_code == 200, moved.text
     assert moved.json()["spec"]["gpus"] == 1
-    assert moved.json()["run_target"]["workload"]["namespace"] == "servtuner-tune-llama"
+    assert moved.json()["run_target"]["workload"]["namespace"] == MANAGED_NAMESPACE
     assert client.delete(f"/managed-targets/{target['id']}").status_code == 204
     assert client.get(f"/managed-targets/{target['id']}").status_code == 404
 
@@ -151,17 +169,17 @@ def test_a_kubernetes_target_keeps_no_credentials_here(client: TestClient) -> No
     assert response.status_code == 422 and "only a host target" in response.text
 
 
-def test_no_tuning_namespace_means_nothing_can_be_stored(engine: Engine, data_dir: Path) -> None:
+def test_no_managed_namespace_means_nothing_can_be_stored(engine: Engine, data_dir: Path) -> None:
     with TestClient(create_app(lambda: build_service(engine, FakeRunner(), data_dir))) as plain:
         response = plain.post("/managed-targets", json=QWEN)
     assert response.status_code == 422
-    assert "granted: none" in response.text
+    assert "managed servers are off" in response.text
 
 
 # --- deploying, through the API with a fake cluster
 
 
-def render_or_refuse(knobs: Mapping[str, Any]) -> list[str]:
+def render_or_refuse(knobs: Mapping[str, Any], server: str = "vllm") -> list[str]:
     if "vllm.nope" in knobs:
         raise DeployInputError(['knob "vllm.nope" is not a known vLLM knob'])
     return [f"--max-num-seqs={knobs['vllm.max_num_seqs']}"] if "vllm.max_num_seqs" in knobs else []
@@ -186,7 +204,7 @@ def deploying(
         )
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
-            TUNING_NAMESPACES,
+            MANAGED_NAMESPACE,
             deployer,
         )
         return service
@@ -297,6 +315,14 @@ def test_logs_come_from_the_newest_pod(deploying: TestClient, cluster: FakeClust
         "lines": ["ValueError: No available memory for the cache blocks."],
     }
 
+    # SGLang logs its API key at startup; the panel never shows it.
+    cluster.logs = {
+        "qwen-new": "server_args={'api_key': 'sentinel-secret-api-key', 'port': 8000}\n"
+    }
+    assert deploying.get(logs).json()["lines"] == [
+        "server_args={'api_key': '[redacted]', 'port': 8000}"
+    ]
+
 
 def test_boot_probe_through_the_api(deploying: TestClient, cluster: FakeCluster) -> None:
     target = deploying.post("/managed-targets", json=QWEN).json()
@@ -334,3 +360,25 @@ def test_boot_probe_through_the_api(deploying: TestClient, cluster: FakeCluster)
         "c_kv": 32.0,
     }
     assert deploying.post(probe, json={"tokens_per_request": 0}).status_code == 422
+
+
+def test_a_stored_exists_toleration_with_a_value_still_loads(
+    engine: Engine, client: TestClient
+) -> None:
+    """An earlier servtuner stored Exists with a value, which Kubernetes refuses: the server still
+    lists, opens and deletes, with the value dropped."""
+    created = client.post("/managed-targets", json=QWEN).json()
+    stored = {
+        **created["spec"],
+        "tolerations": [{"key": "gpu", "operator": "Exists", "value": "x"}],
+    }
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE managed_targets SET spec = CAST(:spec AS JSONB) WHERE id = :id"),
+            {"spec": json.dumps(stored), "id": created["id"]},
+        )
+    assert client.get("/managed-targets").status_code == 200
+    opened = client.get(f"/managed-targets/{created['id']}")
+    assert opened.status_code == 200
+    assert opened.json()["spec"]["tolerations"] == [{"key": "gpu", "operator": "Exists"}]
+    assert client.delete(f"/managed-targets/{created['id']}").status_code == 204

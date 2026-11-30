@@ -52,7 +52,7 @@ kube apply -f "https://raw.githubusercontent.com/kubernetes/ingress-nginx/contro
 kube -n ingress-nginx rollout status deployment ingress-nginx-controller --timeout "$READY_TIMEOUT"
 
 # Gateway API through Envoy Gateway (ingress-nginx is retired). The Backend API carries
-# the client certificate of the gateway -> api hop in mtls mode.
+# the client certificate of the gateway -> api hop with TLS.
 step "installing Envoy Gateway $ENVOY_GATEWAY_VERSION"
 helm --kube-context "$context" install eg oci://docker.io/envoyproxy/gateway-helm \
   --version "$ENVOY_GATEWAY_VERSION" -n envoy-gateway-system --create-namespace \
@@ -63,7 +63,7 @@ kube apply -f "$here/envoy-gateway-class.yaml"
 step "applying the servtuner-ca ClusterIssuer"
 # cert-manager's webhook can lag behind its Deployment; retry for a short while.
 for attempt in 1 2 3 4 5 6; do
-  kube apply -f "$here/cluster-issuer.yaml" && break
+  kube apply -f "$here/../helmfile/manifests/issuer/cluster-issuer.yaml" && break
   [ "$attempt" -lt 6 ] || { echo "kind-up: the ClusterIssuer was not accepted" >&2; exit 1; }
   sleep 10
 done

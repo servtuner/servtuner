@@ -1,8 +1,11 @@
-# The mock target for servtuner (deploy/mocks/README.md). Install one release per namespace:
-#   helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace --set tls.mode=mtls ...
+# The mock target for servtuner (deploy/mocks/README.md). Install one release per namespace; in servtuner-mock it
+# is the target New run's "Try it against the bundled mock" fills in (plain HTTP, the default):
+#   helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> -n servtuner-mock --create-namespace
 image:
-  repository: servtuner-mock     # built by `just images` (servtuner-mock:<tag>); push or load it where the cluster can pull it
-  tag: e2e
+  # The published image; the tag defaults to .Chart.AppVersion. A local build (`just images`) is servtuner-mock:<tag>:
+  # set both, and push or load it where the cluster can pull it.
+  repository: ghcr.io/servtuner/servtuner-mock
+  tag: ""
   pullPolicy: IfNotPresent
 
 # Mock behaviour; each key maps to an OPENAI_MOCK_* variable (deploy/mocks/openai-mock/config.go).
@@ -13,6 +16,8 @@ mock:
   outputTokens: 32
   honorMaxTokens: true
   roleOnlyFirstChunk: false
+  # Also answer as another server: "" (none) or sglang (SGLang's /server_info, /model_info and sglang: metrics).
+  emulate: ""
   # Fault knobs (deploy/mocks/README.md "Fault knobs"): all off by default, so each advisor rule
   # can be triggered on kind by turning one on.
   faults:
@@ -28,15 +33,18 @@ mock:
 
 service:
   port: 8000
-  metricsPort: 9100   # plain-HTTP /metrics listener (--metrics-listen), in both TLS modes
+  metricsPort: 9100   # plain-HTTP /metrics listener (--metrics-listen), with or without TLS
 
-# Transport security. The mock never mixes modes on one listener. The one exception is /metrics:
-# it is served on service.metricsPort in plain HTTP in both modes, because the mock's counters are not
-# sensitive and Prometheus cannot present a client certificate per target. The main port keeps the mode.
+# Transport security of the main port. The one exception is /metrics: it is served on
+# service.metricsPort in plain HTTP either way, because the mock's counters are not sensitive and
+# Prometheus cannot present a client certificate per target.
 tls:
-  mode: mtls                      # mtls (default) | platform
+  # false (default) serves plain HTTP, as the New run example expects: local testing, or a mesh or CNI that
+  # encrypts. true serves TLS, with clientAuth: required (default) | optional (verify one if sent) | none.
+  enabled: false
+  clientAuth: required
   certManager:
-    issuerRef: {kind: ClusterIssuer, name: servtuner-ca}   # mtls only; ca.crt in the Secret is the client CA the mock trusts
+    issuerRef: {kind: ClusterIssuer, name: servtuner-ca}   # with enabled; ca.crt in the Secret is the client CA the mock trusts
 
 resources:
   requests: {cpu: 100m, memory: 64Mi}

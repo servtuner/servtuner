@@ -1,7 +1,10 @@
 # Mock target on a cluster
 
-`chart/` is a small Helm chart that runs `openai-mock` in namespace `servtuner-mock`, in `mtls` or `platform` mode. `test.sh` renders both modes offline (`KUBECONFIG=/dev/null`, no cluster contact). `examples/`
-has RunSpecs for mock-direct (both modes) and Bifrost to mock; all validate with `servtuner validate`.
+`chart/` (published as `oci://ghcr.io/servtuner/charts/servtuner-mock`) is a small Helm chart that runs `openai-mock` in namespace `servtuner-mock`, as plain HTTP by default (what
+New run's "Try it against the bundled mock" expects), or with TLS (`tls.enabled=true`) and client certificates
+`required`, `optional` or `none` (`tls.clientAuth`). `test.sh` renders each combination offline
+(`KUBECONFIG=/dev/null`, no cluster contact). `examples/` has RunSpecs for mock-direct (with a client certificate, and
+without TLS) and Bifrost to mock; all validate with `servtuner validate`.
 
 Nothing here is applied automatically. The steps below are for whoever operates the cluster. All images,
 registries and hostnames are placeholders.
@@ -9,29 +12,40 @@ registries and hostnames are placeholders.
 ## How /metrics is exposed
 
 The mock has a `--metrics-listen` flag (`OPENAI_MOCK_METRICS_LISTEN`). When set, `/metrics` is served there in
-**plain HTTP in both TLS modes** and is removed from the main listener; empty keeps it on the main listener. The
+**plain HTTP, with or without TLS on the main listener**, and is removed from the main listener; empty keeps it on the main listener. The
 reason: the mock's counters are not sensitive, and Prometheus cannot present a client certificate per target,
-so an mtls mock would otherwise be unscrapable. The main listener keeps its mode (in mtls it still refuses
-clients without a certificate). The chart sets it to port 9100 in both modes, so there is one scrape path:
+so a mock that requires client certificates would otherwise be unscrapable. The main listener keeps its own settings (it
+still refuses clients without a certificate when they are required). The chart sets it to port 9100 either way, so there is one scrape path:
 the pod annotations are `servtuner.dev/metrics-port: "9100"`, `servtuner.dev/metrics-scheme: http`, `servtuner.dev/metrics-path: /metrics`.
 
 Pods carry the label `servtuner.dev/scrape=true`.
 
 ## 1. Install the mock
 
-Prerequisite: the `servtuner-ca` ClusterIssuer is Ready (mtls only; `deploy/kind/cluster-issuer.yaml`).
+The mock serves plain HTTP by default. With `tls.enabled=true`, the `servtuner-ca` ClusterIssuer must be Ready
+first (`deploy/helmfile/manifests/issuer/cluster-issuer.yaml`).
+
+Each release publishes the chart and its image (`ghcr.io/servtuner/servtuner-mock:<version>`, signed like servtuner's
+own images), and its Release carries a `servtuner-mock` binary for one machine:
+
+```
+helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> \
+  -n servtuner-mock --create-namespace --set tls.enabled=true --set tls.clientAuth=required
+```
+
+From this checkout instead, with a local image:
 
 ```
 just images                                  # builds servtuner-mock:<tag> (SERVTUNER_IMAGE_TAG, default e2e)
 # make the image pullable by the cluster (push to your registry, or `kind load docker-image`), then:
 helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace \
-  --set tls.mode=mtls \
+  --set tls.enabled=true --set tls.clientAuth=required \
   --set image.repository=<registry>/servtuner-mock --set image.tag=<tag>
 ```
 
-For plain connections use `--set tls.mode=platform`. One release per namespace; switching mode is
-`helm upgrade` with the other value. Mock behaviour (`mock.ttft`, `mock.itl`, `mock.outputTokens`, ...) is in `chart/values.yaml`.
-Endpoints: `https://openai-mock.servtuner-mock.svc:8000/v1` (mtls) or `http://openai-mock.servtuner-mock.svc:8000/v1` (platform).
+The commands above turn on TLS with client certificates required; leave out both `--set tls.*` for plain HTTP.
+`tls.clientAuth` also takes `optional` (a certificate that is sent is verified) and `none`. One release per namespace; changing these is `helm upgrade` with the new values. Mock behaviour (`mock.ttft`, `mock.itl`, `mock.outputTokens`, ...) is in `chart/values.yaml`.
+Endpoints: `https://openai-mock.servtuner-mock.svc:8000/v1` (TLS) or `http://openai-mock.servtuner-mock.svc:8000/v1` (plain HTTP).
 The mock serves `POST /v1/chat/completions` and `POST /v1/completions` (the legacy text API that inference-perf
 uses), both streaming and non-streaming, plus `GET /v1/models`, `/healthz` and `/metrics`. Both inference paths
 share one generation core, so the TTFT/ITL knobs, token accounting and `openai_mock_*` metrics behave the
@@ -58,6 +72,33 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   throughput. Latency and the other knobs still come from `OPENAI_MOCK_*`.
 
 Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
+
+### As SGLang (observing)
+
+`--emulate sglang` (`OPENAI_MOCK_EMULATE`, chart value `mock.emulate`) adds what servtuner reads from an SGLang
+v0.5.23 server, so an `sglang` target runs on kind without a GPU:
+
+- `/server_info` (and the deprecated `/get_server_info`): flat resolved server arguments, the launch command,
+  `max_total_num_tokens`, `version` and `frontend`; `/model_info` (and `/get_model_info`), `/health`,
+  `/health_generate`;
+- SGLang's metric names and labels: running, queued, paused and retracted requests, `token_usage` and the KV
+  token gauges, the KV pool size and context length (scheduler series: `model_name`, `engine_type`, `tp_rank`,
+  `pp_rank`, `moe_ep_rank`), and the token, cached-token and abort counters (tokenizer series). The latency
+  histograms are not emulated; the client measures latency.
+
+The image also installs the binary as `/usr/local/bin/python3`. Invoked as
+`python3 -m sglang.launch_server --flag=value ...` (what servtuner's deployer runs for a managed SGLang), it
+emulates SGLang's boot as the vLLM mode does vLLM's:
+
+- it listens on `--host` and `--port` (30000 by default) only after `SGLANG_MOCK_BOOT_SECONDS` (default 3);
+- a flag named in `SGLANG_MOCK_UNKNOWN_FLAGS` fails like SGLang's argument parser (`sglang serve: error:
+  unrecognized arguments`, exit 2);
+- args holding every `--flag=value` of a set in `SGLANG_MOCK_INFEASIBLE` fail like an empty KV pool, in the
+  words SGLang 0.5.23 used live (`Loaded weights leave no GPU memory for the KV cache under
+  --mem-fraction-static=…`, then exit 137 as SGLang kills its own process tree);
+- `--ssl-certfile` and `--ssl-keyfile` serve TLS asking for no client certificate;
+- the endpoints and metrics above, with `max_total_num_tokens` = 400000 x `--tp-size` x
+  `--mem-fraction-static` / 0.82, and `--max-running-requests` capping requests in service (the rest queue).
 
 ### Fault knobs
 
@@ -89,7 +130,7 @@ helm get values prometheus -n monitoring -o yaml > live.yaml     # note the exis
 helm upgrade prometheus prometheus-community/prometheus -n monitoring --reuse-values -f merged.yaml
 ```
 
-The keep-regex is `vllm:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*`. The job sets the
+The keep-regex is `vllm:.*|sglang:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*`. The job sets the
 `namespace` and `pod` labels on every series. Check afterwards: `up{job="servtuner-targets"} == 1`.
 
 ## 3. Install a Bifrost for servtuner
@@ -103,8 +144,8 @@ Bifrost appends it; model `mock-model`; chat and text completions, streaming all
 ignores). Nothing is added by hand through the UI or API.
 
 The chart is the Bifrost checkout's `helm-charts/bifrost` (chart 2.1.44, app 1.5.12, image `docker.io/maximhq/bifrost`
-from Docker Hub). It is not vendored here. Install the platform-mode mock first (step 1, `tls.mode=platform`). The
-Bifrost-to-mock hop is plain HTTP, and `examples/bifrost-to-mock.json` declares it as an upstream with `tls.mode: platform`
+from Docker Hub). It is not vendored here. Install the plain-HTTP mock first (step 1, `tls.enabled=false`). The
+Bifrost-to-mock hop is plain HTTP, and `examples/bifrost-to-mock.json` declares it as an upstream with `tls: {enabled: false}`
 (upstreams carry their own `tls`, never inferred).
 
 ```
@@ -124,6 +165,6 @@ Check: `kubectl get pod -n servtuner-bifrost -l servtuner.dev/scrape=true`, then
 
 ## Examples
 
-`examples/mock-direct-mtls.json` (client certificate Secret `servtuner-bench-tls`, as issued by the servtuner chart),
-`examples/mock-direct-platform.json`, `examples/bifrost-to-mock.json`. Validate with
+`examples/mock-direct-client-cert.json` (client certificate Secret `servtuner-bench-tls`, as issued by the servtuner chart),
+`examples/mock-direct-tls-off.json`, `examples/bifrost-to-mock.json`. Validate with
 `cd bench && go run ./cmd/servtuner validate --spec ../deploy/mocks/examples/<file>`.

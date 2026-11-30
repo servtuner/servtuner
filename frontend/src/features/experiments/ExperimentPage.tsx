@@ -1,6 +1,7 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useGate } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import { useAnalyzeExperiment, useExperiment } from "../../api/hooks";
 import { DeleteExperimentButton } from "./DeleteExperimentButton";
@@ -77,6 +78,7 @@ export function ExperimentPage() {
 function AnalyzeControls({ name }: { name: string }) {
   const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
   const analyze = useAnalyzeExperiment(name);
+  const gate = useGate("runs.write");
   return (
     <Stack gap={4} align="end">
       <Group gap="xs" align="end">
@@ -93,6 +95,7 @@ function AnalyzeControls({ name }: { name: string }) {
         />
         <Button
           loading={analyze.isPending}
+          {...gate}
           onClick={() =>
             analyze.mutate(objective === DEFAULT_OBJECTIVE ? {} : { objective: objective as ObjectiveName })
           }
@@ -158,14 +161,14 @@ function Verdict({ comparison }: { comparison: Comparison }) {
             <KnobValues knobs={recommendation.knobs} />
           </Text>
           <Text size="sm">
-            Best on {objective.toLowerCase()}. {primary?.reason}
+            Best on {objective}. {primary?.reason}
           </Text>
         </Stack>
       </Paper>
     );
   }
   return (
-    <Alert variant="light" color="gray" title={`No configuration wins on ${objective.toLowerCase()}`}>
+    <Alert variant="light" color="gray" title={`No configuration wins on ${objective}`}>
       {primary?.reason ??
         `${objective} could not be computed for every configuration, so nothing was ranked on it. The configurations table says why.`}
     </Alert>
@@ -202,7 +205,6 @@ function Comparability({ comparison }: { comparison: Comparison }) {
 }
 
 function Configurations({ comparison }: { comparison: Comparison }) {
-  const text = useKnobText();
   const winner = comparison.recommendation?.configuration_id;
   return (
     <Stack gap="xs">
@@ -254,12 +256,6 @@ function Configurations({ comparison }: { comparison: Comparison }) {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      {!comparison.is_factorial && comparison.varied_knobs.length >= 2 && (
-        <Text size="xs" c="dimmed">
-          Not every combination of {comparison.varied_knobs.map(text.label).join(" and ")} was run, so the effects of
-          each knob are not separated.
-        </Text>
-      )}
     </Stack>
   );
 }
@@ -409,7 +405,7 @@ function ExperimentRuns({ detail }: { detail: ExperimentDetail }) {
                   </Anchor>
                 </Table.Td>
                 <Table.Td>
-                  <StatusBadge status={run.status} />
+                  <StatusBadge status={run.status} grade={run.quality_grade} />
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm">

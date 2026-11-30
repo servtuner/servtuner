@@ -115,42 +115,70 @@ when set explicitly: frontend.apiBaseUrl, or an explicit ingress.apiPath (which 
 {{- end -}}
 
 {{/*
-Transport security. Single source of truth for which hops each certificate
-role serves, so templates and validation can never disagree.
+Transport security. Each connection uses TLS or not (tls.enabled, or tls.connections.<name>:
+true|false). With TLS, each component presents its one certificate wherever the server will use it:
+on the api's own listener (ingressApi, benchApi) unless tls.clientAuth is none, to Postgres with
+postgres.auth certificate, and to every other server (whose own configuration decides whether to ask).
+
+roleConnections is the single source of truth for which connections need each certificate role, and
+how: "tls" when the connection uses TLS (a server certificate, or the Secret that carries the CA a
+client verifies with), "cert" when the client presents its certificate on it. Templates and
+validation never disagree.
 */}}
-{{- define "servtuner.roleHops" -}}
+{{- define "servtuner.connectionNames" -}}{{ list "benchApi" "benchPrometheus" "ingressApi" "objectStore" "postgres" | toJson }}{{- end -}}
+
+{{- define "servtuner.roleConnections" -}}
 {{- dict
-  "api" (list "benchApi" "ingressApi" "postgres" "objectStore")
-  "bench" (list "benchApi" "benchPrometheus" "objectStore")
-  "ingress" (list "ingressApi")
-  "postgres" (list "postgres")
-  "postgresReplication" (list "postgres")
-  "objectStore" (list "objectStore")
+  "api" (list (list "ingressApi" "tls") (list "benchApi" "tls") (list "postgres" "cert") (list "objectStore" "cert"))
+  "bench" (list (list "benchApi" "tls") (list "benchPrometheus" "cert") (list "objectStore" "cert"))
+  "ingress" (list (list "ingressApi" "tls"))
+  "postgres" (list (list "postgres" "tls"))
+  "postgresReplication" (list (list "postgres" "tls"))
+  "objectStore" (list (list "objectStore" "tls"))
   | toJson -}}
 {{- end -}}
 
-{{/* Pass (dict "root" . "hop" "postgres"); yields the effective mode of the hop. */}}
-{{- define "servtuner.hopMode" -}}
-{{- default .root.Values.tls.mode (get .root.Values.tls.hops .hop) -}}
+{{/* Pass (dict "root" . "connection" "postgres"); "true" when the connection uses TLS. */}}
+{{- define "servtuner.connectionTls" -}}
+{{- $connections := .root.Values.tls.connections | default dict -}}
+{{- $enabled := .root.Values.tls.enabled -}}
+{{- if hasKey $connections .connection -}}{{- $enabled = get $connections .connection -}}{{- end -}}
+{{- if eq (toString $enabled) "true" -}}true{{- end -}}
 {{- end -}}
 
-{{/* Pass (dict "root" . "role" "api"); yields "true" when some mtls hop needs that role's certificate. */}}
+{{/* Pass (dict "root" . "connection" "postgres"); "true" when the client presents its certificate on the
+     connection: with TLS, unless the server will not use it (the api listener with clientAuth none,
+     Postgres with password auth). */}}
+{{- define "servtuner.connectionClientCert" -}}
+{{- if include "servtuner.connectionTls" . -}}
+  {{- if has .connection (list "ingressApi" "benchApi") -}}
+    {{- if ne .root.Values.tls.clientAuth "none" -}}true{{- end -}}
+  {{- else if eq .connection "postgres" -}}
+    {{- if eq (toString .root.Values.postgres.auth) "certificate" -}}true{{- end -}}
+  {{- else -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Pass (dict "root" . "role" "api"); "true" when some connection needs that role's certificate. */}}
 {{- define "servtuner.roleNeeded" -}}
 {{- $root := .root -}}
 {{- $needed := false -}}
-{{- range $hop := get (include "servtuner.roleHops" $root | fromJson) .role -}}
-  {{- if eq (include "servtuner.hopMode" (dict "root" $root "hop" $hop)) "mtls" -}}{{- $needed = true -}}{{- end -}}
+{{- range $use := get (include "servtuner.roleConnections" $root | fromJson) .role -}}
+  {{- $args := dict "root" $root "connection" (index $use 0) -}}
+  {{- if eq (index $use 1) "tls" -}}
+    {{- if include "servtuner.connectionTls" $args -}}{{- $needed = true -}}{{- end -}}
+  {{- else if include "servtuner.connectionClientCert" $args -}}{{- $needed = true -}}{{- end -}}
 {{- end -}}
 {{- if and $needed (hasPrefix "postgres" .role) (ne $root.Values.postgres.mode "cnpg") -}}{{- $needed = false -}}{{- end -}}
 {{- if $needed -}}true{{- end -}}
 {{- end -}}
 
-{{/* "true" when any hop of servtuner's own is mtls, which is when pods need the CA bundle. */}}
-{{- define "servtuner.anyMtls" -}}
+{{/* "true" when any connection uses TLS, which is when pods need the CA bundle. */}}
+{{- define "servtuner.anyTls" -}}
 {{- $root := . -}}
 {{- $found := false -}}
-{{- range $hop, $_ := $root.Values.tls.hops -}}
-  {{- if eq (include "servtuner.hopMode" (dict "root" $root "hop" $hop)) "mtls" -}}{{- $found = true -}}{{- end -}}
+{{- range $connection := include "servtuner.connectionNames" $root | fromJsonArray -}}
+  {{- if include "servtuner.connectionTls" (dict "root" $root "connection" $connection) -}}{{- $found = true -}}{{- end -}}
 {{- end -}}
 {{- if $found -}}true{{- end -}}
 {{- end -}}
@@ -226,16 +254,23 @@ for YAML 1.1 safety) plus the pod's fsGroup lets the non-root user read it. Pass
 
 {{/* Pass (dict "root" . "role" "api" "namespace" "ns" "commonName" ... "dnsNames" (list) "usages" (list)). */}}
 {{- define "servtuner.certificate" -}}
+{{- /* .name, when given, is the Secret (the Gateway's, named by the helmfile); else the role's. A
+       commonName is optional: a browser-facing certificate needs only dnsNames (and cert-manager
+       refuses a commonName over 64 characters). */ -}}
+{{- $name := .name }}
+{{- if not $name }}{{ $name = include "servtuner.tlsSecretName" . }}{{ end }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "servtuner.tlsSecretName" . }}
+  name: {{ $name }}
   namespace: {{ .namespace }}
   labels:
     {{- include "servtuner.labels" .root | nindent 4 }}
 spec:
-  secretName: {{ include "servtuner.tlsSecretName" . }}
-  commonName: {{ .commonName | quote }}
+  secretName: {{ $name }}
+  {{- with .commonName }}
+  commonName: {{ . | quote }}
+  {{- end }}
   {{- with .dnsNames }}
   dnsNames:
     {{- toYaml . | nindent 4 }}
@@ -269,13 +304,12 @@ spec:
 {{- end }}
 {{- end -}}
 
-{{/* Managed targets' namespaces. `helm upgrade --reuse-values` on a release installed before managed targets existed carries
-     values without rbac.tuning, so a missing block means none. */}}
-{{- define "servtuner.tuningNamespaces" -}}
-{{- toJson (((.Values.rbac).tuning).namespaces | default list) -}}
+{{/* The one namespace for every Kubernetes managed server: managedServers.namespace, else the release's. */}}
+{{- define "servtuner.managedNamespace" -}}
+{{- ((.Values.managedServers).namespace | default .Release.Namespace) -}}
 {{- end }}
 
-{{/* How Prometheus finds a managed vLLM; podmonitor when the values predate it. */}}
+{{/* How Prometheus finds a managed server; podmonitor when the values predate it. */}}
 {{- define "servtuner.tuningMonitor" -}}
 {{- ((.Values.tuning).monitor | default "podmonitor") -}}
 {{- end }}
@@ -285,3 +319,18 @@ spec:
 {{- define "servtuner.setupTokenSecretName" -}}
 {{- .Values.auth.setupToken.existingSecret | default (printf "%s-setup-token" (include "servtuner.fullname" .)) -}}
 {{- end -}}
+
+{{/* What bench reads for a target snapshot (read-only): its pods and Service, the workload that owns
+     them, and any HPA. One list, for the per-namespace Roles and the cluster-wide ClusterRole. */}}
+{{- define "servtuner.benchReadRules" -}}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+{{- end }}

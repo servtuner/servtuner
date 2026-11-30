@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  Host,
   LauncherCheck,
   ManagedTarget,
   ManagedTargetCreate,
@@ -80,13 +81,14 @@ describe("managed target page", () => {
     expect(screen.getByText("Not deployed yet.")).toBeInTheDocument();
     expect(screen.getByText("http://qwen.servtuner-tune-qwen.svc:8000/v1")).toBeInTheDocument();
     // The header carries the actions; what servtuner deploys is folded until asked for.
-    expect(screen.getByRole("link", { name: "Benchmark" })).toBeInTheDocument();
+    // Never deployed: Benchmark waits for a deployment.
+    expect(screen.getByRole("button", { name: "Benchmark" })).toBeDisabled();
     expect(screen.queryByText("vllm/vllm-openai:v0.34.0")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Details" }));
     expect(await screen.findByText("vllm/vllm-openai:v0.34.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Scale to zero" })).toBeDisabled();
 
-    // A knob from the catalog, found by its flag; it starts unset (vLLM decides), so Deploy waits.
+    // A knob from the catalog, found by its flag; it starts unset (the server decides), so Deploy waits.
     const picker = screen.getByRole("combobox", { name: "Add a knob" });
     await waitFor(() => expect(picker).toBeEnabled()); // once GET /knobs answered
     await user.type(picker, "--max-num-seqs");
@@ -159,7 +161,7 @@ describe("managed target page", () => {
     server.use(
       http.get(`${API}/run-defaults`, () =>
         HttpResponse.json({
-          prometheus: { url: "http://kps-prometheus.monitoring.svc:9090", tls: { mode: "platform" } },
+          prometheus: { url: "http://kps-prometheus.monitoring.svc:9090", tls: { enabled: false } },
         }),
       ),
       http.get(`${API}/runs`, () =>
@@ -206,7 +208,7 @@ describe("managed target page", () => {
     await user.click(await screen.findByRole("link", { name: "Tune" }));
     expect(await screen.findByRole("heading", { name: "New tuning session" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: /^Managed target/ })).toHaveValue("qwen (Qwen/Qwen3-32B)"),
+      expect(screen.getByRole("combobox", { name: /^Managed server/ })).toHaveValue("qwen (Qwen/Qwen3-32B)"),
     );
   });
 
@@ -216,6 +218,7 @@ describe("managed target page", () => {
       ...managedTarget,
       spec: {
         placement: "host",
+        server: "vllm",
         launcher_url: "http://gpu-host.localtest.me:9123",
         endpoint: "http://gpu-host.localtest.me:8000/v1",
         model: "Qwen/Qwen2.5-0.5B-Instruct",
@@ -242,6 +245,7 @@ describe("managed target page", () => {
       ...managedTarget,
       spec: {
         placement: "host",
+        server: "vllm",
         host_id: host.id,
         launcher_url: "http://gpu-host.localtest.me:9123",
         endpoint: "http://gpu-host.localtest.me:8000/v1",
@@ -317,12 +321,12 @@ describe("managed target page", () => {
     await user.click(await screen.findByRole("button", { name: "Scale to zero" }));
     await waitFor(() => expect(state.scaledDown).toBe(true));
 
-    await user.click(screen.getByRole("button", { name: "Delete managed target" }));
+    await user.click(screen.getByRole("button", { name: "Delete managed server" }));
     // An in-page dialog: Cancel leaves the target, Delete deletes it.
     const dialog = await screen.findByRole("dialog", { name: "Delete qwen?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(deleted).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Delete managed target" }));
+    await user.click(screen.getByRole("button", { name: "Delete managed server" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/managed-targets"));
     expect(deleted).toBe(true);
@@ -352,12 +356,42 @@ describe("managed target page", () => {
   });
 });
 
-describe("managed vLLM list", () => {
+describe("managed server list", () => {
+  it("adds a server on its own page: the list holds servers only, Save opens the new one, Cancel goes back", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () => HttpResponse.json(managedTarget, { status: 201 })),
+    );
+    const { router } = renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    expect(router.state.location.pathname).toBe("/managed-targets/new");
+    expect(screen.getByRole("heading", { name: "Add a managed server" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(router.state.location.pathname).toBe("/managed-targets");
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull(); // no form on the list
+
+    await user.click(screen.getByRole("link", { name: "Add a managed server" }));
+    await user.click(await screen.findByLabelText(/^Model(?! cache| server)/));
+    await user.paste("Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/managed-targets/${managedTarget.id}`));
+  });
+
+  it("opens the add page from an older ?add= link, in that placement", async () => {
+    const { router } = renderApp("/managed-targets?add=host&next=tuning");
+    expect(await screen.findByRole("heading", { name: "Add a managed server" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/managed-targets/new");
+    expect(router.state.location.search).toBe("?placement=host&next=tuning");
+    expect(await screen.findByLabelText(/^Launcher URL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and tune it" })).toBeInTheDocument();
+  });
+
   it("points a vLLM with no GPU at the CPU build", async () => {
     const user = userEvent.setup();
     server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed vLLM" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     expect(screen.queryByText(/No GPU: vLLM needs its CPU build/)).toBeNull();
     const gpus = screen.getByLabelText(/^GPUs/);
     await user.clear(gpus);
@@ -377,7 +411,7 @@ describe("managed vLLM list", () => {
       ),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed vLLM" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     expect(await screen.findByLabelText(/^Image/)).toHaveValue(
       "registry.example.internal:5000/vllm/vllm-openai:v0.34.0",
     );
@@ -408,17 +442,23 @@ describe("managed vLLM list", () => {
     expect(await screen.findByRole("link", { name: "qwen" })).toHaveAttribute("href", PAGE);
     expect(within(screen.getByRole("link", { name: "qwen" }).closest("tr")!).getByText("Not deployed")).toBeVisible();
     expect(within(screen.getByRole("link", { name: "llama" }).closest("tr")!).getByText("Deployed")).toBeVisible();
-    expect(screen.getAllByRole("link", { name: "Managed vLLM" })[0]).toHaveAttribute("href", "/managed-targets");
+    expect(screen.getAllByRole("link", { name: "Managed Servers" })[0]).toHaveAttribute("href", "/managed-targets");
     // The page says when a saved target is the right thing instead.
     expect(screen.getAllByRole("link", { name: "Targets" }).map((link) => link.getAttribute("href"))).toContain(
       "/targets",
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Add a managed vLLM" }));
+    await userEvent.click(screen.getByRole("link", { name: "Add a managed server" }));
+    await userEvent.clear(screen.getByLabelText(/^Name(?!space)/)); // replace the generated name
     await userEvent.type(screen.getByLabelText(/^Name(?!space)/), "llama");
-    await userEvent.type(screen.getByLabelText(/^Namespace/), "servtuner-tune-llama");
+    expect(screen.queryByLabelText(/^Namespace/)).toBeNull(); // the api places it in the managed namespace
     expect(screen.getByLabelText(/^Image/)).toHaveValue("vllm/vllm-openai:v0.34.0"); // the pinned version, prefilled
     await userEvent.type(screen.getByLabelText(/^Model(?! cache)/), "meta-llama/Llama-3.1-8B-Instruct");
+    // A new server shows the essentials; the rest is under Advanced.
+    expect(screen.queryByLabelText(/^Base flags/)).not.toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /^Advanced:/ }));
+    // Typing lands only once the section has finished opening.
+    await waitFor(() => expect(screen.getByLabelText(/^Base flags/)).toBeVisible());
     await userEvent.type(screen.getByLabelText(/^Base flags/), "--max-modle-len=8192");
     // A typo is warned about once GET /knobs answers, never refused (a newer vLLM may take it).
     expect(await screen.findByText(/vLLM v0.34.0 has no --max-modle-len/)).toBeInTheDocument();
@@ -427,21 +467,67 @@ describe("managed vLLM list", () => {
     expect(screen.queryByText(/has no --max/)).toBeNull();
     await userEvent.click(screen.getByText("TLS from a cert-manager ClusterIssuer"));
     await userEvent.type(screen.getByLabelText(/^ClusterIssuer/), "servtuner-ca");
-    await userEvent.click(screen.getByRole("button", { name: "Save managed target" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(created).toBeDefined());
+    expect(created?.namespace).toBeUndefined();
     expect(created).toMatchObject({
       name: "llama",
-      namespace: "servtuner-tune-llama",
       spec: {
         image: "vllm/vllm-openai:v0.34.0",
         model: "meta-llama/Llama-3.1-8B-Instruct",
         base_flags: ["--max-model-len=8192"],
         transport: {
-          mode: "tls",
+          enabled: true,
           issuer: { kind: "ClusterIssuer", name: "servtuner-ca" },
         },
       },
     });
+  }, 15_000); // types a whole form
+
+  it("offers SGLang for a host target, and labels its fields by the chosen server", async () => {
+    const user = userEvent.setup();
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    await user.click(screen.getByText("A host with servtuner launcher"));
+    expect(screen.getByLabelText(/^vLLM endpoint/)).toBeInTheDocument();
+    await user.click(screen.getByText("SGLang"));
+    expect(screen.getByLabelText(/^SGLang endpoint/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^SGLang API key$/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^vLLM (endpoint|API key)/)).toBeNull();
+  });
+
+  it("says what the api refused in words, with the raw request under Details", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () =>
+        HttpResponse.json(
+          {
+            detail: {
+              message: "rejected",
+              violations: ["spec.kubernetes.model: String should have at least 1 character"],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    // Filled in, so the request is sent and the api's refusal is what shows.
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Model is required.");
+    expect(alert).not.toHaveTextContent("HTTP 422");
+    await user.click(within(alert).getByText("Details"));
+    expect(alert).toHaveTextContent("POST");
+    expect(alert).toHaveTextContent("failed with HTTP 422");
+    // The problem also sits under the field it is about.
+    const model = screen.getByLabelText(/^Model(?! cache)/);
+    expect(model).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText("Model is required.")).toHaveLength(2); // the alert and the field
   });
 
   it("saves a host target with pasted keys, sent write-only after the target", async () => {
@@ -464,9 +550,10 @@ describe("managed vLLM list", () => {
       }),
     );
     renderApp("/managed-targets");
-    await user.click(await screen.findByRole("button", { name: "Add a managed vLLM" }));
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
     await user.click(screen.getByText("A host with servtuner launcher"));
     const fill = async (label: RegExp, value: string) => user.type(screen.getByLabelText(label), value);
+    await user.clear(screen.getByLabelText(/^Name(?!space)/)); // replace the generated name
     await fill(/^Name(?!space)/, "rtx");
     expect(screen.queryByLabelText(/^Namespace/)).toBeNull(); // a host's namespace is a metrics label, under Advanced
     await fill(/^Model/, "Qwen/Qwen2.5-0.5B-Instruct");
@@ -476,13 +563,14 @@ describe("managed vLLM list", () => {
     await fill(/^Launcher token$/, "launcher-secret-value");
     await fill(/^vLLM API key$/, "vllm-secret-value");
     expect(screen.queryByLabelText(/^Image/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Save managed target" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(calls).toEqual(["create", "credential launcher_token", "credential api_key"]));
     expect(created).toEqual({
       name: "rtx",
       namespace: "servtuner-external", // the default label for a host
       spec: {
         placement: "host",
+        server: "vllm",
         launcher_url: "http://gpu-host.localtest.me:9123",
         endpoint: "http://gpu-host.localtest.me:8000/v1",
         metrics: { job: "servtuner-external", pod: "rtx" },
@@ -502,5 +590,150 @@ describe("managed vLLM list", () => {
     expect(withLauncherUrl(fields, "http://b:9123").endpoint).toBe("http://a:8080/v1");
     const suggested = withLauncherUrl({ ...fields, endpoint: "" }, "http://a:9123");
     expect(withLauncherUrl(suggested, "http://b:9123").endpoint).toBe("http://b:8000/v1");
+  });
+
+  it("needs only the launcher URL, its token and the model: the endpoint follows, and Add this host reads the host", async () => {
+    const user = userEvent.setup();
+    const hosts: Host[] = [];
+    let read: unknown;
+    let created: ManagedTargetCreate | undefined;
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/hosts`, () => HttpResponse.json(hosts)),
+      http.post(`${API}/hosts/read-machine`, async ({ request }) => {
+        read = await request.json();
+        const added = { ...host, id: "01JHOSTREAD000000000000000", name: "gpu-host" };
+        hosts.push(added);
+        return HttpResponse.json(added, { status: 201 });
+      }),
+      http.post(`${API}/managed-targets`, async ({ request }) => {
+        created = (await request.json()) as ManagedTargetCreate;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+      http.put(`${API}/managed-targets/:id/credentials/:slot`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderApp("/managed-targets?add=host");
+    const addHost = await screen.findByRole("button", { name: "Add this host" });
+    expect(addHost).toBeDisabled();
+    expect(addHost).toHaveAttribute("title", "Set the launcher URL and token first");
+
+    await user.click(screen.getByLabelText(/^Launcher URL/));
+    await user.paste("http://gpu-host.localtest.me:9123");
+    const endpoint = screen.getByLabelText(/^vLLM endpoint/);
+    expect(endpoint).toHaveValue("http://gpu-host.localtest.me:8000/v1");
+    expect(endpoint).toHaveAccessibleDescription(/^Same host as the launcher, port 8000\./);
+    await user.click(screen.getByLabelText(/^Launcher token$/));
+    await user.paste("launcher-secret-value");
+    expect(addHost).toBeEnabled();
+    await user.click(addHost);
+    await waitFor(() =>
+      expect(read).toEqual({
+        name: "gpu-host",
+        launcher_url: "http://gpu-host.localtest.me:9123",
+        launcher_token: "launcher-secret-value",
+      }),
+    );
+    // The new host is chosen, so the button goes.
+    await waitFor(() => expect(screen.getByLabelText(/^Host/, { selector: "input" })).toHaveValue("gpu-host"));
+    expect(screen.queryByRole("button", { name: "Add this host" })).toBeNull();
+
+    await user.click(screen.getByLabelText(/^Model/));
+    await user.paste("Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(created).toBeDefined());
+    expect(created?.spec).toMatchObject({
+      placement: "host",
+      host_id: "01JHOSTREAD000000000000000",
+      launcher_url: "http://gpu-host.localtest.me:9123",
+      endpoint: "http://gpu-host.localtest.me:8000/v1",
+    });
+  });
+
+  it("says why the host was not added", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/hosts/read-machine`, () =>
+        HttpResponse.json(
+          { detail: { message: "cannot deploy", violations: ["the launcher refused the token"] } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets?add=host");
+    await user.click(await screen.findByLabelText(/^Launcher URL/));
+    await user.paste("http://gpu-host.localtest.me:9123");
+    await user.click(screen.getByLabelText(/^Launcher token$/));
+    await user.paste("wrong");
+    await user.click(screen.getByRole("button", { name: "Add this host" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The launcher refused the token.");
+  });
+});
+
+describe("what this install can do", () => {
+  const cannot = { deploy_kubernetes: "no deployer: the api needs the kubernetes runner" };
+
+  it("disables Deploy, Benchmark and Tune, with the reason, when the install can't deploy", async () => {
+    server.use(
+      http.get(`${API}/managed-targets/:id`, () => HttpResponse.json(managedTarget)),
+      http.get(`${API}/run-defaults`, () => HttpResponse.json({ capabilities: cannot })),
+    );
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    expect(await screen.findByText("This install can't deploy managed servers")).toBeInTheDocument();
+    expect(screen.getByText(/For the operator: no deployer/)).toBeInTheDocument();
+    for (const name of ["Benchmark", "Tune", "Deploy"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+  });
+
+  it("waits for a deployment before Benchmark, but lets a session deploy its own", async () => {
+    server.use(
+      http.get(`${API}/managed-targets/:id`, () => HttpResponse.json({ ...managedTarget, deployment: null })),
+      http.get(`${API}/run-defaults`, () => HttpResponse.json({ capabilities: {} })),
+    );
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    expect(await screen.findByRole("button", { name: "Benchmark" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Tune" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled();
+  });
+});
+
+describe("saving a managed server", () => {
+  it("marks a missing model without sending anything", async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () => {
+        posts += 1;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    expect(await screen.findByText("Model is required")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Model(?! cache)/)).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toBe(0);
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "q");
+    expect(screen.queryByText("Model is required")).toBeNull(); // edited: the mark goes
+  });
+
+  it("drops a refused save's errors once the form changes where it runs", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () =>
+        HttpResponse.json(
+          { detail: { message: "rejected", violations: ["spec.kubernetes.cpu: bad"] } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets");
+    await user.click(await screen.findByRole("link", { name: "Add a managed server" }));
+    await user.type(screen.getByLabelText(/^Model(?! cache)/), "some/model");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    expect(await screen.findByText("Not saved")).toBeInTheDocument();
+    await user.click(screen.getByText("A host with servtuner launcher"));
+    expect(screen.queryByText("Not saved")).toBeNull();
   });
 });

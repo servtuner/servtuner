@@ -321,6 +321,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts/read-machine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Host Read
+         * @description A new host whose hardware a launcher reads (GET /machine) with a pasted token, before any
+         *     target names it: the add form's Add a host. The token is never kept.
+         */
+        post: operations["create_host_read_hosts_read_machine_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hosts/{host_id}": {
         parameters: {
             query?: never;
@@ -373,9 +394,9 @@ export interface paths {
         };
         /**
          * Knob Catalog
-         * @description Every vLLM flag as a knob: label, kind, default, limits and vLLM's own description,
-         *     read from vLLM's source at the pinned version. Built-in knobs are the
-         *     ones servtuner captures from a running target.
+         * @description Every flag of a model server (vllm, the default, or sglang) as a knob: label, kind,
+         *     default, limits and the server's own description, read from its source at the pinned
+         *     version. Built-in knobs are the ones servtuner captures from a running target.
          */
         get: operations["knob_catalog_knobs_get"];
         put?: never;
@@ -398,9 +419,31 @@ export interface paths {
         put?: never;
         /**
          * Create Managed Target
-         * @description Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces).
+         * @description Store a managed server; a Kubernetes one goes in the managed namespace
+         *     (the chart's managedServers.namespace).
          */
         post: operations["create_managed_target_managed_targets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/managed-targets/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate Managed Target
+         * @description Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower
+         *     bound read with servtuner model-size from where its weights come from. Nothing is stored.
+         */
+        post: operations["estimate_managed_target_managed_targets_estimate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -980,6 +1023,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Logs
+         * @description The end of bench's log while its runner has it: a running run's live log. After the Job
+         *     is gone the lines are empty; the bundle's bench.log keeps the log.
+         */
+        get: operations["run_logs_runs__run_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}/recommendations": {
         parameters: {
             query?: never;
@@ -1477,6 +1541,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version
+         * @description The running build. Signed-in users only, so an unauthenticated scan learns nothing.
+         */
+        get: operations["version_version_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workload-presets": {
         parameters: {
             query?: never;
@@ -1598,11 +1682,15 @@ export interface components {
             /** Analyzer Version */
             analyzer_version: string;
             capacity: components["schemas"]["CapacityModel"];
+            /** @description The hardware the results are scoped to: the target's profile from the snapshot, or, for a target outside Kubernetes, one built from the RunSpec's target.hardware (hardware_source). Absent when neither is known. */
+            hardware_profile?: components["schemas"]["HardwareProfile"] | null;
             /**
              * Hardware Profile Id
-             * @description The hardware profile the results are scoped to; matches target-snapshot hardware_profile_id.
+             * @description The hardware profile the results are scoped to: hardware_profile's id.
              */
             hardware_profile_id?: string | null;
+            /** @description Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec. */
+            hardware_source?: components["schemas"]["HardwareSource"] | null;
             quality: components["schemas"]["RunQuality"];
             /** Stages */
             stages: components["schemas"]["StageAggregate"][];
@@ -1817,6 +1905,21 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /**
+         * Capabilities
+         * @description What this install can do, so the UI never offers an action that would only fail. Each
+         *     is None when available, else why not (for an admin to fix).
+         */
+        Capabilities: {
+            /** Deploy Hosts */
+            deploy_hosts?: string | null;
+            /** Deploy Kubernetes */
+            deploy_kubernetes?: string | null;
+            /** Pricing */
+            pricing?: string | null;
+            /** Prometheus */
+            prometheus?: string | null;
+        };
         /** CapacityLadderRp */
         CapacityLadderRp: number;
         /** CapacityModel */
@@ -1895,7 +1998,7 @@ export interface components {
          * CatalogName
          * @enum {string}
          */
-        CatalogName: "kubernetes" | "bifrost" | "vllm" | "litellm" | "dcgm" | "extra";
+        CatalogName: "kubernetes" | "bifrost" | "vllm" | "litellm" | "sglang" | "dcgm" | "extra";
         /** Caveat */
         Caveat: string;
         /**
@@ -1971,11 +2074,6 @@ export interface components {
              * @description The runs' experiment name, when they all share one.
              */
             experiment?: string | null;
-            /**
-             * Is Factorial
-             * @description True when every combination of the varied knobs' values was run. With two or more varied knobs and no factorial design, effects are not claimed to be independent.
-             */
-            is_factorial: boolean;
             /** @description The primary objective: the one the recommendation and the Pareto set use. */
             objective: components["schemas"]["ObjectiveName"];
             /**
@@ -2015,7 +2113,7 @@ export interface components {
          * ComparisonIssueCode
          * @enum {string}
          */
-        ComparisonIssueCode: "workload_differs" | "target_type_differs" | "hardware_differs" | "arrival_differs" | "ladder_differs" | "slos_differ" | "experiment_differs" | "too_few_configurations" | "not_factorial" | "coverage_incomplete";
+        ComparisonIssueCode: "workload_differs" | "target_type_differs" | "hardware_differs" | "arrival_differs" | "ladder_differs" | "slos_differ" | "experiment_differs" | "too_few_configurations" | "coverage_incomplete";
         /**
          * ComparisonResource
          * @description Runs lined up by knob and by stage. Every list of values is in ``runs`` order.
@@ -2453,6 +2551,173 @@ export interface components {
             /** Error Class */
             error_class: string;
         };
+        /**
+         * EstimateRequest
+         * @description POST /managed-targets/estimate: the fields of a managed server the estimate needs.
+         */
+        EstimateRequest: {
+            /**
+             * Gpus
+             * @default 1
+             */
+            gpus: number;
+            /** @default null */
+            hf_token: components["schemas"]["EstimateRequest_SecretKeyRef"] | null;
+            /**
+             * Host Id
+             * @default null
+             */
+            host_id: string | null;
+            /**
+             * Max Model Len
+             * @default null
+             */
+            max_model_len: number | null;
+            /** Model */
+            model: string;
+            /**
+             * Model Source
+             * @default null
+             */
+            model_source: (components["schemas"]["HubModel"] | components["schemas"]["MirrorModel"] | components["schemas"]["PvcModel"] | components["schemas"]["EstimateRequest_ObjectStoreModel"]) | null;
+            /** Node Selector */
+            node_selector?: {
+                [key: string]: string;
+            };
+            /**
+             * Placement
+             * @default kubernetes
+             * @enum {string}
+             */
+            placement: "kubernetes" | "host";
+            /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
+            /**
+             * Tensor Parallel Size
+             * @default null
+             */
+            tensor_parallel_size: number | null;
+            /** Tolerations */
+            tolerations?: components["schemas"]["EstimateRequest_Toleration"][];
+        };
+        /**
+         * ObjectStoreModel
+         * @description Stream the weights from an object store someone else filled: vLLM's Run:ai
+         *     Model Streamer reads safetensors from s3://, gs:// or az:// straight into GPU memory
+         *     (--load-format runai_streamer, in the stock vllm-openai image). Without credentials vLLM uses
+         *     the pod's own identity (EKS Pod Identity, IRSA, GKE Workload Identity).
+         */
+        EstimateRequest_ObjectStoreModel: {
+            /** @default null */
+            credentials: components["schemas"]["ObjectStoreCredentials"] | null;
+            /**
+             * Endpoint
+             * @default null
+             */
+            endpoint: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "object_store";
+            /** Uri */
+            uri: string;
+        };
+        /**
+         * SecretKeyRef
+         * @description A key of a Secret in the managed namespace, by name only (root rule 4).
+         */
+        EstimateRequest_SecretKeyRef: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * Toleration
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
+         */
+        EstimateRequest_Toleration: {
+            /**
+             * Effect
+             * @default null
+             */
+            effect: ("NoSchedule" | "PreferNoSchedule" | "NoExecute") | null;
+            /**
+             * Key
+             * @default null
+             */
+            key: string | null;
+            /**
+             * Operator
+             * @default Equal
+             * @enum {string}
+             */
+            operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
+            /**
+             * Value
+             * @default null
+             */
+            value: string | null;
+        };
+        /**
+         * EstimateView
+         * @description The estimate, or why there is none (``readable`` False with ``reason``).
+         */
+        EstimateView: {
+            /** Basis */
+            basis?: string[];
+            /** Context Tokens */
+            context_tokens?: number | null;
+            /** Dtype */
+            dtype?: string | null;
+            /** Gpu Memory Bytes */
+            gpu_memory_bytes?: number | null;
+            /** Gpu Memory Needed Bytes */
+            gpu_memory_needed_bytes?: number | null;
+            /** Gpu Memory Source */
+            gpu_memory_source?: string | null;
+            /**
+             * Gpus Used
+             * @default 1
+             */
+            gpus_used: number;
+            /** Is Tight */
+            is_tight?: boolean | null;
+            /** Kv Bytes Per Token */
+            kv_bytes_per_token?: number | null;
+            /** Kv Cache Reason */
+            kv_cache_reason?: string | null;
+            /** Kv Is Upper Bound */
+            kv_is_upper_bound?: boolean | null;
+            /** Max Context */
+            max_context?: number | null;
+            /** Minimum Cache */
+            minimum_cache?: string | null;
+            /** Parameters */
+            parameters?: number | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Readable */
+            readable: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Spare Bytes */
+            spare_bytes?: number | null;
+            /** Verdict */
+            verdict?: ("fits" | "may_not_fit" | "does_not_fit") | null;
+            /** Weights Bytes */
+            weights_bytes?: number | null;
+        };
         /** Event */
         Event: {
             /**
@@ -2624,6 +2889,14 @@ export interface components {
             min_gpus?: number | null;
             /** Placements */
             placements: components["schemas"]["Placement"][];
+            /**
+             * Servers
+             * @description The model servers it tunes (its knobs are theirs); vLLM when absent.
+             * @default [
+             *       "vllm"
+             *     ]
+             */
+            servers: components["schemas"]["Server"][];
         };
         /**
          * FollowupCreate
@@ -2760,6 +3033,11 @@ export interface components {
              */
             node_instance_type?: string | null;
         };
+        /**
+         * HardwareSource
+         * @enum {string}
+         */
+        HardwareSource: "captured" | "declared";
         /** Headroom */
         Headroom: {
             /** Gpu */
@@ -2780,12 +3058,25 @@ export interface components {
         HistogramCount: number;
         /** HistogramCounts */
         HistogramCounts: components["schemas"]["HistogramCount"][];
+        /** HopTransport */
+        HopTransport: {
+            /**
+             * Client Cert
+             * @description servtuner presented a client certificate on it. Always false without TLS.
+             */
+            client_cert: boolean;
+            /**
+             * Tls
+             * @description The connection used TLS. False is plain HTTP or TCP.
+             */
+            tls: boolean;
+        };
         /** HopTransports */
         HopTransports: {
-            api?: components["schemas"]["TransportMode"] | null;
-            object_store?: components["schemas"]["TransportMode"] | null;
-            prometheus?: components["schemas"]["TransportMode"] | null;
-            target: components["schemas"]["TransportMode"];
+            api?: components["schemas"]["HopTransport"] | null;
+            object_store?: components["schemas"]["HopTransport"] | null;
+            prometheus?: components["schemas"]["HopTransport"] | null;
+            target: components["schemas"]["HopTransport"];
         };
         /**
          * HostCreate
@@ -2902,6 +3193,22 @@ export interface components {
              */
             kind: "host";
         };
+        /**
+         * HostReadInput
+         * @description POST /hosts/read-machine: a new host, read through a launcher no target names yet. The
+         *     token is used for that one call and never kept (the target keeps its own copy).
+         */
+        HostReadInput: {
+            /**
+             * Launcher Token
+             * Format: password
+             */
+            launcher_token: string;
+            /** Launcher Url */
+            launcher_url: string;
+            /** Name */
+            name: string;
+        };
         /** HostResource */
         HostResource: {
             /**
@@ -2932,8 +3239,9 @@ export interface components {
         };
         /**
          * HostTargetSpec
-         * @description A vLLM on a host outside Kubernetes, run by ``servtuner launcher`` there. The launcher's
-         *     token and vLLM's API key are Secrets in the runs namespace, by name only.
+         * @description A model server (vLLM, or SGLang) on a host outside Kubernetes, run by ``servtuner
+         *     launcher`` there. The launcher's token and the server's API key are Secrets in the runs
+         *     namespace, by name only.
          */
         HostTargetSpec: {
             auth?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
@@ -2965,6 +3273,12 @@ export interface components {
             port: number;
             /** Served Model Name */
             served_model_name?: string | null;
+            /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
         };
         /** HpaMetric */
         HpaMetric: {
@@ -3149,20 +3463,25 @@ export interface components {
         KneeReason: "latency_slope" | "queueing" | "preemptions";
         /** KnobCatalog */
         KnobCatalog: {
+            /**
+             * Commit
+             * @description The server's source commit at that release.
+             */
+            commit: string;
             /** Knobs */
             knobs: components["schemas"]["KnobDescription"][];
             /**
              * Other Flags
-             * @description Every other spelling vLLM accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.
+             * @description Every other spelling the server accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.
              */
             other_flags: components["schemas"]["OtherFlag"][];
-            /** Vllm Commit */
-            vllm_commit: string;
+            /** @description The model server the catalog describes. */
+            server: components["schemas"]["Server"];
             /**
-             * Vllm Version
-             * @description The vLLM release the catalog was read from.
+             * Version
+             * @description The server release the catalog was read from.
              */
-            vllm_version: string;
+            version: string;
         };
         /** KnobCheck */
         KnobCheck: {
@@ -3258,7 +3577,7 @@ export interface components {
             limits?: components["schemas"]["KnobLimits"] | null;
             /**
              * Name
-             * @description The knob's name: vllm.<vLLM's field name>.
+             * @description The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.
              */
             name: string;
             /**
@@ -3353,7 +3672,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ok" | "unreachable" | "refused" | "no_token" | "error";
+            status: "ok" | "unreachable" | "refused" | "no_token" | "outdated" | "error";
             /** Vllm Args */
             vllm_args?: string[] | null;
             /** Vllm State */
@@ -3446,15 +3765,19 @@ export interface components {
             description: string | null;
             /** Name */
             name: string;
-            /** Namespace */
-            namespace: string;
+            /**
+             * Namespace
+             * @default null
+             */
+            namespace: string | null;
             /** Spec */
             spec: components["schemas"]["ManagedTargetCreate_ManagedTargetSpec"] | components["schemas"]["ManagedTargetCreate_HostTargetSpec"];
         };
         /**
          * HostTargetSpec
-         * @description A vLLM on a host outside Kubernetes, run by ``servtuner launcher`` there. The launcher's
-         *     token and vLLM's API key are Secrets in the runs namespace, by name only.
+         * @description A model server (vLLM, or SGLang) on a host outside Kubernetes, run by ``servtuner
+         *     launcher`` there. The launcher's token and the server's API key are Secrets in the runs
+         *     namespace, by name only.
          */
         ManagedTargetCreate_HostTargetSpec: {
             /** @default null */
@@ -3494,11 +3817,17 @@ export interface components {
              * @default null
              */
             served_model_name: string | null;
+            /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
         };
         /**
          * ManagedTargetSpec
-         * @description A vLLM on Kubernetes: the image, model and resources the deployer creates, and the
-         *     flags never tuned.
+         * @description A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the
+         *     deployer creates, and the flags never tuned.
          */
         ManagedTargetCreate_ManagedTargetSpec: {
             /** Base Flags */
@@ -3539,6 +3868,12 @@ export interface components {
              */
             served_model_name: string | null;
             /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
+            /**
              * Shm Size
              * @default null
              */
@@ -3546,7 +3881,7 @@ export interface components {
             /** Tolerations */
             tolerations?: components["schemas"]["ManagedTargetCreate_Toleration"][];
             /** Transport */
-            transport?: components["schemas"]["PlatformTransport"] | components["schemas"]["ManagedTargetCreate_TlsTransport"];
+            transport?: components["schemas"]["PlainTransport"] | components["schemas"]["ManagedTargetCreate_TlsTransport"];
         };
         /**
          * ModelCache
@@ -3612,17 +3947,24 @@ export interface components {
         };
         /**
          * TlsTransport
-         * @description Server-authenticated TLS with the target's own certificate: from a
-         *     cert-manager issuer, or a kubernetes.io/tls Secret only this target uses.
+         * @description vLLM serves TLS with the target's own certificate: from a cert-manager issuer, or a
+         *     kubernetes.io/tls Secret only this target uses. Client certificates are not offered yet
+         *     (client_auth is none), so the shape can take them later without changing.
          */
         ManagedTargetCreate_TlsTransport: {
+            /**
+             * Client Auth
+             * @default none
+             * @constant
+             */
+            client_auth: "none";
+            /**
+             * Enabled
+             * @constant
+             */
+            enabled: true;
             /** @default null */
             issuer: components["schemas"]["IssuerRef"] | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            mode: "tls";
             /**
              * Secret
              * @default null
@@ -3631,7 +3973,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         ManagedTargetCreate_Toleration: {
             /**
@@ -3650,6 +3992,11 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /**
+             * Tolerationseconds
+             * @default null
+             */
+            tolerationSeconds: number | null;
             /**
              * Value
              * @default null
@@ -3700,8 +4047,8 @@ export interface components {
         };
         /**
          * ManagedTargetSpec
-         * @description A vLLM on Kubernetes: the image, model and resources the deployer creates, and the
-         *     flags never tuned.
+         * @description A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the
+         *     deployer creates, and the flags never tuned.
          */
         ManagedTargetSpec: {
             /** Base Flags */
@@ -3736,12 +4083,18 @@ export interface components {
             placement: "kubernetes";
             /** Served Model Name */
             served_model_name?: string | null;
+            /**
+             * Server
+             * @default vllm
+             * @enum {string}
+             */
+            server: "vllm" | "sglang";
             /** Shm Size */
             shm_size?: string | null;
             /** Tolerations */
             tolerations?: components["schemas"]["Toleration"][];
             /** Transport */
-            transport?: components["schemas"]["PlatformTransport"] | components["schemas"]["TlsTransport"];
+            transport?: components["schemas"]["PlainTransport"] | components["schemas"]["TlsTransport"];
         };
         /** ManualTokenPrices */
         ManualTokenPrices: {
@@ -4121,6 +4474,19 @@ export interface components {
          * @enum {string}
          */
         Placement: "kubernetes" | "host";
+        /**
+         * PlainTransport
+         * @description Plain HTTP (the default): no TLS from vLLM. Use it where a mesh or an encrypted network
+         *     encrypts the hop, or for local testing.
+         */
+        PlainTransport: {
+            /**
+             * Enabled
+             * @default false
+             * @constant
+             */
+            enabled: false;
+        };
         /** Plan */
         Plan: {
             /** Analyzer Version */
@@ -4247,6 +4613,7 @@ export interface components {
             /** Blocked Reason */
             blocked_reason?: string | null;
             confidence: components["schemas"]["Confidence"];
+            /** @description Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler. */
             hpa?: components["schemas"]["servtuner_api__models__generated__plan_schema__Hpa"] | null;
             /**
              * Is Blocked
@@ -4284,7 +4651,7 @@ export interface components {
             scope: components["schemas"]["ScopeItem"][];
             /**
              * Sensitivity
-             * @description Replicas at +25%, +50% and +100% traffic.
+             * @description Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server.
              */
             sensitivity?: components["schemas"]["SensitivityItem"][] | null;
             target_type: components["schemas"]["TargetType"];
@@ -4331,17 +4698,6 @@ export interface components {
             working_set_bytes: number;
             /** Working Set Bytes Low */
             working_set_bytes_low?: number | null;
-        };
-        /**
-         * PlatformTransport
-         * @description Plain HTTP (the default): the platform is trusted with the hop.
-         */
-        PlatformTransport: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            mode: "platform";
         };
         /** Pod */
         Pod: {
@@ -4668,6 +5024,11 @@ export interface components {
              */
             gpu_class: string;
             /**
+             * Scaled From
+             * @description When set, start_rps was read off the named class or classes ("a", or "a and b" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.
+             */
+            scaled_from?: string | null;
+            /**
              * Start Rps
              * @description Offered RPS of the first ladder stage.
              */
@@ -4680,12 +5041,16 @@ export interface components {
          * @description GET /run-defaults: what this install fills into a new RunSpec, so New run names it.
          */
         RunDefaults: {
+            /** @default {} */
+            capabilities: components["schemas"]["Capabilities"];
             /** Image Registry */
             image_registry?: string | null;
             /** Infra Pricing */
             infra_pricing?: {
                 [key: string]: unknown;
             } | null;
+            /** Managed Namespace */
+            managed_namespace?: string | null;
             /**
              * Offline
              * @default false
@@ -4744,6 +5109,8 @@ export interface components {
             name: string;
             /** Phase */
             phase?: string | null;
+            /** Quality Grade */
+            quality_grade?: ("good" | "degraded" | "unusable") | null;
             /** Slo Max Rps */
             slo_max_rps?: number | null;
             /** Spec Hash */
@@ -4822,6 +5189,8 @@ export interface components {
             name: string;
             /** Phase */
             phase?: string | null;
+            /** Quality Grade */
+            quality_grade?: ("good" | "degraded" | "unusable") | null;
             /** Slo Max Rps */
             slo_max_rps?: number | null;
             /** Spec Hash */
@@ -4842,7 +5211,7 @@ export interface components {
              * Apiversion
              * @constant
              */
-            apiVersion: "servtuner.dev/v1";
+            apiVersion: "servtuner.dev/v2";
             engine: components["schemas"]["Engine"];
             /**
              * Experiment
@@ -5015,21 +5384,23 @@ export interface components {
         };
         /**
          * Tls
-         * @description Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.
+         * @description Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.
          */
-        RunSpec_Tls: components["schemas"]["TlsMtls"] | components["schemas"]["TlsPlatform"] | components["schemas"]["RunSpec_TlsServer"];
-        /** TlsServer */
-        RunSpec_TlsServer: {
+        RunSpec_Tls: components["schemas"]["TlsDisabled"] | components["schemas"]["RunSpec_TlsEnabled"];
+        /** TlsEnabled */
+        RunSpec_TlsEnabled: {
             /**
              * @description A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read.
              * @default null
              */
             caSecretRef: components["schemas"]["SecretRef"] | null;
+            /** @default null */
+            clientCert: components["schemas"]["TlsClientCert"] | null;
             /**
-             * Mode
+             * Enabled
              * @constant
              */
-            mode: "tls";
+            enabled: true;
         };
         /** Upstream */
         RunSpec_Upstream: {
@@ -5433,6 +5804,11 @@ export interface components {
             /** Traffic Factor */
             traffic_factor: number;
         };
+        /**
+         * Server
+         * @enum {string}
+         */
+        Server: "vllm" | "sglang";
         /** ServerChart */
         ServerChart: {
             /** Analyzer Version */
@@ -5821,7 +6197,7 @@ export interface components {
             is_excluded: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description A usable stage: the client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), and the target neither fell behind (target_saturated) nor stalled (target_stalled).
              */
             is_valid: boolean;
             /** Issues */
@@ -5841,7 +6217,7 @@ export interface components {
             is_client_bound: boolean;
             /**
              * Is Valid
-             * @description A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.
+             * @description The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request.
              */
             is_valid: boolean;
             /** Offered Rps */
@@ -6211,21 +6587,23 @@ export interface components {
         };
         /**
          * Tls
-         * @description Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.
+         * @description Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.
          */
-        TargetCreate_Tls: components["schemas"]["TlsMtls"] | components["schemas"]["TlsPlatform"] | components["schemas"]["TargetCreate_TlsServer"];
-        /** TlsServer */
-        TargetCreate_TlsServer: {
+        TargetCreate_Tls: components["schemas"]["TlsDisabled"] | components["schemas"]["TargetCreate_TlsEnabled"];
+        /** TlsEnabled */
+        TargetCreate_TlsEnabled: {
             /**
              * @description A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read.
              * @default null
              */
             caSecretRef: components["schemas"]["SecretRef"] | null;
+            /** @default null */
+            clientCert: components["schemas"]["TlsClientCert"] | null;
             /**
-             * Mode
+             * Enabled
              * @constant
              */
-            mode: "tls";
+            enabled: true;
         };
         /** Upstream */
         TargetCreate_Upstream: {
@@ -6249,7 +6627,7 @@ export interface components {
         TargetInfo: {
             /**
              * Cache Config
-             * @description vLLM cache_config_info labels.
+             * @description vLLM cache_config_info labels, or SGLang's KV pool from /server_info (max_total_num_tokens, page_size).
              */
             cache_config?: {
                 [key: string]: string;
@@ -6357,7 +6735,7 @@ export interface components {
          * TargetType
          * @enum {string}
          */
-        TargetType: "vllm" | "litellm" | "bifrost" | "openai-compatible";
+        TargetType: "vllm" | "litellm" | "bifrost" | "openai-compatible" | "sglang";
         /**
          * TemporaryPassword
          * @description Shown once; the user must change it at their next sign-in.
@@ -6393,48 +6771,51 @@ export interface components {
         };
         /**
          * Tls
-         * @description Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.
+         * @description Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.
          */
-        Tls: components["schemas"]["TlsMtls"] | components["schemas"]["TlsPlatform"] | components["schemas"]["TlsServer"];
-        /** TlsMtls */
-        TlsMtls: {
-            /**
-             * Mode
-             * @constant
-             */
-            mode: "mtls";
+        Tls: components["schemas"]["TlsDisabled"] | components["schemas"]["TlsEnabled"];
+        /** TlsClientCert */
+        TlsClientCert: {
             secretRef: components["schemas"]["SecretRef"];
         };
-        /** TlsPlatform */
-        TlsPlatform: {
+        /** TlsDisabled */
+        TlsDisabled: {
             /**
-             * Mode
+             * Enabled
              * @constant
              */
-            mode: "platform";
+            enabled: false;
         };
-        /** TlsServer */
-        TlsServer: {
+        /** TlsEnabled */
+        TlsEnabled: {
             /** @description A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read. */
             caSecretRef?: components["schemas"]["SecretRef"] | null;
+            clientCert?: components["schemas"]["TlsClientCert"] | null;
             /**
-             * Mode
+             * Enabled
              * @constant
              */
-            mode: "tls";
+            enabled: true;
         };
         /**
          * TlsTransport
-         * @description Server-authenticated TLS with the target's own certificate: from a
-         *     cert-manager issuer, or a kubernetes.io/tls Secret only this target uses.
+         * @description vLLM serves TLS with the target's own certificate: from a cert-manager issuer, or a
+         *     kubernetes.io/tls Secret only this target uses. Client certificates are not offered yet
+         *     (client_auth is none), so the shape can take them later without changing.
          */
         TlsTransport: {
-            issuer?: components["schemas"]["IssuerRef"] | null;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Client Auth
+             * @default none
+             * @constant
              */
-            mode: "tls";
+            client_auth: "none";
+            /**
+             * Enabled
+             * @constant
+             */
+            enabled: true;
+            issuer?: components["schemas"]["IssuerRef"] | null;
             /** Secret */
             secret?: string | null;
         };
@@ -6518,7 +6899,7 @@ export interface components {
         };
         /**
          * Toleration
-         * @description A pod toleration, as Kubernetes spells it.
+         * @description A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).
          */
         Toleration: {
             /** Effect */
@@ -6531,6 +6912,8 @@ export interface components {
              * @enum {string}
              */
             operator: "Exists" | "Equal";
+            /** Tolerationseconds */
+            tolerationSeconds?: number | null;
             /** Value */
             value?: string | null;
         };
@@ -6543,11 +6926,6 @@ export interface components {
             /** Memory Request Bytes */
             memory_request_bytes: number;
         };
-        /**
-         * TransportMode
-         * @enum {string}
-         */
-        TransportMode: "mtls" | "platform" | "tls";
         /**
          * TuningBootOutcome
          * @enum {string}
@@ -6563,7 +6941,10 @@ export interface components {
             /** @description The knob set that was booted. servtuner propose rejects an empty one: it would match every configuration. */
             knobs: components["schemas"]["TuningKnobSet"];
             kv_sizing?: components["schemas"]["TuningKvSizing"] | null;
-            /** Num Gpu Blocks */
+            /**
+             * Num Gpu Blocks
+             * @description The KV cache's size in vLLM blocks, or SGLang's KV pool in pages (max_total_num_tokens / page_size): boots of equal size are one configuration.
+             */
             num_gpu_blocks?: number | null;
             outcome: components["schemas"]["TuningBootOutcome"];
             /**
@@ -6815,21 +7196,23 @@ export interface components {
         };
         /**
          * Tls
-         * @description Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.
+         * @description Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.
          */
-        UnsavedTargetCheck_Tls: components["schemas"]["TlsMtls"] | components["schemas"]["TlsPlatform"] | components["schemas"]["UnsavedTargetCheck_TlsServer"];
-        /** TlsServer */
-        UnsavedTargetCheck_TlsServer: {
+        UnsavedTargetCheck_Tls: components["schemas"]["TlsDisabled"] | components["schemas"]["UnsavedTargetCheck_TlsEnabled"];
+        /** TlsEnabled */
+        UnsavedTargetCheck_TlsEnabled: {
             /**
              * @description A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read.
              * @default null
              */
             caSecretRef: components["schemas"]["SecretRef"] | null;
+            /** @default null */
+            clientCert: components["schemas"]["TlsClientCert"] | null;
             /**
-             * Mode
+             * Enabled
              * @constant
              */
-            mode: "tls";
+            enabled: true;
         };
         /** Upstream */
         UnsavedTargetCheck_Upstream: {
@@ -6956,6 +7339,16 @@ export interface components {
          * @enum {string}
          */
         Verdict: "pending" | "failed" | "unmeasured" | "baseline" | "no_baseline" | "steady" | "improved" | "regressed";
+        /**
+         * VersionResource
+         * @description The running build: the release version (0.0.0-dev unstamped) and its full commit.
+         */
+        VersionResource: {
+            /** Commit */
+            commit: string;
+            /** Version */
+            version: string;
+        };
         /** Warning */
         Warning: string;
         /** Workload */
@@ -7657,6 +8050,30 @@ export interface operations {
             };
         };
     };
+    create_host_read_hosts_read_machine_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostReadInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostResource"];
+                };
+            };
+        };
+    };
     get_host_hosts__host_id__get: {
         parameters: {
             query?: never;
@@ -7785,7 +8202,9 @@ export interface operations {
     };
     knob_catalog_knobs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                server?: components["schemas"]["Server"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7799,6 +8218,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnobCatalog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7843,6 +8271,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManagedTargetResource"];
+                };
+            };
+        };
+    };
+    estimate_managed_target_managed_targets_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateView"];
                 };
             };
         };
@@ -8979,6 +9431,39 @@ export interface operations {
             };
         };
     };
+    run_logs_runs__run_id__logs_get: {
+        parameters: {
+            query?: {
+                tail_lines?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_recommendations_runs__run_id__recommendations_get: {
         parameters: {
             query?: never;
@@ -10036,6 +10521,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    version_version_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResource"];
                 };
             };
         };

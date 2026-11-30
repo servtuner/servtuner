@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import RunEventRow, RunRow
+from servtuner_api.indexing import QualityGrade
 from servtuner_api.models import Event, Summary
 from servtuner_api.records.base import RunStatus
 
@@ -67,6 +68,9 @@ class RunResource(BaseModel):
     # The run's SLO-max RPS from run_metrics, when it has one and is not
     # excluded from comparison: the number a person looks for first in a list of runs.
     slo_max_rps: float | None = None
+    # analysis.json's quality grade, so a list can tell a run that succeeded with no usable
+    # result from one that measured something; absent until the run is analysed.
+    quality_grade: QualityGrade | None = None
     # Who created the run: absent for runs from before user auth, from auth.mode none, or
     # started by servtuner itself (a schedule or a tuning session).
     created_by: str | None = None
@@ -79,6 +83,7 @@ class RunResource(BaseModel):
         bundle_uri: str,
         slo_max_rps: float | None = None,
         created_by_username: str | None = None,
+        quality_grade: QualityGrade | None = None,
     ) -> RunResource:
         return cls(
             id=row.id,
@@ -101,6 +106,7 @@ class RunResource(BaseModel):
             started_at=row.started_at,
             finished_at=row.finished_at,
             slo_max_rps=slo_max_rps,
+            quality_grade=quality_grade,
             created_by=row.created_by,
             created_by_username=created_by_username,
         )
@@ -128,6 +134,13 @@ class DeleteImpactResource(BaseModel):
 
 class HealthResource(BaseModel):
     status: str
+
+
+class VersionResource(BaseModel):
+    """The running build: the release version (0.0.0-dev unstamped) and its full commit."""
+
+    version: str
+    commit: str
 
 
 def event_from_row(row: RunEventRow) -> Event:
@@ -194,6 +207,18 @@ class SpecValidationResource(BaseModel):
     warnings: list[str]
 
 
+class Capabilities(BaseModel):
+    """What this install can do, so the UI never offers an action that would only fail. Each
+    is None when available, else why not (for an admin to fix)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    deploy_kubernetes: str | None = None
+    deploy_hosts: str | None = None
+    prometheus: str | None = None
+    pricing: str | None = None
+
+
 class RunDefaults(BaseModel):
     """GET /run-defaults: what this install fills into a new RunSpec, so New run names it."""
 
@@ -212,3 +237,6 @@ class RunDefaults(BaseModel):
     # from (New managed target prefixes its vLLM image with it).
     offline: bool = False
     image_registry: str | None = None
+    # The namespace every Kubernetes managed server runs in; absent when they are off.
+    managed_namespace: str | None = None
+    capabilities: Capabilities = Capabilities()

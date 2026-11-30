@@ -18,6 +18,7 @@ from servtuner_api.deployer.base import (
     ObjectRef,
     OwnershipError,
     Readiness,
+    ResourceTypeMissingError,
     VllmLog,
     kubernetes_spec,
 )
@@ -26,6 +27,7 @@ from servtuner_api.deployer.manifests import (
     CONTAINER,
     MANAGED_BY,
     MANAGED_BY_LABEL,
+    PODMONITOR_KIND,
     Monitor,
     is_owned,
     render_manifests,
@@ -51,7 +53,7 @@ DEFECT_WAITING_REASONS = frozenset(
 @dataclass
 class Deployer(BootProbes):
     cluster: ManagedCluster
-    render_knobs: Callable[[Mapping[str, Any]], list[str]]
+    render_knobs: Callable[[Mapping[str, Any], str], list[str]]
     checker: Checker
     store: SecretStore | None
     prometheus: dict[str, Any] | None = None
@@ -69,18 +71,26 @@ class Deployer(BootProbes):
             # the scrape would fail and the deploy would only time out.
             raise DeployInputError(
                 [
-                    "transport tls needs the podmonitor monitor (the Prometheus Operator): the "
+                    "transport with TLS needs the podmonitor monitor (the Prometheus Operator): "
+                    "the "
                     "community chart's servtuner-targets job cannot verify the target's certificate"
                 ]
             )
-        args = serving_args(name, spec, self.render_knobs(knobs))
+        args = serving_args(name, spec, self.render_knobs(knobs, spec.server))
         manifests = render_manifests(
             name, namespace, spec, args, self.monitor, self.image_pull_secrets, self.offline
         )
-        self._check_ownership(name, manifests)
-        self._check_secrets(name, namespace, spec)
-        for manifest in manifests:
-            self.cluster.apply(manifest)
+        try:
+            self._check_ownership(name, manifests)
+            self._check_secrets(name, namespace, spec)
+            # The PodMonitor first: on a cluster without the Prometheus Operator it fails before
+            # anything else is applied.
+            for manifest in sorted(manifests, key=lambda item: item["kind"] != PODMONITOR_KIND):
+                self.cluster.apply(manifest)
+        except ResourceTypeMissingError as error:
+            if error.kind == PODMONITOR_KIND:
+                raise DeployInputError([NO_PODMONITOR]) from error
+            raise
         return args
 
     @override
@@ -94,7 +104,7 @@ class Deployer(BootProbes):
             return Readiness("failed", "the Deployment does not exist: deploy first")
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
         for pod in pods:
-            outcome = self._boot_outcome(namespace, pod)
+            outcome = self._boot_outcome(namespace, pod, spec.server)
             if outcome is not None:
                 return outcome
         status = deployment.get("status") or {}
@@ -146,7 +156,10 @@ class Deployer(BootProbes):
             ref = ObjectRef.of(manifest)
             if ref.kind == "PersistentVolumeClaim" and keep_model_cache:
                 continue
-            existing = self.cluster.get(ref)
+            try:
+                existing = self.cluster.get(ref)
+            except ResourceTypeMissingError:
+                continue  # the cluster has no such kind, so servtuner cannot have made one
             if existing is not None and is_owned(existing, name):
                 self.cluster.delete(ref)
         if self.store is not None and tls_secret_name(name, spec) is not None:
@@ -239,7 +252,7 @@ class Deployer(BootProbes):
         text = self.cluster.log(namespace, pod_name, CONTAINER, tail_lines)
         return VllmLog(source=f"pod {pod_name}", text=text)
 
-    def _boot_outcome(self, namespace: str, pod: dict[str, Any]) -> Readiness | None:
+    def _boot_outcome(self, namespace: str, pod: dict[str, Any], server: str) -> Readiness | None:
         status = _container_status(pod)
         if status is None:
             return None
@@ -255,7 +268,9 @@ class Deployer(BootProbes):
         if not terminated or terminated.get("exitCode", 0) == 0:
             return None
         log = self.cluster.log(namespace, pod["metadata"]["name"], CONTAINER, LOG_TAIL_LINES)
-        failure = classify_boot_failure(log, terminated.get("exitCode"), terminated.get("reason"))
+        failure = classify_boot_failure(
+            log, terminated.get("exitCode"), terminated.get("reason"), server
+        )
         state_name = "infeasible" if failure.kind == "infeasible" else "failed"
         return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
 
@@ -319,12 +334,19 @@ class LightkubeManagedCluster:
             if error.status.code == HTTP_NOT_FOUND:
                 return None
             raise
+        except Exception as error:
+            _raise_if_type_missing(error, ref.kind)
+            raise
         return dict(found.to_dict())
 
     def apply(self, manifest: dict[str, Any]) -> None:
         from lightkube import codecs
 
-        self._client.apply(codecs.from_dict(manifest), field_manager=MANAGED_BY, force=True)
+        try:
+            self._client.apply(codecs.from_dict(manifest), field_manager=MANAGED_BY, force=True)
+        except Exception as error:
+            _raise_if_type_missing(error, manifest["kind"])
+            raise
 
     def delete(self, ref: ObjectRef) -> None:
         from lightkube import ApiError
@@ -376,3 +398,21 @@ class LightkubeManagedCluster:
             raise
         encoded = (secret.data or {}).get(key)
         return None if encoded is None else base64.b64decode(encoded).decode()
+
+
+NO_PODMONITOR = (
+    "the cluster has no PodMonitor resource (the Prometheus Operator, monitoring.coreos.com/v1),"
+    " which tuning.monitor: podmonitor needs: install it (the helmfile's kube-prometheus-stack),"
+    " or set tuning.monitor: scrape-annotations for a Prometheus without the Operator"
+)
+
+
+def _raise_if_type_missing(error: Exception, kind: str) -> None:
+    """A 404 that is not a Kubernetes Status object (lightkube then raises the bare httpx error):
+    the path itself is unknown, so the cluster serves no such kind. A Status 404 (an absent object
+    or namespace) is lightkube's ApiError and is left alone."""
+    from lightkube import ApiError
+
+    response = getattr(error, "response", None)
+    if not isinstance(error, ApiError) and getattr(response, "status_code", None) == HTTP_NOT_FOUND:
+        raise ResourceTypeMissingError(kind) from error

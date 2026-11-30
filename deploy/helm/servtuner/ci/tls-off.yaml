@@ -1,0 +1,15 @@
+# No TLS: plain HTTP or TCP on every connection, no certificate Secrets, so Postgres takes a password;
+# ReadWriteOnce storage (node pinning).
+tls:
+  enabled: false
+postgres:
+  auth: password
+storage:
+  file:
+    pvc: {create: true, accessMode: ReadWriteOnce}
+
+# Bench pods on a dedicated, tainted pool, so lint renders the settings.
+bench:
+  nodeSelector: {pool: load}
+  tolerations:
+    - {key: dedicated, operator: Equal, value: load, effect: NoSchedule}

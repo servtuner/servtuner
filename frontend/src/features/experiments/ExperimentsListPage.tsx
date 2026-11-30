@@ -3,12 +3,16 @@ import { Link } from "react-router";
 import { useExperiments } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
+import { PageIntro } from "../../components/PageIntro";
 
 export function ExperimentsListPage() {
   const experiments = useExperiments();
   return (
     <Stack>
       <Title order={2}>Experiments</Title>
+      <PageIntro docs="guides/experiments">
+        Runs grouped to compare configurations: servtuner ranks them on an objective and says whether the lead is real.
+      </PageIntro>
       {experiments.isPending && <Loader aria-label="Loading experiments" />}
       {experiments.isError && <QueryError title="Could not load experiments" error={experiments.error} />}
       {experiments.isSuccess && experiments.data.length === 0 && (

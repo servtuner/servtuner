@@ -78,8 +78,8 @@ func (f *fixture) series(value func(stage int, offset time.Duration) float64) []
 func (f *fixture) input(t *testing.T) Input {
 	t.Helper()
 	runSpec, err := spec.ParseRunSpec([]byte(`{
-	  "apiVersion": "servtuner.dev/v1", "kind": "RunSpec", "name": "sizing",
-	  "target": {"type": "` + f.targetType + `", "endpoint": "http://router/v1", "model": "m", "tls": {"mode": "platform"},
+	  "apiVersion": "servtuner.dev/v2", "kind": "RunSpec", "name": "sizing",
+	  "target": {"type": "` + f.targetType + `", "endpoint": "http://router/v1", "model": "m", "tls": {"enabled": false},
 	             "workload": {"namespace": "` + namespace + `", "selector": {"app": "router"}}},
 	  "engine": {"type": "loadgen"},
 	  "workload": {"streaming": true, "dataset": {"type": "synthetic", "input_tokens": {"mean": 8}, "output_tokens": {"mean": 8}}},
@@ -384,6 +384,33 @@ func TestNoOperatingPointMeansNoRecommendations(t *testing.T) {
 	}
 	if len(outputs.Capacity.Rows) != 0 || outputs.Capacity.Reason == nil {
 		t.Errorf("capacity without an SLO-max = %+v", outputs.Capacity)
+	}
+}
+
+// A server outside Kubernetes has no workload to size, so no rows; but what one replica holds is
+// known, and a model server's capacity is that one server's: the table keeps it.
+func TestCapacityKeepsWhatOneReplicaHoldsWithNoWorkloadToSize(t *testing.T) {
+	f := newFixture()
+	f.targetType = string(spec.TargetTypeVllm)
+	in := f.input(t)
+	in.Pre, in.Post = nil, nil
+	outputs, err := Recommend(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := outputs.Capacity
+	if len(table.Rows) != 0 || table.Reason == nil {
+		t.Errorf("rows %v, reason %v: want no rows and a reason", table.Rows, table.Reason)
+	}
+	if table.RpsPerReplica == nil || *table.RpsPerReplica != 50 || table.ReplicaHeadroom == nil {
+		t.Errorf("rps per replica %v, headroom %v: want 50 and the policy's", table.RpsPerReplica, table.ReplicaHeadroom)
+	}
+	raw, err := json.Marshal(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate(spec.SchemaCapacity, raw); err != nil {
+		t.Errorf("capacity.json is invalid: %v\n%s", err, raw)
 	}
 }
 

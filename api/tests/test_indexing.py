@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 from servtuner_api.app import create_app
 from servtuner_api.database import create_session_factory
 from servtuner_api.datadir import run_bundle_dir
-from servtuner_api.indexing import RUN_STAGE, VALUE, MetricRow, metric_rows
+from servtuner_api.indexing import QUALITY_GRADE, RUN_STAGE, VALUE, MetricRow, metric_rows
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.runner import RunnerState
 from tests.conftest import build_service
@@ -46,6 +46,7 @@ def test_run_level_capacity_is_indexed_under_the_run_stage() -> None:
     capacity = DEGRADED["capacity"]
     assert rows[RUN_STAGE, "slo_max_rps", VALUE] == capacity["slo_max"]["rps"]
     assert rows[RUN_STAGE, "is_excluded_from_comparison", VALUE] == 1.0
+    assert rows[RUN_STAGE, "quality_grade", VALUE] == 1.0  # degraded
     per_replica = capacity["per_replica"]
     assert rows[RUN_STAGE, "rps_per_replica", VALUE] == per_replica["rps_per_replica"]
 
@@ -135,3 +136,35 @@ def test_startup_backfills_finished_runs_that_have_no_rows(
     with TestClient(create_app(lambda: build_service(engine, fake_runner, data_dir))):
         wait_until(lambda: bool(metrics_of(engine, run_id)), "the backfill")
     assert metrics_of(engine, run_id) == by_key(metric_rows(DEGRADED))
+
+
+def test_a_run_with_no_usable_result_says_so(
+    client: TestClient, engine: Engine, fake_runner: FakeRunner, data_dir: Path
+) -> None:
+    """A run can succeed and still measure nothing: the grade tells them apart in any list."""
+    run_id = str(client.post("/runs", content=run_spec_bytes()).json()["id"])
+    write_analysis(data_dir, run_id, UNUSABLE)
+    fake_runner.finish(run_id, RunnerState.SUCCEEDED, exit_code=0)
+    wait_until(lambda: bool(metrics_of(engine, run_id)), "the run's metrics")
+    assert client.get(f"/runs/{run_id}").json()["quality_grade"] == "unusable"
+    listed = {run["id"]: run for run in client.get("/runs").json()}
+    assert listed[run_id]["quality_grade"] == "unusable"
+    assert listed[run_id]["status"] == "succeeded"  # the lifecycle is unchanged
+
+
+def test_startup_grades_runs_indexed_before_grades_existed(
+    engine: Engine, fake_runner: FakeRunner, data_dir: Path
+) -> None:
+    app = create_app(lambda: build_service(engine, fake_runner, data_dir))
+    with TestClient(app) as first:
+        run_id = str(first.post("/runs", content=run_spec_bytes()).json()["id"])
+        fake_runner.finish(run_id, RunnerState.SUCCEEDED, exit_code=0)
+        wait_until(lambda: first.get(f"/runs/{run_id}").json()["status"] == "succeeded", "done")
+    write_analysis(data_dir, run_id, DEGRADED)
+    old_rows = [row for row in metric_rows(DEGRADED) if row.metric != QUALITY_GRADE]
+    RunRepository(create_session_factory(engine)).replace_metrics(run_id, old_rows)
+    with TestClient(create_app(lambda: build_service(engine, fake_runner, data_dir))) as second:
+        wait_until(
+            lambda: (RUN_STAGE, QUALITY_GRADE, VALUE) in metrics_of(engine, run_id), "regrade"
+        )
+        assert second.get(f"/runs/{run_id}").json()["quality_grade"] == "degraded"

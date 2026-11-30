@@ -83,12 +83,14 @@ class Runner(Protocol):
     from its id.
 - `SubprocessRunner` runs the same `servtuner run …` command locally, writing to a
   local bundle directory. It is meant for development, a single-node install,
-  or CI. In `mtls` mode it reuses the api's own certificate as bench's client
-  certificate; the Kubernetes runner uses `SERVTUNER_TLS_BENCH_SECRET`, and trusts
+  or CI. When bench presents a client certificate to the api, it reuses the
+  api's own certificate; the Kubernetes runner uses `SERVTUNER_TLS_BENCH_SECRET`, and trusts
   the api through `--tls-ca-file` with the `ca.crt` of `SERVTUNER_TLS_CA_SECRET`.
   `SERVTUNER_ENGINE_OVERRIDE=null` (dev and e2e only, never set by the chart) makes it
   pass `--engine-override null`, so a run needs no real load engine. `just
-  e2e-local-mtls` and `just e2e-local-platform` use it (`e2e/local.py`).
+  e2e-local-mutual-tls` uses it; `just e2e-local-tls-off` is the happy path instead: the
+  real loadgen engine sends about 15 requests at 1 RPS to the repository's mock
+  (`e2e/local.py`). CI never runs a load test.
 
 - **Sharded runs** (`engine.shards` N > 1): the Kubernetes runner
   makes the Job `Indexed` with N completions and parallelism, passes
@@ -115,6 +117,9 @@ wins, so a pod killed by OOM becomes `failed` even if it never reported.
 ### Endpoints (v1)
 
 ```
+GET    /healthz                   liveness; public
+GET    /version                   the running build {version, commit}, stamped into the image
+                                  (SERVTUNER_VERSION, SERVTUNER_COMMIT); signed-in users only (read)
 POST   /runs                      create and launch (body: RunSpec)
 GET    /runs?experiment=&target_type=&status=&label=   list and filter; each run carries its usable
                                   slo_max_rps from run_metrics (one query for the page)
@@ -128,7 +133,8 @@ DELETE /runs/{id}                 a user's delete only: the bundle, the analyses
 POST   /runs/{id}/cancel          the runner stops bench and the run is cancelled at once; a finished run is unchanged
 GET    /runs/{id}/files           the bundle's files and sizes
 GET    /runs/{id}/files/{path}    bundle file, streamed; or 307 to a presigned GET with storage.s3.presign
-GET    /runs/{id}/logs
+GET    /runs/{id}/logs?tail_lines= {source, lines}: the end of bench's log while its runner has it (read; default 200,
+                                  at most 1000); a finished run keeps it as bench.log in its bundle
 GET    /runs/{id}/analysis, /recommendations, /capacity, /charts/client_timeseries, /charts/histograms
                                   the typed analysis outputs: 404 until analysed, 502 if a file breaks its schema
 GET    /compare?runs=a,b,c        runs aligned by knob and stage from run_metrics (aligns, never ranks)
@@ -152,15 +158,15 @@ GET    /runs/{id}/datasheet       the uploaded datasheet for that run's bench: r
 GET    /workload-presets          `servtuner presets`: the preset catalog bench carries, read once (503 without a bench binary)
 GET    /knobs                     `servtuner knobs`: every vLLM flag that is a knob, with vLLM's own description and limits
 GET    /search-spaces             `servtuner spaces`: the starting search spaces, read once, the same way
-GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}: vLLM templates servtuner deploys
-                                  (each carries run_labels, the label its runs and its sessions' runs get); only in SERVTUNER_TUNING_NAMESPACES; one per namespace
+GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}: vLLM (or, with spec.server sglang, SGLang) templates servtuner deploys
+                                  (each carries run_labels, the label its runs and its sessions' runs get); all in SERVTUNER_MANAGED_NAMESPACE (one namespace; names unique)
                                   spec.model_source: hub (default), mirror (HF_ENDPOINT), pvc (a seeded claim, never
                                   deleted) or object_store (vLLM streams s3/gs/az weights; keys by Secret name);
                                   an offline install sets FLASHINFER_NO_DOWNLOAD on its pods
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU
                                   and stamps deployment.scaled_down_at (a deploy clears it);
-                                  503 without the kubernetes runner, a bench binary and a tuning namespace
+                                  503 without the kubernetes runner, a bench binary and a managed namespace
                                   PUT, DELETE, deploy and scale-down answer 409 while an active session uses the target
 PUT    /managed-targets/{id}/credentials/{launcher_token|api_key}  a host target's token or vLLM key: {value}
                                   (kept in a Secret servtuner owns, servtuner-managed-<id>-<slot>) or {external: {name}};
@@ -265,12 +271,20 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
   re-run is a new run with the same spec hash.
 - Secrets are only referenced by name. Run tokens are scoped to a single run
   and expire.
-- **Transport security per hop**. Each hop is `mtls` (the default)
-  or `platform`, set in config and never inferred:
-  - The API serves either mTLS (requiring client certs from bench and the
-    ingress) or plain HTTP.
-  - To Postgres it uses `verify-full` with a client cert, or `sslmode=disable`.
-  - To the object store it uses mTLS, or plain HTTP.
+- **Transport security per connection**. Each connection has TLS on or off
+  (`SERVTUNER_TLS_ENABLED`, `SERVTUNER_TLS_CONNECTION_<NAME>`), set in config and
+  never inferred. Each component presents its one certificate with TLS, wherever
+  the server will use it:
+  - The API serves TLS with `clientAuth` `required` (the default), `optional`
+    or `none`, or plain HTTP. bench presents its certificate unless it is `none`.
+  - To Postgres it uses `verify-full` or `sslmode=disable`, and signs in by
+    `SERVTUNER_DATABASE_AUTH`: `certificate` (its certificate; needs TLS) or
+    `password`.
+  - To the object store it uses TLS (presenting its certificate; the store
+    decides whether to ask) or plain HTTP.
+  - servtuner 0.1's `SERVTUNER_TLS_MODE` and per-hop modes are refused with their
+    replacement; stored 0.1 data is upgraded when read (`legacy.py`) or by
+    migration 0003 (servtuner 0.2's one migration from 0.1).
 
   Rules:
   - Certificates are read from mounted `kubernetes.io/tls` Secret files, and
@@ -281,11 +295,13 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
     beside `SERVTUNER_TLS_CERT_FILE`), never the combined bundle, which would
     admit any publicly issued certificate.
   - The per-run token for bench is required in both modes.
-  - The `KubernetesJobRunner` passes each hop's mode and Secret names through
+  - The `KubernetesJobRunner` passes each hop's TLS and Secret names through
     to the Job.
-  - Tests cover both modes, and rejecting a client with no certificate in
-    `mtls` mode.
+  - Tests cover TLS on and off and each `clientAuth`: a client with no
+    certificate is refused under `required`, accepted under `optional` and
+    `none`, and an untrusted certificate is refused under `optional`.
 - RBAC: the API's ServiceAccount can manage Jobs, ConfigMaps and Secrets **only
-  in the bench namespace**.
+  in the bench namespace**. With the chart's opt-in `rbac.api.readNodes` it may also
+  get and list nodes (cluster-wide), for the fit estimate's GPU labels (`managed_targets/node_gpus.py`).
 - Tests use a fake Runner and a temporary Postgres (testcontainers). The
   Kubernetes runner is tested against `kind` in CI only.

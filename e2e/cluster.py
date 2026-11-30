@@ -1,12 +1,13 @@
 """Cluster end to end: the chart on a Kubernetes cluster, in one transport mode.
 
-    PYTHONPATH=api uv run --project api python e2e/cluster.py mtls|platform --image-tag TAG
+    PYTHONPATH=api uv run --project api python e2e/cluster.py mutual-tls|tls-off --image-tag TAG
         [--runner subprocess|kubernetes] [--load] [--keep]
 
 Builds the api and frontend images, loads them into the kind cluster, installs the chart into a
 fresh namespace ``servtuner-e2e-<mode>`` and drives it through the ingress: a run is created through
 the api, polled to ``succeeded``, its bundle is found in the api pod, and the UI is shown to list
-it. In ``mtls`` mode it also shows that the api refuses a connection without a client certificate.
+it. With ``mutual-tls`` it also shows that the api refuses a connection without a client
+certificate.
 With ``--runner kubernetes`` bench runs as a Job (namespace suffix ``-jobs``), and the run must be
 seen to have been a Job that completed.
 The local counterpart (no cluster) is ``e2e/local.py``; the run exercise is shared in ``common.py``.
@@ -17,8 +18,9 @@ Safety, because the cluster may be shared:
 - It applies no manifest itself, only `kubectl create namespace` and `helm install`. The chart,
   through helm, creates the cluster-scoped ClusterRole and ClusterRoleBinding
   ``<release>-bench-nodes``; cleanup checks that they are gone after `helm uninstall` and deletes
-  exactly those two names if not. The ``servtuner-ca`` ClusterIssuer (mtls) must already exist:
-  apply deploy/kind/cluster-issuer.yaml yourself.
+  exactly those two names if not. The ``servtuner-ca`` ClusterIssuer (mutual-tls) must already
+  exist:
+  apply deploy/helmfile/manifests/issuer/cluster-issuer.yaml yourself.
 - Every run builds images under its own tag (``<--image-tag>-<nonce>``) and removes exactly those
   tags from every kind node and from local docker on exit.
 - Everything it started is torn down on exit, including on failure and on SIGINT, SIGTERM and
@@ -41,14 +43,17 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import FrameType
+from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx2
 from common import (
     EXAMPLE_FOR_MODE,
     REPOSITORY,
+    Security,
     check,
     check_manifest_succeeded,
+    check_version,
     client_context,
     exercise_run,
     refuse_without_client_certificate,
@@ -74,7 +79,6 @@ from tuning import (
 )
 
 from servtuner_api.datadir import run_bundle_dir
-from servtuner_api.settings.models import TransportMode
 from tests.support.certs import LOOPBACK
 from tests.support.specs import example_bytes
 
@@ -84,12 +88,23 @@ DEFAULT_CONTEXT = "kind-kind"
 KIND_CONTEXT_PREFIX = "kind-"
 CHART = REPOSITORY / "deploy" / "helm" / "servtuner"
 E2E_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-values.yaml"
+# The version just images stamps into the images: the Justfile's image_version.
+IMAGE_VERSION = os.environ.get("SERVTUNER_VERSION", "0.0.0-dev")
 LOAD_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-load-values.yaml"
 JOBS_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-jobs-values.yaml"
 # A tuning session against the mock as a managed vLLM (e2e/tuning.py).
 TUNING_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-tuning-values.yaml"
+# What the tuning values' managed servers need (tuning.monitor: podmonitor).
+PODMONITOR_CRD = "podmonitors.monitoring.coreos.com"
 TUNING_IMAGE_NAME = "servtuner-mock"
 TUNING_IMAGE_RECIPE = "_image-mock"
+# --sglang: the mock as SGLang (--emulate sglang) in the release namespace, and one null-engine run
+# against it, so bench's SGLang adapter reads /server_info on a real cluster. No load is offered.
+MOCK_CHART = REPOSITORY / "deploy" / "mocks" / "chart"
+SGLANG_MOCK_RELEASE = "openai-mock"  # the chart names its Service and labels after it
+SGLANG_MOCK_PORT = 8000  # the mock chart's service.port
+SGLANG_MOCK_VERSION = "0.5.23"  # the SGLang release the mock emulates (openai-mock/sglang.go)
+SGLANG_SERVER_INFO = "sglang-server-info.json"  # bench's config document (target/sglang.go)
 # --tuning-host: a real GPU host running `servtuner launcher`. Addresses and secrets come
 # from the environment only, never from a committed file (deploy/CLAUDE.md "Constraints").
 HOST_ENV_VARS = (
@@ -103,12 +118,12 @@ VLLM_KEY_SECRET = "servtuner-host-vllm-key"
 RUNNERS = ("subprocess", "kubernetes")
 # The label the Kubernetes runner puts on a run's Job and pod (api kubernetes_runner.RUN_ID_LABEL).
 RUN_ID_LABEL = "servtuner.dev/run-id"
-# The client-certificate Secret the mtls example RunSpec names for its target
-# (schema/examples/runspec/valid/minimal-vllm-mtls.json).
+# The client-certificate Secret the mutual-tls example RunSpec names for its target
+# (schema/examples/runspec/valid/minimal-vllm-client-cert.json).
 EXAMPLE_TARGET_CLIENT_SECRET = "servtuner-client"
 # Real load against the mock, and against servtuner's Bifrost routing to the mock.
 LOAD_RUNSPECS = (
-    REPOSITORY / "deploy" / "mocks" / "examples" / "mock-direct-platform.json",
+    REPOSITORY / "deploy" / "mocks" / "examples" / "mock-direct-tls-off.json",
     REPOSITORY / "deploy" / "mocks" / "examples" / "bifrost-to-mock.json",
 )
 # Each engine's ceiling against the mock.
@@ -122,7 +137,7 @@ LOAD_TARGET_SERVICES = (
     ("servtuner-bifrost", "servtuner-bifrost"),
 )
 CLUSTER_ISSUER = "servtuner-ca"
-CLUSTER_ISSUER_FILE = "deploy/kind/cluster-issuer.yaml"
+CLUSTER_ISSUER_FILE = "deploy/helmfile/manifests/issuer/cluster-issuer.yaml"
 INGRESS_NAMESPACE = "ingress-nginx"
 INGRESS_SERVICE = "ingress-nginx-controller"
 INGRESS_HTTP_PORT = 80
@@ -162,7 +177,7 @@ class Deployment:
     """
 
     context: str
-    mode: TransportMode
+    mode: Security
     image_tag: str
     keep: bool
     # Real load runs instead of the null engine (--load).
@@ -173,8 +188,10 @@ class Deployment:
     runner: str = "subprocess"
     # RunSpecs to run instead of LOAD_RUNSPECS with --load (--runspec).
     runspecs: tuple[Path, ...] = ()
-    # A tuning session on the mock as a managed vLLM (--tuning; Job runner, platform).
+    # A tuning session on the mock as a managed vLLM (--tuning; Job runner, tls-off).
     tuning: bool = False
+    # The server the --tuning session's managed target runs: vllm or sglang (--tuning-server).
+    tuning_server: str = "vllm"
     # A tuning session on a real GPU host through its launcher (--tuning-host).
     tuning_host: bool = False
     # With --tuning: drive the managed vLLM from the UI with Playwright instead of the api (--ui).
@@ -183,6 +200,8 @@ class Deployment:
     forward_header: bool = False
     # Route through Envoy Gateway (Gateway API HTTPRoutes) instead of ingress-nginx.
     gateway: bool = False
+    # An SGLang target: the mock as SGLang and one null-engine run against it (--sglang, tls-off).
+    sglang: bool = False
     # Cleanup that did not fully work; reported loudly at the end and fails the run.
     problems: list[str] = field(default_factory=list)
 
@@ -190,10 +209,12 @@ class Deployment:
     def namespace(self) -> str:
         suffix = ("-load" if self.load else "") + ("-jobs" if self.runs_jobs else "")
         suffix += "-tuning" if self.tuning else ""
+        suffix += "-sgl" if self.tuning and self.tuning_server == "sglang" else ""
         suffix += "-ui" if self.ui else ""
         suffix += "-tuning-host" if self.tuning_host else ""
         suffix += "-fwd" if self.forward_header else ""
         suffix += "-gw" if self.gateway else ""
+        suffix += "-sgl" if self.sglang else ""
         namespace = f"servtuner-e2e-{self.mode.value}{suffix}"
         # The release is named like the namespace and the chart cuts its names to this length
         # (servtuner.fullname), so a longer one would name resources unlike the release.
@@ -203,7 +224,7 @@ class Deployment:
 
     @property
     def target_namespace(self) -> str:
-        """Where the managed vLLM goes (--tuning): the chart's one tuning namespace."""
+        """Where the managed vLLM goes (--tuning): the chart's managed namespace."""
         return f"{self.namespace}-target"
 
     @property
@@ -222,14 +243,14 @@ class Deployment:
     def images(self) -> list[str]:
         """The images loaded into kind; bench's too when it runs as a Job."""
         names = (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES) if self.runs_jobs else IMAGE_NAMES
-        if self.tuning:
+        if self.tuning or self.sglang:
             names = (*names, TUNING_IMAGE_NAME)
         return [f"{name}:{self.image_tag}" for name in names]
 
     @property
     def built_images(self) -> list[str]:
         """Every local tag this run builds, so local cleanup removes all of them."""
-        extra = (TUNING_IMAGE_NAME,) if self.tuning else ()
+        extra = (TUNING_IMAGE_NAME,) if self.tuning or self.sglang else ()
         return [
             f"{name}:{self.image_tag}" for name in (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES, *extra)
         ]
@@ -293,8 +314,25 @@ def require_context(deployment: Deployment) -> None:
     print(f"ok   kube context {deployment.context} (kind cluster {deployment.kind_cluster})")
 
 
+def require_prometheus_operator(deployment: Deployment) -> None:
+    """The tuning values deploy a PodMonitor per managed server (tuning.monitor: podmonitor)."""
+    if not deployment.tuning:
+        return
+    found = run_command(
+        ["kubectl", "--context", deployment.context, "get", "crd", PODMONITOR_CRD],
+        capture=True,
+        check_exit=False,
+    )
+    if found.returncode != 0:
+        raise E2EError(
+            f"the cluster has no {PODMONITOR_CRD} (the Prometheus Operator): the tuning values "
+            f"deploy PodMonitors. Install kube-prometheus-stack first: `just kind-prometheus`"
+        )
+    print("ok   the Prometheus Operator's PodMonitor CRD is installed")
+
+
 def require_cluster_issuer(deployment: Deployment) -> None:
-    if deployment.mode is not TransportMode.MTLS:
+    if deployment.mode is not Security.MUTUAL_TLS:
         return
     ready = run_command(
         [
@@ -332,7 +370,7 @@ def build_and_load_images(deployment: Deployment, stack: ExitStack) -> None:
             str(REPOSITORY / "Justfile"),
             f"image_tag={deployment.image_tag}",
             *IMAGE_RECIPES,
-            *((TUNING_IMAGE_RECIPE,) if deployment.tuning else ()),
+            *((TUNING_IMAGE_RECIPE,) if deployment.tuning or deployment.sglang else ()),
         ]
     )
     run_command(
@@ -424,7 +462,6 @@ def install_chart(
     deployment: Deployment, stack: ExitStack, extra_values: tuple[Path, ...] = ()
 ) -> None:
     settings = {
-        "tls.mode": deployment.mode.value,
         "ingress.host": deployment.host,
         "frontend.basePath": UI_BASE_PATH,
         # The images just built and loaded, not the published ones the chart defaults to.
@@ -437,11 +474,19 @@ def install_chart(
         settings["bench.image.repository"] = "servtuner-bench"
         settings["bench.image.tag"] = deployment.image_tag
     if deployment.tuning:
-        settings["rbac.tuning.namespaces[0]"] = deployment.target_namespace
-    if deployment.mode is TransportMode.MTLS:
+        settings["managedServers.namespace"] = deployment.target_namespace
+    if deployment.sglang:
+        # bench snapshots the mock, which runs in the release namespace.
+        settings["rbac.bench.targetNamespaces[0]"] = deployment.namespace
+    if deployment.mode is Security.MUTUAL_TLS:
         settings["tls.certManager.issuerRef.name"] = CLUSTER_ISSUER
+    else:
+        # Without TLS the api signs in to Postgres with the generated password.
+        settings["postgres.auth"] = "password"
     # --set-string: a host or tag with a comma or a number-like value cannot inject or be coerced.
     set_arguments = [f"--set-string={key}={value}" for key, value in settings.items()]
+    # tls.enabled must reach the chart as a boolean, so it is the one plain --set.
+    set_arguments.append(f"--set=tls.enabled={deployment.mode.tls_flag}")
     if not deployment.keep:
         # Registered first, so it runs even if the install itself half-succeeded.
         stack.callback(uninstall_chart, deployment)
@@ -528,6 +573,15 @@ def forward_port(
             break
         time.sleep(0.2)
     raise E2EError(f"port-forward to {target} did not start:\n{log_path.read_text()}")
+
+
+def git_head() -> str:
+    return subprocess.run(
+        ["git", "-C", str(REPOSITORY), "rev-parse", "HEAD"],  # noqa: S607 - git on PATH
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 def ingress_client(deployment: Deployment, port: int, path: str = "") -> httpx2.Client:
@@ -621,8 +675,8 @@ def gateway_service(deployment: Deployment) -> str:
 
 
 def check_backend_hostname_is_verified(deployment: Deployment, api: httpx2.Client) -> None:
-    """mtls through the gateway: a wrong hostname in the BackendTLSPolicy must break the hop, so
-    the api's certificate is checked by name and not only by CA. The policy is restored after.
+    """Mutual TLS through the gateway: a wrong BackendTLSPolicy hostname must break the connection,
+    so the api's certificate is checked by name and not only by CA. The policy is restored after.
     """
     policy = f"backendtlspolicy/{deployment.release}-api"
     right = f"{deployment.release}-api.{deployment.namespace}.svc"
@@ -638,7 +692,10 @@ def check_backend_hostname_is_verified(deployment: Deployment, api: httpx2.Clien
             lambda: api.get("/healthz").status_code >= 500,
             ROUTE_TIMEOUT_SECONDS,
         )
-        print("ok   mtls: a BackendTLSPolicy hostname the api's certificate lacks breaks the hop")
+        print(
+            "ok   mutual-tls: a BackendTLSPolicy hostname the api certificate lacks breaks the "
+            "connection"
+        )
     finally:
         set_hostname(right)
     wait_for(
@@ -679,6 +736,93 @@ def api_path_from_config(deployment: Deployment, ui: httpx2.Client) -> str:
     return path
 
 
+def install_sglang_mock(deployment: Deployment, stack: ExitStack) -> None:
+    """--sglang: the mock chart, plain HTTP, answering as SGLang, from the image just loaded."""
+    if not deployment.keep:
+        stack.callback(
+            lambda: run_command(
+                [
+                    "helm",
+                    "--kube-context",
+                    deployment.context,
+                    "uninstall",
+                    SGLANG_MOCK_RELEASE,
+                    "--namespace",
+                    deployment.namespace,
+                ],
+                check_exit=False,
+            )
+        )
+    run_command(
+        [
+            "helm",
+            "--kube-context",
+            deployment.context,
+            "upgrade",
+            "--install",
+            SGLANG_MOCK_RELEASE,
+            str(MOCK_CHART),
+            "--namespace",
+            deployment.namespace,
+            "--wait",
+            f"--timeout={CLEANUP_TIMEOUT}",
+            f"--set-string=image.repository={TUNING_IMAGE_NAME}",
+            f"--set-string=image.tag={deployment.image_tag}",
+            "--set=tls.enabled=false",
+            "--set-string=mock.emulate=sglang",
+        ]
+    )
+
+
+def sglang_runspec(deployment: Deployment) -> dict[str, Any]:
+    """A RunSpec against the mock as SGLang: null engine, so only the snapshot talks to it."""
+    return {
+        "apiVersion": "servtuner.dev/v2",
+        "kind": "RunSpec",
+        "name": "e2e-sglang",
+        "target": {
+            "type": "sglang",
+            "endpoint": f"http://{SGLANG_MOCK_RELEASE}.{deployment.namespace}.svc:{SGLANG_MOCK_PORT}/v1",
+            "model": "mock-model",
+            "workload": {
+                "namespace": deployment.namespace,
+                "selector": {"app.kubernetes.io/name": SGLANG_MOCK_RELEASE},
+            },
+            "tls": {"enabled": False},
+        },
+        "engine": {"type": "loadgen"},
+        "workload": {
+            "streaming": True,
+            "dataset": {
+                "type": "synthetic",
+                "input_tokens": {"mean": 32},
+                "output_tokens": {"mean": 8},
+            },
+        },
+        "load": {"stages": [{"rate": 1, "duration": "5s"}]},
+    }
+
+
+def check_sglang_bundle(api: httpx2.Client, run_id: str) -> None:
+    """The snapshot read the mock as SGLang: its version, and /server_info kept redacted."""
+    files = [entry["path"] for entry in api.get(f"/runs/{run_id}/files").json()]
+    documents = [path for path in files if path.endswith(SGLANG_SERVER_INFO)]
+    check(bool(documents), f"the bundle keeps SGLang's /server_info ({', '.join(documents)})")
+    server_info = api.get(f"/runs/{run_id}/files/{documents[0]}").json()
+    check(
+        server_info.get("max_total_num_tokens", 0) > 0 and "launch_command" in server_info,
+        "the stored /server_info carries the KV pool size and the launch command",
+    )
+    snapshot = api.get(f"/runs/{run_id}/files/target/snapshot-pre.json").json()
+    versions = [
+        (workload.get("target_info") or {}).get("version") for workload in snapshot["workloads"]
+    ]
+    check(
+        SGLANG_MOCK_VERSION in versions,
+        f"the snapshot records SGLang {SGLANG_MOCK_VERSION} ({versions})",
+    )
+
+
 def check_bundle_in_pod(deployment: Deployment, run_id: str) -> None:
     data_dir = Path(api_pod_exec(deployment, "printenv", "SERVTUNER_DATA_DIR").strip())
     bundle_dir = run_bundle_dir(data_dir, run_id)
@@ -693,10 +837,10 @@ def check_bundle_in_pod(deployment: Deployment, run_id: str) -> None:
 
 def provide_example_secrets(deployment: Deployment, scratch: Path) -> None:
     """A Job mounts every Secret its RunSpec names, and the runner refuses a run whose Secret is
-    missing. The mtls example names a target client certificate; supply one, as an operator would,
-    by copying bench's own certificate. It lives in this run's namespace and goes with it.
+    missing. The mutual-tls example names a target client certificate; supply one, as an operator
+    would, by copying bench's own certificate. It lives in this run's namespace and goes with it.
     """
-    if not (deployment.runs_jobs and deployment.mode is TransportMode.MTLS):
+    if not (deployment.runs_jobs and deployment.mode is Security.MUTUAL_TLS):
         return
     source = f"{deployment.release}-bench-tls"
     cert = secret_file(deployment, source, "tls.crt", scratch / "client.crt")
@@ -923,7 +1067,7 @@ def check_ui_lists_run(
     )
 
 
-# --- 6. mtls: the api refuses an anonymous client -----------------------------------------------
+# --- 6. mutual-tls: the api refuses an anonymous client ----------------------------------------
 
 
 def secret_file(deployment: Deployment, secret: str, key: str, destination: Path) -> Path:
@@ -962,7 +1106,7 @@ def check_api_refuses_anonymous_client(
     ) as client:
         check(
             client.get("/healthz").is_success,
-            "mtls: the ingress's client certificate is accepted",
+            "mutual-tls: the ingress's client certificate is accepted",
         )
 
 
@@ -1088,6 +1232,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
     step(1, "check the kube context and prerequisites")
     require_context(deployment)
     require_cluster_issuer(deployment)
+    require_prometheus_operator(deployment)
     if deployment.load:
         require_load_targets(deployment)
 
@@ -1105,6 +1250,8 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
         if deployment.forward_header:
             extra_values += (install_forward_auth_stub(deployment, scratch),)
         install_chart(deployment, stack, extra_values)
+        if deployment.sglang:
+            install_sglang_mock(deployment, stack)
 
         step(4, "wait for Postgres, the api and the frontend")
         wait_until_ready(deployment)
@@ -1143,8 +1290,10 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                     lambda: api.get("/healthz").is_success,
                     ROUTE_TIMEOUT_SECONDS,
                 )
+                # The images were built from this checkout (just images stamps HEAD).
+                check_version(api, IMAGE_VERSION, git_head())
 
-                if deployment.gateway and mode is TransportMode.MTLS:
+                if deployment.gateway and mode is Security.MUTUAL_TLS:
                     check_backend_hostname_is_verified(deployment, api)
                 if deployment.forward_header:
                     step(
@@ -1178,8 +1327,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         )
                     else:
                         ui_target = kubernetes_ui_target(
-                            image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}",
-                            target_namespace=deployment.target_namespace,
+                            image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}"
                         )
                     run_id = exercise_managed_ui(
                         api,
@@ -1202,15 +1350,18 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         vllm_key_secret=VLLM_KEY_SECRET,
                     )
                 elif deployment.tuning:
+                    server_name = "SGLang" if deployment.tuning_server == "sglang" else "vLLM"
                     step(
                         6,
-                        "tune the mock as a managed vLLM: boot probes, runs, a recommendation",
+                        f"tune the mock as a managed {server_name}: boot probes, runs,"
+                        " a recommendation",
                     )
                     run_id = exercise_tuning(
                         api,
                         image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}",
                         target_namespace=deployment.target_namespace,
                         kubectl_output=partial(kubectl_stdout, deployment),
+                        server=deployment.tuning_server,
                     )
                 elif deployment.calibrate:
                     step(6, "run the calibration ladders against the mock")
@@ -1268,14 +1419,28 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
 
                     exercise_run(api, mode, check_sharded, document=json.dumps(sharded).encode())
 
+                    if deployment.sglang:
+                        step(6, "an SGLang target: the mock as SGLang, read by bench's adapter")
+
+                        def check_sglang(run_id: str) -> None:
+                            check_bundle_in_pod(deployment, run_id)
+                            check_sglang_bundle(api, run_id)
+
+                        exercise_run(
+                            api,
+                            mode,
+                            check_sglang,
+                            document=json.dumps(sglang_runspec(deployment)).encode(),
+                        )
+
             step(7, "check the UI lists the run")
             check_ui_lists_run(deployment, ui, api_path, run_id)
 
-        step(8, "mtls: a direct connection without a client certificate is refused")
-        if mode is TransportMode.MTLS:
+        step(8, "mutual-tls: a direct connection without a client certificate is refused")
+        if mode is Security.MUTUAL_TLS:
             check_api_refuses_anonymous_client(deployment, stack, scratch)
         else:
-            print("skipped: platform mode has no client certificates")
+            print("skipped: tls-off has no client certificates")
     except BaseException:
         print_diagnostics(deployment)
         raise
@@ -1296,7 +1461,7 @@ def ignore_signals_during_cleanup() -> None:
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else None)
-    parser.add_argument("mode", choices=[mode.value for mode in TransportMode])
+    parser.add_argument("mode", choices=[mode.value for mode in Security])
     parser.add_argument(
         "--image-tag",
         required=True,
@@ -1328,13 +1493,19 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--tuning",
         action="store_true",
-        help="tune the mock as a managed vLLM (needs --runner kubernetes, platform)",
+        help="tune the mock as a managed vLLM (needs --runner kubernetes, tls-off)",
+    )
+    parser.add_argument(
+        "--tuning-server",
+        choices=["vllm", "sglang"],
+        default="vllm",
+        help="with --tuning: the mock runs as a managed vLLM (the default) or SGLang",
     )
     parser.add_argument(
         "--tuning-host",
         action="store_true",
         help="tune a GPU host's vLLM through servtuner launcher (needs --runner kubernetes, "
-        "platform, and the SERVTUNER_E2E_* host variables)",
+        "tls-off, and the SERVTUNER_E2E_* host variables)",
     )
     parser.add_argument(
         "--ui",
@@ -1345,12 +1516,17 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--forward-header",
         action="store_true",
-        help="forward-header auth behind ingress-nginx and a stub auth service " "(platform mode)",
+        help="forward-header auth behind ingress-nginx and a stub auth service " "(tls-off)",
     )
     parser.add_argument(
         "--gateway",
         action="store_true",
         help="route through Envoy Gateway (HTTPRoutes) instead of ingress-nginx",
+    )
+    parser.add_argument(
+        "--sglang",
+        action="store_true",
+        help="an SGLang target: the mock as SGLang and one null-engine run against it (tls-off)",
     )
     parser.add_argument(
         "--keep",
@@ -1364,7 +1540,7 @@ def main(argv: list[str]) -> int:
     arguments = parse_arguments(argv)
     deployment = Deployment(
         context=os.environ.get(CONTEXT_ENV, DEFAULT_CONTEXT),
-        mode=TransportMode(arguments.mode),
+        mode=Security(arguments.mode),
         # A tag per run, so cleanup removes exactly what this run loaded and never a shared tag.
         image_tag=f"{arguments.image_tag}-{secrets.token_hex(4)}",
         keep=arguments.keep,
@@ -1373,10 +1549,12 @@ def main(argv: list[str]) -> int:
         runner=arguments.runner,
         runspecs=tuple(path.resolve() for path in arguments.runspec),
         tuning=arguments.tuning,
+        tuning_server=arguments.tuning_server,
         tuning_host=arguments.tuning_host,
         ui=arguments.ui,
         forward_header=arguments.forward_header,
         gateway=arguments.gateway,
+        sglang=arguments.sglang,
     )
     missing = [
         name for name in HOST_ENV_VARS if deployment.tuning_host and not os.environ.get(name)
@@ -1385,22 +1563,31 @@ def main(argv: list[str]) -> int:
         print(f"e2e-cluster: --tuning-host needs {', '.join(missing)}", file=sys.stderr)
         return 2
     if (deployment.tuning or deployment.tuning_host) and (
-        deployment.runner != "kubernetes" or deployment.mode is not TransportMode.PLATFORM
+        deployment.runner != "kubernetes" or deployment.mode is not Security.TLS_OFF
     ):
         # The deployer needs the Job runner; kind's Prometheus cannot verify a tls target.
         print(
-            "e2e-cluster: --tuning needs --runner kubernetes and platform mode",
+            "e2e-cluster: --tuning needs --runner kubernetes and tls-off",
             file=sys.stderr,
         )
         return 2
     if deployment.forward_header and (
-        deployment.mode is not TransportMode.PLATFORM or deployment.tuning or deployment.tuning_host
+        deployment.mode is not Security.TLS_OFF or deployment.tuning or deployment.tuning_host
     ):
         # The NetworkPolicy probe speaks plain HTTP to the api; tuning runs need no auth variant.
         print(
-            "e2e-cluster: --forward-header needs platform mode, without --tuning",
+            "e2e-cluster: --forward-header needs tls-off, without --tuning",
             file=sys.stderr,
         )
+        return 2
+    if deployment.sglang and (
+        deployment.mode is not Security.TLS_OFF
+        or deployment.load
+        or deployment.tuning
+        or deployment.tuning_host
+    ):
+        # The mock runs plain HTTP; the SGLang check is a null-engine run, not a load or tuning run.
+        print("e2e-cluster: --sglang needs tls-off, without --load or --tuning", file=sys.stderr)
         return 2
     if deployment.ui and not (deployment.tuning or deployment.tuning_host):
         print("e2e-cluster: --ui needs --tuning or --tuning-host", file=sys.stderr)

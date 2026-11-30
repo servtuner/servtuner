@@ -1,10 +1,14 @@
 """Reading the environment into ``Settings``, collecting every problem before failing."""
 
+import json
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from servtuner_api.datadir import resolve_data_dir
+from servtuner_api.managed_targets.spec import Toleration
 from servtuner_api.settings.env import (
     DEFAULT_CLIENT_CA_NAME,
     ENV_API_COMPONENT_LABEL,
@@ -29,12 +33,15 @@ from servtuner_api.settings.env import (
     ENV_BENCH_IMAGE,
     ENV_BENCH_JOB_TTL_SECONDS,
     ENV_BENCH_MEMORY,
+    ENV_BENCH_NODE_SELECTOR,
     ENV_BENCH_SERVICE_ACCOUNT,
     ENV_BENCH_START_TIMEOUT_SECONDS,
     ENV_BENCH_TARGET_ANTI_AFFINITY,
+    ENV_BENCH_TOLERATIONS,
     ENV_CA_BUNDLE_FILE,
     ENV_DATA_CLAIM,
     ENV_DATA_FS_GROUP,
+    ENV_DATABASE_AUTH,
     ENV_DATABASE_HOST,
     ENV_DATABASE_NAME,
     ENV_DATABASE_PASSWORD,
@@ -44,6 +51,7 @@ from servtuner_api.settings.env import (
     ENV_ENGINE_OVERRIDE,
     ENV_IMAGE_PULL_SECRETS,
     ENV_IMAGE_REGISTRY,
+    ENV_MANAGED_NAMESPACE,
     ENV_OFFLINE,
     ENV_POD_NAMESPACE,
     ENV_PROMETHEUS_URL,
@@ -68,18 +76,22 @@ from servtuner_api.settings.env import (
     ENV_TLS_BENCH_SECRET,
     ENV_TLS_CA_SECRET,
     ENV_TLS_CERT_FILE,
+    ENV_TLS_CLIENT_AUTH,
     ENV_TLS_CLIENT_CA_FILE,
+    ENV_TLS_ENABLED,
     ENV_TLS_KEY_FILE,
-    ENV_TLS_MODE,
     ENV_TUNING_MONITOR,
-    ENV_TUNING_NAMESPACES,
+    LEGACY_ENV_TLS_MODE,
+    LEGACY_ENV_TUNING_NAMESPACES,
     NULL_ENGINE,
     PEM_CERTIFICATE_MARKER,
     RUN_SECRETS_DIR_NAME,
     STORED_SECRETS_DIR_NAME,
-    hop_env_name,
+    connection_env_name,
+    legacy_hop_env_name,
 )
 from servtuner_api.settings.models import (
+    API_LISTENER_CONNECTIONS,
     DEFAULT_API_PORT,
     DEFAULT_BENCH_CPU,
     DEFAULT_BENCH_JOB_TTL_SECONDS,
@@ -95,17 +107,20 @@ from servtuner_api.settings.models import (
     DEFAULT_SESSION_ABSOLUTE_SECONDS,
     DEFAULT_SESSION_IDLE_SECONDS,
     MIN_S3_PART_SIZE_MIB,
-    SSLMODE_FOR_MODE,
+    SSLMODE_FOR_TLS,
     AntiAffinity,
     AuthMode,
     AuthSettings,
     ChecksumMode,
+    ClientAuth,
     ConfigError,
+    Connection,
+    ConnectionTls,
     CredentialsSource,
+    DatabaseAuth,
     DatabaseSettings,
     DatabaseSslMode,
     ForwardHeaderSettings,
-    Hop,
     KubernetesRunnerSettings,
     LoginMethod,
     Provisioning,
@@ -116,7 +131,6 @@ from servtuner_api.settings.models import (
     Settings,
     StorageBackend,
     TlsSettings,
-    TransportMode,
 )
 
 
@@ -161,11 +175,7 @@ class SettingsReader:
             s3=s3,
             secret_store=secret_store,
             prometheus_url=self._env.get(ENV_PROMETHEUS_URL) or None,
-            tuning_namespaces=tuple(
-                name.strip()
-                for name in self._env.get(ENV_TUNING_NAMESPACES, "").split(",")
-                if name.strip()
-            ),
+            managed_namespace=self._env.get(ENV_MANAGED_NAMESPACE, "").strip() or None,
             tuning_monitor=tuning_monitor,
             auth=auth,
             image_registry=self._env.get(ENV_IMAGE_REGISTRY, "").strip().rstrip("/") or None,
@@ -237,15 +247,18 @@ class SettingsReader:
 
     def _read_s3(self, tls: TlsSettings) -> S3Settings:
         endpoint = self._env.get(ENV_S3_ENDPOINT) or None
-        if tls.mode_of(Hop.OBJECT_STORE) is TransportMode.MTLS:
-            self._check_mtls_files(tls, [Hop.OBJECT_STORE])
+        if tls.uses_tls(Connection.OBJECT_STORE):
+            if tls.presents_cert(Connection.OBJECT_STORE):
+                self._check_certificate_files(tls, [Connection.OBJECT_STORE])
             if endpoint is not None and not endpoint.startswith("https://"):
                 self._problems.append(
-                    f"{ENV_S3_ENDPOINT}={endpoint}: the object-store hop is mtls, so it must be https://"
+                    f"{ENV_S3_ENDPOINT}={endpoint}: the object-store connection uses TLS, "
+                    "so it must be https://"
                 )
         elif endpoint is None or not endpoint.startswith("http://"):
             self._problems.append(
-                f"{hop_env_name(Hop.OBJECT_STORE)}=platform needs an http:// {ENV_S3_ENDPOINT}"
+                f"{connection_env_name(Connection.OBJECT_STORE)}=false needs an http:// "
+                f"{ENV_S3_ENDPOINT}"
             )
         source = self._optional_choice(ENV_S3_CREDENTIALS_SOURCE, CredentialsSource)
         if source is None:
@@ -298,9 +311,17 @@ class SettingsReader:
         namespace = self._required(ENV_RUNS_NAMESPACE)
         node_pinned = self._boolean(ENV_STORAGE_NODE_PINNED, default=False)
         is_file = backend is StorageBackend.FILE
-        # bench presents a client certificate on each mtls hop it opens.
-        api_mtls = tls.mode_of(Hop.BENCH_API) is TransportMode.MTLS or (
-            backend is StorageBackend.S3 and tls.mode_of(Hop.OBJECT_STORE) is TransportMode.MTLS
+        # bench's client certificate is mounted when a connection it opens presents one; the
+        # private CA that verifies the api (and an object store with a client certificate) when
+        # it uses TLS.
+        on_s3 = backend is StorageBackend.S3
+        bench_presents_cert = (
+            tls.presents_cert(Connection.BENCH_API)
+            or tls.presents_cert(Connection.BENCH_PROMETHEUS)
+            or (on_s3 and tls.presents_cert(Connection.OBJECT_STORE))
+        )
+        bench_verifies_private_ca = tls.uses_tls(Connection.BENCH_API) or (
+            on_s3 and tls.presents_cert(Connection.OBJECT_STORE)
         )
         return KubernetesRunnerSettings(
             namespace=namespace,
@@ -325,9 +346,11 @@ class SettingsReader:
             node_pinned=node_pinned,
             api_component_label=self._label(ENV_API_COMPONENT_LABEL, required=node_pinned),
             api_namespace=self._env.get(ENV_POD_NAMESPACE) or namespace,
-            bench_tls_secret=self._required(ENV_TLS_BENCH_SECRET) if api_mtls else None,
-            ca_secret=self._required(ENV_TLS_CA_SECRET) if api_mtls else None,
+            bench_tls_secret=self._required(ENV_TLS_BENCH_SECRET) if bench_presents_cert else None,
+            ca_secret=self._required(ENV_TLS_CA_SECRET) if bench_verifies_private_ca else None,
             s3_credentials=self._s3_credentials_secret() if backend is StorageBackend.S3 else None,
+            node_selector=self._node_selector(ENV_BENCH_NODE_SELECTOR),
+            tolerations=self._tolerations(ENV_BENCH_TOLERATIONS),
         )
 
     def _s3_credentials_secret(self) -> tuple[str, str, str] | None:
@@ -371,15 +394,36 @@ class SettingsReader:
     def _api_url(self, port: int, tls: TlsSettings) -> str:
         if self._env.get(ENV_API_URL):
             return self._env[ENV_API_URL].rstrip("/")
-        scheme = "https" if tls.mode_of(Hop.BENCH_API) is TransportMode.MTLS else "http"
+        scheme = "https" if tls.uses_tls(Connection.BENCH_API) else "http"
         return f"{scheme}://localhost:{port}"
 
     def _read_tls(self) -> TlsSettings:
-        default_mode = self._choice(ENV_TLS_MODE, TransportMode, TransportMode.MTLS)
-        hops = {hop: self._choice(hop_env_name(hop), TransportMode, default_mode) for hop in Hop}
+        self._refuse_legacy_tls()
+        self._refuse_legacy_tuning_namespaces()
+        default_enabled = self._boolean(ENV_TLS_ENABLED, default=True)
+        client_auth = self._choice(ENV_TLS_CLIENT_AUTH, ClientAuth, ClientAuth.REQUIRED)
+        # _read_database reports a bad value; here certificate is the default, as it is there.
+        database_certificate = self._env.get(ENV_DATABASE_AUTH, "") in (
+            "",
+            DatabaseAuth.CERTIFICATE,
+        )
+        connections: dict[Connection, ConnectionTls] = {}
+        for connection in Connection:
+            enabled = self._boolean(connection_env_name(connection), default=default_enabled)
+            # Each component has one certificate and presents it with TLS, except where the server
+            # will not use it: the api's listener with clientAuth none, and Postgres with password
+            # auth.
+            if connection in API_LISTENER_CONNECTIONS:
+                client_cert = enabled and client_auth is not ClientAuth.NONE
+            elif connection is Connection.POSTGRES:
+                client_cert = enabled and database_certificate
+            else:
+                client_cert = enabled
+            connections[connection] = ConnectionTls(enabled=enabled, client_cert=client_cert)
         cert_file = self._optional_path(ENV_TLS_CERT_FILE)
         tls = TlsSettings(
-            hops=hops,
+            connections=connections,
+            client_auth=client_auth,
             cert_file=cert_file,
             key_file=self._optional_path(ENV_TLS_KEY_FILE),
             ca_bundle_file=self._optional_path(ENV_CA_BUNDLE_FILE),
@@ -389,24 +433,56 @@ class SettingsReader:
         self._check_tls(tls)
         return tls
 
-    def _check_tls(self, tls: TlsSettings) -> None:
-        # The api has one listener, so the two hops that reach it cannot differ.
-        if tls.mode_of(Hop.BENCH_API) is not tls.mode_of(Hop.INGRESS_API):
+    def _refuse_legacy_tuning_namespaces(self) -> None:
+        if self._env.get(LEGACY_ENV_TUNING_NAMESPACES):
             self._problems.append(
-                f"{hop_env_name(Hop.BENCH_API)} and {hop_env_name(Hop.INGRESS_API)} "
-                "must match: the api serves both on one listener"
+                f"{LEGACY_ENV_TUNING_NAMESPACES} was replaced in servtuner 0.2 by "
+                f"{ENV_MANAGED_NAMESPACE}: one namespace for every managed server"
+            )
+
+    def _refuse_legacy_tls(self) -> None:
+        replacement = (
+            f"{ENV_TLS_ENABLED} (true or false), {ENV_TLS_CLIENT_AUTH} and the "
+            "SERVTUNER_TLS_CONNECTION_<NAME> overrides"
+        )
+        for name in [LEGACY_ENV_TLS_MODE, *(legacy_hop_env_name(hop) for hop in Connection)]:
+            if self._env.get(name):
+                self._problems.append(
+                    f"{name}={self._env[name]!r} was replaced in servtuner 0.2 by {replacement}"
+                )
+
+    def _check_tls(self, tls: TlsSettings) -> None:
+        # The api has one listener, so the two connections that reach it cannot differ.
+        if tls.uses_tls(Connection.BENCH_API) is not tls.uses_tls(Connection.INGRESS_API):
+            self._problems.append(
+                f"{connection_env_name(Connection.BENCH_API)} and "
+                f"{connection_env_name(Connection.INGRESS_API)} must match: the api serves both on "
+                "one listener"
             )
         if (tls.cert_file is None) != (tls.key_file is None):
             self._problems.append(f"{ENV_TLS_CERT_FILE} and {ENV_TLS_KEY_FILE} go together")
+        # The api's certificate: served on its listener, presented to Postgres.
         needing_certificate = [
-            hop for hop in (Hop.INGRESS_API, Hop.POSTGRES) if tls.mode_of(hop) is TransportMode.MTLS
+            connection
+            for connection, needs in (
+                (Connection.INGRESS_API, tls.uses_tls(Connection.INGRESS_API)),
+                (Connection.POSTGRES, tls.presents_cert(Connection.POSTGRES)),
+            )
+            if needs
         ]
         if needing_certificate:
-            self._check_mtls_files(tls, needing_certificate)
-        if tls.mode_of(Hop.INGRESS_API) is TransportMode.MTLS:
+            self._check_certificate_files(tls, needing_certificate)
+        if tls.uses_tls(Connection.INGRESS_API) and tls.client_auth is not ClientAuth.NONE:
             self._check_client_ca(tls.client_ca_file)
-        elif tls.cert_file is not None:
-            self._problems.append(f"{ENV_TLS_CERT_FILE} is set but no api hop is mtls")
+        uses_certificate = (
+            tls.uses_tls(Connection.INGRESS_API)
+            or tls.presents_cert(Connection.POSTGRES)
+            or tls.presents_cert(Connection.OBJECT_STORE)
+        )
+        if tls.cert_file is not None and not uses_certificate:
+            self._problems.append(
+                f"{ENV_TLS_CERT_FILE} is set but no connection uses the api's certificate"
+            )
 
     def _check_client_ca(self, client_ca_file: Path | None) -> None:
         # The combined SSL_CERT_FILE bundle includes public CAs, so using it here
@@ -418,32 +494,50 @@ class SettingsReader:
                 f"{ENV_TLS_CLIENT_CA_FILE}={client_ca_file}: holds no certificates"
             )
 
-    def _check_mtls_files(self, tls: TlsSettings, hops: list[Hop]) -> None:
-        names = ", ".join(hop_env_name(hop) for hop in hops)
+    def _check_certificate_files(self, tls: TlsSettings, connections: list[Connection]) -> None:
+        names = ", ".join(connection.value for connection in connections)
         for env_name, path in (
             (ENV_TLS_CERT_FILE, tls.cert_file),
             (ENV_TLS_KEY_FILE, tls.key_file),
             (ENV_CA_BUNDLE_FILE, tls.ca_bundle_file),
         ):
             if path is None:
-                self._problems.append(f"{env_name} is required because {names} is mtls")
+                self._problems.append(
+                    f"{env_name} is required because the {names} connection uses it"
+                )
             elif not path.is_file():
                 self._problems.append(f"{env_name}={path}: no such file")
 
     def _read_database(self, tls: TlsSettings) -> DatabaseSettings:
-        mode = tls.mode_of(Hop.POSTGRES)
+        uses_tls = tls.uses_tls(Connection.POSTGRES)
         sslmode = self._optional_choice(ENV_DATABASE_SSLMODE, DatabaseSslMode)
         if sslmode is None:
             self._problems.append(f"{ENV_DATABASE_SSLMODE} is required (never inferred)")
-            sslmode = SSLMODE_FOR_MODE[mode]
-        elif sslmode is not SSLMODE_FOR_MODE[mode]:
+            sslmode = SSLMODE_FOR_TLS[uses_tls]
+        elif sslmode is not SSLMODE_FOR_TLS[uses_tls]:
             self._problems.append(
-                f"{ENV_DATABASE_SSLMODE}={sslmode} contradicts {hop_env_name(Hop.POSTGRES)}={mode}"
+                f"{ENV_DATABASE_SSLMODE}={sslmode} contradicts "
+                f"{connection_env_name(Connection.POSTGRES)}={str(uses_tls).lower()}"
             )
-        password = self._env.get(ENV_DATABASE_PASSWORD) or None
-        if password is not None and mode is TransportMode.MTLS:
+        auth = self._choice(ENV_DATABASE_AUTH, DatabaseAuth, DatabaseAuth.CERTIFICATE)
+        if auth is DatabaseAuth.CERTIFICATE and not uses_tls:
             self._problems.append(
-                f"{ENV_DATABASE_PASSWORD} is set but the postgres hop is mtls (certificate auth)"
+                f"{ENV_DATABASE_AUTH}=certificate needs TLS on the postgres connection "
+                f"({connection_env_name(Connection.POSTGRES)}=true); use password without TLS"
+            )
+        if uses_tls and auth is DatabaseAuth.PASSWORD:
+            # Without a client certificate the server is still verified, against SSL_CERT_FILE.
+            ca_bundle = tls.ca_bundle_file
+            if ca_bundle is None:
+                self._problems.append(
+                    f"{ENV_CA_BUNDLE_FILE} is required because the postgres connection uses TLS"
+                )
+            elif not ca_bundle.is_file():
+                self._problems.append(f"{ENV_CA_BUNDLE_FILE}={ca_bundle}: no such file")
+        password = self._env.get(ENV_DATABASE_PASSWORD) or None
+        if password is not None and auth is DatabaseAuth.CERTIFICATE:
+            self._problems.append(
+                f"{ENV_DATABASE_PASSWORD} is set but {ENV_DATABASE_AUTH} is certificate"
             )
         return DatabaseSettings(
             host=self._required(ENV_DATABASE_HOST),
@@ -451,6 +545,7 @@ class SettingsReader:
             name=self._required(ENV_DATABASE_NAME),
             user=self._required(ENV_DATABASE_USER),
             ssl_mode=sslmode,
+            auth=auth,
             password=password,
         )
 
@@ -471,6 +566,46 @@ class SettingsReader:
     def _optional_path(self, name: str) -> Path | None:
         value = self._env.get(name, "")
         return Path(value) if value else None
+
+    def _json(self, name: str) -> object | None:
+        raw = self._env.get(name, "").strip()
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as error:
+            self._problems.append(f"{name}: not JSON ({error.msg})")
+            return None
+
+    def _node_selector(self, name: str) -> dict[str, str]:
+        """A node selector, as JSON: label names to values, both strings."""
+        value = self._json(name)
+        if value is None:
+            return {}
+        if not isinstance(value, dict) or not all(
+            isinstance(key, str) and isinstance(label, str) for key, label in value.items()
+        ):
+            self._problems.append(f"{name}: want a JSON object of label names to string values")
+            return {}
+        return value
+
+    def _tolerations(self, name: str) -> tuple[Toleration, ...]:
+        """Tolerations, as JSON: a list in Kubernetes' shape (key, operator, value, effect)."""
+        value = self._json(name)
+        if value is None:
+            return ()
+        if not isinstance(value, list):
+            self._problems.append(f"{name}: want a JSON list of tolerations")
+            return ()
+        try:
+            return tuple(Toleration.model_validate(item) for item in value)
+        except ValidationError as error:
+            problems = "; ".join(
+                f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+                for problem in error.errors()
+            )
+            self._problems.append(f"{name}: {problems}")
+            return ()
 
     def _integer(self, name: str, default: int) -> int:
         raw = self._env.get(name, "")

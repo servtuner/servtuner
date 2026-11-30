@@ -26,6 +26,7 @@ LOGS_READ, USERS_ADMIN, EVENTS_WRITE = Action.LOGS_READ, Action.USERS_ADMIN, Act
 
 ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("GET", "/healthz"): Open.PUBLIC,
+    ("GET", "/version"): READ,
     # A user's own account
     ("GET", "/auth/status"): Open.PUBLIC,
     ("POST", "/auth/login"): Open.PUBLIC,
@@ -51,6 +52,9 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("GET", "/runs"): READ,
     ("GET", "/runs/{run_id}"): READ,
     ("POST", "/runs/{run_id}/cancel"): RUNS_WRITE,
+    # read, as bench.log in the bundle is: bench logs no secrets. A managed server's log needs
+    # logs.read, since a server's own log may hold more.
+    ("GET", "/runs/{run_id}/logs"): READ,
     ("GET", "/runs/{run_id}/delete-impact"): READ,
     ("DELETE", "/runs/{run_id}"): RUNS_DELETE,
     ("GET", "/runs/{run_id}/files"): READ,
@@ -114,6 +118,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("DELETE", "/managed-targets/{target_id}/credentials/{slot}"): SECRETS_WRITE,
     ("POST", "/managed-targets/{target_id}/deploy"): TARGETS_WRITE,
     ("GET", "/managed-targets/{target_id}/readiness"): READ,
+    ("POST", "/managed-targets/estimate"): TARGETS_WRITE,
     ("POST", "/managed-targets/{target_id}/check-launcher"): TARGETS_CHECK,
     ("GET", "/managed-targets/{target_id}/logs"): LOGS_READ,
     ("POST", "/managed-targets/{target_id}/boot-probe"): TARGETS_CHECK,
@@ -121,6 +126,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     # Hosts
     ("GET", "/hosts"): READ,
     ("POST", "/hosts"): TARGETS_WRITE,
+    ("POST", "/hosts/read-machine"): TARGETS_WRITE,
     ("GET", "/hosts/{host_id}"): READ,
     ("PUT", "/hosts/{host_id}"): TARGETS_WRITE,
     ("DELETE", "/hosts/{host_id}"): TARGETS_WRITE,

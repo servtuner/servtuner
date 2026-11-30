@@ -4,11 +4,9 @@ import { Link } from "react-router";
 import { useCheckUnsavedTarget, useTargets } from "../../api/hooks";
 import { CheckResults } from "../../components/CheckResults";
 
-type Path = (string | number)[];
-export type Change = [Path, unknown];
+import { type Change, savedTargetChanges, TARGET_LABEL } from "./savedTarget";
+import { useGate } from "../../api/auth";
 
-/** Runs made from a saved target carry its id here (api targets.TARGET_LABEL). */
-export const TARGET_LABEL = "servtuner.target";
 const CUSTOM = "custom";
 
 /**
@@ -26,6 +24,7 @@ export function TargetPicker({
   prometheus: unknown;
   edit: (changes: Change[]) => void;
 }) {
+  const checkGate = useGate("targets.check");
   const targets = useTargets();
   const check = useCheckUnsavedTarget();
   const [generate, setGenerate] = useState(false);
@@ -56,15 +55,7 @@ export function TargetPicker({
               edit([[["labels", TARGET_LABEL], undefined]]);
               return;
             }
-            // Its prices come with it: its hardware in the target, its blocks in analysis.
-            const prices = picked.run_analysis ?? {};
-            edit([
-              [["target"], picked.run_target],
-              [["labels", TARGET_LABEL], picked.id],
-              ...(["infra_pricing", "token_pricing"] as const)
-                .filter((name) => prices[name] !== undefined)
-                .map((name): Change => [["analysis", name], prices[name]]),
-            ]);
+            edit(savedTargetChanges(picked));
           }}
         />
         {saved &&
@@ -82,7 +73,8 @@ export function TargetPicker({
         <Button
           variant="default"
           loading={check.isPending}
-          disabled={!target || typeof target !== "object"}
+          disabled={!target || typeof target !== "object" || checkGate.disabled}
+          title={checkGate.title}
           onClick={() =>
             check.mutate({
               target: target as Record<string, unknown>,

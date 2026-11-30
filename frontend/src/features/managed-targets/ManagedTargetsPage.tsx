@@ -1,42 +1,62 @@
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useManagedTargets, useSaveManagedTarget } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
-import { HostsSection } from "../hosts/HostsSection";
-import { PriceBookSection } from "../hosts/PriceBookSection";
 import { TimeValue } from "../../components/TimeValue";
 import type { Placement } from "./form";
 import { ManagedTargetForm } from "./ManagedTargetForm";
+import { Allowed } from "../auth/Allowed";
 import { deploymentState, placementLine } from "./summary";
+import { PageIntro } from "../../components/PageIntro";
 
-/** The vLLMs servtuner deploys itself: on Kubernetes, or on a host through servtuner launcher. */
+/** Where Add a managed server goes; ?placement= and ?next=tuning carry on from there. */
+export const ADD_MANAGED_SERVER = "/managed-targets/new";
+
+/** The servers servtuner deploys itself: on Kubernetes, or on a host through servtuner launcher. */
 export function ManagedTargetsPage() {
   const targets = useManagedTargets();
+  const [searchParams] = useSearchParams();
+  // An older link (?add=host) opens the add page.
+  const asked = searchParams.get("add");
+  if (asked) {
+    const next = new URLSearchParams({ placement: asked });
+    if (searchParams.get("next")) next.set("next", searchParams.get("next") ?? "");
+    return <Navigate replace to={`${ADD_MANAGED_SERVER}?${next.toString()}`} />;
+  }
   return (
     <Stack gap="lg">
-      <Title order={2}>Managed vLLM</Title>
-      <Text c="dimmed" maw={720} size="sm">
-        servtuner deploys these itself: open one to deploy it with flags, watch it boot, read its log, benchmark it or
-        free its GPU. A tuning session deploys one candidate after another on the same target. To benchmark a system
-        someone else deploys (a router, an API, a vLLM servtuner did not start), save it under{" "}
-        <Anchor component={Link} to="/targets">
+      <Group justify="space-between">
+        <Title order={2}>Managed Servers</Title>
+        <Allowed action="targets.write">
+          <Button component={Link} to={ADD_MANAGED_SERVER}>
+            Add a managed server
+          </Button>
+        </Allowed>
+      </Group>
+      <PageIntro docs="guides/managed-servers">
+        Servers servtuner deploys, benchmarks and tunes itself, on Kubernetes or on a host; for one you run yourself,
+        use{" "}
+        <Anchor component={Link} to="/targets" size="sm">
           Targets
-        </Anchor>{" "}
-        instead.
-      </Text>
-      {targets.isPending && <Loader size="sm" aria-label="Loading managed targets" />}
-      {targets.isError && <QueryError title="Could not load managed targets" error={targets.error} />}
+        </Anchor>
+        .
+      </PageIntro>
+      {targets.isPending && <Loader size="sm" aria-label="Loading managed servers" />}
+      {targets.isError && <QueryError title="Could not load managed servers" error={targets.error} />}
       {targets.isSuccess && targets.data.length === 0 && (
         <Text size="sm" c="dimmed">
-          No managed vLLM yet.
+          No managed servers yet.
         </Text>
       )}
       {targets.isSuccess && targets.data.length > 0 && <ManagedTargetsTable targets={targets.data} />}
-      <AddManagedTarget />
-      <HostsSection />
-      <PriceBookSection />
+      <Text size="sm" c="dimmed">
+        Host machines and prices are in{" "}
+        <Anchor component={Link} to="/settings" size="sm">
+          Settings
+        </Anchor>
+        .
+      </Text>
     </Stack>
   );
 }
@@ -66,7 +86,7 @@ function ManagedTargetsTable({ targets }: { targets: ManagedTarget[] }) {
             <Table.Td ff="monospace">{target.spec.model}</Table.Td>
             <Table.Td>{target.spec.placement === "host" ? "–" : target.spec.gpus}</Table.Td>
             <Table.Td>
-              {target.spec.placement !== "host" && target.spec.transport?.mode === "tls" ? "TLS" : "Plain HTTP"}
+              {target.spec.placement !== "host" && target.spec.transport?.enabled ? "TLS" : "Plain HTTP"}
             </Table.Td>
             <Table.Td>
               <DeploymentStateCell target={target} />
@@ -91,38 +111,48 @@ function DeploymentStateCell({ target }: { target: ManagedTarget }) {
 }
 
 /**
- * Adds a managed vLLM; the form is shared with the target's own page (edit). ?add=host or
- * ?add=kubernetes opens it in that placement, and ?next=tuning goes on to New session with the
- * new target picked (Tuning's "Add a vLLM host").
+ * Adds a managed server, on its own page; the form is shared with the server's own page (edit).
+ * ?placement=host or ?placement=kubernetes opens it in that placement, and ?next=tuning goes on
+ * to New session with the new server picked (Tuning's "Add a host server"). Saving opens the
+ * new server's page; Cancel goes back.
  */
-function AddManagedTarget() {
+export function NewManagedTargetPage() {
   const create = useSaveManagedTarget();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const asked = searchParams.get("add");
+  const asked = searchParams.get("placement");
   const placement: Placement | undefined = asked === "host" || asked === "kubernetes" ? asked : undefined;
   const isNextTuning = searchParams.get("next") === "tuning";
-  const [isOpen, setIsOpen] = useState(placement !== undefined);
-  if (!isOpen)
-    return (
-      <Group>
-        <Button variant="default" onClick={() => setIsOpen(true)}>
-          Add a managed vLLM
-        </Button>
-      </Group>
-    );
+  const back = isNextTuning ? "/tuning" : "/managed-targets";
   return (
-    <ManagedTargetForm
-      initialPlacement={placement}
-      submitLabel={isNextTuning ? "Save and tune it" : "Save managed target"}
-      isPending={create.isPending}
-      error={create.error?.message}
-      onSubmit={(save) =>
-        create.mutate(save, {
-          onSuccess: (saved) => (isNextTuning ? navigate(`/tuning/new?target=${saved.id}`) : setIsOpen(false)),
-        })
-      }
-      onCancel={() => (isNextTuning ? navigate("/tuning") : setIsOpen(false))}
-    />
+    <Stack gap="lg">
+      <Anchor component={Link} to={back} size="sm">
+        {isNextTuning ? "Tuning" : "All managed servers"}
+      </Anchor>
+      <Title order={2}>Add a managed server</Title>
+      <PageIntro docs="guides/managed-servers">
+        The model, where it runs and its resources; servtuner deploys it when you benchmark or tune it.
+      </PageIntro>
+      <ManagedTargetForm
+        initialPlacement={placement}
+        submitLabel={isNextTuning ? "Save and tune it" : "Save managed server"}
+        isPending={create.isPending}
+        error={create.error}
+        onSubmit={(save) =>
+          create.mutate(save, {
+            onSuccess: (saved) =>
+              navigate(isNextTuning ? `/tuning/new?target=${saved.id}` : `/managed-targets/${saved.id}`),
+          })
+        }
+        onCancel={() => navigate(back)}
+      />
+      <Text size="sm" c="dimmed">
+        Host machines and prices are in{" "}
+        <Anchor component={Link} to="/settings" size="sm">
+          Settings
+        </Anchor>
+        .
+      </Text>
+    </Stack>
   );
 }

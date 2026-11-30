@@ -9,11 +9,14 @@ import { QueryError } from "../../components/QueryError";
 import { CredentialCard } from "./CredentialCard";
 import { TargetForm } from "./TargetForm";
 import { pricingLine } from "./pricing";
+import { useGate } from "../../api/auth";
 
 const UNSET: CredentialStatus = { is_set: false };
 
 /** One saved target: Check connection, its write-only keys, its details. */
 export function TargetPage() {
+  const writeGate = useGate("targets.write");
+  const checkGate = useGate("targets.check");
   const { targetId = "" } = useParams();
   const target = useTarget(targetId);
   const hosts = useHosts();
@@ -59,6 +62,7 @@ export function TargetPage() {
         <Group>
           <Button
             loading={actions.check.isPending && !actions.check.variables?.api_key}
+            {...checkGate}
             onClick={() => actions.check.mutate({ generate }, { onSuccess: (view) => setShown(view) })}
           >
             Check connection
@@ -106,7 +110,7 @@ export function TargetPage() {
         <Group justify="space-between">
           <Title order={4}>Details</Title>
           {!editing && (
-            <Button variant="default" size="xs" onClick={() => setEditing(true)}>
+            <Button variant="default" size="xs" {...writeGate} onClick={() => setEditing(true)}>
               Edit
             </Button>
           )}
@@ -139,6 +143,7 @@ export function TargetPage() {
           }
           confirmLabel="Delete"
           isPending={actions.remove.isPending}
+          gate={writeGate}
           onConfirm={() => actions.remove.mutate(undefined, { onSuccess: () => navigate("/targets") })}
         />
       </Group>

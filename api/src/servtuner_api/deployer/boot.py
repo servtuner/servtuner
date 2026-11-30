@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from servtuner_api.deployer.redact import redact_secrets
+
 # T0: the root cause is logged well before the generic last
 # line, so the classifier reads a window, not the tail.
 LOG_TAIL_LINES = 200
@@ -149,11 +151,111 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " vllm-openai image runs flashinfer download-kernels), or mirror FlashInfer's kernel"
         " repository and set FLASHINFER_CUBINS_REPOSITORY in the target's env",
     ),
+    # FlashInfer 0.7.3 builds some kernels on first use (flashinfer/jit/cpp_ext.py), e.g. fp8
+    # KV cache prefill, and needs nvcc and ninja for it. Seen live on a host whose vLLM came from
+    # pip, with no CUDA toolkit: the configurations that need no build booted, so this one is
+    # infeasible on that host, not a broken deploy. Before certificate-files: a missing ninja is
+    # a FileNotFoundError too.
+    BootRule(
+        "flashinfer-kernel-unbuildable",
+        "infeasible",
+        re.compile(
+            r"(Could not find nvcc and default cuda_home|No such file or directory: 'ninja'"
+            r"|Ninja build failed)"
+        ),
+        "this configuration needs a FlashInfer kernel built on first use, and the host or image"
+        " could not build it (no CUDA toolkit with nvcc and ninja, or the build failed): install"
+        " flashinfer-cubin and flashinfer-jit-cache for this GPU or run vllm download-kernels, or"
+        " fix the CUDA toolkit; then start a new session without reusing this one, which keeps"
+        " the configuration infeasible",
+    ),
     BootRule(
         "certificate-files",
         "deploy_defect",
         re.compile(r"(FileNotFoundError|ssl\.SSLError|SSLError).*"),
         "the certificate files could not be loaded",
+    ),
+)
+
+
+# SGLang v0.5.23's boot-failure messages, recorded live on a GPU (#33) where they could be. The
+# argument parser, the hub, offline and certificate rules are vLLM's own words too, so they are
+# shared. SGLang reports a dead scheduler with its exit code, -9 meaning the OS OOM killer. Rules
+# are tried in order: a missing CUDA toolchain prints SGLang's generic "set --mem-fraction-static
+# to a smaller value" suggestion too, so it is ruled out before cuda-graph-oom.
+SGLANG_BOOT_RULES: tuple[BootRule, ...] = (
+    BootRule(
+        "unknown-flag",
+        "render_bug",
+        re.compile(r"error: unrecognized arguments: (.+)"),
+        "SGLang refused a flag servtuner rendered: a rendering bug, not a configuration result",
+    ),
+    BootRule(
+        "bad-flag-value",
+        "render_bug",
+        re.compile(
+            r"error: argument (--[a-z0-9-]+).*: "
+            r"(invalid (int|float|choice) value|expected one argument)"
+        ),
+        "SGLang refused a flag value servtuner rendered: a rendering bug",
+    ),
+    # The KV pool would hold no token: mem_cache/kv_cache_configurator.py says so (seen live, exit
+    # 137 as SGLang kills its own process tree), model_executor/pool_configurator.py in older paths.
+    BootRule(
+        "kv-pool-empty",
+        "infeasible",
+        re.compile(
+            r"(Loaded weights leave no GPU memory for the KV cache"
+            r"|Not enough memory\. Please try to increase --mem-fraction-static)"
+        ),
+        "no GPU memory was left for the KV pool: mem_fraction_static is too low",
+    ),
+    # A kernel SGLang or FlashInfer compiles on first use could not be built: no nvcc or ninja,
+    # a compiler that does not match the CUDA headers, or no libcuda to link. All seen live on a
+    # host without a CUDA toolkit: the image or host is broken, not the configuration.
+    BootRule(
+        "cuda-toolchain-missing",
+        "deploy_defect",
+        re.compile(
+            r"(Could not find nvcc|No such file or directory: 'ninja'|Ninja build failed"
+            r"|CUDA compiler and CUDA toolkit headers are incompatible|cannot find -lcuda)"
+        ),
+        "SGLang could not compile a GPU kernel: the image or host lacks a working CUDA toolchain",
+    ),
+    # model_executor/runner_backend_utils: CUDA graph capture ran out of memory. Its suggestion
+    # follows any capture failure, so an out-of-memory error must precede it.
+    BootRule(
+        "cuda-graph-oom",
+        "infeasible",
+        re.compile(
+            r"(?s)(out of memory|OutOfMemoryError).*set --mem-fraction-static to a smaller value"
+        ),
+        "CUDA graph capture ran out of memory: mem_fraction_static or cuda_graph_max_bs_decode"
+        " is too high",
+    ),
+    BootRule(
+        "cuda-oom",
+        "infeasible",
+        re.compile(r"(CUDA out of memory|torch\.OutOfMemoryError)"),
+        "CUDA ran out of memory loading the weights or capturing graphs",
+    ),
+    # configs/model_config.py: a context length above the model's, without the override.
+    BootRule(
+        "context-length-too-long",
+        "infeasible",
+        re.compile(r"context_length \(\d+\) is greater than the derived context_length"),
+        "context_length is longer than the model supports",
+    ),
+    BootRule(
+        "scheduler-oom-killed",
+        "deploy_defect",
+        re.compile(r"scheduler died during initialization \(exit code: -9\)"),
+        "the kernel killed SGLang's scheduler for host memory: raise the target's memory",
+    ),
+    *(
+        rule
+        for rule in BOOT_RULES
+        if rule.rule in ("model-not-in-offline-cache", "hub-unreachable", "certificate-files")
     ),
 )
 
@@ -221,19 +323,24 @@ def parse_kv_sizing(log: str) -> dict[str, Any] | None:
     }
 
 
-def classify_boot_failure(log: str, exit_code: int | None, reason: str | None) -> BootFailure:
-    """What a failed boot says about the configuration."""
-    lines = log.splitlines()[-LOG_TAIL_LINES:]
+def classify_boot_failure(
+    log: str, exit_code: int | None, reason: str | None, server: str = "vllm"
+) -> BootFailure:
+    """What a failed boot of vLLM (or SGLang, ``server``) says about the configuration."""
+    name = "SGLang" if server == "sglang" else "vLLM"
+    rules = SGLANG_BOOT_RULES if server == "sglang" else BOOT_RULES
+    # Excerpts are stored and shown: SGLang's startup line carries its API key.
+    lines = redact_secrets(log).splitlines()[-LOG_TAIL_LINES:]
     window = "\n".join(lines)
     if reason == "OOMKilled":
         return BootFailure(
             "deploy_defect",
             "host-oom-killed",
-            "the kernel killed vLLM for host memory: raise the target's memory",
+            f"the kernel killed {name} for host memory: raise the target's memory",
             lines[-EXCERPT_LINES:],
             exit_code,
         )
-    for rule in BOOT_RULES:
+    for rule in rules:
         if rule.pattern.search(window) is None:
             continue
         at = next((i for i, line in enumerate(lines) if rule.pattern.search(line)), len(lines) - 1)
@@ -243,14 +350,14 @@ def classify_boot_failure(log: str, exit_code: int | None, reason: str | None) -
         return BootFailure(
             "render_bug",
             "argparse",
-            "vLLM's argument parser refused the args",
+            f"{name}'s argument parser refused the args",
             lines[-EXCERPT_LINES:],
             exit_code,
         )
     return BootFailure(
         "unknown",
         "unrecognized",
-        "vLLM exited without a known cause",
+        f"{name} exited without a known cause",
         lines[-EXCERPT_LINES:],
         exit_code,
     )

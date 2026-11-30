@@ -19,16 +19,37 @@ export const RUN_STATUS_META = {
   cancelled: { label: "Cancelled", color: "gray", isTerminal: true },
 } satisfies Record<RunStatus, { label: string; color: string; isTerminal: boolean }>;
 
+/** analysis.json's quality grade, as the runs api serves it. */
+export type QualityGrade = "good" | "degraded" | "unusable";
+
+export const NO_USABLE_RESULT = "No usable result";
+
+/** A run that finished but measured nothing usable, which "Succeeded" alone would hide. */
+export function hasNoUsableResult(status: RunStatus, grade?: QualityGrade | null): boolean {
+  return status === "succeeded" && grade === "unusable";
+}
+
 export const TARGET_TYPE_LABELS = {
   vllm: "vLLM",
   litellm: "LiteLLM",
   bifrost: "Bifrost",
   "openai-compatible": "OpenAI-compatible",
+  sglang: "SGLang",
 } satisfies Record<TargetType, string>;
 
 // The API accepts any target_type string, so unknown values show as they are.
 export function targetTypeLabel(targetType: string): string {
   return TARGET_TYPE_LABELS[targetType as TargetType] ?? targetType;
+}
+
+// A model server is sized as one server: servtuner deploys on a single server, and several copies of a
+// model have nothing balancing between them. Every other target (routers, APIs) scales out behind a
+// Service. The same rule as bench's spec.TargetType.IsModelServer and the plan schema's tier rule.
+const MODEL_SERVER_TYPES: ReadonlySet<string> = new Set<TargetType>(["vllm", "sglang"]);
+
+/** Whether a target type is sized in replicas (anything but a model server), rather than as one server. */
+export function scalesOut(targetType: string): boolean {
+  return !MODEL_SERVER_TYPES.has(targetType);
 }
 
 export const RUN_STATUSES = Object.keys(RUN_STATUS_META) as RunStatus[];

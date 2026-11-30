@@ -1,8 +1,35 @@
 # servtuner (deploy/helm/servtuner): what the environment decides. TLS, hostnames, storage and auth are the
 # site's (siteValues; helmfile/site-values.example.yaml).
 offline: {{ .Values.offline }}
+{{- if .Values.install.prometheus }}
+# The helmfile's kube-prometheus-stack, which serves plain HTTP: the bench → Prometheus connection has no
+# TLS whatever tls.enabled says (the chart refuses an http:// URL on a TLS connection). With your own
+# Prometheus (install.prometheus=false), name it and its TLS in the site values.
 prometheus:
   url: http://kps-prometheus.monitoring.svc:9090
+{{- end }}
+{{- if or .Values.install.issuer .Values.install.prometheus }}
+tls:
+  {{- if .Values.install.prometheus }}
+  connections:
+    benchPrometheus: false
+  {{- end }}
+  {{- if .Values.install.issuer }}
+  # The helmfile's servtuner-issuer release.
+  certManager:
+    issuerRef: {kind: ClusterIssuer, name: servtuner-ca}
+  {{- end }}
+{{- end }}
+{{- if .Values.install.gateway }}
+# The helmfile's servtuner-gateway release; the site names the hostname.
+gateway:
+  enabled: true
+  parentRefs: [{name: servtuner}]
+  {{- if .Values.install.issuer }}
+  # The HTTPS listener's certificate, issued for gateway.hostname from servtuner-ca.
+  certificate: {secretName: {{ .Values.gateway.tlsSecretName }}}
+  {{- end }}
+{{- end }}
 postgres:
   cnpg:
     # Pinned rather than the operator's default, so the release carries it (deploy/release/images.lock).

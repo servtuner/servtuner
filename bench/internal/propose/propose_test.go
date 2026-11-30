@@ -196,6 +196,10 @@ func TestAdvisorGuidedStepRaisesMaxNumSeqsAndCentresTheLadder(t *testing.T) {
 	if next.Ladder.Kind != LadderScreen || *next.Ladder.CentreRps != 21 || !slices.Equal(next.Ladder.Rps, []float64{14.7, 17.85, 21, 24.15, 27.3}) || *next.Repeats != 1 {
 		t.Fatalf("ladder %+v repeats %d", next.Ladder, next.Repeats)
 	}
+	// The reason a person reads starts with what the rule saw, not its id.
+	if !strings.HasPrefix(next.Rationale.Text, "Requests queued at the max_num_seqs cap") || !strings.Contains(next.Rationale.Text, "(advisor rule V1)") {
+		t.Fatalf("rationale %q", next.Rationale.Text)
+	}
 	if proposal.Leader.ConfigId != *next.Rationale.Against || proposal.Tiers[2].State != TierActive || proposal.Tiers[1].Reason == nil {
 		t.Fatalf("leader %+v tiers %+v", proposal.Leader, proposal.Tiers)
 	}
@@ -218,8 +222,20 @@ func TestAdvisorStepIsBoundedByTheSearchSpace(t *testing.T) {
 			t.Fatalf("an advisor step beyond max 128: %+v", proposed)
 		}
 	}
-	if !slices.ContainsFunc(proposal.Notes, func(note string) bool { return strings.Contains(note, "V1") && strings.Contains(note, "edge") }) {
+	if !slices.ContainsFunc(proposal.Notes, func(note string) bool {
+		return strings.HasPrefix(note, "Requests queued at the max_num_seqs cap") && strings.Contains(note, "(advisor rule V1)") && strings.Contains(note, "edge")
+	}) {
 		t.Fatalf("notes %v", proposal.Notes)
+	}
+}
+
+func TestEveryFollowedRuleSaysWhatItSaw(t *testing.T) {
+	for _, moves := range []map[string]advisorMove{advisorMoves, sglangAdvisorMoves} {
+		for rule, move := range moves {
+			if move.finding == "" || strings.Contains(move.finding, rule) {
+				t.Errorf("rule %s: finding %q should say what it saw, in words", rule, move.finding)
+			}
+		}
 	}
 }
 
@@ -484,6 +500,75 @@ func TestTooFewSamplesSayWhy(t *testing.T) {
 	}
 }
 
+// TestShortLowStagesSayWhy: the low stages missed no SLO they could judge but had too few requests
+// for the p95, and the higher stages missed on the numbers. The verdict names the short stages
+// instead of telling the user to relax the SLOs.
+func TestShortLowStagesSayWhy(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	observed := 0.02
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		for j := range evidence[i].Run.Analysis.Stages {
+			if j == 0 {
+				evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{
+					{Slo: "ttft_p95", Threshold: 0.5, IsMet: false},
+					{Slo: "itl_p95", Threshold: 0.05, Observed: &observed, IsMet: true},
+				}
+				continue
+			}
+			high := 0.2
+			evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{
+				{Slo: "itl_p95", Threshold: 0.05, Observed: &high, IsMet: false},
+			}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || proposal.Done.Outcome != OutcomeNoSLOMet ||
+		!strings.Contains(proposal.Done.Reason, "too few requests for a percentile") ||
+		!strings.Contains(proposal.Done.Reason, "lengthen the stages") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
+// TestACollapsedTargetIsNotToldToLengthenItsStages: the low stages miss on the numbers and the top
+// stage had too few successes for a p95. That is the target's limit, so the verdict keeps "relax the
+// SLOs or check the target".
+func TestACollapsedTargetIsNotToldToLengthenItsStages(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	slow := 2.0
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		stages := evidence[i].Run.Analysis.Stages
+		for j := range stages {
+			stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, Observed: &slow, IsMet: false}}
+			if j == len(stages)-1 {
+				stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, IsMet: false}}
+			}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || proposal.Done.Outcome != OutcomeNoSLOMet ||
+		!strings.Contains(proposal.Done.Reason, "relax the SLOs") || strings.Contains(proposal.Done.Reason, "lengthen") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
+// TestResultsWithoutValuesJudgeNothing: the analysis writes a result per SLO even when its
+// percentile had too few samples; with no value anywhere, no SLO was judged.
+func TestResultsWithoutValuesJudgeNothing(t *testing.T) {
+	evidence := loadBundles(t, screeningBundles...)
+	for i := range evidence {
+		evidence[i].Run.Analysis.Capacity.SloMax = nil
+		for j := range evidence[i].Run.Analysis.Stages {
+			evidence[i].Run.Analysis.Stages[j].SloResults = []spec.SloResult{{Slo: "ttft_p95", Threshold: 0.5, IsMet: false}}
+		}
+	}
+	proposal := mustPropose(t, readSpace(t, "space-seqs.yaml"), BootResults{}, evidence)
+	if proposal.Done == nil || !strings.Contains(proposal.Done.Reason, "the requests its percentile needs") {
+		t.Fatalf("%+v", proposal.Done)
+	}
+}
+
 func TestOutputIsIndependentOfBundleOrder(t *testing.T) {
 	space := readSpace(t, "space.yaml")
 	forward := mustPropose(t, space, BootResults{}, loadBundles(t, screeningBundles...))
@@ -614,7 +699,9 @@ func TestGridRespectsTheAdvisorsKVMaximum(t *testing.T) {
 		}
 	}
 	// The same bound steers the advisor step: it refuses, and says so.
-	if !slices.ContainsFunc(proposal.Notes, func(note string) bool { return strings.Contains(note, "V1") && strings.Contains(note, "edge") }) {
+	if !slices.ContainsFunc(proposal.Notes, func(note string) bool {
+		return strings.HasPrefix(note, "Requests queued at the max_num_seqs cap") && strings.Contains(note, "(advisor rule V1)") && strings.Contains(note, "edge")
+	}) {
 		t.Fatalf("notes %v", proposal.Notes)
 	}
 }

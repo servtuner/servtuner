@@ -1,25 +1,24 @@
 # kind / dev cluster manifests
 
-`cluster-issuer.yaml` creates a self-signed CA chain (`servtuner-selfsigned` -> CA certificate -> `servtuner-ca` ClusterIssuer)
-for `tls.mode: mtls` with `tls.source: cert-manager`. Use it with `--set tls.certManager.issuerRef.name=servtuner-ca`.
-
-It is **NOT applied automatically** by anything in this repository. On a shared cluster, review it and
-apply it yourself (`kubectl apply -f deploy/kind/cluster-issuer.yaml`). cert-manager must already be installed.
+`../helmfile/manifests/issuer/cluster-issuer.yaml` creates a self-signed CA chain (`servtuner-selfsigned` -> CA
+certificate -> `servtuner-ca` ClusterIssuer) for `tls.enabled: true` with `tls.source: cert-manager`. The helmfile
+installs it as its own release (`servtuner-issuer`), and `kind-up.sh` applies it on the dev cluster. Elsewhere,
+review it and apply it yourself; cert-manager must already be installed.
 
 ## End to end
 
-- `e2e-values.yaml`: the chart values shared by `just e2e-mtls` and `just e2e-platform` (`e2e/cluster.py`).
+- `e2e-values.yaml`: the chart values shared by `just e2e-mutual-tls` and `just e2e-tls-off` (`e2e/cluster.py`).
   The script adds the mode, the issuer, the ingress host (`SERVTUNER_E2E_HOST`, default
   `servtuner-e2e-<mode>.localtest.me`), the base path and the image tags.
 - `e2e/cluster.py` runs only on the kube context `SERVTUNER_KUBE_CONTEXT` (default `kind-kind`), installs into
-  its own namespace `servtuner-e2e-<mode>`, and removes that namespace on exit (`--keep` skips this). In `mtls`
-  mode the `servtuner-ca` ClusterIssuer above must already be Ready; the script checks and never applies it.
+  its own namespace `servtuner-e2e-<mode>`, and removes that namespace on exit (`--keep` skips this). With
+  `mutual-tls` the `servtuner-ca` ClusterIssuer above must already be Ready; the script checks and never applies it.
 - `kind-up.sh` (`just kind-up`, CI only) creates a fresh cluster from `kind-config.yaml` with cert-manager,
   CloudNativePG, ingress-nginx and the ClusterIssuer. It refuses to run if a cluster of that name exists.
 
 ## Prometheus
 
-The kind cluster runs **kube-prometheus-stack** (the Prometheus Operator, chart 92.14.1) in `monitoring`,
+The kind cluster runs **kube-prometheus-stack** (the Prometheus Operator, at the helmfile's version) in `monitoring`,
 in place of the community `prometheus` chart: servtuner's
 monitors and the managed-target deployer's PodMonitors need the Operator. servtuner's
 `prometheus.url` there is `http://kps-prometheus.monitoring.svc:9090`.
@@ -31,8 +30,8 @@ monitors and the managed-target deployer's PodMonitors need the Operator. servtu
   because off-cluster targets carry real addresses. It holds `servtuner-targets` and `servtuner-cadvisor` (the
   snippets in `deploy/prometheus/`, with `ca_file: /etc/prometheus/configmaps/servtuner-kubelet-ca/ca.crt`), the
   off-cluster `servtuner-external` jobs, and `opencost`.
-- Install, after `kubelet-ca.sh` and the Secret:
-  `helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.14.1 -n monitoring -f deploy/kind/kube-prometheus-stack.values.yaml`.
+- Install: `just kind-prometheus` (after `just kind-up`) runs `kubelet-ca.sh`, creates the Secret empty when it is
+  absent, and installs the stack at the helmfile's version with `kube-prometheus-stack.values.yaml`.
   The stack's node-exporter takes host port 9100, so a community chart on the same cluster goes first.
 - opencost points at `kps-prometheus` on port 9090 (`opencost.prometheus.internal.serviceName`, `.port`).
 
@@ -48,11 +47,12 @@ kind has no GPU, but a managed vLLM can still be deployed, benchmarked and
 tuned there with vLLM's CPU build. What worked on the development cluster
 (16 cores, 60 GiB, shared with other workloads), 2026-11-25:
 
-- **Install:** the release needs the Kubernetes runner and a tuning
-  namespace, layered on its values: `kubectl create namespace servtuner-vllm`,
+- **Install:** the release needs the Kubernetes runner, layered on its values.
+  Managed servers go in the release namespace, or one you name:
+  `kubectl create namespace servtuner-vllm`,
   then `helm upgrade ... --reuse-values -f deploy/kind/e2e-jobs-values.yaml
   -f deploy/kind/e2e-tuning-values.yaml --set-string
-  "rbac.tuning.namespaces[0]=servtuner-vllm" --set-string
+  "managedServers.namespace=servtuner-vllm" --set-string
   bench.image.repository=servtuner-bench --set-string bench.image.tag=<tag>` (with `--set-json 'subprocess.secrets=[]'` when the
   subprocess runner had Secrets; the Kubernetes runner mounts a run's Secrets
   itself). Load the bench image into kind first. An install whose api

@@ -154,26 +154,27 @@ export const workloadPresets: WorkloadPreset[] = [
   },
 ];
 
-/** A Kubernetes managed vLLM, never deployed. */
+/** A Kubernetes managed server, never deployed. */
 export const managedTarget: ManagedTarget = {
   id: "01JMANAGED0000000000000000A",
   name: "qwen",
   namespace: "servtuner-tune-qwen",
   spec: {
     placement: "kubernetes",
+    server: "vllm",
     image: "vllm/vllm-openai:v0.34.0",
     model: "Qwen/Qwen3-32B",
     gpus: 2,
     cpu: "16",
     memory: "128Gi",
     model_cache: { size: "200Gi" },
-    transport: { mode: "platform" },
+    transport: { enabled: false },
   },
   run_target: {
     type: "vllm",
     endpoint: "http://qwen.servtuner-tune-qwen.svc:8000/v1",
     model: "Qwen/Qwen3-32B",
-    tls: { mode: "platform" },
+    tls: { enabled: false },
     upstreams: [],
   } as ManagedTarget["run_target"],
   run_labels: { "servtuner.managed-target": "01jmanaged0000000000000000a" },
@@ -204,8 +205,9 @@ export const host: Host = {
 
 /** A slice of GET /knobs: one knob of each kind the deploy form edits. */
 export const knobCatalog: KnobCatalog = {
-  vllm_version: "v0.34.0",
-  vllm_commit: "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca",
+  server: "vllm",
+  version: "v0.34.0",
+  commit: "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca",
   // A slice too: --max-model-len stands for the knobs this fixture leaves out.
   other_flags: ["--compilation-config", "--max-model-len", "--port", "--served-model-name", "-cc"],
   knobs: [

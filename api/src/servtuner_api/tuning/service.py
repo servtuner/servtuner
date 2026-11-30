@@ -338,8 +338,12 @@ class TuningService:
             # same configuration, stays with the outcome.
             outcome = {**outcome, "notes": list(proposal["notes"])}
         if status == "done":
-            outcome = with_pareto(
-                row, with_recommendation(row, outcome, self._managed), self._runs.experiments
+            # The comparison first: the recommendation's Markdown says what it reached.
+            outcome = with_recommendation(
+                row,
+                with_pareto(row, outcome, self._runs.experiments),
+                self._managed,
+                self._runs,
             )
         return self._save(
             row,

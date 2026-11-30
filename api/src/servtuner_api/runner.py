@@ -4,8 +4,8 @@ The contract with bench is a CLI plus files, never Kubernetes (root
 CLAUDE.md rule 1):
 
     servtuner run --spec <path> --out <bundle dir> --run-id <ULID> [--engine-override null]
-              [--api-url <url> --run-token-file <path> --api-tls-mode mtls|platform
-               --tls-cert-file <path> --tls-key-file <path>]
+              [--api-url <url> --run-token-file <path> --api-tls true|false
+               [--tls-cert-file <path> --tls-key-file <path>]]
 
 A runner owns everything its environment needs to hand bench a spec and a
 token (files for the subprocess runner; a ConfigMap and Secret later for
@@ -16,6 +16,7 @@ code decides ``succeeded`` or ``failed``, whatever bench managed to report.
 import json
 import os
 import subprocess
+from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
@@ -37,10 +38,10 @@ from servtuner_api.secret_store import (
 )
 from servtuner_api.settings.models import (
     MOUNTED_SECRETS_DIR,
-    Hop,
+    Connection,
+    ConnectionTls,
     S3Settings,
     Settings,
-    TransportMode,
 )
 
 PRIVATE_FILE_MODE = 0o600
@@ -104,38 +105,48 @@ class Runner(Protocol):
 
     def cancel(self, handle: RunHandle) -> None: ...
 
-    def logs(self, handle: RunHandle) -> Iterator[str]: ...
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
+        """bench's log (the leader's), or its last ``tail_lines`` lines; empty before it starts."""
+        ...
 
 
 @dataclass(frozen=True)
 class ObjectStoreClient:
-    """How bench reaches the object store (the object-store hop)."""
+    """How bench reaches the object store (the object-store connection)."""
 
-    mode: TransportMode
+    connection: ConnectionTls
     cert_file: str | None = None
     key_file: str | None = None
     ca_file: str | None = None
 
 
 def output_arguments(local_dir: str, s3: S3Settings | None, client: ObjectStoreClient) -> list[str]:
-    """bench's --out: the bundle directory, or the s3:// location with the hop's TLS."""
+    """bench's --out: the bundle directory, or the s3:// location with the connection's TLS."""
     if s3 is None:
         return ["--out", local_dir]
     arguments = [
         "--out",
         f"s3://{s3.bucket}/{s3.prefix}",
-        "--object-store-tls-mode",
-        client.mode.value,
+        "--object-store-tls",
+        tls_flag(client.connection.enabled),
     ]
-    if client.mode is TransportMode.MTLS and s3.endpoint is not None:
-        for flag, value in (
-            ("--object-store-cert-file", client.cert_file),
-            ("--object-store-key-file", client.key_file),
-            ("--object-store-ca-file", client.ca_file),
-        ):
+    if client.connection.enabled and s3.endpoint is not None:
+        flags = [("--object-store-ca-file", client.ca_file)]
+        if client.connection.client_cert:
+            flags = [
+                ("--object-store-cert-file", client.cert_file),
+                ("--object-store-key-file", client.key_file),
+                *flags,
+            ]
+        for flag, value in flags:
             if value is not None:
                 arguments += [flag, value]
     return arguments
+
+
+def tls_flag(enabled: bool) -> str:
+    """bench's --api-tls and --object-store-tls take true or false."""
+    return "true" if enabled else "false"
 
 
 @dataclass(frozen=True)
@@ -143,12 +154,12 @@ class SubprocessRunnerConfig:
     bench_binary: Path
     data_dir: Path
     api_url: str
-    api_tls_mode: TransportMode
+    api_connection: ConnectionTls
     tls_cert_file: Path | None
     tls_key_file: Path | None
     engine_override: str | None = None  # dev and e2e only (SERVTUNER_ENGINE_OVERRIDE)
     s3: S3Settings | None = None
-    object_store_mode: TransportMode = TransportMode.PLATFORM
+    object_store_connection: ConnectionTls = ConnectionTls(enabled=False, client_cert=False)
     # Where each run's Secrets are written for bench --secrets-dir.
     run_secrets_dir: Path | None = None
     mounted_secrets_dir: Path = MOUNTED_SECRETS_DIR
@@ -161,13 +172,13 @@ class SubprocessRunnerConfig:
             bench_binary=settings.bench_binary,
             data_dir=settings.data_dir,
             api_url=settings.api_url,
-            api_tls_mode=settings.tls.mode_of(Hop.BENCH_API),
+            api_connection=settings.tls.connection(Connection.BENCH_API),
             tls_cert_file=settings.tls.cert_file,
             tls_key_file=settings.tls.key_file,
             engine_override=settings.engine_override,
             offline=settings.offline,
             s3=settings.s3,
-            object_store_mode=settings.tls.mode_of(Hop.OBJECT_STORE),
+            object_store_connection=settings.tls.connection(Connection.OBJECT_STORE),
             run_secrets_dir=settings.secret_store.run_secrets_dir,
             mounted_secrets_dir=settings.secret_store.mounted_dir,
         )
@@ -252,10 +263,10 @@ class SubprocessRunner:
             *output_arguments(
                 str(run_bundle_dir(config.data_dir, run_id)),
                 config.s3,
-                # The api's own certificate, as for the api hop; the CA comes from
+                # The api's own certificate, as for the api connection; the CA comes from
                 # SSL_CERT_FILE, which bench inherits.
                 ObjectStoreClient(
-                    config.object_store_mode,
+                    config.object_store_connection,
                     str(config.tls_cert_file) if config.tls_cert_file else None,
                     str(config.tls_key_file) if config.tls_key_file else None,
                 ),
@@ -266,8 +277,8 @@ class SubprocessRunner:
             config.api_url,
             "--run-token-file",
             str(token_path),
-            "--api-tls-mode",
-            config.api_tls_mode.value,
+            "--api-tls",
+            tls_flag(config.api_connection.enabled),
         ]
         if secrets_dir is not None:
             command += ["--secrets-dir", str(secrets_dir)]
@@ -275,7 +286,7 @@ class SubprocessRunner:
             command += ["--engine-override", config.engine_override]
         if config.offline:
             command.append("--offline")
-        if config.api_tls_mode is TransportMode.MTLS:
+        if config.api_connection.client_cert:
             # Subprocess runner only (dev, single node): bench reuses the api's own
             # certificate as its client certificate. The Kubernetes runner will use
             # SERVTUNER_TLS_BENCH_SECRET instead.
@@ -321,12 +332,13 @@ class SubprocessRunner:
         for one in [*self._followers.get(handle.run_id, []), process]:
             _stop(one)
 
-    def logs(self, handle: RunHandle) -> Iterator[str]:
+    def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         log_path = self._log_path(handle.run_id)
         if not log_path.is_file():
             return
         with log_path.open(encoding="utf-8", errors="replace") as log_file:
-            yield from (line.rstrip("\n") for line in log_file)
+            lines = (line.rstrip("\n") for line in log_file)
+            yield from lines if tail_lines is None else deque(lines, maxlen=tail_lines)
 
     def _write_private(self, directory_name: str, run_id: str, content: bytes) -> Path:
         directory = self._config.data_dir / directory_name

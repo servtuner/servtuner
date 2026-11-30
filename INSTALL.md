@@ -1,8 +1,9 @@
 # Installing servtuner
 
-servtuner installs as five Helm releases: cert-manager, CloudNativePG, Envoy Gateway, kube-prometheus-stack
-and servtuner itself. Each is its own release, upgraded and rolled back on its own, and any prerequisite
-your cluster already runs can be skipped. `deploy/helmfile.yaml.gotmpl` declares all five.
+servtuner installs as seven Helm releases: cert-manager, CloudNativePG, Envoy Gateway, kube-prometheus-stack,
+servtuner's private CA and a Gateway (plain manifests), and servtuner itself. Each is its own release, upgraded
+and rolled back on its own, and any prerequisite your cluster already runs can be skipped.
+`deploy/helmfile.yaml.gotmpl` declares all seven.
 
 **Tools:** `helm` (3 or 4) and `helmfile` v1.8.5. For an install without internet access, also
 `hauler` v2.1.2. Nothing else is needed on site: the install uses `helmfile sync`, which needs no Helm
@@ -14,14 +15,47 @@ with the NVIDIA device plugin.
 ## 1. Your values
 
 servtuner's chart needs a few decisions only you can make: copy `deploy/helmfile/site-values.example.yaml`
-to `deploy/site-values.yaml` and set the TLS mode and issuer, the hostname and Gateway, and storage.
-Every value of `deploy/helm/servtuner/values.yaml` may go there.
+to `deploy/site-values.yaml` and set the hostname, TLS and storage. Every value of
+`deploy/helm/servtuner/values.yaml` may go there, and it wins over the environment's values.
 
-The Gateway is yours too: Envoy Gateway installs the controller, not a `GatewayClass` or `Gateway`.
-`deploy/helmfile/envoy-gateway-class.yaml` is an example class; on a cluster without a load balancer
-it gives the proxy a ClusterIP Service. If your class names its own `EnvoyProxy`, give it
-`mergeType: StrategicMerge` (as the example does): without it, it replaces Envoy Gateway's default,
-which is where the proxy image under your registry is set, and the proxy pulls from docker.io.
+The helmfile also installs servtuner's private CA (release `servtuner-issuer`, the `servtuner-ca`
+ClusterIssuer) and a Gateway (release `servtuner-gateway`), and points the chart at both. Each is plain
+manifests in `deploy/helmfile/manifests/`, its own release, and optional: with your own issuer or Gateway,
+add `--state-values-set install.issuer=false,install.gateway=false` and name yours in the site values. On a
+cluster without a load balancer, add `gateway.serviceType=ClusterIP` and reach the Gateway with
+`kubectl port-forward` (see "Opening servtuner" below). If your own class names an `EnvoyProxy`, give it
+`mergeType: StrategicMerge`: without it, it replaces Envoy Gateway's default, which is where the proxy image
+under your registry is set.
+
+### Opening servtuner
+
+The Gateway serves servtuner over HTTPS on port 443 for `gateway.hostname`, with a certificate the
+`servtuner-ca` issuer signs. Browsers need HTTPS to keep servtuner's session cookie, so open it at
+`https://<hostname>/`. The CA is private, so trust it first:
+
+```
+kubectl -n cert-manager get secret servtuner-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > servtuner-ca.crt
+```
+
+Import `servtuner-ca.crt` into your browser or system trust store. Or bring your own certificate: create a
+`kubernetes.io/tls` Secret named `servtuner-gateway-tls` in servtuner's namespace, and set
+`gateway.certificate.secretName: ""` in the site values so the chart doesn't issue one. With your own issuer
+(`install.issuer=false`) and the helmfile's Gateway, either create that Secret, or set
+`gateway.certificate.secretName: servtuner-gateway-tls` so the chart issues it from your issuer; without one
+of them the HTTPS listener has no certificate.
+
+Without a load balancer (kind), forward a local port to the Gateway, and use a hostname that resolves to
+this machine, such as `servtuner.localtest.me` (any `*.localtest.me` name resolves to 127.0.0.1):
+
+```
+kubectl -n envoy-gateway-system port-forward \
+  "$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=servtuner -o name)" 8443:443
+```
+
+then open `https://servtuner.localtest.me:8443/`. Plain HTTP on port 80 works only at `localhost` (kind's
+default hostname, `http://localhost:8080/` with `8080:80`). Anywhere else the browser drops the cookie and
+sign-in fails. `auth.cookie.secure: false` makes plain HTTP work at any hostname, but then anyone on the
+network can read the session cookie: use it only on a network you trust.
 
 ### Secrets come first
 
@@ -32,8 +66,8 @@ and you create it before the install. The ones a site may need:
 |---|---|---|---|
 | a registry pull secret, e.g. `regcred` (`kubernetes.io/dockerconfigjson`) | every namespace servtuner and its prerequisites run in | `.dockerconfigjson` | your registry needs a login to pull |
 | TLS certificates (`kubernetes.io/tls`) | servtuner's namespace | `tls.crt`, `tls.key`, `ca.crt` | `tls.source: secret` instead of cert-manager |
-| object store keys for model weights | the managed vLLM's namespace | `access_key_id`, `secret_access_key` (names are yours) | weights streamed from S3 without pod identity |
-| a Hugging Face token | the managed vLLM's namespace | `token` | gated models from Hugging Face or a mirror |
+| object store keys for model weights | the managed server's namespace | `access_key_id`, `secret_access_key` (names are yours) | weights streamed from S3 without pod identity |
+| a Hugging Face token | the managed server's namespace | `token` | gated models from Hugging Face or a mirror |
 
 servtuner's own first-admin setup token is generated by the chart into a Secret.
 
@@ -48,13 +82,18 @@ helmfile -f deploy/helmfile.yaml.gotmpl -e eks sync     # or -e kind for a local
 
 ## 3. Without internet access
 
-You receive `servtuner-<version>.tar.zst` (and optionally `servtuner-vllm-<version>.tar.zst` and
-`servtuner-model-<name>.tar.zst`), `SHA256SUMS`, `THIRD_PARTY_NOTICES` and this guide.
+You receive `servtuner-<version>.tar.zst` (and optionally `servtuner-vllm-<version>.tar.zst`,
+`servtuner-sglang-<version>.tar.zst` for a managed SGLang, and `servtuner-model-<name>.tar.zst`), `SHA256SUMS`, `THIRD_PARTY_NOTICES` and this guide.
+The archive holds linux/amd64 images only: nodes of another architecture (arm64, such as AWS Graviton) can't
+run them.
 
 ```
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 hauler store load -f servtuner-<version>.tar.zst
 ```
+
+`SHA256SUMS` also lists the deploy bundle, which is inside the archive, and the optional archives:
+`--ignore-missing` skips the files you don't have. The deploy bundle is checked once you extract it below.
 
 ### 3a. Into your registry
 
@@ -67,10 +106,13 @@ hauler login registry.corp:5000 -u <user> -p <password>   # if it needs one
 hauler store copy registry://registry.corp:5000
 ```
 
+For a registry without TLS (plain HTTP), add `--plain-http` to `hauler store copy`.
+
 Then unpack the deploy bundle (the helmfile, its values and every chart file) and install:
 
 ```
 hauler store extract hauler/servtuner-deploy-<version>.tar.gz:latest
+sha256sum -c --ignore-missing SHA256SUMS      # now checks the deploy bundle too
 tar -xzf servtuner-deploy-<version>.tar.gz
 cp my-site-values.yaml deploy/site-values.yaml
 helmfile -f deploy/helmfile.yaml.gotmpl -e airgap \
@@ -97,8 +139,50 @@ mirrors:
     endpoint: ["http://<this-host>:5000"]
 ```
 
-and install with `--state-values-set registry=<this-host>:5000`. On kind, `just e2e-airgap` shows the
-whole setup (containerd's `config_path` and a `hosts.toml` per registry).
+and install with `--state-values-set registry=<this-host>:5000`.
+
+On kind, run a registry on kind's network instead, and point each node's containerd at it. Every command
+names the cluster (here `servtuner`), so none touches another kind cluster on the machine. The registry
+container's name (`registry`) and host port (5000) must be free.
+
+1. Create the cluster with containerd reading registry hosts from a directory:
+
+   ```yaml
+   # kind.yaml
+   kind: Cluster
+   apiVersion: kind.x-k8s.io/v1alpha4
+   containerdConfigPatches:
+     - |-
+       [plugins."io.containerd.cri.v1.images".registry]
+         config_path = "/etc/containerd/certs.d"
+   ```
+
+   ```
+   kind create cluster --name servtuner --config kind.yaml
+   ```
+
+2. Run a registry on kind's network and copy the archive into it (plain HTTP):
+
+   ```
+   docker run -d --name registry --network kind -p 127.0.0.1:5000:5000 registry:2
+   hauler store copy --plain-http registry://127.0.0.1:5000
+   ```
+
+3. Tell each node where `registry:5000` is:
+
+   ```
+   for node in $(kind get nodes --name servtuner); do
+     docker exec "$node" sh -c 'mkdir -p /etc/containerd/certs.d/registry:5000 && cat > /etc/containerd/certs.d/registry:5000/hosts.toml <<EOF
+   server = "http://registry:5000"
+
+   [host."http://registry:5000"]
+     capabilities = ["pull", "resolve"]
+   EOF'
+   done
+   ```
+
+4. Install with `--state-values-set registry=registry:5000,gateway.serviceType=ClusterIP`, and reach the
+   Gateway with `kubectl port-forward`.
 
 ### 3c. Amazon EKS with ECR
 
@@ -134,11 +218,12 @@ Any prerequisite your cluster already runs can be skipped:
 ```
 
 servtuner then uses yours: cert-manager's CRDs, the CloudNativePG operator, a Gateway API controller (or
-an Ingress: `ingress.enabled` in your values), and your Prometheus (`prometheus.url` in your values).
+an Ingress: `ingress.enabled` in your values), and your Prometheus (`prometheus.url` in your values, with
+`tls.connections.benchPrometheus: false` when it serves plain HTTP on an install with TLS).
 
 ## 5. Prices
 
-servtuner carries no price data. Runs are priced from what you give it, in **Managed vLLM → Prices**:
+servtuner carries no price data. Runs are priced from what you give it, in **Managed Servers → Prices**:
 
 - **Infrastructure:** a price table of node types and GPU models. The AWS Price List is offered only
   with internet access.
@@ -154,7 +239,7 @@ servtuner carries no price data. Runs are priced from what you give it, in **Man
 
 ## 6. Models
 
-A managed vLLM downloads its model from Hugging Face. Without internet access, choose its **Weights**:
+A managed server downloads its model from Hugging Face. Without internet access, choose its **Weights**:
 
 - **An internal mirror:** any Hugging Face mirror vLLM can reach (it sets `HF_ENDPOINT`).
 - **A seeded claim:** a PVC you fill once from a model archive. vLLM then never reaches out
@@ -187,13 +272,23 @@ kubectl -n <namespace> exec seed -- sh -c 'mkdir -p /models/hf && tar -xzf /tmp/
 kubectl -n <namespace> delete pod seed
 ```
 
-The managed vLLM reads the model from `/models/hf`, where vLLM's `--download-dir` points.
+The managed server reads the model from `/models/hf`, where vLLM's `--download-dir` points.
 
 ## 7. GPU kernels (FlashInfer)
 
 vLLM's attention and sampling kernels come from FlashInfer, which looks for its precompiled kernels
-(cubins and JIT modules) in what is installed and downloads any it lacks from NVIDIA's servers. Without
-internet access every kernel must already be there:
+(cubins and JIT modules) in what is installed and downloads any it lacks from NVIDIA's servers. Some
+kernels are not downloadable: FlashInfer builds them on first use (fp8 KV cache prefill, for one), which
+needs a CUDA toolkit (`nvcc`) and `ninja`.
+
+**A host target with internet access** (vLLM installed with pip, run by `servtuner launcher`): before
+tuning, install the prebuilt kernels for the host's GPU with `vllm download-kernels` (the command vLLM's own
+warning names), or install the `flashinfer-cubin` and per-GPU `flashinfer-jit-cache` wheels as in the steps
+below (from FlashInfer's own package index online), or install a CUDA toolkit
+and `ninja`. Without either, every configuration that needs a built kernel fails to boot; a tuning session
+marks those infeasible, says why, and goes on with the rest.
+
+Without internet access every kernel must already be there:
 
 - **The stock vLLM image** (`vllm/vllm-openai`, in the optional vLLM archive) already carries them:
   vLLM's image build installs FlashInfer's `flashinfer-cubin` and `flashinfer-jit-cache` wheels for
@@ -212,9 +307,9 @@ internet access every kernel must already be there:
   The versions must match the FlashInfer your vLLM uses (0.7.3 for vLLM v0.34.0); a mismatched
   `flashinfer-cubin` is ignored and FlashInfer falls back to downloading.
 - **A mirror instead:** copy FlashInfer's kernel repository inside your network and set
-  `FLASHINFER_CUBINS_REPOSITORY` to it in the managed vLLM's environment.
+  `FLASHINFER_CUBINS_REPOSITORY` to it in the managed server's environment.
 
-On an offline install servtuner sets `FLASHINFER_NO_DOWNLOAD=1` for every managed vLLM, so a missing
+On an offline install servtuner sets `FLASHINFER_NO_DOWNLOAD=1` for every managed server, so a missing
 kernel fails the boot at once and the target's page says which wheel to install, instead of the boot
 hanging on a download.
 
@@ -227,8 +322,26 @@ its version with `--selector name=servtuner` (only servtuner) while you upgrade 
 
 ## 9. Checking the install
 
-- `helmfile -f deploy/helmfile.yaml.gotmpl -e airgap list`: the five releases and their versions.
+- `helmfile -f deploy/helmfile.yaml.gotmpl -e airgap list`: the seven releases and their versions.
 - `kubectl get pods -A -o jsonpath='{..image}' | tr ' ' '\n' | sort -u`: every image should come from
   your registry.
-- Open servtuner, create the first admin with the setup token, and run the mock or your
-  own target.
+- Open servtuner and create the first admin with the setup token. The install notes print the command that
+  reads it:
+
+  ```
+  kubectl -n servtuner get secret servtuner-setup-token -o jsonpath='{.data.token}' | base64 -d
+  ```
+- Run your own target, or the mock: installed in `servtuner-mock`, it is the target New run's **Try it against
+  the bundled mock** fills in (plain HTTP).
+
+  ```
+  helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> \
+    -n servtuner-mock --create-namespace
+  ```
+
+  Without internet access, use the deploy bundle's chart and the mock image from your registry:
+
+  ```
+  helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace \
+    --set image.repository=<registry>/servtuner/servtuner-mock
+  ```

@@ -264,6 +264,17 @@
           "capacity": {
             "$ref": "#/components/schemas/CapacityModel"
           },
+          "hardware_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HardwareProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hardware the results are scoped to: the target's profile from the snapshot, or, for a target outside Kubernetes, one built from the RunSpec's target.hardware (hardware_source). Absent when neither is known."
+          },
           "hardware_profile_id": {
             "anyOf": [
               {
@@ -274,8 +285,19 @@
                 "type": "null"
               }
             ],
-            "description": "The hardware profile the results are scoped to; matches target-snapshot hardware_profile_id.",
+            "description": "The hardware profile the results are scoped to: hardware_profile's id.",
             "title": "Hardware Profile Id"
+          },
+          "hardware_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HardwareSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec."
           },
           "quality": {
             "$ref": "#/components/schemas/RunQuality"
@@ -842,6 +864,58 @@
         "title": "BundleFileResource",
         "type": "object"
       },
+      "Capabilities": {
+        "additionalProperties": false,
+        "description": "What this install can do, so the UI never offers an action that would only fail. Each\nis None when available, else why not (for an admin to fix).",
+        "properties": {
+          "deploy_hosts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deploy Hosts"
+          },
+          "deploy_kubernetes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deploy Kubernetes"
+          },
+          "pricing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing"
+          },
+          "prometheus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prometheus"
+          }
+        },
+        "title": "Capabilities",
+        "type": "object"
+      },
       "CapacityLadderRp": {
         "exclusiveMinimum": 0.0,
         "title": "CapacityLadderRp",
@@ -1100,6 +1174,7 @@
           "bifrost",
           "vllm",
           "litellm",
+          "sglang",
           "dcgm",
           "extra"
         ],
@@ -1318,11 +1393,6 @@
             "description": "The runs' experiment name, when they all share one.",
             "title": "Experiment"
           },
-          "is_factorial": {
-            "description": "True when every combination of the varied knobs' values was run. With two or more varied knobs and no factorial design, effects are not claimed to be independent.",
-            "title": "Is Factorial",
-            "type": "boolean"
-          },
           "objective": {
             "$ref": "#/components/schemas/ObjectiveName",
             "description": "The primary objective: the one the recommendation and the Pareto set use."
@@ -1386,7 +1456,6 @@
           "analyzer_version",
           "objective",
           "varied_knobs",
-          "is_factorial",
           "comparability",
           "excluded_runs",
           "configurations",
@@ -1433,7 +1502,6 @@
           "slos_differ",
           "experiment_differs",
           "too_few_configurations",
-          "not_factorial",
           "coverage_incomplete"
         ],
         "title": "ComparisonIssueCode",
@@ -2718,6 +2786,509 @@
         "title": "ErrorClassCount",
         "type": "object"
       },
+      "EstimateRequest": {
+        "additionalProperties": false,
+        "description": "POST /managed-targets/estimate: the fields of a managed server the estimate needs.",
+        "properties": {
+          "gpus": {
+            "default": 1,
+            "maximum": 8,
+            "minimum": 0,
+            "title": "Gpus",
+            "type": "integer"
+          },
+          "hf_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstimateRequest_SecretKeyRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "host_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Host Id"
+          },
+          "max_model_len": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Model Len"
+          },
+          "model": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "model_source": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "hub": "#/components/schemas/HubModel",
+                    "mirror": "#/components/schemas/MirrorModel",
+                    "object_store": "#/components/schemas/EstimateRequest_ObjectStoreModel",
+                    "pvc": "#/components/schemas/PvcModel"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HubModel"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MirrorModel"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PvcModel"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EstimateRequest_ObjectStoreModel"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Source"
+          },
+          "node_selector": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Node Selector",
+            "type": "object"
+          },
+          "placement": {
+            "default": "kubernetes",
+            "enum": [
+              "kubernetes",
+              "host"
+            ],
+            "title": "Placement",
+            "type": "string"
+          },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
+            "type": "string"
+          },
+          "tensor_parallel_size": {
+            "anyOf": [
+              {
+                "maximum": 8,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tensor Parallel Size"
+          },
+          "tolerations": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateRequest_Toleration"
+            },
+            "maxItems": 64,
+            "title": "Tolerations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "EstimateRequest",
+        "type": "object"
+      },
+      "EstimateRequest_ObjectStoreModel": {
+        "additionalProperties": false,
+        "description": "Stream the weights from an object store someone else filled: vLLM's Run:ai\nModel Streamer reads safetensors from s3://, gs:// or az:// straight into GPU memory\n(--load-format runai_streamer, in the stock vllm-openai image). Without credentials vLLM uses\nthe pod's own identity (EKS Pod Identity, IRSA, GKE Workload Identity).",
+        "properties": {
+          "credentials": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObjectStoreCredentials"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "pattern": "^https?://\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Endpoint"
+          },
+          "kind": {
+            "const": "object_store",
+            "title": "Kind",
+            "type": "string"
+          },
+          "uri": {
+            "maxLength": 1024,
+            "pattern": "^(s3|gs|az)://[^/\\s]+(/\\S*)?$",
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "uri"
+        ],
+        "title": "ObjectStoreModel",
+        "type": "object"
+      },
+      "EstimateRequest_SecretKeyRef": {
+        "additionalProperties": false,
+        "description": "A key of a Secret in the managed namespace, by name only (root rule 4).",
+        "properties": {
+          "key": {
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "key"
+        ],
+        "title": "SecretKeyRef",
+        "type": "object"
+      },
+      "EstimateRequest_Toleration": {
+        "additionalProperties": false,
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
+        "properties": {
+          "effect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NoSchedule",
+                  "PreferNoSchedule",
+                  "NoExecute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effect"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "operator": {
+            "default": "Equal",
+            "enum": [
+              "Exists",
+              "Equal"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Value"
+          }
+        },
+        "title": "Toleration",
+        "type": "object"
+      },
+      "EstimateView": {
+        "additionalProperties": false,
+        "description": "The estimate, or why there is none (``readable`` False with ``reason``).",
+        "properties": {
+          "basis": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
+          "dtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "gpu_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Bytes"
+          },
+          "gpu_memory_needed_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Needed Bytes"
+          },
+          "gpu_memory_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Source"
+          },
+          "gpus_used": {
+            "default": 1,
+            "title": "Gpus Used",
+            "type": "integer"
+          },
+          "is_tight": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Tight"
+          },
+          "kv_bytes_per_token": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Bytes Per Token"
+          },
+          "kv_cache_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Cache Reason"
+          },
+          "kv_is_upper_bound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Is Upper Bound"
+          },
+          "max_context": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Context"
+          },
+          "minimum_cache": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Cache"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameters"
+          },
+          "quantization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantization"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "spare_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spare Bytes"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fits",
+                  "may_not_fit",
+                  "does_not_fit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "weights_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weights Bytes"
+          }
+        },
+        "required": [
+          "readable"
+        ],
+        "title": "EstimateView",
+        "type": "object"
+      },
       "Event": {
         "additionalProperties": false,
         "properties": {
@@ -3158,6 +3729,18 @@
             "minItems": 1,
             "title": "Placements",
             "type": "array"
+          },
+          "servers": {
+            "default": [
+              "vllm"
+            ],
+            "description": "The model servers it tunes (its knobs are theirs); vLLM when absent.",
+            "items": {
+              "$ref": "#/components/schemas/Server"
+            },
+            "minItems": 1,
+            "title": "Servers",
+            "type": "array"
           }
         },
         "required": [
@@ -3566,6 +4149,14 @@
         "title": "HardwareProfile2",
         "type": "object"
       },
+      "HardwareSource": {
+        "enum": [
+          "captured",
+          "declared"
+        ],
+        "title": "HardwareSource",
+        "type": "string"
+      },
       "Headroom": {
         "additionalProperties": false,
         "properties": {
@@ -3625,13 +4216,34 @@
         "title": "HistogramCounts",
         "type": "array"
       },
+      "HopTransport": {
+        "additionalProperties": false,
+        "properties": {
+          "client_cert": {
+            "description": "servtuner presented a client certificate on it. Always false without TLS.",
+            "title": "Client Cert",
+            "type": "boolean"
+          },
+          "tls": {
+            "description": "The connection used TLS. False is plain HTTP or TCP.",
+            "title": "Tls",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tls",
+          "client_cert"
+        ],
+        "title": "HopTransport",
+        "type": "object"
+      },
       "HopTransports": {
         "additionalProperties": false,
         "properties": {
           "api": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransportMode"
+                "$ref": "#/components/schemas/HopTransport"
               },
               {
                 "type": "null"
@@ -3641,7 +4253,7 @@
           "object_store": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransportMode"
+                "$ref": "#/components/schemas/HopTransport"
               },
               {
                 "type": "null"
@@ -3651,7 +4263,7 @@
           "prometheus": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransportMode"
+                "$ref": "#/components/schemas/HopTransport"
               },
               {
                 "type": "null"
@@ -3659,7 +4271,7 @@
             ]
           },
           "target": {
-            "$ref": "#/components/schemas/TransportMode"
+            "$ref": "#/components/schemas/HopTransport"
           }
         },
         "required": [
@@ -3966,6 +4578,36 @@
         "title": "HostHourly",
         "type": "object"
       },
+      "HostReadInput": {
+        "additionalProperties": false,
+        "description": "POST /hosts/read-machine: a new host, read through a launcher no target names yet. The\ntoken is used for that one call and never kept (the target keeps its own copy).",
+        "properties": {
+          "launcher_token": {
+            "format": "password",
+            "minLength": 1,
+            "title": "Launcher Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "launcher_url": {
+            "pattern": "^https?://",
+            "title": "Launcher Url",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "launcher_url",
+          "launcher_token"
+        ],
+        "title": "HostReadInput",
+        "type": "object"
+      },
       "HostResource": {
         "additionalProperties": false,
         "properties": {
@@ -4069,7 +4711,7 @@
       },
       "HostTargetSpec": {
         "additionalProperties": false,
-        "description": "A vLLM on a host outside Kubernetes, run by ``servtuner launcher`` there. The launcher's\ntoken and vLLM's API key are Secrets in the runs namespace, by name only.",
+        "description": "A model server (vLLM, or SGLang) on a host outside Kubernetes, run by ``servtuner\nlauncher`` there. The launcher's token and the server's API key are Secrets in the runs\nnamespace, by name only.",
         "properties": {
           "auth": {
             "anyOf": [
@@ -4163,6 +4805,15 @@
               }
             ],
             "title": "Served Model Name"
+          },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
+            "type": "string"
           }
         },
         "required": [
@@ -4635,6 +5286,12 @@
       "KnobCatalog": {
         "additionalProperties": false,
         "properties": {
+          "commit": {
+            "description": "The server's source commit at that release.",
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Commit",
+            "type": "string"
+          },
           "knobs": {
             "items": {
               "$ref": "#/components/schemas/KnobDescription"
@@ -4643,28 +5300,28 @@
             "type": "array"
           },
           "other_flags": {
-            "description": "Every other spelling vLLM accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.",
+            "description": "Every other spelling the server accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.",
             "items": {
               "$ref": "#/components/schemas/OtherFlag"
             },
             "title": "Other Flags",
             "type": "array"
           },
-          "vllm_commit": {
-            "pattern": "^[0-9a-f]{40}$",
-            "title": "Vllm Commit",
-            "type": "string"
+          "server": {
+            "$ref": "#/components/schemas/Server",
+            "description": "The model server the catalog describes."
           },
-          "vllm_version": {
-            "description": "The vLLM release the catalog was read from.",
+          "version": {
+            "description": "The server release the catalog was read from.",
             "minLength": 1,
-            "title": "Vllm Version",
+            "title": "Version",
             "type": "string"
           }
         },
         "required": [
-          "vllm_version",
-          "vllm_commit",
+          "server",
+          "version",
+          "commit",
           "knobs",
           "other_flags"
         ],
@@ -4883,8 +5540,8 @@
             ]
           },
           "name": {
-            "description": "The knob's name: vllm.<vLLM's field name>.",
-            "pattern": "^vllm\\.[a-z0-9_]+$",
+            "description": "The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.",
+            "pattern": "^(vllm|sglang)\\.[a-z0-9_]+$",
             "title": "Name",
             "type": "string"
           },
@@ -5153,6 +5810,7 @@
               "unreachable",
               "refused",
               "no_token",
+              "outdated",
               "error"
             ],
             "title": "Status",
@@ -5398,9 +6056,17 @@
             "type": "string"
           },
           "namespace": {
-            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
-            "title": "Namespace",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Namespace"
           },
           "spec": {
             "oneOf": [
@@ -5416,7 +6082,6 @@
         },
         "required": [
           "name",
-          "namespace",
           "spec"
         ],
         "title": "ManagedTargetCreate",
@@ -5424,7 +6089,7 @@
       },
       "ManagedTargetCreate_HostTargetSpec": {
         "additionalProperties": false,
-        "description": "A vLLM on a host outside Kubernetes, run by ``servtuner launcher`` there. The launcher's\ntoken and vLLM's API key are Secrets in the runs namespace, by name only.",
+        "description": "A model server (vLLM, or SGLang) on a host outside Kubernetes, run by ``servtuner\nlauncher`` there. The launcher's token and the server's API key are Secrets in the runs\nnamespace, by name only.",
         "properties": {
           "auth": {
             "anyOf": [
@@ -5522,6 +6187,15 @@
             ],
             "default": null,
             "title": "Served Model Name"
+          },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
+            "type": "string"
           }
         },
         "required": [
@@ -5536,7 +6210,7 @@
       },
       "ManagedTargetCreate_ManagedTargetSpec": {
         "additionalProperties": false,
-        "description": "A vLLM on Kubernetes: the image, model and resources the deployer creates, and the\nflags never tuned.",
+        "description": "A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the\ndeployer creates, and the flags never tuned.",
         "properties": {
           "base_flags": {
             "items": {
@@ -5655,6 +6329,15 @@
             "default": null,
             "title": "Served Model Name"
           },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
+            "type": "string"
+          },
           "shm_size": {
             "anyOf": [
               {
@@ -5676,16 +6359,9 @@
             "type": "array"
           },
           "transport": {
-            "discriminator": {
-              "mapping": {
-                "platform": "#/components/schemas/PlatformTransport",
-                "tls": "#/components/schemas/ManagedTargetCreate_TlsTransport"
-              },
-              "propertyName": "mode"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/PlatformTransport"
+                "$ref": "#/components/schemas/PlainTransport"
               },
               {
                 "$ref": "#/components/schemas/ManagedTargetCreate_TlsTransport"
@@ -5843,8 +6519,19 @@
       },
       "ManagedTargetCreate_TlsTransport": {
         "additionalProperties": false,
-        "description": "Server-authenticated TLS with the target's own certificate: from a\ncert-manager issuer, or a kubernetes.io/tls Secret only this target uses.",
+        "description": "vLLM serves TLS with the target's own certificate: from a cert-manager issuer, or a\nkubernetes.io/tls Secret only this target uses. Client certificates are not offered yet\n(client_auth is none), so the shape can take them later without changing.",
         "properties": {
+          "client_auth": {
+            "const": "none",
+            "default": "none",
+            "title": "Client Auth",
+            "type": "string"
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "issuer": {
             "anyOf": [
               {
@@ -5855,11 +6542,6 @@
               }
             ],
             "default": null
-          },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
           },
           "secret": {
             "anyOf": [
@@ -5876,14 +6558,14 @@
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
         "title": "TlsTransport",
         "type": "object"
       },
       "ManagedTargetCreate_Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -5922,6 +6604,18 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
@@ -6049,7 +6743,7 @@
       },
       "ManagedTargetSpec": {
         "additionalProperties": false,
-        "description": "A vLLM on Kubernetes: the image, model and resources the deployer creates, and the\nflags never tuned.",
+        "description": "A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the\ndeployer creates, and the flags never tuned.",
         "properties": {
           "base_flags": {
             "items": {
@@ -6165,6 +6859,15 @@
             ],
             "title": "Served Model Name"
           },
+          "server": {
+            "default": "vllm",
+            "enum": [
+              "vllm",
+              "sglang"
+            ],
+            "title": "Server",
+            "type": "string"
+          },
           "shm_size": {
             "anyOf": [
               {
@@ -6185,16 +6888,9 @@
             "type": "array"
           },
           "transport": {
-            "discriminator": {
-              "mapping": {
-                "platform": "#/components/schemas/PlatformTransport",
-                "tls": "#/components/schemas/TlsTransport"
-              },
-              "propertyName": "mode"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/PlatformTransport"
+                "$ref": "#/components/schemas/PlainTransport"
               },
               {
                 "$ref": "#/components/schemas/TlsTransport"
@@ -7156,6 +7852,20 @@
         "title": "Placement",
         "type": "string"
       },
+      "PlainTransport": {
+        "additionalProperties": false,
+        "description": "Plain HTTP (the default): no TLS from vLLM. Use it where a mesh or an encrypted network\nencrypts the hop, or for local testing.",
+        "properties": {
+          "enabled": {
+            "const": false,
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "title": "PlainTransport",
+        "type": "object"
+      },
       "Plan": {
         "additionalProperties": false,
         "properties": {
@@ -7526,7 +8236,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Absent for a model server (vllm, sglang): it is planned as one server, with no autoscaler."
           },
           "is_blocked": {
             "description": "A guard rail stops this tier; blocked_reason says which and what run would unblock it.",
@@ -7655,7 +8366,7 @@
                 "type": "null"
               }
             ],
-            "description": "Replicas at +25%, +50% and +100% traffic.",
+            "description": "Replicas at +25%, +50% and +100% traffic. Absent for a model server (vllm, sglang): it is planned as one server.",
             "title": "Sensitivity"
           },
           "target_type": {
@@ -7783,20 +8494,6 @@
           "working_set_bytes"
         ],
         "title": "PlanTierMemory",
-        "type": "object"
-      },
-      "PlatformTransport": {
-        "additionalProperties": false,
-        "description": "Plain HTTP (the default): the platform is trusted with the hop.",
-        "properties": {
-          "mode": {
-            "const": "platform",
-            "default": "platform",
-            "title": "Mode",
-            "type": "string"
-          }
-        },
-        "title": "PlatformTransport",
         "type": "object"
       },
       "Pod": {
@@ -8707,6 +9404,19 @@
             "title": "Gpu Class",
             "type": "string"
           },
+          "scaled_from": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When set, start_rps was read off the named class or classes (\"a\", or \"a and b\" when interpolated between them) by memory bandwidth; servtuner presets fills it in from the GPU catalog. Absent, the preset gives the rate itself.",
+            "title": "Scaled From"
+          },
           "start_rps": {
             "description": "Offered RPS of the first ladder stage.",
             "exclusiveMinimum": 0.0,
@@ -8730,6 +9440,10 @@
         "additionalProperties": false,
         "description": "GET /run-defaults: what this install fills into a new RunSpec, so New run names it.",
         "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/Capabilities",
+            "default": {}
+          },
           "image_registry": {
             "anyOf": [
               {
@@ -8752,6 +9466,17 @@
               }
             ],
             "title": "Infra Pricing"
+          },
+          "managed_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed Namespace"
           },
           "offline": {
             "default": false,
@@ -8930,6 +9655,22 @@
               }
             ],
             "title": "Phase"
+          },
+          "quality_grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "good",
+                  "degraded",
+                  "unusable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Grade"
           },
           "slo_max_rps": {
             "anyOf": [
@@ -9219,6 +9960,22 @@
             ],
             "title": "Phase"
           },
+          "quality_grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "good",
+                  "degraded",
+                  "unusable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Grade"
+          },
           "slo_max_rps": {
             "anyOf": [
               {
@@ -9296,7 +10053,7 @@
             "default": null
           },
           "apiVersion": {
-            "const": "servtuner.dev/v1",
+            "const": "servtuner.dev/v2",
             "title": "Apiversion",
             "type": "string"
           },
@@ -9751,19 +10508,16 @@
       "RunSpec_Tls": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/TlsMtls"
+            "$ref": "#/components/schemas/TlsDisabled"
           },
           {
-            "$ref": "#/components/schemas/TlsPlatform"
-          },
-          {
-            "$ref": "#/components/schemas/RunSpec_TlsServer"
+            "$ref": "#/components/schemas/RunSpec_TlsEnabled"
           }
         ],
-        "description": "Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.",
+        "description": "Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.",
         "title": "Tls"
       },
-      "RunSpec_TlsServer": {
+      "RunSpec_TlsEnabled": {
         "additionalProperties": false,
         "properties": {
           "caSecretRef": {
@@ -9778,16 +10532,27 @@
             "default": null,
             "description": "A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read."
           },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
+          "clientCert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TlsClientCert"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
-        "title": "TlsServer",
+        "title": "TlsEnabled",
         "type": "object"
       },
       "RunSpec_Upstream": {
@@ -10827,6 +11592,14 @@
         "title": "SensitivityItem",
         "type": "object"
       },
+      "Server": {
+        "enum": [
+          "vllm",
+          "sglang"
+        ],
+        "title": "Server",
+        "type": "string"
+      },
       "ServerChart": {
         "additionalProperties": false,
         "properties": {
@@ -11048,6 +11821,7 @@
           },
           "stage_duration": {
             "default": "90s",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$",
             "title": "Stage Duration",
             "type": "string"
           },
@@ -11058,6 +11832,7 @@
           },
           "warmup": {
             "default": "30s",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$",
             "title": "Warmup",
             "type": "string"
           }
@@ -11890,7 +12665,7 @@
             "type": "boolean"
           },
           "is_valid": {
-            "description": "A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.",
+            "description": "A usable stage: the client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), and the target neither fell behind (target_saturated) nor stalled (target_stalled).",
             "title": "Is Valid",
             "type": "boolean"
           },
@@ -11953,7 +12728,7 @@
             "type": "boolean"
           },
           "is_valid": {
-            "description": "A trustworthy stage: achieved RPS, send lag and client_bound are all within thresholds.",
+            "description": "The client sent the offered rate on time (achieved RPS and send lag within thresholds) and was not the bottleneck (client_bound), with at least one request.",
             "title": "Is Valid",
             "type": "boolean"
           },
@@ -12917,19 +13692,16 @@
       "TargetCreate_Tls": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/TlsMtls"
+            "$ref": "#/components/schemas/TlsDisabled"
           },
           {
-            "$ref": "#/components/schemas/TlsPlatform"
-          },
-          {
-            "$ref": "#/components/schemas/TargetCreate_TlsServer"
+            "$ref": "#/components/schemas/TargetCreate_TlsEnabled"
           }
         ],
-        "description": "Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.",
+        "description": "Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.",
         "title": "Tls"
       },
-      "TargetCreate_TlsServer": {
+      "TargetCreate_TlsEnabled": {
         "additionalProperties": false,
         "properties": {
           "caSecretRef": {
@@ -12944,16 +13716,27 @@
             "default": null,
             "description": "A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read."
           },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
+          "clientCert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TlsClientCert"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
-        "title": "TlsServer",
+        "title": "TlsEnabled",
         "type": "object"
       },
       "TargetCreate_Upstream": {
@@ -13026,7 +13809,7 @@
                 "type": "null"
               }
             ],
-            "description": "vLLM cache_config_info labels.",
+            "description": "vLLM cache_config_info labels, or SGLang's KV pool from /server_info (max_total_num_tokens, page_size).",
             "title": "Cache Config"
           },
           "models": {
@@ -13338,7 +14121,8 @@
           "vllm",
           "litellm",
           "bifrost",
-          "openai-compatible"
+          "openai-compatible",
+          "sglang"
         ],
         "title": "TargetType",
         "type": "string"
@@ -13451,53 +14235,44 @@
       "Tls": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/TlsMtls"
+            "$ref": "#/components/schemas/TlsDisabled"
           },
           {
-            "$ref": "#/components/schemas/TlsPlatform"
-          },
-          {
-            "$ref": "#/components/schemas/TlsServer"
+            "$ref": "#/components/schemas/TlsEnabled"
           }
         ],
-        "description": "Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.",
+        "description": "Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.",
         "title": "Tls"
       },
-      "TlsMtls": {
+      "TlsClientCert": {
         "additionalProperties": false,
         "properties": {
-          "mode": {
-            "const": "mtls",
-            "title": "Mode",
-            "type": "string"
-          },
           "secretRef": {
             "$ref": "#/components/schemas/SecretRef"
           }
         },
         "required": [
-          "mode",
           "secretRef"
         ],
-        "title": "TlsMtls",
+        "title": "TlsClientCert",
         "type": "object"
       },
-      "TlsPlatform": {
+      "TlsDisabled": {
         "additionalProperties": false,
         "properties": {
-          "mode": {
-            "const": "platform",
-            "title": "Mode",
-            "type": "string"
+          "enabled": {
+            "const": false,
+            "title": "Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
-        "title": "TlsPlatform",
+        "title": "TlsDisabled",
         "type": "object"
       },
-      "TlsServer": {
+      "TlsEnabled": {
         "additionalProperties": false,
         "properties": {
           "caSecretRef": {
@@ -13511,22 +14286,43 @@
             ],
             "description": "A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read."
           },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
+          "clientCert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TlsClientCert"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
-        "title": "TlsServer",
+        "title": "TlsEnabled",
         "type": "object"
       },
       "TlsTransport": {
         "additionalProperties": false,
-        "description": "Server-authenticated TLS with the target's own certificate: from a\ncert-manager issuer, or a kubernetes.io/tls Secret only this target uses.",
+        "description": "vLLM serves TLS with the target's own certificate: from a cert-manager issuer, or a\nkubernetes.io/tls Secret only this target uses. Client certificates are not offered yet\n(client_auth is none), so the shape can take them later without changing.",
         "properties": {
+          "client_auth": {
+            "const": "none",
+            "default": "none",
+            "title": "Client Auth",
+            "type": "string"
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "issuer": {
             "anyOf": [
               {
@@ -13536,11 +14332,6 @@
                 "type": "null"
               }
             ]
-          },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
           },
           "secret": {
             "anyOf": [
@@ -13556,7 +14347,7 @@
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
         "title": "TlsTransport",
         "type": "object"
@@ -13795,7 +14586,7 @@
       },
       "Toleration": {
         "additionalProperties": false,
-        "description": "A pod toleration, as Kubernetes spells it.",
+        "description": "A pod toleration, as Kubernetes spells it (camelCase tolerationSeconds included).",
         "properties": {
           "effect": {
             "anyOf": [
@@ -13832,6 +14623,17 @@
             ],
             "title": "Operator",
             "type": "string"
+          },
+          "tolerationSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerationseconds"
           },
           "value": {
             "anyOf": [
@@ -13881,15 +14683,6 @@
         "title": "Totals",
         "type": "object"
       },
-      "TransportMode": {
-        "enum": [
-          "mtls",
-          "platform",
-          "tls"
-        ],
-        "title": "TransportMode",
-        "type": "string"
-      },
       "TuningBootOutcome": {
         "enum": [
           "feasible",
@@ -13938,6 +14731,7 @@
                 "type": "null"
               }
             ],
+            "description": "The KV cache's size in vLLM blocks, or SGLang's KV pool in pages (max_total_num_tokens / page_size): boots of equal size are one configuration.",
             "title": "Num Gpu Blocks"
           },
           "outcome": {
@@ -14582,19 +15376,16 @@
       "UnsavedTargetCheck_Tls": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/TlsMtls"
+            "$ref": "#/components/schemas/TlsDisabled"
           },
           {
-            "$ref": "#/components/schemas/TlsPlatform"
-          },
-          {
-            "$ref": "#/components/schemas/UnsavedTargetCheck_TlsServer"
+            "$ref": "#/components/schemas/UnsavedTargetCheck_TlsEnabled"
           }
         ],
-        "description": "Transport security of one connection, discriminated by mode. Required wherever it appears: the mode is never inferred.",
+        "description": "Transport security of one connection on which servtuner is the client, discriminated by enabled. Required wherever it appears: it is never inferred.",
         "title": "Tls"
       },
-      "UnsavedTargetCheck_TlsServer": {
+      "UnsavedTargetCheck_TlsEnabled": {
         "additionalProperties": false,
         "properties": {
           "caSecretRef": {
@@ -14609,16 +15400,27 @@
             "default": null,
             "description": "A Secret whose ca.crt is the private CA that signed the server certificate. Only ca.crt is read."
           },
-          "mode": {
-            "const": "tls",
-            "title": "Mode",
-            "type": "string"
+          "clientCert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TlsClientCert"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "mode"
+          "enabled"
         ],
-        "title": "TlsServer",
+        "title": "TlsEnabled",
         "type": "object"
       },
       "UnsavedTargetCheck_Upstream": {
@@ -15051,6 +15853,25 @@
         ],
         "title": "Verdict",
         "type": "string"
+      },
+      "VersionResource": {
+        "description": "The running build: the release version (0.0.0-dev unstamped) and its full commit.",
+        "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "commit"
+        ],
+        "title": "VersionResource",
+        "type": "object"
       },
       "Warning": {
         "minLength": 1,
@@ -16282,6 +17103,35 @@
         "summary": "Create Host"
       }
     },
+    "/hosts/read-machine": {
+      "post": {
+        "description": "A new host whose hardware a launcher reads (GET /machine) with a pasted token, before any\ntarget names it: the add form's Add a host. The token is never kept.",
+        "operationId": "create_host_read_hosts_read_machine_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Create Host Read"
+      }
+    },
     "/hosts/{host_id}": {
       "delete": {
         "description": "Refused (409) while a managed target names the host.",
@@ -16441,8 +17291,19 @@
     },
     "/knobs": {
       "get": {
-        "description": "Every vLLM flag as a knob: label, kind, default, limits and vLLM's own description,\nread from vLLM's source at the pinned version. Built-in knobs are the\nones servtuner captures from a running target.",
+        "description": "Every flag of a model server (vllm, the default, or sglang) as a knob: label, kind,\ndefault, limits and the server's own description, read from its source at the pinned\nversion. Built-in knobs are the ones servtuner captures from a running target.",
         "operationId": "knob_catalog_knobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "server",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Server",
+              "default": "vllm"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16453,6 +17314,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Knob Catalog"
@@ -16480,7 +17351,7 @@
         "summary": "List Managed Targets"
       },
       "post": {
-        "description": "Store a vLLM template in a tuning namespace (the chart's rbac.tuning.namespaces).",
+        "description": "Store a managed server; a Kubernetes one goes in the managed namespace\n(the chart's managedServers.namespace).",
         "operationId": "create_managed_target_managed_targets_post",
         "requestBody": {
           "content": {
@@ -16505,6 +17376,35 @@
           }
         },
         "summary": "Create Managed Target"
+      }
+    },
+    "/managed-targets/estimate": {
+      "post": {
+        "description": "Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower\nbound read with servtuner model-size from where its weights come from. Nothing is stored.",
+        "operationId": "estimate_managed_target_managed_targets_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Estimate Managed Target"
       }
     },
     "/managed-targets/{target_id}": {
@@ -17990,6 +18890,58 @@
         "summary": "Create Followup"
       }
     },
+    "/runs/{run_id}/logs": {
+      "get": {
+        "description": "The end of bench's log while its runner has it: a running run's live log. After the Job\nis gone the lines are empty; the bundle's bench.log keeps the log.",
+        "operationId": "run_logs_runs__run_id__logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tail_lines",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Tail Lines",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Logs"
+      }
+    },
     "/runs/{run_id}/recommendations": {
       "get": {
         "operationId": "get_recommendations_runs__run_id__recommendations_get",
@@ -19316,6 +20268,25 @@
           }
         },
         "summary": "Revoke User Sessions"
+      }
+    },
+    "/version": {
+      "get": {
+        "description": "The running build. Signed-in users only, so an unauthenticated scan learns nothing.",
+        "operationId": "version_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Version"
       }
     },
     "/workload-presets": {

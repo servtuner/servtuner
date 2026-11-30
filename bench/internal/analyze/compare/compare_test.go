@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,13 @@ type fixture struct {
 	gpus      int
 	// neverFailed: every stage met the SLOs, so SLO-max is a lower bound.
 	neverFailed bool
+	// targetType defaults to bifrost; model and hardware to none.
+	targetType spec.TargetType
+	model      string
+	// hardware is the GPU model of the run's hardware profile (gpus of them);
+	// profileID its id, which defaults to the GPU model.
+	hardware  string
+	profileID string
 }
 
 func (f fixture) run() Run {
@@ -65,7 +73,20 @@ func (f fixture) run() Run {
 		workload = "sha256:w"
 	}
 	experiment := "exp"
-	runSpec := spec.RunSpec{Experiment: &experiment, Knobs: f.knobs, Target: spec.Target{Type: spec.TargetTypeBifrost}, Load: spec.Load{Pacing: spec.PacingPoisson}}
+	targetType := f.targetType
+	if targetType == "" {
+		targetType = spec.TargetTypeBifrost
+	}
+	if f.hardware != "" {
+		id := f.profileID
+		if id == "" {
+			id = f.hardware
+		}
+		gpus := f.gpus
+		analysis.HardwareProfileId = &id
+		analysis.HardwareProfile = &spec.HardwareProfile{HardwareProfileId: &id, Accelerator: f.hardware, GpuCountPerPod: &gpus}
+	}
+	runSpec := spec.RunSpec{Experiment: &experiment, Knobs: f.knobs, Target: spec.Target{Type: targetType, Model: f.model}, Load: spec.Load{Pacing: spec.PacingPoisson}}
 	if f.targetRPS > 0 {
 		runSpec.Analysis = &spec.Analysis{TargetRps: &f.targetRPS}
 	}
@@ -128,8 +149,8 @@ func TestSeparatedRepeatsWinWithHighConfidence(t *testing.T) {
 	if result.Objective != spec.ObjectiveNameSloRpsPerCore {
 		t.Errorf("default objective for bifrost = %s, want slo_rps_per_core", result.Objective)
 	}
-	if !reflect.DeepEqual(result.VariedKnobs, []string{"bifrost.concurrency"}) || !result.IsFactorial {
-		t.Errorf("varied %v factorial %v", result.VariedKnobs, result.IsFactorial)
+	if !reflect.DeepEqual(result.VariedKnobs, []string{"bifrost.concurrency"}) {
+		t.Errorf("varied %v", result.VariedKnobs)
 	}
 	if len(result.Configurations) != 2 || result.Configurations[0].Id != "c1" || len(result.Configurations[0].RunIds) != 3 {
 		t.Fatalf("configurations: %+v", result.Configurations)
@@ -231,18 +252,16 @@ func TestExcludedRunsTakeNoPart(t *testing.T) {
 	}
 }
 
-func TestTwoKnobsWithoutEveryCombinationAreNotFactorial(t *testing.T) {
+func TestTheBestConfigurationWinsWhenSeveralKnobsChangeTogether(t *testing.T) {
+	// The comparison ranks whole configurations; it never needs every combination of knob values.
 	a := spec.RunSpecKnobs{"x": float64(1), "y": "a"}
 	b := spec.RunSpecKnobs{"x": float64(2), "y": "b"}
 	result := mustCompare(t, runs(fixture{id: "A", knobs: a, sloMax: 100}, fixture{id: "B", knobs: b, sloMax: 300}), spec.ObjectiveNameSloMaxRps)
-	if result.IsFactorial || !hasIssue(result.Comparability, spec.ComparisonIssueCodeNotFactorial) {
-		t.Fatalf("factorial %v issues %+v", result.IsFactorial, result.Comparability.Issues)
+	if !result.Comparability.IsComparable || len(result.Comparability.Issues) != 0 {
+		t.Fatalf("comparable %v issues %+v", result.Comparability.IsComparable, result.Comparability.Issues)
 	}
-	c := spec.RunSpecKnobs{"x": float64(1), "y": "b"}
-	d := spec.RunSpecKnobs{"x": float64(2), "y": "a"}
-	full := mustCompare(t, runs(fixture{id: "A", knobs: a, sloMax: 1}, fixture{id: "B", knobs: b, sloMax: 2}, fixture{id: "C", knobs: c, sloMax: 3}, fixture{id: "D", knobs: d, sloMax: 4}), spec.ObjectiveNameSloMaxRps)
-	if !full.IsFactorial {
-		t.Errorf("a 2x2 design is factorial")
+	if result.Recommendation == nil || fmt.Sprint(result.Recommendation.Knobs["y"]) != "b" {
+		t.Fatalf("recommendation %+v, want the configuration with x=2, y=b", result.Recommendation)
 	}
 }
 
@@ -376,5 +395,115 @@ func TestTheSharedPresetIsNamed(t *testing.T) {
 		if got := mustCompare(t, input, spec.ObjectiveNameSloMaxRps).Comparability.WorkloadPreset; got != nil {
 			t.Errorf("%s: preset = %v, want none", name, got)
 		}
+	}
+}
+
+// Model servers compare by SLO RPS per GPU, routers per core, anything else by SLO-max RPS.
+func TestDefaultObjectivePerTargetType(t *testing.T) {
+	for targetType, want := range map[spec.TargetType]spec.ObjectiveName{
+		spec.TargetTypeVllm:             spec.ObjectiveNameSloRpsPerGpu,
+		spec.TargetTypeSglang:           spec.ObjectiveNameSloRpsPerGpu,
+		spec.TargetTypeBifrost:          spec.ObjectiveNameSloRpsPerCore,
+		spec.TargetTypeLitellm:          spec.ObjectiveNameSloRpsPerCore,
+		spec.TargetTypeOpenaiCompatible: spec.ObjectiveNameSloMaxRps,
+	} {
+		if got := DefaultObjective(targetType); got != want {
+			t.Errorf("%s: objective %s, want %s", targetType, got, want)
+		}
+	}
+}
+
+// vLLM against SGLang: the same workload, model, hardware and SLOs make the
+// server a compared dimension, a varied knob.
+func serverFixture(id string, server spec.TargetType, sloMax float64) fixture {
+	return fixture{id: id, sloMax: sloMax, gpus: 1, targetType: server, model: "qwen-0.5b", hardware: "NVIDIA-GeForce-RTX-3070"}
+}
+
+func TestVLLMAndSGLangCompareAsTheServerDimension(t *testing.T) {
+	input := runs(serverFixture("A", spec.TargetTypeVllm, 100), serverFixture("B", spec.TargetTypeSglang, 140))
+	result := mustCompare(t, input, "")
+	if !result.Comparability.IsComparable {
+		t.Fatalf("comparability: %+v", result.Comparability)
+	}
+	if len(result.VariedKnobs) != 1 || result.VariedKnobs[0] != ServerKnob {
+		t.Errorf("varied knobs = %v, want [server]", result.VariedKnobs)
+	}
+	if result.Comparability.TargetType != nil {
+		t.Errorf("a mixed comparison has no one target type: %v", *result.Comparability.TargetType)
+	}
+	servers := map[string]bool{}
+	for _, configuration := range result.Configurations {
+		server, _ := configuration.Knobs[ServerKnob].(string)
+		servers[server] = true
+	}
+	if !servers["vllm"] || !servers["sglang"] || len(result.Configurations) != 2 {
+		t.Errorf("configurations = %+v", result.Configurations)
+	}
+	if result.Rankings[0].Objective != spec.ObjectiveNameSloRpsPerGpu {
+		t.Errorf("objective = %s, want the model servers' default", result.Rankings[0].Objective)
+	}
+}
+
+func TestVLLMAndSGLangNeedTheSameModelAndKnownHardware(t *testing.T) {
+	otherModel := serverFixture("B", spec.TargetTypeSglang, 140)
+	otherModel.model = "llama-8b"
+	result := mustCompare(t, runs(serverFixture("A", spec.TargetTypeVllm, 100), otherModel), "")
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeTargetTypeDiffers) {
+		t.Errorf("different models: %+v", result.Comparability)
+	}
+	otherGPU := serverFixture("B", spec.TargetTypeSglang, 140)
+	otherGPU.hardware = "NVIDIA-A100-SXM4-80GB"
+	result = mustCompare(t, runs(serverFixture("A", spec.TargetTypeVllm, 100), otherGPU), "")
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeHardwareDiffers) {
+		t.Errorf("different hardware: %+v", result.Comparability)
+	}
+	unknownA, unknownB := serverFixture("A", spec.TargetTypeVllm, 100), serverFixture("B", spec.TargetTypeSglang, 140)
+	unknownA.hardware, unknownB.hardware = "", ""
+	result = mustCompare(t, runs(unknownA, unknownB), "")
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeHardwareDiffers) {
+		t.Errorf("unknown hardware: %+v", result.Comparability)
+	}
+}
+
+func TestVLLMAndSGLangMatchOnGPUModelAndCountOnly(t *testing.T) {
+	// A Kubernetes run (a node label) against one declared from a host record
+	// (nvidia-smi's name), with different drivers and so different profile ids.
+	onCluster := serverFixture("A", spec.TargetTypeVllm, 100)
+	onCluster.profileID = "hw-cluster"
+	declared := serverFixture("B", spec.TargetTypeSglang, 140)
+	declared.hardware, declared.profileID = "NVIDIA GeForce RTX 3070", "hw-declared"
+	result := mustCompare(t, runs(onCluster, declared), "")
+	if !result.Comparability.IsComparable || hasIssue(result.Comparability, spec.ComparisonIssueCodeHardwareDiffers) {
+		t.Fatalf("the same GPU model and count: %+v", result.Comparability)
+	}
+	twoGPUs := declared
+	twoGPUs.gpus = 2
+	result = mustCompare(t, runs(onCluster, twoGPUs), "")
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeHardwareDiffers) {
+		t.Errorf("one GPU against two: %+v", result.Comparability)
+	}
+	unnamed := declared
+	unnamed.hardware = "unknown"
+	result = mustCompare(t, runs(onCluster, unnamed), "")
+	if result.Comparability.IsComparable {
+		t.Errorf("a GPU no label names is unknown hardware: %+v", result.Comparability)
+	}
+}
+
+func TestRoutersAndModelServersStillNeverMix(t *testing.T) {
+	router := serverFixture("B", spec.TargetTypeBifrost, 140)
+	result := mustCompare(t, runs(serverFixture("A", spec.TargetTypeVllm, 100), router), "")
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeTargetTypeDiffers) {
+		t.Errorf("vllm and bifrost: %+v", result.Comparability)
+	}
+	if slices.Contains(result.VariedKnobs, ServerKnob) {
+		t.Error("the server knob is only for vLLM against SGLang")
+	}
+}
+
+func TestOneServerComparisonsAreUnchanged(t *testing.T) {
+	result := mustCompare(t, runs(serverFixture("A", spec.TargetTypeSglang, 100), serverFixture("B", spec.TargetTypeSglang, 140)), "")
+	if slices.Contains(result.VariedKnobs, ServerKnob) || result.Comparability.TargetType == nil || *result.Comparability.TargetType != spec.TargetTypeSglang {
+		t.Errorf("varied %v, target type %v", result.VariedKnobs, result.Comparability.TargetType)
 	}
 }

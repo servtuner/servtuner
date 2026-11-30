@@ -6,6 +6,7 @@ import type { Comparison, ExperimentAnalysis, ExperimentDetail, ExperimentResour
 import { notComparableComparison, winnerComparison } from "../../test/bundles";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const NAME = "bifrost-concurrency";
@@ -84,7 +85,7 @@ describe("experiments", () => {
   it("says why nothing wins when the runs are not comparable", async () => {
     serveExperiment(analysisOf(notComparableComparison));
     renderApp(`/experiments/${NAME}`);
-    expect(await screen.findByText("No configuration wins on slo-max rps")).toBeInTheDocument();
+    expect(await screen.findByText("No configuration wins on SLO-max RPS")).toBeInTheDocument();
     expect(screen.getByText("These runs are not comparable")).toBeInTheDocument();
     expect(screen.getAllByText("single run").length).toBeGreaterThan(0);
   });
@@ -108,5 +109,14 @@ describe("experiments", () => {
     await userEvent.click(screen.getByRole("button", { name: "Compare configurations" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("has no succeeded run with an analysis.json");
     expect(received).toEqual({ objective: "slo_max_rps" });
+  });
+
+  it("disables Compare configurations for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    serveExperiment(null);
+    renderApp(`/experiments/${NAME}`);
+    const button = await screen.findByRole("button", { name: "Compare configurations" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Not available to you as a viewer");
   });
 });

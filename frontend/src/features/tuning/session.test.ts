@@ -11,7 +11,7 @@ describe("session helpers", () => {
         proposed: { action: "boot_probe", config_id: "c-1" },
         waiting: "loading",
       }),
-    ).toBe("Starting vLLM for the boot probe of c-1: loading");
+    ).toBe("Starting the server for the boot probe of c-1: loading");
     expect(
       describeStep({
         phase: "running",

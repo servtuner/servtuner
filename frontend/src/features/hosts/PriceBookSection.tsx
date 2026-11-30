@@ -41,7 +41,7 @@ export function PriceBookSection() {
       <Title order={3}>Prices</Title>
       <Text c="dimmed" size="sm" maw={720}>
         What runs on Kubernetes cost: node types per hour, or GPUs per GPU-hour, or the AWS Price List. New runs and
-        tuning sessions copy these into their spec, so changing them never reprices an earlier run. A host vLLM is
+        tuning sessions copy these into their spec, so changing them never reprices an earlier run. A host server is
         priced by its host above.
       </Text>
       {book.isPending && <Loader size="sm" aria-label="Loading prices" />}
@@ -170,7 +170,7 @@ function PriceBookForm({ existing, onDone }: { existing: PriceBookResource; onDo
         <TextInput
           label="AWS region"
           description="Where the nodes run; servtuner asks the Price List for the node type each run lands on"
-          placeholder="us-east-1"
+          placeholder="e.g. us-east-1"
           spellCheck={false}
           w={320}
           value={fields.awsRegion}
@@ -298,18 +298,14 @@ function PriceBookForm({ existing, onDone }: { existing: PriceBookResource; onDo
         <TextInput
           label="Token-price datasheet URL"
           description="Optional: an internal copy of LiteLLM's model-price JSON that servtuner can reach, instead of an upload"
-          placeholder="https://prices.example.internal/model_prices.json"
+          placeholder="e.g. https://prices.example.internal/model_prices.json"
           spellCheck={false}
           maw={560}
           value={fields.datasheetUrl}
           onChange={(event) => set({ datasheetUrl: event.currentTarget.value })}
         />
       )}
-      {save.error && (
-        <Alert color="red" title="Not saved">
-          {save.error.message}
-        </Alert>
-      )}
+      {save.error && <QueryError title="Not saved" error={save.error} />}
       <Group>
         <Button
           loading={save.isPending}

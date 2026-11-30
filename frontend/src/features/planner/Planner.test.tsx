@@ -1,18 +1,20 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { PlanCreate, Scenario } from "../../api/types";
-import { plan } from "../../test/bundles";
+import { goldenAnalysis, plan } from "../../test/bundles";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const API = TEST_API_BASE_URL;
 
-/** Serves plans: with overrides, bench's answer moves replicas_peak to 9. */
+/** Serves plans: with overrides, bench's answer moves replicas_peak to 9. Runs have no analysis
+ * unless a test says so, so plans start from the default SLOs. */
 function servePlans(bodies: PlanCreate[] = []) {
   server.use(
+    http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json({ detail: "not analysed" }, { status: 404 })),
     http.get(`${API}/scenarios`, () => HttpResponse.json([])),
     http.post(`${API}/scenarios/evaluate`, async ({ request }) => {
       const body = (await request.json()) as PlanCreate;
@@ -94,7 +96,7 @@ describe("capacity planner", () => {
       ),
     );
     renderApp("/planner");
-    expect(await screen.findByText(/Choose at least one analysed run/)).toBeInTheDocument();
+    expect(await screen.findByText("To see a plan, choose an analysed run (Configurations).")).toBeInTheDocument();
     renderApp(`/planner?runs=${succeededRun.id}`);
     expect(await screen.findByText(/stricter than the lightest measured stage/)).toBeInTheDocument();
   });
@@ -121,5 +123,101 @@ describe("capacity planner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save scenario" }));
     expect(await screen.findByRole("heading", { name: "black friday" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/planner/01JSCENARIO000000000000000");
+  });
+
+  it("deletes a saved scenario after asking, and goes back to the planner", async () => {
+    servePlans();
+    const saved = {
+      id: "01JSCENARIO000000000000000",
+      name: "black friday",
+      created_at: "2026-11-22T10:00:00Z",
+      scenario: { request: { peak_rps: 100, slos: { ttft_p95: "500ms" } }, run_ids: [succeededRun.id] },
+    } as Scenario;
+    let deleted = 0;
+    server.use(
+      http.get(`${API}/scenarios/:id`, () => HttpResponse.json(saved)),
+      http.delete(`${API}/scenarios/:id`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { router } = renderApp(`/planner/${saved.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete scenario" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/runs it plans from are kept/)).toBeInTheDocument();
+    expect(deleted).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/planner"));
+    expect(deleted).toBe(1);
+  });
+
+  it("plans from a run's link with the run's own SLOs", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json(goldenAnalysis)));
+    renderApp(`/planner?runs=${succeededRun.id}`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    // bifrost-concurrency-bound's thresholds: TTFT p95 1 s, E2E p95 5 s, 5% errors.
+    expect(bodies.at(-1)?.request.slos).toEqual({ ttft_p95: "1s", e2e_p95: "5s", max_error_rate: 0.05 });
+    expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveValue("1s");
+  });
+
+  it("takes the SLOs a link names over the run's", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs/:runId/analysis`, () => HttpResponse.json(goldenAnalysis)));
+    renderApp(`/planner?runs=${succeededRun.id}&slos=ttft_p95:800ms,bogus:1s`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    expect(bodies.at(-1)?.request.slos).toEqual({ ttft_p95: "800ms" });
+  });
+
+  it("offers recent analysed runs to start from, one click each", async () => {
+    const bodies = servePlans();
+    server.use(http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 9.5 }])));
+    const { router } = renderApp("/planner");
+    expect(await screen.findByText("Start from a recent run:")).toBeInTheDocument();
+    const start = screen.getByRole("link", { name: `${succeededRun.name} (SLO-max 9.5 RPS)` });
+    await userEvent.click(start);
+    expect(router.state.location.search).toBe(`?runs=${succeededRun.id}`);
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    expect(bodies.at(-1)?.run_ids).toEqual([succeededRun.id]);
+  });
+
+  it("plans a model server as one server: no replica rows, no availability inputs", async () => {
+    const bodies = servePlans();
+    const [first] = plan.tiers;
+    const oneServer = { ...first!, target_type: "vllm" as const, replicas_peak: 1 };
+    delete oneServer.hpa;
+    delete oneServer.sensitivity;
+    delete oneServer.replicas_baseline;
+    server.use(
+      http.post(`${API}/scenarios/evaluate`, async ({ request }) => {
+        bodies.push((await request.json()) as PlanCreate);
+        return HttpResponse.json({ ...plan, tiers: [oneServer] });
+      }),
+    );
+    renderApp(`/planner?runs=${succeededRun.id}`); // a vLLM run
+    const card = (await screen.findByText("RPS per server at the SLO")).closest("table")!;
+    for (const row of ["Replicas at peak", "Replicas at baseline", "HPA", "Totals"])
+      expect(within(card).queryByText(row)).toBeNull();
+    expect(within(card).getByText("Per server")).toBeInTheDocument();
+    expect(screen.queryByText(/If traffic grows/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Headroom" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Minimum replicas" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Baseline RPS/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /N\+1/ })).toBeNull();
+  });
+
+  it("keeps the availability inputs for an endpoint that scales out, and for a run it cannot classify", async () => {
+    servePlans();
+    server.use(
+      http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, target_type: "openai-compatible" }])),
+    );
+    const { unmount } = renderApp(`/planner?runs=${succeededRun.id}`);
+    expect(await screen.findByRole("textbox", { name: "Minimum replicas" })).toBeInTheDocument();
+    unmount();
+    // A vLLM run plus one the list does not hold (its type unknown): replicas may apply, so they show.
+    server.use(http.get(`${API}/runs`, () => HttpResponse.json([succeededRun])));
+    renderApp(`/planner?runs=${succeededRun.id},01JUNLISTED000000000000000`);
+    expect(await screen.findByRole("textbox", { name: "Minimum replicas" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Baseline RPS/ })).toBeInTheDocument();
   });
 });

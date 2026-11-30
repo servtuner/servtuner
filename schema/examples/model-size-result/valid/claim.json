@@ -1,0 +1,6 @@
+{
+  "model": "Qwen/Qwen3-8B",
+  "source": { "kind": "pvc", "location": "claim qwen-weights" },
+  "readable": false,
+  "reason": "The weights are on the claim qwen-weights, which only the server's pod mounts."
+}

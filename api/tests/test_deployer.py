@@ -5,13 +5,20 @@ recorded from vLLM v0.34.0's source.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
+import httpx2
 import pytest
-from lightkube import codecs
+from lightkube import ApiError, codecs
+from lightkube.models.meta_v1 import Status
 from pydantic import ValidationError
 
-from servtuner_api.deployer.base import DeployInputError, ObjectRef, OwnershipError
+from servtuner_api.deployer.base import (
+    DeployInputError,
+    ObjectRef,
+    OwnershipError,
+    ResourceTypeMissingError,
+)
 from servtuner_api.deployer.boot import (
     BOOT_RULES,
     classify_boot_failure,
@@ -19,7 +26,8 @@ from servtuner_api.deployer.boot import (
     user_facing,
 )
 from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
-from servtuner_api.deployer.manifests import render_manifests, serving_args
+from servtuner_api.deployer.manifests import labels_of, render_manifests, serving_args
+from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from servtuner_api.resources.targets import TargetCheckView
 from servtuner_api.secret_store import FileSecretStore
@@ -42,17 +50,17 @@ BASE: dict[str, Any] = {
 PLAIN = ManagedTargetSpec.model_validate(BASE)
 TLS = ManagedTargetSpec.model_validate(
     BASE
-    | {"transport": {"mode": "tls", "issuer": {"kind": "ClusterIssuer", "name": "servtuner-ca"}}}
+    | {"transport": {"enabled": True, "issuer": {"kind": "ClusterIssuer", "name": "servtuner-ca"}}}
 )
 
 
 def deployer(cluster: FakeCluster, tmp_path: Path, view: TargetCheckView | None = None) -> Deployer:
     return Deployer(
         cluster=cluster,
-        render_knobs=lambda knobs: list(KNOB_ARGS),
+        render_knobs=lambda knobs, server: list(KNOB_ARGS),
         checker=FakeChecker(view or check_view("ok")),
         store=FileSecretStore(tmp_path / "store"),
-        prometheus={"url": "http://prometheus.example:9090", "tls": {"mode": "platform"}},
+        prometheus={"url": "http://prometheus.example:9090", "tls": {"enabled": False}},
     )
 
 
@@ -284,12 +292,87 @@ def test_deploy_applies_every_object_with_the_rendered_args(tmp_path: Path) -> N
     cluster = FakeCluster()
     args = deployer(cluster, tmp_path).deploy(NAME, NAMESPACE, PLAIN, {"vllm.max_num_seqs": 256})
     assert args[-1] == "--max-num-seqs=256"
+    # The PodMonitor first (it fails first without the Prometheus Operator), the Deployment last.
     assert [ref.kind for ref in cluster.applied] == [
+        "PodMonitor",
         "PersistentVolumeClaim",
         "Service",
-        "PodMonitor",
         "Deployment",
     ]
+
+
+class NoOperatorCluster(FakeCluster):
+    """A cluster without the Prometheus Operator, as LightkubeManagedCluster reports it: any read or
+    write of a PodMonitor raises ResourceTypeMissingError."""
+
+    @override
+    def get(self, ref: ObjectRef) -> dict[str, Any] | None:
+        if ref.kind == "PodMonitor":
+            raise ResourceTypeMissingError("PodMonitor")
+        return super().get(ref)
+
+    @override
+    def apply(self, manifest: dict[str, Any]) -> None:
+        if manifest["kind"] == "PodMonitor":
+            raise ResourceTypeMissingError("PodMonitor")
+        super().apply(manifest)
+
+
+def test_deploy_without_the_prometheus_operator_says_so_and_applies_nothing(
+    tmp_path: Path,
+) -> None:
+    cluster = NoOperatorCluster()
+    with pytest.raises(DeployInputError, match="no PodMonitor resource.*scrape-annotations"):
+        deployer(cluster, tmp_path).deploy(NAME, NAMESPACE, PLAIN, {})
+    assert cluster.applied == []
+
+
+def test_teardown_without_the_prometheus_operator_removes_the_rest(tmp_path: Path) -> None:
+    cluster = NoOperatorCluster()
+    service = ObjectRef("v1", "Service", NAMESPACE, NAME)
+    cluster.objects[service] = {"metadata": {"name": NAME, "labels": labels_of(NAME)}}
+    deployer(cluster, tmp_path).teardown(NAME, NAMESPACE, PLAIN)
+    assert service in cluster.deleted
+
+
+def bare_404() -> httpx2.HTTPStatusError:
+    """What lightkube raises when Kubernetes answers 404 without a Status object: an unknown path,
+    such as a CRD that is not installed."""
+    response = httpx2.Response(404, request=httpx2.Request("GET", "https://k8s/podmonitors/x"))
+    return httpx2.HTTPStatusError("404 page not found", request=response.request, response=response)
+
+
+class RaisingClient:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
+    def apply(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
+
+def test_the_cluster_reports_a_kind_it_does_not_serve() -> None:
+    cluster = LightkubeManagedCluster(client=RaisingClient(bare_404()))
+    ref = ObjectRef("monitoring.coreos.com/v1", "PodMonitor", NAMESPACE, NAME)
+    with pytest.raises(ResourceTypeMissingError, match="PodMonitor"):
+        cluster.get(ref)
+    manifest: dict[str, Any] = {
+        "apiVersion": "monitoring.coreos.com/v1",
+        "kind": "PodMonitor",
+        "metadata": {"name": NAME, "namespace": NAMESPACE},
+        "spec": {},
+    }
+    with pytest.raises(ResourceTypeMissingError):
+        cluster.apply(manifest)
+
+
+def test_a_status_404_is_not_a_missing_kind() -> None:
+    # A Status 404 (here: no such namespace) is lightkube's ApiError, an absent object, not a CRD.
+    status = Status(code=404, message='namespaces "x" not found')
+    cluster = LightkubeManagedCluster(client=RaisingClient(ApiError(status=status)))
+    assert cluster.get(ObjectRef("v1", "Service", "x", NAME)) is None
 
 
 def test_deploy_never_touches_an_object_without_servtuners_labels(tmp_path: Path) -> None:
@@ -305,7 +388,7 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
     cluster = FakeCluster()
     cluster.secrets.clear()
     user_tls = ManagedTargetSpec.model_validate(
-        BASE | {"transport": {"mode": "tls", "secret": "qwen-cert"}}
+        BASE | {"transport": {"enabled": True, "secret": "qwen-cert"}}
     )
     cluster.secrets[(NAMESPACE, "qwen-cert")] = {"tls.crt": "c", "tls.key": "k"}
     with pytest.raises(DeployInputError) as caught:
@@ -367,6 +450,23 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "deploy_defect",
         ),
         (
+            # vLLM 0.34 from pip on a host without a CUDA toolkit, booting fp8 KV cache (seen live).
+            "(EngineCore pid=8237) ERROR 11-29 15:47:01 [core.py:1757] RuntimeError: Could not find"
+            " nvcc and default cuda_home='/usr/local/cuda' doesn't exist",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
+            "FileNotFoundError: [Errno 2] No such file or directory: 'ninja'",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
+            "RuntimeError: Ninja build failed. Ran with the following build command: ninja -v",
+            "flashinfer-kernel-unbuildable",
+            "infeasible",
+        ),
+        (
             "huggingface_hub.errors.LocalEntryNotFoundError: Cannot find the requested files in the"
             " disk cache and outgoing traffic has been disabled. To enable hf.co look-ups and"
             " downloads online, set 'local_files_only' to False.",
@@ -390,6 +490,19 @@ def test_classify_boot_failure(line: str, rule: str, kind: str) -> None:
     assert line in failure.excerpt
 
 
+def test_an_offline_kernel_download_wins_over_a_missing_toolkit() -> None:
+    # Offline, FlashInfer first refuses to download; the build it then tries fails too. The cause
+    # is the missing download (a deploy defect), not this configuration.
+    log = "\n".join(
+        [
+            "RuntimeError: Artifact not found locally: x.cubin. FLASHINFER_NO_DOWNLOAD is set",
+            "RuntimeError: Could not find nvcc and default cuda_home='/usr/local/cuda'",
+        ]
+    )
+    failure = classify_boot_failure(log, 1, "Error")
+    assert (failure.rule, failure.kind) == ("flashinfer-kernel-missing", "deploy_defect")
+
+
 def test_every_rule_has_a_test_line() -> None:
     tested = {
         "kv-too-small-for-max-model-len",
@@ -399,6 +512,7 @@ def test_every_rule_has_a_test_line() -> None:
     }
     tested |= {"more-gpus-than-visible", "unknown-flag", "memory-profiling-race"}
     tested |= {"model-not-in-offline-cache", "hub-unreachable", "flashinfer-kernel-missing"}
+    tested |= {"flashinfer-kernel-unbuildable"}
     untested = {rule.rule for rule in BOOT_RULES} - tested
     assert untested <= {
         "bad-flag-value",
@@ -692,3 +806,171 @@ def test_a_reason_leaves_out_developer_links() -> None:
     assert user_facing(line).endswith("input_type=ArgsKwargs]")
     assert user_facing("see (https://docs.vllm.ai/en/latest/x.html) for more") == "see for more"
     assert user_facing("no links here") == "no links here"
+
+
+SGLANG: dict[str, Any] = BASE | {
+    "server": "sglang",
+    "image": "lmsysorg/sglang:v0.5.23",
+    "base_flags": ["--context-length=32768"],
+}
+
+
+def test_a_stored_target_without_a_server_is_vllm() -> None:
+    assert PLAIN.server == "vllm"
+    assert container(render_manifests(NAME, NAMESPACE, PLAIN, []))["command"] == ["vllm", "serve"]
+
+
+def test_sglang_manifests_run_its_server_with_metrics_on() -> None:
+    spec = ManagedTargetSpec.model_validate(SGLANG | {"served_model_name": "qwen"})
+    args = serving_args(NAME, spec, ["--mem-fraction-static=0.8"])
+    assert args == [
+        "--model-path=Qwen/Qwen3-32B",
+        "--host=0.0.0.0",
+        "--port=8000",
+        "--download-dir=/models/hf",
+        "--enable-metrics",
+        "--served-model-name=qwen",
+        "--context-length=32768",
+        "--mem-fraction-static=0.8",
+    ]
+    serving = container(render_manifests(NAME, NAMESPACE, spec, args))
+    assert serving["command"] == ["python3", "-m", "sglang.launch_server"]
+    assert serving["args"] == args
+    # /health answers 503 while SGLang starts, so the probes work as they do for vLLM.
+    assert serving["startupProbe"]["httpGet"]["path"] == "/health"
+
+
+def test_sglang_tls_is_a_reloaded_server_certificate() -> None:
+    spec = ManagedTargetSpec.model_validate(
+        SGLANG
+        | {
+            "transport": {
+                "enabled": True,
+                "issuer": {"kind": "ClusterIssuer", "name": "servtuner-ca"},
+            }
+        }
+    )
+    args = serving_args(NAME, spec, [])
+    assert "--ssl-certfile=/etc/servtuner/tls/tls.crt" in args
+    assert "--enable-ssl-refresh" in args
+    assert not any(flag.startswith("--ssl-ca-certs") for flag in args)
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"base_flags": ["--port=9000"]}, "servtuner sets --port itself"),
+        ({"base_flags": ["--model-path=x"]}, "servtuner sets --model-path itself"),
+        ({"base_flags": ["--enable-metrics"]}, "servtuner sets --enable-metrics itself"),
+        (
+            {
+                "model_cache": None,
+                "model_source": {"kind": "object_store", "uri": "s3://weights/qwen"},
+            },
+            "cannot stream from an object store",
+        ),
+    ],
+)
+def test_sglang_refuses_owned_flags_and_streaming(change: dict[str, Any], problem: str) -> None:
+    with pytest.raises(ValidationError, match=problem):
+        ManagedTargetSpec.model_validate(SGLANG | change)
+
+
+def test_a_managed_sglangs_runs_name_an_sglang_target() -> None:
+    target = run_target(NAME, NAMESPACE, ManagedTargetSpec.model_validate(SGLANG))
+    assert target["type"] == "sglang"
+    assert run_target(NAME, NAMESPACE, PLAIN)["type"] == "vllm"
+
+
+@pytest.mark.parametrize(
+    ("line", "rule", "kind"),
+    [
+        (
+            "RuntimeError: Not enough memory. Please try to increase --mem-fraction-static.",
+            "kv-pool-empty",
+            "infeasible",
+        ),
+        (
+            # Recorded live (#33): SGLang 0.5.23 on an RTX 3070, --mem-fraction-static=0.05.
+            "ValueError: Loaded weights leave no GPU memory for the KV cache under"
+            " --mem-fraction-static=0.05. Raise --mem-fraction-static above 0.147 (minimum viable"
+            " = 1 - available/pre = 0.1460).",
+            "kv-pool-empty",
+            "infeasible",
+        ),
+        (
+            "Capture cuda graph failed: out of memory\nPossible solutions:\n"
+            "1. set --mem-fraction-static to a smaller value (e.g., 0.8 or 0.7)",
+            "cuda-graph-oom",
+            "infeasible",
+        ),
+        # Recorded live (#33) on a host without a CUDA toolkit. SGLang's generic suggestions
+        # follow the failure, so it must not read as a CUDA graph OOM.
+        (
+            "FileNotFoundError: [Errno 2] No such file or directory: 'ninja'\n"
+            "Fail when using backend: breakable for prefill runner.\nPossible suggestions:\n"
+            "1. disable the prefill CUDA graph by --cuda-graph-backend-prefill=disabled\n"
+            "2. if it is an OOM problem, set --mem-fraction-static to a smaller value (e.g., 0.8"
+            " or 0.7) or set --cuda-graph-max-bs-prefill to a smaller value (e.g., 2048)",
+            "cuda-toolchain-missing",
+            "deploy_defect",
+        ),
+        (
+            "RuntimeError: Could not find nvcc and default"
+            " cuda_home='/usr/local/cuda' doesn't exist",
+            "cuda-toolchain-missing",
+            "deploy_defect",
+        ),
+        (
+            'cuda_toolkit.h:41:8: error: #error "CUDA compiler and CUDA toolkit headers are'
+            ' incompatible, please check your include paths"',
+            "cuda-toolchain-missing",
+            "deploy_defect",
+        ),
+        (
+            "/usr/bin/ld: cannot find -lcuda: No such file or directory",
+            "cuda-toolchain-missing",
+            "deploy_defect",
+        ),
+        (
+            "usage: sglang serve [-h] --model-path MODEL_PATH\n"
+            "sglang serve: error: unrecognized arguments: --not-a-real-flag 1",
+            "unknown-flag",
+            "render_bug",
+        ),
+        (
+            "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB",
+            "cuda-oom",
+            "infeasible",
+        ),
+        (
+            "ValueError: User-specified context_length (65536) is greater than the derived"
+            " context_length (32768).",
+            "context-length-too-long",
+            "infeasible",
+        ),
+        (
+            "Rank 0 scheduler died during initialization (exit code: -9). If exit code is -9"
+            " (SIGKILL), a common cause is the OS OOM killer.",
+            "scheduler-oom-killed",
+            "deploy_defect",
+        ),
+        (
+            "launch_server.py: error: unrecognized arguments: --max-num-seqs=8",
+            "unknown-flag",
+            "render_bug",
+        ),
+    ],
+)
+def test_classify_sglang_boot_failure(line: str, rule: str, kind: str) -> None:
+    log = "\n".join(["loading..."] * 50 + [line] + ["traceback line"] * 30)
+    log += "\nInitialization failed. Please see the error messages above."
+    failure = classify_boot_failure(log, 1, "Error", "sglang")
+    assert (failure.rule, failure.kind) == (rule, kind)
+
+
+def test_an_unknown_sglang_failure_names_sglang() -> None:
+    failure = classify_boot_failure("something odd\n", 1, "Error", "sglang")
+    assert failure.rule == "unrecognized" and "SGLang exited" in failure.message
+    vllm_rule = "No available memory for the cache blocks"
+    assert classify_boot_failure(vllm_rule, 1, "Error", "sglang").rule == "unrecognized"

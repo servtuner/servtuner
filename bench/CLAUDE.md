@@ -16,12 +16,12 @@ with no API present, for local runs and CI.
 ## CLI
 
 ```
-servtuner run      --spec spec.yaml --out <bundle dir | s3://bucket/prefix> [--run-id ULID]   # s3: written locally, uploaded manifest last; --object-store-tls-mode required
-               [--api-url URL --run-token-file PATH --api-tls-mode mtls|platform
-                --tls-cert-file PATH --tls-key-file PATH]
+servtuner run      --spec spec.yaml --out <bundle dir | s3://bucket/prefix> [--run-id ULID]   # s3: written locally, uploaded manifest last; --object-store-tls required
+               [--api-url URL --run-token-file PATH --api-tls true|false
+                [--tls-cert-file PATH --tls-key-file PATH] [--tls-ca-file PATH]]
                [--shard-index I]   # engine.shards N: 0 (default) leads; 1..N-1 follow, with the leader's --run-id and --out
                [--offline]         # no internet: no public datasheet fallback, AWS prices refused; recorded in environment.json
-servtuner validate --spec spec.yaml [--strict] [--json]  # schema check, TLS mode rules, stage-length warnings; --json prints {valid,name,errors,warnings}
+servtuner validate --spec spec.yaml [--strict] [--json]  # schema check, TLS rules, stage-length warnings; --json prints {valid,name,errors,warnings}
 servtuner analyze  <bundle>          # recompute analysis.json from raw data (quality gate, aggregates with bootstrap CIs, capacity model),
                                  # plus recommendations.json, capacity.json/.csv, capacity_model.json and patches/
 servtuner plan --input plan-request.json --models capacity_model.json... [--out plan.json]   # the capacity planner
@@ -29,14 +29,20 @@ servtuner compare --bundles <bundle>,<bundle>... [--objective NAME] [--out compa
 servtuner propose --space space.yaml [--bundles <bundle>,...] [--infeasible boots.yaml] [--out proposal.json]
                                  # tuning loop: the next configurations to boot or run, or a done verdict;
                                  # pure: files in, JSON out, byte-identical for the same inputs, no clock or network
-servtuner presets                    # the embedded workload presets as a JSON array (the api serves it at GET /workload-presets)
+servtuner presets                    # the embedded workload presets as a JSON array, with a start rate for every GPU class (the api serves it at GET /workload-presets)
+servtuner gpus                       # the GPU catalog (schema/gpus.yaml): each class's memory and bandwidth with its source
 servtuner spaces                     # the embedded starting search spaces (schema/search-spaces) as a JSON array (GET /search-spaces)
-servtuner knobs                      # every vllm serve flag that is a knob (KnobCatalog; one value, not servtuner's own): label, kind, default, limits and vLLM's own
+servtuner knobs [--server sglang]   # every vllm serve (or SGLang server) flag that is a knob (KnobCatalog; one value, not servtuner's own): label, kind, default, limits and vLLM's own
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)
-servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table (the api's deployer)
+servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
+servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it
 servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv, as a tuningBootResult
-servtuner launcher [--config F] [--listen ADDR --token-file F --tls-mode platform|tls] [--api-key-file F] [--vllm PATH] [--log-dir D]
-                                 # runs vllm serve for the tuning loop on a host outside Kubernetes (internal/launcher);
+servtuner model-size --input <model-size-request.json> [--secrets-dir DIR] [--tls-ca-file F]
+                                 # a model's weight bytes, parameter counts and KV cache per token, from config.json and the
+                                 # safetensors headers only (internal/modelsize): Hugging Face, a mirror or an s3:// store, so it works
+                                 # air-gapped; a claim, gs:// or az://, or a gated model without a token is a result with its reason
+servtuner launcher [--config F] [--listen ADDR --token-file F --tls true|false [--client-auth required|optional|none]] [--api-key-file F] [--vllm PATH] [--sglang PYTHON] [--log-dir D]
+                                 # runs vllm serve, or SGLang (PUT /server {server, args, env}), for the tuning loop on a host outside Kubernetes (internal/launcher);
                                  # flags over a YAML config (--config, $SERVTUNER_LAUNCHER_CONFIG, $XDG_CONFIG_HOME/servtuner/launcher.yaml,
                                  # /etc/servtuner/launcher.yaml), secret files defaulting to $CREDENTIALS_DIRECTORY (deploy/launcher/)
 servtuner catalogs [--target-type T] # list PromQL catalogs and the queries they expand to (not built yet)
@@ -55,10 +61,11 @@ Contract with the api's runner (the api builds this command line):
   `Authorization: Bearer <token from --run-token-file>` and a body valid against
   `events.schema.json`. A delivery failure is logged and never fails the run:
   the exit status is authoritative.
-- `--api-tls-mode` is required with `--api-url` and never inferred. `mtls` needs
-  `--tls-cert-file`, `--tls-key-file` and an `https://` URL; `platform` needs an
+- `--api-tls` (`true` or `false`) is required with `--api-url` and never
+  inferred. `true` needs an `https://` URL, and presents a client certificate
+  when `--tls-cert-file` and `--tls-key-file` are given; `false` needs an
   `http://` URL and forbids the cert flags. Trust is the system pool, which Go
-  extends from `SSL_CERT_FILE`.
+  extends from `SSL_CERT_FILE`. `--object-store-tls` works the same way.
 - `servtuner validate` and the resolve step of `servtuner run` share one rule set
   (`internal/validate`).
   - Stage length is checked against `max(10 x I, 60s)`, and warmup against
@@ -72,7 +79,7 @@ Contract with the api's runner (the api builds this command line):
 - Engines are registered in `internal/cli/engines.go`. The RunSpec's
   `engine.type` picks one (`loadgen`, `inference-perf`). The hidden flag
   `--engine-override null` selects an engine that offers no load, for tests.
-- Target credentials (the mtls Secret, `target.auth`) are read from the
+- Target credentials (the client certificate Secret, `target.auth`) are read from the
   mounted Secrets only when an engine that talks to the target is built. A
   missing Secret fails the run at resolve with exit 1.
 - With no cluster, the target snapshot is skipped and the reason recorded.
@@ -110,7 +117,8 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
    record, so this step is a pass-through for it.
 6. **Summarize.** Compute `summary.json` from the raw files only, never from
    in-memory state, so that `servtuner analyze` gives the same answer.
-7. **Finalize.** Write `manifest.json` with checksums and the final status.
+7. **Finalize.** Write `bench.log` (the last 1 MiB of what bench logged, so the log outlives
+   the Job), then `manifest.json` with checksums and the final status.
 
 Each step emits a status event. A failure in any step still
 finalizes the bundle with whatever was collected and the error.
@@ -120,7 +128,7 @@ finalizes the bundle with whatever was collected and the error.
 - **The hop to the target** (loadgen and the TLS relay) ignores
   `HTTPS_PROXY`/`NO_PROXY`. A proxy in that path would add its own latency
   and connection behaviour to every measurement.
-- **servtuner's own hops** (Prometheus, the api, object store) use clients
+- **servtuner's own connections** (Prometheus, the api, object store) use clients
   cloned from Go's default transport. They honour the proxy environment
   variables, as any cluster client would.
 
@@ -140,17 +148,17 @@ bench/                       # Go module
                              #   TTFB comes from the worker's httptrace, TPOT from usage
       inferenceperf/         # renders inference-perf config, runs the pinned CLI, parses its reports
     target/                  # TargetAdapter: Snapshot(), Info(), DefaultCatalogs()
-                             #   vllm, litellm, bifrost, openaicompatible
+                             #   vllm, sglang, litellm, bifrost, openaicompatible
     prometheus/              # range queries, retries, /api/v1/targets, optional-catalog probing
       catalogs/*.yaml        # versioned PromQL (embedded with go:embed)
-    tlsconfig/               # mtls | platform | tls; client cert/key (mtls only); trust = system pool + ca.crt
+    tlsconfig/               # TLS on/off, client certificate, server clientAuth policy; trust = system pool + ca.crt
     storage/                 # BundleStore interface; backends: file (default, data dir), s3 (any S3-compatible)
     workload/                # seeded synthetic prompts, chars-per-token calibration, workload hash
     plan/                    # capacity planner over capacity_model.json
     launcher/                # servtuner launcher: start, stop and report on vllm serve on a plain host (the tuning loop)
     propose/                 # tuning loop's next-configuration choice: search space, boot results, tiers, advisor steps, grid, confirm
     analyze/                 # quality, aggregate, capacity, sizing, queueing, charts,
-                             #   advisors/{vllm,bifrost,litellm,cross}, compare, report, rules/*.yaml
+                             #   advisors/{vllm,sglang,bifrost,litellm,cross}, compare, report, rules/*.yaml
   testdata/                  # recorded engine outputs, Prometheus responses, specs
 ```
 
@@ -197,26 +205,36 @@ bench/                       # Go module
   releases.
 - Types for the spec and bundle files are **generated** from `../schema/json`.
   Never edit generated files; CI fails if regenerating them changes anything.
-- **Transport security**. Each outbound hop (target, Prometheus,
-  API, object store) has its own mode:
-  - `mtls` (the default): present the client certificate and verify the server.
-  - `platform`: plain `http://`.
-  - `tls` (RunSpec hops only): verify the server and present no client
-    certificate; a private CA comes from `caSecretRef`'s `ca.crt`. The api and
-    object-store flags refuse it: servtuner's own hops stay `mtls` or `platform`.
+- **Transport security**. Each outbound hop (target, Prometheus, API, object
+  store) answers TLS's two questions (RunSpec `tls: {enabled, clientCert,
+  caSecretRef}`, or the `--*-tls` flags):
+  - Is it encrypted? `enabled: true` verifies the server over `https://`;
+    `enabled: false` is plain `http://` (a mesh or an encrypted CNI encrypts
+    it, or it is a local test) and takes no certificate settings.
+  - Client certificate: presented exactly when one is named (`clientCert`),
+    and the run's files must match the spec (`tlsconfig.SpecHop`). A private
+    CA comes from `caSecretRef`'s `ca.crt`.
+  - Servers servtuner runs (the launcher) set `clientAuth`: `required`,
+    `optional` (a certificate that is sent is verified) or `none`
+    (`tlsconfig.ServerConfig`).
 
   Rules:
-  - The mode is never inferred. `servtuner validate` rejects mixing the modes on
-    one connection, and the mode of every hop is written to
-    `environment.json`.
+  - Nothing is inferred. `servtuner validate` rejects mixing TLS and plain
+    settings on one connection, and every hop's `{tls, client_cert}` is
+    written to `environment.json`.
+  - servtuner 0.1 RunSpecs (`servtuner.dev/v1`, `tls.mode`) are rejected with
+    their replacement; bundles 0.1 wrote are upgraded when read
+    (`spec/legacy.go`), never rewritten.
   - Go clients trust the system pool plus `ca.crt`.
   - For the inference-perf child process, `bench` passes `cert_path`/`key_path`
     and writes a combined CA bundle (system plus `ca.crt`) to a temp file. It
     then sets `SSL_CERT_FILE` on the child process only.
   - Skipping verification is never an option.
-  - Each client is tested in every mode it supports. In `mtls` mode it must be
-    refused without a certificate; in `tls` mode it must refuse an untrusted
-    server and be refused by a server that requires a certificate. The tests
+  - Each client is tested with and without TLS and with and without a client
+    certificate: it must refuse an untrusted server, and a server that requires
+    a certificate must refuse it without one. Each server policy is tested
+    against no certificate, a good one and an untrusted one (`optional`
+    refuses the untrusted one). The tests
     use generated certificates and `httptest`, the same pattern as the
     bifrost-benchmarking change.
 - Never write secrets into the bundle or logs. Redact env vars by default, with
@@ -238,7 +256,7 @@ bench/                       # Go module
   so the client doesn't compete with the target.
 - Its ServiceAccount has read-only access to pods, deployments, statefulsets,
   HPAs, nodes and configmaps in the target namespaces.
-- In `mtls` mode, the client certificate Secret (`kubernetes.io/tls`, from
+- With a client certificate, its Secret (`kubernetes.io/tls`, from
   cert-manager or named by the user) is mounted read-only. `bench` builds the
-  CA bundle itself, so it needs no init container. In `platform` mode, nothing
-  is mounted.
+  CA bundle itself, so it needs no init container. Without TLS, nothing is
+  mounted.

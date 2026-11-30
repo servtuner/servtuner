@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  useRunDefaults,
   useHosts,
   useKnobsByName,
   useManagedTarget,
@@ -28,37 +29,52 @@ import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
+import { useGate } from "../../api/auth";
 import { KnobEditor } from "../knobs/KnobEditor";
 import { hardwareLine, priceLine } from "../hosts/summary";
 import { overriddenLine } from "../knobs/baseFlags";
 import { entriesOf, knobsOf, type KnobEntry } from "../knobs/knobValues";
 import { LauncherCheckPanel } from "./LauncherCheckPanel";
 import { LogPanel } from "./LogPanel";
+import { MeasuredSizesPanel } from "./MeasuredSizes";
 import { TargetRuns } from "./TargetRuns";
 import { ManagedTargetForm } from "./ManagedTargetForm";
 import { placementLine } from "./summary";
+import { serverLabel } from "./form";
 
 /**
- * One managed vLLM: what servtuner deploys, whether it booted, and
+ * One managed server: what servtuner deploys, whether it booted, and
  * deploy, scale down and delete, so bringing a vLLM up never needs kubectl or curl.
  */
 export function ManagedTargetPage() {
   const { targetId = "" } = useParams();
   const target = useManagedTarget(targetId);
-  if (target.isPending) return <Loader size="sm" aria-label="Loading the managed target" />;
-  if (target.isError) return <QueryError title="Could not load the managed target" error={target.error} />;
+  if (target.isPending) return <Loader size="sm" aria-label="Loading the managed server" />;
+  if (target.isError) return <QueryError title="Could not load the managed server" error={target.error} />;
   return <ManagedTargetView target={target.data} />;
 }
 
 function ManagedTargetView({ target }: { target: ManagedTarget }) {
+  const serverName = serverLabel(target.spec.server ?? "vllm");
   const actions = useManagedTargetActions(target.id);
   const readiness = useManagedTargetReadiness(target.id, Boolean(target.deployment));
   const navigate = useNavigate();
   const failedAction = [actions.scaleDown, actions.remove].find((action) => action.isError);
+  // What this install can do: an action that could only fail is disabled, with the reason.
+  const capabilities = useRunDefaults().data?.capabilities;
+  const cannotDeploy =
+    (target.spec.placement === "host" ? capabilities?.deploy_hosts : capabilities?.deploy_kubernetes) ?? null;
+  const isUp = Boolean(target.deployment) && !target.deployment?.scaled_down_at;
+  // The server being edited: itself, or with the measured sizes filled in (Use these sizes).
+  const [editing, setEditing] = useState<ManagedTarget | null>(null);
+  const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
+  const runsGate = useGate("runs.write");
+  const tuningGate = useGate("tuning.write");
+  const writeGate = useGate("targets.write");
   return (
     <Stack gap="lg">
       <Anchor component={Link} to="/managed-targets" size="sm">
-        All managed vLLMs
+        All managed servers
       </Anchor>
       <Group justify="space-between" align="flex-start" gap="md">
         <div>
@@ -79,22 +95,35 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           {target.description && <Text size="sm">{target.description}</Text>}
         </div>
         <Group gap="xs">
-          <Button component={Link} to={`/runs/new?managed=${target.id}`}>
-            Benchmark
-          </Button>
-          <Button component={Link} variant="light" to={`/tuning/new?target=${target.id}`}>
-            Tune
-          </Button>
+          {benchmarkBlocked || runsGate.disabled ? (
+            <Button disabled title={runsGate.title ?? benchmarkBlocked ?? undefined}>
+              Benchmark
+            </Button>
+          ) : (
+            <Button component={Link} to={`/runs/new?managed=${target.id}`}>
+              Benchmark
+            </Button>
+          )}
+          {cannotDeploy || tuningGate.disabled ? (
+            <Button variant="light" disabled title={tuningGate.title ?? "This install can't deploy it"}>
+              Tune
+            </Button>
+          ) : (
+            <Button component={Link} variant="light" to={`/tuning/new?target=${target.id}`}>
+              Tune
+            </Button>
+          )}
           <Button
             variant="default"
-            disabled={!target.deployment}
+            disabled={!target.deployment || writeGate.disabled}
+            title={writeGate.title}
             loading={actions.scaleDown.isPending}
             onClick={() => actions.scaleDown.mutate()}
           >
-            {target.spec.placement === "host" ? "Stop vLLM" : "Scale to zero"}
+            {target.spec.placement === "host" ? `Stop ${serverName}` : "Scale to zero"}
           </Button>
           <ConfirmButton
-            label="Delete managed target"
+            label="Delete managed server"
             title={`Delete ${target.name}?`}
             message={
               "servtuner tears down what it deployed for it (the model cache stays) and forgets the target. " +
@@ -102,10 +131,25 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
             }
             confirmLabel="Delete"
             isPending={actions.remove.isPending}
+            gate={writeGate}
             onConfirm={() => actions.remove.mutate(undefined, { onSuccess: () => navigate("/managed-targets") })}
           />
         </Group>
       </Group>
+      {cannotDeploy ? (
+        <Alert color="gray" title="This install can't deploy managed servers">
+          <Text size="sm">You can still edit it, and benchmark it once it runs elsewhere.</Text>
+          <Text size="xs" c="dimmed">
+            For the operator: {cannotDeploy}.
+          </Text>
+        </Alert>
+      ) : (
+        !isUp && (
+          <Text size="sm" c="dimmed">
+            Not running: deploy it to benchmark it, or tune it and the session deploys each candidate.
+          </Text>
+        )
+      )}
       {failedAction?.error && (
         <Alert color="red" title="That did not work">
           {failedAction.error.message}
@@ -115,12 +159,24 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
       <Stack gap="sm">
         <Title order={4}>Status</Title>
         {target.spec.placement === "host" && <LauncherCheckPanel check={actions.checkLauncher} />}
-        {target.deployment ? (
+        {target.deployment?.scaled_down_at ? (
+          // Stopped on purpose (Scale to zero, Stop, or a finished session): not a failure.
+          <Group gap="sm">
+            <Badge variant="light" color="gray">
+              Stopped
+            </Badge>
+            <Text size="sm">
+              {target.spec.placement === "host" ? `${serverName} stopped` : "Scaled to zero"}{" "}
+              <TimeValue timestamp={target.deployment.scaled_down_at} />: deploy it to run it again.
+            </Text>
+          </Group>
+        ) : target.deployment ? (
           <ReadinessPanel
             readiness={readiness.data}
             isChecking={readiness.isFetching}
             error={readiness.error}
             onRecheck={() => readiness.refetch()}
+            serverName={serverName}
           />
         ) : (
           <Text size="sm" c="dimmed">
@@ -129,18 +185,25 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         )}
       </Stack>
 
-      {target.deployment && <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} />}
+      {target.deployment && (
+        <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} serverName={serverName} />
+      )}
 
       <DeployForm
         target={target}
         isPending={actions.deploy.isPending}
         error={actions.deploy.error?.message}
         onDeploy={(knobs) => actions.deploy.mutate(knobs)}
+        cannotDeploy={cannotDeploy}
       />
 
       <TargetRuns target={target} />
 
-      <Details target={target} />
+      <MeasuredSizesPanel
+        target={target}
+        onUse={(sizes) => setEditing({ ...target, spec: { ...target.spec, ...sizes } } as ManagedTarget)}
+      />
+      <Details target={target} editing={editing} setEditing={setEditing} />
     </Stack>
   );
 }
@@ -157,11 +220,13 @@ function ReadinessPanel({
   isChecking,
   error,
   onRecheck,
+  serverName,
 }: {
   readiness: ManagedTargetReadiness | undefined;
   isChecking: boolean;
   error: Error | null;
   onRecheck: () => void;
+  serverName: string;
 }) {
   if (error) return <QueryError title="Could not check the deployment" error={error} />;
   if (!readiness) return <Loader size="sm" aria-label="Checking the deployment" />;
@@ -188,7 +253,7 @@ function ReadinessPanel({
             </Text>
           </Text>
           {readiness.failure.excerpt.length > 0 && (
-            <Code block aria-label="vLLM log excerpt">
+            <Code block aria-label={`${serverName} log excerpt`}>
               {readiness.failure.excerpt.join("\n")}
             </Code>
           )}
@@ -204,14 +269,19 @@ function DeployForm({
   isPending,
   error,
   onDeploy,
+  cannotDeploy,
 }: {
   target: ManagedTarget;
   isPending: boolean;
   error: string | undefined;
   onDeploy: (knobs: VllmKnobs) => void;
+  /** Why this install can't deploy it, or null. */
+  cannotDeploy: string | null;
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
-  const { query: knobCatalog, catalog } = useKnobsByName();
+  const deployGate = useGate("targets.write");
+  const { query: knobCatalog, catalog } = useKnobsByName(target.spec.server ?? "vllm");
+  const serverName = serverLabel(target.spec.server ?? "vllm");
   const knobs = knobsOf(entries, catalog);
   return (
     <Stack gap="sm">
@@ -228,19 +298,24 @@ function DeployForm({
       )}
       {knobCatalog.isError && <QueryError title="Could not load the knob catalog" error={knobCatalog.error} />}
       <KnobEditor
-        label="vLLM knobs"
-        description="None: vLLM's defaults plus the base flags."
+        label={`${serverName} knobs`}
+        description={`None: ${serverName}'s defaults plus the base flags.`}
         entries={entries}
         catalog={catalog}
         onChange={setEntries}
       />
       <Overrides entries={entries} catalog={catalog} baseFlags={target.spec.base_flags ?? []} />
       <Group>
-        <Button loading={isPending} disabled={knobs === null} onClick={() => knobs && onDeploy(knobs)}>
+        <Button
+          loading={isPending}
+          disabled={knobs === null || cannotDeploy !== null || deployGate.disabled}
+          title={deployGate.title ?? (cannotDeploy ? "This install can't deploy it" : undefined)}
+          onClick={() => knobs && onDeploy(knobs)}
+        >
           {target.deployment ? "Redeploy" : "Deploy"}
         </Button>
         <Text size="xs" c="dimmed">
-          A redeploy restarts vLLM (one replica, Recreate), so a run against it fails.
+          A redeploy restarts {serverName} (one replica, Recreate), so a run against it fails.
         </Text>
       </Group>
       {error && (
@@ -252,9 +327,18 @@ function DeployForm({
   );
 }
 
-function Details({ target }: { target: ManagedTarget }) {
+function Details({
+  target,
+  editing,
+  setEditing,
+}: {
+  target: ManagedTarget;
+  editing: ManagedTarget | null;
+  setEditing: (target: ManagedTarget | null) => void;
+}) {
   const update = useSaveManagedTarget(target.id);
-  const [isEditing, setIsEditing] = useState(false);
+  const editGate = useGate("targets.write");
+  const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
   const spec = target.spec;
   const rows: [string, React.ReactNode][] =
@@ -280,7 +364,7 @@ function Details({ target }: { target: ManagedTarget }) {
                   ? `From ${spec.model_source.endpoint}, cached in ${spec.model_cache?.size ?? "?"}`
                   : `From Hugging Face, cached in ${spec.model_cache?.size ?? "?"}`,
           ],
-          ["Transport", spec.transport?.mode === "tls" ? "TLS (its own certificate)" : "Plain HTTP"],
+          ["Transport", spec.transport?.enabled ? "TLS (its own certificate)" : "Plain HTTP"],
         ];
   rows.push(["Base flags", spec.base_flags?.length ? spec.base_flags.join(" ") : "–"]);
   return (
@@ -297,7 +381,7 @@ function Details({ target }: { target: ManagedTarget }) {
           <Stack gap="sm">
             {!isEditing && (
               <Group justify="flex-end">
-                <Button variant="default" size="xs" onClick={() => setIsEditing(true)}>
+                <Button variant="default" size="xs" {...editGate} onClick={() => setEditing(target)}>
                   Edit
                 </Button>
               </Group>
@@ -305,12 +389,14 @@ function Details({ target }: { target: ManagedTarget }) {
             {isEditing ? (
               <Paper withBorder p="md" radius="sm">
                 <ManagedTargetForm
-                  existing={target}
+                  // A new prefill (Use these sizes) starts the form over with it.
+                  key={JSON.stringify(editing.spec)}
+                  existing={editing}
                   submitLabel="Save changes"
                   isPending={update.isPending}
-                  error={update.error?.message}
-                  onSubmit={(save) => update.mutate(save, { onSuccess: () => setIsEditing(false) })}
-                  onCancel={() => setIsEditing(false)}
+                  error={update.error}
+                  onSubmit={(save) => update.mutate(save, { onSuccess: () => setEditing(null) })}
+                  onCancel={() => setEditing(null)}
                 />
                 <Text size="xs" c="dimmed" mt="sm">
                   Saving changes nothing that is running: the next deploy uses them.

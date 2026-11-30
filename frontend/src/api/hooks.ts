@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo } from "react";
 import { ApiError, type ApiClient } from "./client";
 import { pollIntervalFor } from "./runStatus";
@@ -6,8 +6,10 @@ import type {
   HostCredentialSlot,
   ManagedTargetCreate,
   HostCreate,
+  HostReadInput,
   PriceBook,
   KnobDescription,
+  KnobServer,
   VllmKnobs,
   TuningSession,
   TuningSessionCreate,
@@ -52,6 +54,16 @@ export function useRuns(query: ListRunsQuery, isEnabled = true) {
   });
 }
 
+/** Cancel an unfinished run: the runner stops bench, which keeps what it collected. */
+export function useRunCancel(runId: string) {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.cancelRun(runId),
+    onSuccess: () => Promise.all(["run", "runs"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  });
+}
+
 export function useRun(runId: string) {
   const client = useApiClient();
   return useQuery({
@@ -86,18 +98,55 @@ interface RunDocuments {
   getSnapshot: TargetSnapshot;
 }
 
+// The bundle file each document is read from (bench's bundle names): a document whose file is not
+// in the run's bundle yet is null without a request, so an unanalysed run logs no 404s.
+const RUN_DOCUMENT_FILES: Record<keyof RunDocuments, string> = {
+  getAnalysis: "analysis.json",
+  getRecommendations: "recommendations.json",
+  getCapacity: "capacity.json",
+  getClientTimeseries: "charts/client_timeseries.json",
+  getHistograms: "charts/histograms.json",
+  getEnvironment: "environment.json",
+  getInFlight: "charts/inflight.json",
+  getServerChart: "charts/server.json",
+  getSnapshot: "target/snapshot-pre.json",
+};
+
+// About one poll of an active run: the documents opened together share one listing.
+const RUN_FILES_FRESH_MS = 5000;
+
 export function useRunDocument<Name extends keyof RunDocuments>(
   name: Name,
   runId: string,
   runStatus: RunStatus | undefined,
 ) {
   const client = useApiClient();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["run", runId, name, runStatus],
     queryFn: async () => {
+      // One listing serves the run's documents, refreshed once it is older than RUN_FILES_FRESH_MS:
+      // bench writes documents while a run keeps its status. Unknown when the listing fails: ask
+      // for the document, as without the list.
+      const files = await queryClient
+        .fetchQuery({
+          queryKey: runFilesKey(runId, runStatus),
+          queryFn: () => client.listFiles(runId),
+          staleTime: RUN_FILES_FRESH_MS,
+        })
+        .catch((error: unknown) => {
+          // A cancelled listing (the status changed, the page left) ends this query too.
+          if (isCancelledError(error)) throw error;
+          // The api answers 404 for a run it can't list (unknown here, or in another store), and the
+          // document routes would answer 404 too: ask for none.
+          if (error instanceof ApiError && error.status === 404) return [];
+          return null;
+        });
+      if (files && !files.some((file) => file.path === RUN_DOCUMENT_FILES[name])) return null;
       try {
         return (await client[name](runId)) as RunDocuments[Name];
       } catch (error) {
+        // Listed but gone (deleted meanwhile): still not an error to show.
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }
@@ -105,10 +154,14 @@ export function useRunDocument<Name extends keyof RunDocuments>(
   });
 }
 
+function runFilesKey(runId: string, runStatus: RunStatus | undefined) {
+  return ["run", runId, "files", runStatus];
+}
+
 export function useRunFiles(runId: string, runStatus: RunStatus | undefined) {
   const client = useApiClient();
   return useQuery({
-    queryKey: ["run", runId, "files", runStatus],
+    queryKey: runFilesKey(runId, runStatus),
     queryFn: () => client.listFiles(runId),
   });
 }
@@ -126,16 +179,17 @@ export function useSearchSpaces() {
   return useQuery({ queryKey: ["search-spaces"], queryFn: () => client.listSearchSpaces(), staleTime: Infinity });
 }
 
-/** Every vLLM flag as a knob, with vLLM's own description and limits (GET /knobs); it changes
- * only with the pinned vLLM, so it is read once. */
-export function useKnobCatalog() {
+/** Every flag of a model server (vLLM by default, or SGLang) as a knob, with the server's own
+ * description and limits (GET /knobs?server=); it changes only with the pinned version, so it is
+ * read once per server. */
+export function useKnobCatalog(server: KnobServer = "vllm") {
   const client = useApiClient();
-  return useQuery({ queryKey: ["knobs"], queryFn: () => client.getKnobCatalog(), staleTime: Infinity });
+  return useQuery({ queryKey: ["knobs", server], queryFn: () => client.getKnobCatalog(server), staleTime: Infinity });
 }
 
 /** GET /knobs by knob name (empty until it loads), with the query for its error. */
-export function useKnobsByName() {
-  const query = useKnobCatalog();
+export function useKnobsByName(server: KnobServer = "vllm") {
+  const query = useKnobCatalog(server);
   const catalog = useMemo(
     () => new Map<string, KnobDescription>((query.data?.knobs ?? []).map((knob) => [knob.name, knob])),
     [query.data],
@@ -313,6 +367,18 @@ export function useScenario(id: string | undefined) {
   });
 }
 
+export function useDeleteScenario(id: string) {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.deleteScenario(id),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["scenario", id] });
+      return queryClient.invalidateQueries({ queryKey: ["scenarios"] });
+    },
+  });
+}
+
 export function useSaveScenario() {
   const client = useApiClient();
   const queryClient = useQueryClient();
@@ -352,7 +418,7 @@ export function useCreateSchedule() {
   });
 }
 
-/** PATCH, trigger and delete of one schedule; each refreshes it and the list. */
+/** PATCH, trigger and delete of one schedule: a change refreshes it and the list; a delete only the list. */
 export function useScheduleActions(id: string) {
   const client = useApiClient();
   const queryClient = useQueryClient();
@@ -372,7 +438,8 @@ export function useScheduleActions(id: string) {
     }),
     remove: useMutation({
       mutationFn: () => client.deleteSchedule(id),
-      onSuccess: refresh,
+      // Gone: only the list refreshes; the schedule's own query would ask for it again (a 404).
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedules"], exact: true }),
     }),
   };
 }
@@ -493,7 +560,8 @@ export function useDeleteHost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => client.deleteHost(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+    // Gone: only the list refreshes; the host's own query would ask for it again (a 404).
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"], exact: true }),
   });
 }
 
@@ -502,6 +570,16 @@ export function useReadHostMachine(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => client.readHostMachine(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
+  });
+}
+
+/** Add a host by reading its machine through a launcher the add form names (Add this host). */
+export function useCreateHostRead() {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: HostReadInput) => client.createHostRead(body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["hosts"] }),
   });
 }
@@ -570,6 +648,21 @@ export function useManagedTargetLogs(id: string, tailLines: number, isBooting: b
     queryKey: ["managed-target-logs", id, tailLines, isBooting],
     queryFn: () => client.getManagedTargetLogs(id, tailLines),
     refetchInterval: isBooting ? BOOTING_POLL_MS : false,
+  });
+}
+
+/** A run's bench log from its runner, refreshed while the run is active. */
+export function useRunLog(
+  runId: string,
+  tailLines: number,
+  { enabled, isActive }: { enabled: boolean; isActive: boolean },
+) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["run-log", runId, tailLines],
+    queryFn: () => client.getRunLog(runId, tailLines),
+    enabled,
+    refetchInterval: isActive ? BOOTING_POLL_MS : false,
   });
 }
 

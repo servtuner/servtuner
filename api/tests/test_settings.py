@@ -4,17 +4,19 @@ from pathlib import Path
 
 import pytest
 
+from servtuner_api.database import build_database_url
 from servtuner_api.datadir import resolve_data_dir
 from servtuner_api.settings.models import (
     AntiAffinity,
     ChecksumMode,
+    ClientAuth,
     ConfigError,
+    Connection,
+    ConnectionTls,
     DatabaseSslMode,
-    Hop,
     Settings,
-    TransportMode,
 )
-from tests.support.environment import platform_env
+from tests.support.environment import plain_env
 
 
 def mtls_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
@@ -23,13 +25,14 @@ def mtls_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
         (tmp_path / name).touch()
     (tmp_path / "ca.crt").write_text("-----BEGIN CERTIFICATE-----\n")  # the default client CA
     return (
-        platform_env(
+        plain_env(
             tmp_path,
-            SERVTUNER_TLS_MODE="mtls",
+            SERVTUNER_TLS_ENABLED="true",
             SERVTUNER_TLS_CERT_FILE=str(tmp_path / files["cert"]),
             SERVTUNER_TLS_KEY_FILE=str(tmp_path / files["key"]),
             SSL_CERT_FILE=str(tmp_path / files["ca"]),
             SERVTUNER_DATABASE_SSLMODE="verify-full",
+            SERVTUNER_DATABASE_AUTH="certificate",
             SERVTUNER_DATABASE_PASSWORD="",
         )
         | overrides
@@ -42,27 +45,36 @@ def problems_of(env: dict[str, str]) -> str:
     return "; ".join(caught.value.problems)
 
 
-def test_platform_configuration(tmp_path: Path) -> None:
-    settings = Settings.from_env(platform_env(tmp_path, SERVTUNER_API_PORT="9090"))
+def test_plain_configuration(tmp_path: Path) -> None:
+    settings = Settings.from_env(plain_env(tmp_path, SERVTUNER_API_PORT="9090"))
     assert settings.port == 9090
-    assert settings.tls.mode_of(Hop.INGRESS_API) is TransportMode.PLATFORM
+    assert all(
+        connection == ConnectionTls(enabled=False, client_cert=False)
+        for connection in settings.tls.connections.values()
+    )
     assert settings.database.ssl_mode is DatabaseSslMode.DISABLE
     assert settings.api_url == "http://localhost:9090"
     assert settings.data_dir == tmp_path / "data"
 
 
-def test_tuning_namespaces_come_from_the_chart(tmp_path: Path) -> None:
-    assert Settings.from_env(platform_env(tmp_path)).tuning_namespaces == ()
-    env = platform_env(tmp_path, SERVTUNER_TUNING_NAMESPACES="servtuner-tune-a, servtuner-tune-b,")
-    assert Settings.from_env(env).tuning_namespaces == ("servtuner-tune-a", "servtuner-tune-b")
+def test_the_managed_namespace_comes_from_the_chart(tmp_path: Path) -> None:
+    assert Settings.from_env(plain_env(tmp_path)).managed_namespace is None
+    env = plain_env(tmp_path, SERVTUNER_MANAGED_NAMESPACE=" servtuner ")
+    assert Settings.from_env(env).managed_namespace == "servtuner"
+
+
+def test_servtuner_0_1s_namespace_list_is_refused_with_its_replacement(tmp_path: Path) -> None:
+    env = plain_env(tmp_path, SERVTUNER_TUNING_NAMESPACES="tune-a,tune-b")
+    with pytest.raises(ConfigError, match="SERVTUNER_MANAGED_NAMESPACE"):
+        Settings.from_env(env)
 
 
 def test_the_tuning_monitor_is_one_of_two(tmp_path: Path) -> None:
-    assert Settings.from_env(platform_env(tmp_path)).tuning_monitor == "podmonitor"
-    env = platform_env(tmp_path, SERVTUNER_TUNING_MONITOR="scrape-annotations")
+    assert Settings.from_env(plain_env(tmp_path)).tuning_monitor == "podmonitor"
+    env = plain_env(tmp_path, SERVTUNER_TUNING_MONITOR="scrape-annotations")
     assert Settings.from_env(env).tuning_monitor == "scrape-annotations"
     assert "SERVTUNER_TUNING_MONITOR" in problems_of(
-        platform_env(tmp_path, SERVTUNER_TUNING_MONITOR="servicemonitor")
+        plain_env(tmp_path, SERVTUNER_TUNING_MONITOR="servicemonitor")
     )
 
 
@@ -70,51 +82,114 @@ def test_mtls_configuration(tmp_path: Path) -> None:
     settings = Settings.from_env(
         mtls_env(tmp_path, SERVTUNER_API_URL="https://api.example.invalid/")
     )
-    assert settings.tls.mode_of(Hop.POSTGRES) is TransportMode.MTLS
+    # TLS everywhere: the listener requires client certificates, and each connection presents one.
+    assert all(
+        connection == ConnectionTls(enabled=True, client_cert=True)
+        for connection in settings.tls.connections.values()
+    )
+    assert settings.tls.client_auth is ClientAuth.REQUIRED
     assert settings.api_url == "https://api.example.invalid"
 
 
-def test_hop_overrides_the_default_mode(tmp_path: Path) -> None:
-    env = platform_env(tmp_path, SERVTUNER_TLS_HOP_BENCH_PROMETHEUS="mtls")
+def test_a_connection_overrides_the_default(tmp_path: Path) -> None:
+    env = plain_env(tmp_path, SERVTUNER_TLS_CONNECTION_BENCH_PROMETHEUS="true")
     settings = Settings.from_env(env)
-    assert settings.tls.mode_of(Hop.BENCH_PROMETHEUS) is TransportMode.MTLS
-    assert settings.tls.mode_of(Hop.POSTGRES) is TransportMode.PLATFORM
+    # With TLS, the component presents its one certificate; the server decides whether to ask.
+    assert settings.tls.connection(Connection.BENCH_PROMETHEUS) == ConnectionTls(
+        enabled=True, client_cert=True
+    )
+    assert settings.tls.connection(Connection.POSTGRES) == ConnectionTls(
+        enabled=False, client_cert=False
+    )
 
 
-def test_mode_defaults_to_mtls_and_then_demands_certificates(tmp_path: Path) -> None:
-    env = platform_env(tmp_path)
-    del env["SERVTUNER_TLS_MODE"]
+def test_tls_defaults_to_on_and_then_demands_certificates(tmp_path: Path) -> None:
+    env = plain_env(tmp_path)
+    del env["SERVTUNER_TLS_ENABLED"]
     assert "SERVTUNER_TLS_CERT_FILE is required" in problems_of(env)
 
 
-def test_certificates_without_an_mtls_hop_are_rejected(tmp_path: Path) -> None:
-    env = platform_env(
+def test_certificates_no_connection_uses_are_rejected(tmp_path: Path) -> None:
+    env = plain_env(
         tmp_path, SERVTUNER_TLS_CERT_FILE=str(tmp_path / "x"), SERVTUNER_TLS_KEY_FILE="y"
     )
-    assert "no api hop is mtls" in problems_of(env)
+    assert "no connection uses the api's certificate" in problems_of(env)
 
 
-def test_postgres_sslmode_must_agree_with_the_hop(tmp_path: Path) -> None:
+@pytest.mark.parametrize("policy", list(ClientAuth))
+def test_the_listener_client_auth_policy(tmp_path: Path, policy: ClientAuth) -> None:
+    settings = Settings.from_env(mtls_env(tmp_path, SERVTUNER_TLS_CLIENT_AUTH=policy.value))
+    assert settings.tls.client_auth is policy
+    # bench presents its certificate to the api exactly when the policy asks for one.
+    presents = policy is not ClientAuth.NONE
+    assert settings.tls.connection(Connection.BENCH_API) == ConnectionTls(
+        enabled=True, client_cert=presents
+    )
+
+
+def test_client_auth_none_needs_no_client_ca(tmp_path: Path) -> None:
+    required, none = mtls_env(tmp_path), mtls_env(tmp_path, SERVTUNER_TLS_CLIENT_AUTH="none")
+    (tmp_path / "ca.crt").unlink()
+    assert "SERVTUNER_TLS_CLIENT_CA_FILE" in problems_of(required)
+    Settings.from_env(none)
+
+
+def test_postgres_certificate_auth_needs_tls(tmp_path: Path) -> None:
+    env = plain_env(tmp_path, SERVTUNER_DATABASE_AUTH="certificate", SERVTUNER_DATABASE_PASSWORD="")
+    assert "SERVTUNER_TLS_CONNECTION_POSTGRES=true" in problems_of(env)
+    assert "SERVTUNER_DATABASE_AUTH" in problems_of(
+        plain_env(tmp_path, SERVTUNER_DATABASE_AUTH="kerberos")
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("SERVTUNER_TLS_MODE", "mtls"), ("SERVTUNER_TLS_HOP_POSTGRES", "platform")],
+)
+def test_servtuner_0_1_names_are_refused_with_their_replacement(
+    tmp_path: Path, name: str, value: str
+) -> None:
+    problems = problems_of(plain_env(tmp_path, **{name: value}))
+    assert f"{name}={value!r} was replaced in servtuner 0.2" in problems
+    assert "SERVTUNER_TLS_ENABLED" in problems
+
+
+def test_postgres_tls_without_a_client_certificate_takes_a_password(tmp_path: Path) -> None:
+    env = mtls_env(
+        tmp_path,
+        SERVTUNER_DATABASE_AUTH="password",
+        SERVTUNER_DATABASE_PASSWORD="not-a-real-password",
+    )
+    settings = Settings.from_env(env)
+    assert settings.tls.connection(Connection.POSTGRES) == ConnectionTls(
+        enabled=True, client_cert=False
+    )
+    url = build_database_url(settings.database, settings.tls)
+    assert url.query["sslmode"] == "verify-full" and "sslrootcert" in url.query
+    assert "sslcert" not in url.query and "sslkey" not in url.query
+
+
+def test_postgres_sslmode_must_agree_with_the_connection(tmp_path: Path) -> None:
     assert "contradicts" in problems_of(
-        platform_env(tmp_path, SERVTUNER_DATABASE_SSLMODE="verify-full")
+        plain_env(tmp_path, SERVTUNER_DATABASE_SSLMODE="verify-full")
     )
     assert "contradicts" in problems_of(mtls_env(tmp_path, SERVTUNER_DATABASE_SSLMODE="disable"))
 
 
 def test_sslmode_is_never_inferred(tmp_path: Path) -> None:
-    env = platform_env(tmp_path)
+    env = plain_env(tmp_path)
     del env["SERVTUNER_DATABASE_SSLMODE"]
     assert "SERVTUNER_DATABASE_SSLMODE is required" in problems_of(env)
 
 
-def test_password_with_a_client_certificate_is_rejected(tmp_path: Path) -> None:
-    assert "certificate auth" in problems_of(
+def test_password_with_certificate_auth_is_rejected(tmp_path: Path) -> None:
+    assert "SERVTUNER_DATABASE_AUTH is certificate" in problems_of(
         mtls_env(tmp_path, SERVTUNER_DATABASE_PASSWORD="secret")
     )
 
 
 def test_one_listener_cannot_serve_two_modes(tmp_path: Path) -> None:
-    env = mtls_env(tmp_path, SERVTUNER_TLS_HOP_INGRESS_API="platform")
+    env = mtls_env(tmp_path, SERVTUNER_TLS_CONNECTION_INGRESS_API="false")
     assert "one listener" in problems_of(env)
 
 
@@ -124,7 +199,7 @@ def test_missing_certificate_files_are_reported(tmp_path: Path) -> None:
 
 
 def test_every_problem_is_listed_at_once(tmp_path: Path) -> None:
-    env = platform_env(tmp_path, SERVTUNER_API_PORT="x", SERVTUNER_RUNNER="nomad")
+    env = plain_env(tmp_path, SERVTUNER_API_PORT="x", SERVTUNER_RUNNER="nomad")
     del env["SERVTUNER_DATABASE_HOST"]
     problems = problems_of(env)
     assert "SERVTUNER_API_PORT" in problems and "SERVTUNER_RUNNER" in problems
@@ -132,7 +207,7 @@ def test_every_problem_is_listed_at_once(tmp_path: Path) -> None:
 
 
 def kubernetes_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
-    return platform_env(
+    return plain_env(
         tmp_path,
         SERVTUNER_RUNNER="kubernetes",
         SERVTUNER_API_URL="http://servtuner-api.servtuner.svc:8080",
@@ -191,7 +266,7 @@ def test_kubernetes_runner_needs_its_contract(tmp_path: Path) -> None:
 def test_kubernetes_runner_in_mtls_needs_the_bench_and_ca_secrets(tmp_path: Path) -> None:
     env = (
         mtls_env(tmp_path)
-        | kubernetes_env(tmp_path, SERVTUNER_TLS_MODE="mtls")
+        | kubernetes_env(tmp_path, SERVTUNER_TLS_ENABLED="true")
         | {
             "SERVTUNER_API_URL": "https://servtuner-api.servtuner.svc:8080",
             "SERVTUNER_DATABASE_SSLMODE": "verify-full",
@@ -236,13 +311,13 @@ def test_kubernetes_runner_rejects_malformed_values(tmp_path: Path) -> None:
 
 
 def test_subprocess_runner_needs_a_bench_binary(tmp_path: Path) -> None:
-    env = platform_env(tmp_path)
+    env = plain_env(tmp_path)
     del env["SERVTUNER_BENCH_BINARY"]
     assert "SERVTUNER_BENCH_BINARY is required" in problems_of(env)
 
 
 def test_database_password_is_not_in_repr(tmp_path: Path) -> None:
-    assert "not-a-real-password" not in repr(Settings.from_env(platform_env(tmp_path)))
+    assert "not-a-real-password" not in repr(Settings.from_env(plain_env(tmp_path)))
 
 
 def test_data_dir_resolution_order(tmp_path: Path) -> None:
@@ -265,30 +340,28 @@ def test_client_ca_defaults_beside_the_certificate_and_must_hold_certificates(
 
 
 def test_engine_override_defaults_off_and_accepts_only_null(tmp_path: Path) -> None:
-    assert Settings.from_env(platform_env(tmp_path)).engine_override is None
+    assert Settings.from_env(plain_env(tmp_path)).engine_override is None
     assert (
-        Settings.from_env(platform_env(tmp_path, SERVTUNER_ENGINE_OVERRIDE="null")).engine_override
+        Settings.from_env(plain_env(tmp_path, SERVTUNER_ENGINE_OVERRIDE="null")).engine_override
         == "null"
     )
     assert "only allowed value is 'null'" in problems_of(
-        platform_env(tmp_path, SERVTUNER_ENGINE_OVERRIDE="loadgen")
+        plain_env(tmp_path, SERVTUNER_ENGINE_OVERRIDE="loadgen")
     )
 
 
 def test_air_gapped_settings(tmp_path: Path) -> None:
-    default = Settings.from_env(platform_env(tmp_path))
+    default = Settings.from_env(plain_env(tmp_path))
     assert (default.offline, default.image_registry) == (False, None)
     set_ = Settings.from_env(
-        platform_env(
-            tmp_path, SERVTUNER_OFFLINE="true", SERVTUNER_IMAGE_REGISTRY="reg.example:5000/"
-        )
+        plain_env(tmp_path, SERVTUNER_OFFLINE="true", SERVTUNER_IMAGE_REGISTRY="reg.example:5000/")
     )
     assert (set_.offline, set_.image_registry) == (True, "reg.example:5000")
-    assert "expected true or false" in problems_of(platform_env(tmp_path, SERVTUNER_OFFLINE="yes"))
+    assert "expected true or false" in problems_of(plain_env(tmp_path, SERVTUNER_OFFLINE="yes"))
 
 
 def s3_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
-    base = platform_env(
+    base = plain_env(
         tmp_path,
         SERVTUNER_STORAGE_BACKEND="s3",
         SERVTUNER_S3_ENDPOINT="http://rustfs.example.invalid:9000",
@@ -327,7 +400,7 @@ def test_s3_needs_its_contract_and_never_infers(tmp_path: Path) -> None:
     assert "S3 needs parts of at least 5 MiB" in problems_of(
         s3_env(tmp_path, SERVTUNER_S3_PART_SIZE_MIB="4")
     )
-    # platform means plain HTTP, so an https endpoint contradicts the hop mode.
+    # platform means plain HTTP, so an https endpoint contradicts the connection mode.
     assert "needs an http://" in problems_of(
         s3_env(tmp_path, SERVTUNER_S3_ENDPOINT="https://s3.example.invalid")
     )
@@ -338,3 +411,46 @@ def test_ambient_s3_has_no_keys(tmp_path: Path) -> None:
     del env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]
     s3 = Settings.from_env(env).s3
     assert s3 is not None and s3.access_key_id is None
+
+
+def test_bench_jobs_node_selector_and_tolerations(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        kubernetes_env(
+            tmp_path,
+            SERVTUNER_BENCH_NODE_SELECTOR='{"pool": "load"}',
+            SERVTUNER_BENCH_TOLERATIONS='[{"key": "dedicated", "operator": "Equal", '
+            '"value": "load", "effect": "NoSchedule"}]',
+        )
+    )
+    cluster = settings.kubernetes
+    assert cluster is not None
+    assert cluster.node_selector == {"pool": "load"}
+    assert [toleration.key for toleration in cluster.tolerations] == ["dedicated"]
+    # The chart renders empty values as {} and []: nothing is set.
+    empty = Settings.from_env(
+        kubernetes_env(
+            tmp_path, SERVTUNER_BENCH_NODE_SELECTOR="{}", SERVTUNER_BENCH_TOLERATIONS="[]"
+        )
+    ).kubernetes
+    assert empty is not None and (empty.node_selector, empty.tolerations) == ({}, ())
+
+
+def test_malformed_bench_placement_fails_at_start_with_the_setting(tmp_path: Path) -> None:
+    for name, raw, said in [
+        ("SERVTUNER_BENCH_NODE_SELECTOR", "pool=load", "not JSON"),
+        ("SERVTUNER_BENCH_NODE_SELECTOR", '{"pool": 1}', "string values"),
+        ("SERVTUNER_BENCH_TOLERATIONS", '{"key": "x"}', "JSON list"),
+        ("SERVTUNER_BENCH_TOLERATIONS", '[{"operator": "Sometimes"}]', "operator"),
+        ("SERVTUNER_BENCH_TOLERATIONS", '[{"key": "x", "tolerationSeconds": 5}]', "NoExecute"),
+    ]:
+        with pytest.raises(ConfigError) as error:
+            Settings.from_env(kubernetes_env(tmp_path, **{name: raw}))
+        assert name in str(error.value) and said in str(error.value), (name, raw)
+
+
+def test_bench_tolerations_take_toleration_seconds(tmp_path: Path) -> None:
+    raw = '[{"key": "spot", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 300}]'
+    cluster = Settings.from_env(
+        kubernetes_env(tmp_path, SERVTUNER_BENCH_TOLERATIONS=raw)
+    ).kubernetes
+    assert cluster is not None and cluster.tolerations[0].tolerationSeconds == 300

@@ -1,7 +1,7 @@
 {{- /* The api's configuration, including what its KubernetesJobRunner passes through to bench Jobs.
        The names are a contract with api/ and bench/: see deploy/helm/servtuner/README.md. */ -}}
 {{- $tlsDir := "/etc/servtuner/tls/api" }}
-{{- $postgresMode := include "servtuner.hopMode" (dict "root" . "hop" "postgres") }}
+{{- $postgresTls := include "servtuner.connectionTls" (dict "root" . "connection" "postgres") }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -22,12 +22,14 @@ data:
   SERVTUNER_OFFLINE: {{ .Values.offline | quote }}
   {{- if eq .Values.runner "kubernetes" }}
   {{- /* Jobs reach the api through its Service; the api certificate names it (certificates.yaml). */}}
-  SERVTUNER_API_URL: {{ printf "%s://%s-api.%s.svc:%v" (ternary "https" "http" (eq (include "servtuner.hopMode" (dict "root" . "hop" "benchApi")) "mtls")) (include "servtuner.fullname" .) .Release.Namespace .Values.api.port | quote }}
+  SERVTUNER_API_URL: {{ printf "%s://%s-api.%s.svc:%v" (ternary "https" "http" (eq (include "servtuner.connectionTls" (dict "root" . "connection" "benchApi")) "true")) (include "servtuner.fullname" .) .Release.Namespace .Values.api.port | quote }}
   SERVTUNER_BENCH_CPU: {{ .Values.bench.resources.cpu | quote }}
   SERVTUNER_BENCH_MEMORY: {{ .Values.bench.resources.memory | quote }}
   SERVTUNER_BENCH_TARGET_ANTI_AFFINITY: {{ .Values.bench.targetAntiAffinity | quote }}
   SERVTUNER_BENCH_JOB_TTL_SECONDS: {{ .Values.bench.jobTtlSeconds | quote }}
   SERVTUNER_BENCH_START_TIMEOUT_SECONDS: {{ .Values.bench.startTimeoutSeconds | quote }}
+  SERVTUNER_BENCH_NODE_SELECTOR: {{ .Values.bench.nodeSelector | toJson | quote }}
+  SERVTUNER_BENCH_TOLERATIONS: {{ .Values.bench.tolerations | toJson | quote }}
   SERVTUNER_IMAGE_PULL_SECRETS: {{ include "servtuner.imagePullSecretNames" . | quote }}
   SERVTUNER_DATA_FS_GROUP: {{ .Values.api.fsGroup | quote }}
   {{- end }}
@@ -49,10 +51,8 @@ data:
   SERVTUNER_AUTH_FORWARD_EMAIL_HEADER: {{ .forwardHeader.emailHeader | quote }}
   SERVTUNER_AUTH_FORWARD_PROVISIONING: {{ .forwardHeader.provisioning | quote }}
   {{- end }}
-  {{- with (include "servtuner.tuningNamespaces" . | fromJsonArray) }}
-  SERVTUNER_TUNING_NAMESPACES: {{ join "," . | quote }}
-  SERVTUNER_TUNING_MONITOR: {{ include "servtuner.tuningMonitor" $ | quote }}
-  {{- end }}
+  SERVTUNER_MANAGED_NAMESPACE: {{ include "servtuner.managedNamespace" . | quote }}
+  SERVTUNER_TUNING_MONITOR: {{ include "servtuner.tuningMonitor" . | quote }}
   SERVTUNER_STORAGE_BACKEND: {{ .Values.storage.backend | quote }}
   {{- if eq .Values.storage.backend "file" }}
   SERVTUNER_DATA_DIR: {{ .Values.storage.file.dataDir | quote }}
@@ -78,16 +78,17 @@ data:
   {{- end }}
   {{- end }}
   {{- end }}
-  {{- /* Transport security, one explicit mode per hop. */}}
-  SERVTUNER_TLS_MODE: {{ .Values.tls.mode | quote }}
-  {{- range $hop := keys .Values.tls.hops | sortAlpha }}
-  SERVTUNER_TLS_HOP_{{ snakecase $hop | upper }}: {{ include "servtuner.hopMode" (dict "root" $ "hop" $hop) | quote }}
+  {{- /* Transport security: every connection's TLS, stated, never inferred. */}}
+  SERVTUNER_TLS_ENABLED: {{ .Values.tls.enabled | toString | quote }}
+  SERVTUNER_TLS_CLIENT_AUTH: {{ .Values.tls.clientAuth | quote }}
+  {{- range $connection := include "servtuner.connectionNames" . | fromJsonArray }}
+  SERVTUNER_TLS_CONNECTION_{{ snakecase $connection | upper }}: {{ ternary "true" "false" (eq (include "servtuner.connectionTls" (dict "root" $ "connection" $connection)) "true") | quote }}
   {{- end }}
   {{- if include "servtuner.roleNeeded" (dict "root" . "role" "api") }}
   SERVTUNER_TLS_CERT_FILE: {{ $tlsDir }}/tls.crt
   SERVTUNER_TLS_KEY_FILE: {{ $tlsDir }}/tls.key
   {{- end }}
-  {{- if eq (include "servtuner.hopMode" (dict "root" . "hop" "ingressApi")) "mtls" }}
+  {{- if and (include "servtuner.connectionTls" (dict "root" . "connection" "ingressApi")) (ne .Values.tls.clientAuth "none") }}
   {{- /* The private CA only, mounted by api.yaml from the CA source Secret. */}}
   SERVTUNER_TLS_CLIENT_CA_FILE: /etc/servtuner/tls/client-ca/ca.crt
   {{- end }}
@@ -105,4 +106,5 @@ data:
   SERVTUNER_DATABASE_PORT: {{ ternary 5432 .Values.postgres.external.port (eq .Values.postgres.mode "cnpg") | quote }}
   SERVTUNER_DATABASE_NAME: {{ ternary .Values.postgres.cnpg.database .Values.postgres.external.database (eq .Values.postgres.mode "cnpg") | quote }}
   SERVTUNER_DATABASE_USER: {{ ternary .Values.postgres.cnpg.owner .Values.postgres.external.user (eq .Values.postgres.mode "cnpg") | quote }}
-  SERVTUNER_DATABASE_SSLMODE: {{ ternary "verify-full" "disable" (eq $postgresMode "mtls") | quote }}
+  SERVTUNER_DATABASE_SSLMODE: {{ ternary "verify-full" "disable" (eq $postgresTls "true") | quote }}
+  SERVTUNER_DATABASE_AUTH: {{ .Values.postgres.auth | quote }}

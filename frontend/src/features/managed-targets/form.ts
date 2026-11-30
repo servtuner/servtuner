@@ -1,8 +1,9 @@
+import { generateName } from "./names";
 import { parseDocument, stringify } from "yaml";
 import type { HostCredentialSlot, ManagedTarget, ManagedTargetCreate } from "../../api/types";
 
 export type Placement = "kubernetes" | "host";
-export type CertificateSource = "platform" | "issuer" | "secret";
+export type CertificateSource = "plain" | "issuer" | "secret";
 
 /** Every text field of the managed target form, for both placements. */
 export type FormFields = {
@@ -50,9 +51,18 @@ export type FormFields = {
   metricsNode: string;
 };
 
+/** The model server a target runs, on Kubernetes or through a host's launcher. */
+export type ModelServer = "vllm" | "sglang";
+
+/** How the UI names a model server. */
+export function serverLabel(server: ModelServer): string {
+  return server === "sglang" ? "SGLang" : "vLLM";
+}
+
 export type FormState = {
   fields: FormFields;
   placement: Placement;
+  server: ModelServer;
   gpus: number;
   transport: CertificateSource;
 };
@@ -61,6 +71,24 @@ export type FormState = {
 // image and its CPU build (for a target with no GPU, such as kind; deploy/kind/README.md).
 export const VLLM_GPU_IMAGE = "vllm/vllm-openai:v0.34.0";
 export const VLLM_CPU_IMAGE = "vllm/vllm-openai-cpu:v0.34.0-x86_64";
+// The SGLang version its knob catalog is read from, as its serving (runtime) image (deploy/release/images.lock).
+export const SGLANG_IMAGE = "lmsysorg/sglang:v0.5.23-runtime";
+
+/** The state with another server: a blank or default image follows it to that server's image. */
+export function withServer(state: FormState, server: ModelServer, registry?: string | null): FormState {
+  const defaults = [VLLM_GPU_IMAGE, VLLM_CPU_IMAGE, SGLANG_IMAGE].flatMap((image) => [
+    image,
+    withRegistry(image, registry),
+  ]);
+  const image = state.fields.image.trim();
+  const followsServer = image === "" || defaults.includes(image);
+  const next = server === "sglang" ? SGLANG_IMAGE : VLLM_GPU_IMAGE;
+  return {
+    ...state,
+    server,
+    fields: followsServer ? { ...state.fields, image: withRegistry(next, registry) } : state.fields,
+  };
+}
 
 /** An image under the install's registry (GET /run-defaults image_registry), named the way the
  * chart and `hauler store copy` name it: the registry replaces Docker Hub and the repository path is kept. */
@@ -129,10 +157,11 @@ export function initialState(
 ): FormState {
   if (!existing)
     return {
-      fields: { ...BLANK, image: withRegistry(VLLM_GPU_IMAGE, registry) },
+      fields: { ...BLANK, name: generateName(), image: withRegistry(VLLM_GPU_IMAGE, registry) },
       placement,
+      server: "vllm",
       gpus: DEFAULT_GPUS,
-      transport: "platform",
+      transport: "plain",
     };
   const common = {
     ...BLANK,
@@ -148,8 +177,9 @@ export function initialState(
   if (spec.placement === "host")
     return {
       placement: "host",
+      server: spec.server ?? "vllm",
       gpus: DEFAULT_GPUS,
-      transport: "platform",
+      transport: "plain",
       fields: {
         ...common,
         hostId: spec.host_id ?? "",
@@ -163,11 +193,13 @@ export function initialState(
         metricsNode: spec.metrics.node ?? "",
       },
     };
-  const transport = spec.transport;
+  // TLS, when the target serves it (client certificates are not offered yet).
+  const tls = spec.transport?.enabled ? spec.transport : undefined;
   return {
     placement: "kubernetes",
+    server: spec.server ?? "vllm",
     gpus: spec.gpus,
-    transport: transport?.mode === "tls" ? (transport.issuer ? "issuer" : "secret") : "platform",
+    transport: tls ? (tls.issuer ? "issuer" : "secret") : "plain",
     fields: {
       ...common,
       image: spec.image,
@@ -184,8 +216,8 @@ export function initialState(
       hfSecret: spec.hf_token?.name ?? "",
       nodeSelector: pairLines(spec.node_selector),
       tolerations: spec.tolerations?.length ? stringify(spec.tolerations) : "",
-      issuerName: transport?.mode === "tls" ? (transport.issuer?.name ?? "") : "",
-      tlsSecret: transport?.mode === "tls" ? (transport.secret ?? "") : "",
+      issuerName: tls?.issuer?.name ?? "",
+      tlsSecret: tls?.secret ?? "",
     },
   };
 }
@@ -211,11 +243,13 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
     existing && existing.spec.placement === state.placement ? { ...existing.spec } : {};
   const baseFlags = fields.baseFlags.split("\n").map(trimmed).filter(Boolean);
   const env = pairsOrEmpty(fields.env);
-  const spec = state.placement === "host" ? hostSpec(fields, kept) : kubernetesSpec(state, kept);
+  const spec = state.placement === "host" ? hostSpec(fields, kept, state.server) : kubernetesSpec(state, kept);
   return {
     name: trimmed(fields.name),
     ...(fields.description.trim() ? { description: trimmed(fields.description) } : {}),
-    namespace: trimmed(fields.namespace) || (state.placement === "host" ? HOST_METRICS_NAMESPACE : ""),
+    // A Kubernetes server goes in servtuner's managed namespace, which the api fills in; a host
+    // target names the namespace label of its series.
+    ...(state.placement === "host" ? { namespace: trimmed(fields.namespace) || HOST_METRICS_NAMESPACE } : {}),
     spec: dropUndefined({
       ...kept,
       ...spec,
@@ -228,6 +262,29 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
   };
 }
 
+/** Where a Kubernetes server's weights come from, as the form holds it; undefined for Hugging
+ * Face (the api's default). */
+export function modelSourceOf(fields: FormFields): Record<string, unknown> | undefined {
+  switch (fields.modelSource) {
+    case "mirror":
+      return { kind: "mirror", endpoint: trimmed(fields.mirrorEndpoint) };
+    case "pvc":
+      return { kind: "pvc", claim: trimmed(fields.modelClaim) };
+    case "object_store":
+      return dropUndefined({
+        kind: "object_store",
+        uri: trimmed(fields.objectUri),
+        endpoint: fields.objectEndpoint.trim() || undefined,
+        credentials: fields.objectSecret.trim() ? { name: trimmed(fields.objectSecret) } : undefined,
+      });
+    default:
+      return undefined;
+  }
+}
+
+/** The Hugging Face token Secret a new server names, if any. */
+export const hfTokenOf = (fields: FormFields) => optionalSecretRef(fields.hfSecret, undefined);
+
 function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record<string, unknown> {
   const { fields } = state;
   const keptCache = (kept.model_cache ?? {}) as Record<string, unknown>;
@@ -235,6 +292,7 @@ function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record
   const keptIssuer = ((kept.transport as { issuer?: object } | undefined)?.issuer ?? {}) as Record<string, unknown>;
   return {
     placement: "kubernetes",
+    server: state.server,
     image: trimmed(fields.image),
     gpus: state.gpus,
     cpu: trimmed(fields.cpu),
@@ -245,21 +303,9 @@ function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record
         ? { ...keptCache, size: trimmed(fields.cache) }
         : null,
     model_source:
-      fields.modelSource === "mirror"
-        ? { kind: "mirror", endpoint: trimmed(fields.mirrorEndpoint) }
-        : fields.modelSource === "pvc"
-          ? { kind: "pvc", claim: trimmed(fields.modelClaim) }
-          : fields.modelSource === "object_store"
-            ? dropUndefined({
-                kind: "object_store",
-                uri: trimmed(fields.objectUri),
-                endpoint: fields.objectEndpoint.trim() || undefined,
-                credentials: fields.objectSecret.trim() ? { name: trimmed(fields.objectSecret) } : undefined,
-              })
-            : // Hub is the api's default: sent only when an edit replaces a stored mirror or claim.
-              kept.model_source
-              ? { kind: "hub" }
-              : undefined,
+      modelSourceOf(fields) ??
+      // Hub is the api's default: sent only when an edit replaces a stored mirror or claim.
+      (kept.model_source ? { kind: "hub" } : undefined),
     // Cleared on an edit: null, so the stored limit goes (an absent field would keep it).
     shm_size: fields.shmSize.trim() || (kept.shm_size ? null : undefined),
     hf_token: optionalSecretRef(fields.hfSecret, kept.hf_token),
@@ -267,16 +313,17 @@ function kubernetesSpec(state: FormState, kept: Record<string, unknown>): Record
     tolerations: tolerationsOrNone(fields.tolerations, kept.tolerations),
     transport:
       state.transport === "issuer"
-        ? { mode: "tls", issuer: { kind: "ClusterIssuer", ...keptIssuer, name: trimmed(fields.issuerName) } }
+        ? { enabled: true, issuer: { kind: "ClusterIssuer", ...keptIssuer, name: trimmed(fields.issuerName) } }
         : state.transport === "secret"
-          ? { mode: "tls", secret: trimmed(fields.tlsSecret) }
-          : { mode: "platform" },
+          ? { enabled: true, secret: trimmed(fields.tlsSecret) }
+          : { enabled: false },
   };
 }
 
-function hostSpec(fields: FormFields, kept: Record<string, unknown>): Record<string, unknown> {
+function hostSpec(fields: FormFields, kept: Record<string, unknown>, server: ModelServer): Record<string, unknown> {
   return {
     placement: "host",
+    server,
     // Cleared on an edit: null, so the stored host goes (an absent field would keep it).
     host_id: fields.hostId || (kept.host_id ? null : undefined),
     launcher_url: trimmed(fields.launcherUrl),
@@ -295,7 +342,7 @@ function hostSpec(fields: FormFields, kept: Record<string, unknown>): Record<str
 }
 
 // vLLM's own default port (vllm serve --port): where the launcher starts it unless told otherwise.
-const VLLM_DEFAULT_PORT = 8000;
+export const VLLM_DEFAULT_PORT = 8000;
 
 /** The endpoint runs reach when nothing (a port proxy) sits between: the launcher's host, vLLM's port. */
 export function suggestedEndpoint(launcherUrl: string): string {
@@ -305,6 +352,31 @@ export function suggestedEndpoint(launcherUrl: string): string {
   } catch {
     return "";
   }
+}
+
+/** Whether the endpoint is the one the launcher URL suggests (it follows the URL until edited). */
+export function isSuggestedEndpoint(fields: FormFields): boolean {
+  return fields.endpoint !== "" && fields.endpoint === suggestedEndpoint(fields.launcherUrl);
+}
+
+// A host's name is a DNS label (the api's pattern): lower case letters, digits and hyphens.
+const DNS_LABEL_MAX = 63; // characters in a DNS label
+
+/** A host name from the launcher's address: "gpu-host" for http://gpu-host.lan:9123, "host-10-0-0-7" for an IP. */
+export function hostNameFrom(launcherUrl: string): string {
+  let hostname: string;
+  try {
+    hostname = new URL(launcherUrl.trim()).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  const isAddress = /^[\d.]+$/.test(hostname) || hostname.includes(":");
+  const words = isAddress ? `host-${hostname}` : (hostname.split(".")[0] ?? "");
+  return words
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, DNS_LABEL_MAX)
+    .replace(/-+$/, "");
 }
 
 /** A new launcher URL also moves the endpoint, unless the user typed their own. */
@@ -381,6 +453,24 @@ export function parseTolerations(text: string): ParsedTolerations {
 }
 
 /** The first problem in the form's free-text fields, which keeps Save disabled. */
+/** Required fields left empty, by field, as their errors. */
+export type MissingFields = Partial<Record<keyof FormFields, string>>;
+
+/** What Save needs before it sends anything: a name and model, and where the server runs. */
+export function missingRequired(state: FormState): MissingFields {
+  const required: [keyof FormFields, string][] = [
+    ["name", "Name it"],
+    ["model", "Model is required"],
+    ...(state.placement === "host"
+      ? ([
+          ["launcherUrl", "Launcher URL is required"],
+          ["endpoint", "Endpoint is required"],
+        ] as [keyof FormFields, string][])
+      : ([["image", "Image is required"]] as [keyof FormFields, string][])),
+  ];
+  return Object.fromEntries(required.filter(([key]) => !state.fields[key].trim()));
+}
+
 export function formError(state: FormState): string | undefined {
   const checks: (ParsedPairs | ParsedTolerations)[] = [parseKeyValues(state.fields.env)];
   if (state.placement === "kubernetes") {
@@ -388,6 +478,8 @@ export function formError(state: FormState): string | undefined {
     if (modelSource === "mirror" && !/^https?:\/\/\S+$/.test(mirrorEndpoint.trim()))
       return "The mirror's URL starts with http:// or https://";
     if (modelSource === "pvc" && !modelClaim.trim()) return "Name the claim seeded with the model";
+    if (modelSource === "object_store" && state.server === "sglang")
+      return "SGLang cannot stream weights from an object store: use Hugging Face, a mirror or a seeded claim";
     if (modelSource === "object_store" && !/^(s3|gs|az):\/\/[^/\s]+/.test(state.fields.objectUri.trim()))
       return "The weights' location starts with s3://, gs:// or az://";
     checks.push(parseKeyValues(state.fields.nodeSelector), parseTolerations(state.fields.tolerations));

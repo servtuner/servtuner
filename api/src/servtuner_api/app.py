@@ -13,7 +13,8 @@ from servtuner_api.auth import routes as auth_routes
 from servtuner_api.auth import users as user_routes
 from servtuner_api.auth.guard import authorize_request
 from servtuner_api.auth.service import AuthService
-from servtuner_api.hosts import HostCreate
+from servtuner_api.hosts import HostCreate, HostReadInput
+from servtuner_api.managed_targets.estimate import EstimateRequest
 from servtuner_api.managed_targets.views import BootProbeRequest, DeployRequest, ManagedTargetCreate
 from servtuner_api.models import Event, RunSpec
 from servtuner_api.openapi_components import publish_request_models
@@ -67,9 +68,11 @@ REQUEST_MODELS = (
     UnsavedTargetCheck,
     ManagedTargetCreate,
     HostCreate,
+    HostReadInput,
     PriceBook,
     DeployRequest,
     BootProbeRequest,
+    EstimateRequest,
     SessionCreate,
 )
 

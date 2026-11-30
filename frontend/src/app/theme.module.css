@@ -1,0 +1,10 @@
+/* Placeholders are examples ("e.g. …") or defaults ("Default: …"), never values: italic and in
+   the placeholder gray. Mantine reddens the placeholder of a refused field through a variable on
+   the wrapper; setting it on the input itself keeps the gray. */
+.input {
+  --input-placeholder-color: var(--mantine-color-placeholder);
+}
+
+.input::placeholder {
+  font-style: italic;
+}

@@ -36,7 +36,7 @@ class Cluster(Protocol):
 
     def list_pods(self, run_id: str) -> list[Pod]: ...
 
-    def pod_log(self, pod_name: str) -> Iterator[str]: ...
+    def pod_log(self, pod_name: str, tail_lines: int | None) -> Iterator[str]: ...
 
 
 class LightkubeCluster:
@@ -82,8 +82,10 @@ class LightkubeCluster:
     def list_pods(self, run_id: str) -> list[Pod]:
         return list(self._client.list(Pod, labels={RUN_ID_LABEL: run_id.lower()}))
 
-    def pod_log(self, pod_name: str) -> Iterator[str]:
-        return self._client.log(pod_name, container=BENCH_CONTAINER, newlines=False)
+    def pod_log(self, pod_name: str, tail_lines: int | None) -> Iterator[str]:
+        return self._client.log(
+            pod_name, container=BENCH_CONTAINER, newlines=False, tail_lines=tail_lines
+        )
 
     def _get[Resource: (Job, Secret)](self, kind: type[Resource], name: str) -> Resource | None:
         try:

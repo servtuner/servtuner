@@ -24,6 +24,8 @@ export const authOff: AuthStatus = { mode: "none", methods: [], setup_required: 
 
 export const defaultHandlers = [
   http.get(`${TEST_API_BASE_URL}/auth/status`, () => HttpResponse.json<AuthStatus>(authOff)),
+  // An unstamped api, as in development.
+  http.get(`${TEST_API_BASE_URL}/version`, () => HttpResponse.json({ version: "0.0.0-dev", commit: "unknown" })),
   // New run lists saved targets for its picker; none unless a test says so.
   http.get(`${TEST_API_BASE_URL}/targets`, () => HttpResponse.json([])),
   // Experiment inputs suggest existing experiments; none unless a test says so.
@@ -60,6 +62,22 @@ export const defaultHandlers = [
       ? HttpResponse.json<RunDetail>(detail)
       : HttpResponse.json({ detail: "run not found" }, { status: 404 });
   }),
+  // A finished, analysed run's bundle: every document's file is there (a test that wants fewer serves its own).
+  http.get(`${TEST_API_BASE_URL}/runs/:runId/files`, () =>
+    HttpResponse.json(
+      [
+        "analysis.json",
+        "recommendations.json",
+        "capacity.json",
+        "charts/client_timeseries.json",
+        "charts/histograms.json",
+        "charts/inflight.json",
+        "charts/server.json",
+        "environment.json",
+        "target/snapshot-pre.json",
+      ].map((path) => ({ path, size_bytes: 1 })),
+    ),
+  ),
   http.get(`${TEST_API_BASE_URL}/runs/:runId/events`, ({ params }) =>
     HttpResponse.json<ListRunEventsResponse>(params.runId === succeededRun.id ? succeededRunEvents : []),
   ),

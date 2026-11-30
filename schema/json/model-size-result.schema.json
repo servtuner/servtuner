@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://servtuner.dev/schema/model-size-result.schema.json",
+  "title": "ModelSizeResult",
+  "description": "servtuner model-size's output: the model's weight size and the shape of its KV cache, read from config.json and the safetensors headers. When the files cannot be read, readable is false and reason says why; nothing else is guessed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model",
+    "source",
+    "readable"
+  ],
+  "properties": {
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "$ref": "#/definitions/modelSizeLocation"
+    },
+    "readable": {
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why the files could not be read (readable false), in one sentence for people.",
+      "type": "string",
+      "minLength": 1
+    },
+    "weights_bytes": {
+      "description": "The tensors' total size in bytes, from the safetensors headers: what the weights take in GPU memory when loaded as stored. When config.json states tie_word_embeddings true and the output head is stored beside its embedding twin, the head is counted once, as the server loads it.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "file_bytes": {
+      "description": "The weight files' size on disk, headers included: what a model cache must hold for the weights (a tied head the server skips is still stored).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "parameters": {
+      "description": "The number of tensor elements. A quantised model packs several weights into one element, so this undercounts its weights.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "parameters_by_dtype": {
+      "description": "Tensor elements by safetensors dtype (BF16, F16, F32, I32, F8_E4M3, ...).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "weight_files": {
+      "description": "The safetensors files read.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "architecture": {
+      "description": "config.json's first architectures entry.",
+      "type": "string",
+      "minLength": 1
+    },
+    "dtype": {
+      "description": "config.json's torch_dtype (or dtype): what the server loads the weights as by default.",
+      "type": "string",
+      "minLength": 1
+    },
+    "quantization": {
+      "description": "config.json's quantization_config.quant_method, when the model is quantised.",
+      "type": "string",
+      "minLength": 1
+    },
+    "max_context": {
+      "description": "config.json's max_position_embeddings: the longest context the model takes.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "kv_cache": {
+      "$ref": "#/definitions/modelSizeKvCache"
+    },
+    "kv_cache_reason": {
+      "description": "Why kv_cache is absent: config.json lacks a field it needs.",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "definitions": {
+    "modelSizeKvCache": {
+      "description": "The KV cache one token takes, from config.json: 2 (key and value) x layers x KV heads x head size x the dtype's bytes, or for multi-head latent attention layers x (kv_lora_rank + qk_rope_head_dim) x the dtype's bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "layers",
+        "bytes_per_token",
+        "attention",
+        "is_upper_bound"
+      ],
+      "properties": {
+        "attention": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "latent"
+          ]
+        },
+        "layers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kv_heads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "head_dim": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bytes_per_token": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "is_upper_bound": {
+          "description": "True when some layers use sliding-window or linear attention (config.json's layer_types or sliding_window): they hold less than full attention, so the real cache is smaller.",
+          "type": "boolean"
+        }
+      }
+    },
+    "modelSizeLocation": {
+      "description": "Where the files were read from: the source's kind and its location (no credentials).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "location"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "model-size-request.schema.json#/definitions/modelSizeSourceKind"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

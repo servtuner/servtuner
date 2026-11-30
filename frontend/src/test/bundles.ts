@@ -6,6 +6,7 @@ import timeseriesJson from "../../../schema/examples/chart-client-timeseries/val
 import capacityJson from "../../../schema/examples/capacity/valid/ladder-with-target.json?raw";
 import pricedCapacityJson from "../../../schema/examples/capacity/valid/gpus-and-cost.json?raw";
 import degradedAnalysisJson from "../../../schema/examples/analysis/valid/degraded-with-capacity.json?raw";
+import unusableAnalysisJson from "../../../schema/examples/analysis/valid/unusable-no-capacity.json?raw";
 import recommendationsJson from "../../../schema/examples/recommendations/valid/sizing-slo-max.json?raw";
 import winnerComparisonJson from "../../../schema/examples/comparison/valid/winner-with-repeats.json?raw";
 import notComparableJson from "../../../schema/examples/comparison/valid/not-comparable-single-samples.json?raw";
@@ -36,13 +37,23 @@ import type {
 
 export const goldenAnalysis: AnalysisResult = JSON.parse(goldenAnalysisJson);
 export const degradedAnalysis: AnalysisResult = JSON.parse(degradedAnalysisJson);
+export const unusableAnalysis: AnalysisResult = JSON.parse(unusableAnalysisJson);
 export const timeseries: ClientTimeseries = JSON.parse(timeseriesJson);
 export const histograms: LatencyHistograms = JSON.parse(histogramsJson);
 export const recommendations: Recommendations = JSON.parse(recommendationsJson);
 export const capacity: CapacityTable = JSON.parse(capacityJson);
 export const pricedCapacity: CapacityTable = JSON.parse(pricedCapacityJson);
+// An analysed run's bundle: every document the run page reads, one patch, and the raw records.
 export const bundleFiles: BundleFile[] = [
   { path: "analysis.json", size_bytes: 20480 },
+  { path: "recommendations.json", size_bytes: 4096 },
+  { path: "capacity.json", size_bytes: 2048 },
+  { path: "charts/client_timeseries.json", size_bytes: 8192 },
+  { path: "charts/histograms.json", size_bytes: 8192 },
+  { path: "charts/inflight.json", size_bytes: 4096 },
+  { path: "charts/server.json", size_bytes: 8192 },
+  { path: "environment.json", size_bytes: 1024 },
+  { path: "target/snapshot-pre.json", size_bytes: 2048 },
   { path: "patches/resources.yaml", size_bytes: 412 },
   { path: "requests.parquet", size_bytes: 3 * 1024 * 1024 },
 ];

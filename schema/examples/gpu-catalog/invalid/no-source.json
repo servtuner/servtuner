@@ -1,0 +1,11 @@
+{
+  "gpus": [
+    {
+      "id": "l4-24gb",
+      "vendor": "nvidia",
+      "name": "NVIDIA L4",
+      "memory_gib": 24,
+      "memory_bandwidth_gbps": 300
+    }
+  ]
+}

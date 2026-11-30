@@ -5,8 +5,10 @@ import { PresetName } from "../../components/PresetName";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { ADD_HOST_FOR_TUNING, STATUS_BADGE } from "./session";
+import { PageIntro } from "../../components/PageIntro";
+import { Allowed } from "../auth/Allowed";
 
-/** Tuning: sessions that search a managed vLLM's flags. */
+/** Tuning: sessions that search a managed server's flags. */
 export function TuningPage() {
   const sessions = useTuningSessions();
   const targets = useManagedTargets();
@@ -17,18 +19,21 @@ export function TuningPage() {
         <Title order={2}>Tuning</Title>
         <Group gap="xs">
           <Button component={Link} variant="default" to={ADD_HOST_FOR_TUNING}>
-            Add a vLLM host
+            Add a host server
           </Button>
-          <Button component={Link} to="/tuning/new" disabled={!targets.data?.length}>
+          <Button component={Link} variant="default" to="/tuning/new" disabled={!targets.data?.length}>
             New session
           </Button>
+          <Allowed action="targets.write">
+            <Button component={Link} to="/tune">
+              Tune a model
+            </Button>
+          </Allowed>
         </Group>
       </Group>
-      <Text c="dimmed" maw={720} size="sm">
-        A session finds the best vLLM command line for one workload preset and set of SLOs: servtuner deploys a managed
-        vLLM, boots each candidate, benchmarks the promising ones, and ends with a recommended command line. One session
-        runs at a time, because sessions share the GPU they measure.
-      </Text>
+      <PageIntro docs="guides/tuning-sessions">
+        A session finds the best flags for a managed server under one workload and its SLOs, one session at a time.
+      </PageIntro>
       <Title order={4}>Sessions</Title>
       {sessions.isPending && <Loader size="sm" aria-label="Loading sessions" />}
       {sessions.isError && <QueryError title="Could not load sessions" error={sessions.error} />}
@@ -77,7 +82,7 @@ export function TuningPage() {
       )}
       {targets.isSuccess && targets.data.length === 0 && (
         <Text size="sm">
-          A session needs a managed vLLM to deploy:{" "}
+          A session needs a managed server to deploy:{" "}
           <Anchor component={Link} to="/managed-targets">
             add one first
           </Anchor>

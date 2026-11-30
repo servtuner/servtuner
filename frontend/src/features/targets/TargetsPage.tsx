@@ -1,11 +1,12 @@
 import { Anchor, Badge, Button, Group, Loader, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCreateTarget, useTargets } from "../../api/hooks";
 import type { SavedTarget } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { TargetForm } from "./TargetForm";
 import { Allowed } from "../auth/Allowed";
+import { PageIntro } from "../../components/PageIntro";
 
 const CHECK_BADGE = {
   ok: { color: "teal", label: "✓ reachable" },
@@ -26,12 +27,13 @@ function KeyBadge({ target }: { target: SavedTarget }) {
   );
 }
 
-/** The systems a user benchmarks, saved once with their keys. */
+/** The systems a user benchmarks, saved once with their keys. ?new opens the new target form (the home page's start). */
 export function TargetsPage() {
   const targets = useTargets();
   const create = useCreateTarget();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [creating, setCreating] = useState(searchParams.has("new"));
 
   return (
     <Stack gap="md">
@@ -43,19 +45,14 @@ export function TargetsPage() {
           </Allowed>
         )}
       </Group>
-      <Text size="sm" c="dimmed" maw={720}>
-        Save each system you benchmark once, with its API key, then pick it on New run. Keys are write-only: servtuner
-        stores them in Kubernetes Secrets and only ever shows a masked preview. Anyone who can open this page can start
-        runs with a saved key or replace it, but no one can read it back.
-      </Text>
-      <Text size="sm" maw={720}>
-        These are systems someone else deploys (a router, an API, a vLLM you run yourself). To have servtuner deploy a
-        vLLM and change its flags for you, add it under{" "}
-        <Anchor component={Link} to="/managed-targets">
-          Managed vLLM
+      <PageIntro docs="guides/targets">
+        Save each server, router or API you run yourself once, with its write-only API key, and pick it on New run; to
+        have servtuner deploy one, use{" "}
+        <Anchor component={Link} to="/managed-targets" size="sm">
+          Managed Servers
         </Anchor>
         .
-      </Text>
+      </PageIntro>
       {creating && (
         <Paper withBorder p="md" radius="sm">
           <Title order={4} mb="sm">

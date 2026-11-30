@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from servtuner_api.database import ManagedTargetRow
+from servtuner_api.deployer.redact import redact_secrets
 from servtuner_api.ids import new_ulid
+from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
     HOST_CREDENTIAL_FIELDS,
     credential_statuses,
@@ -56,24 +58,45 @@ class DeployerUnavailableError(RuntimeError):
     """No deployer: managed targets are deployed only by the api running in Kubernetes."""
 
 
+# Why a deploy cannot happen on this install: the deploy routes' refusal, and what /run-defaults
+# tells the UI before anyone clicks.
+NO_KUBERNETES_DEPLOYER = (
+    "no deployer: managed targets are deployed by the api running in Kubernetes "
+    "(the kubernetes runner) with the servtuner binary (SERVTUNER_BENCH_BINARY)"
+)
+NO_HOST_DEPLOYER = (
+    "no host deployer: it needs the servtuner binary (SERVTUNER_BENCH_BINARY) "
+    "and a secret store (launcher token)"
+)
+
+
 class ManagedTargetService:
-    """Managed targets: CRUD confined to the granted namespaces, and deploys."""
+    """Managed targets: CRUD, with every Kubernetes one in servtuner's managed namespace, and
+    deploys."""
 
     def __init__(
         self,
         repository: RunRepository,
-        tuning_namespaces: tuple[str, ...],
+        managed_namespace: str | None,
         deployer: Deployer | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         host_deployer: LauncherDeployer | None = None,
         secret_store: SecretStore | None = None,
+        node_lister: NodeLister | None = None,
     ) -> None:
         self._repository = repository
-        self._namespaces = tuning_namespaces
+        self._namespace = managed_namespace
         self._deployer = deployer
         self._host_deployer = host_deployer
         self._secret_store = secret_store
         self._clock = clock
+        # Reads the nodes' GPU labels for the fit estimate (Kubernetes only).
+        self.node_lister = node_lister
+
+    @property
+    def managed_namespace(self) -> str | None:
+        """The namespace every Kubernetes managed server runs in; None when they are off."""
+        return self._namespace
 
     def list_targets(self) -> list[ManagedTargetRow]:
         return self._repository.list_managed_targets()
@@ -171,11 +194,12 @@ class ManagedTargetService:
             self._repository.update_managed_target(target_id, deployment=deployment)
 
     def logs(self, target_id: str, tail_lines: int) -> LogView:
-        """The newest vLLM instance's last lines (a crash-looping pod's last exit included)."""
+        """The newest vLLM instance's last lines (a crash-looping pod's last exit included), its
+        secrets redacted: SGLang logs its API key at startup."""
         row = self.get(target_id)
         spec = parse_spec(row.spec)
         log = self._require_deployer(spec).recent_log(row.name, row.namespace, spec, tail_lines)
-        return LogView(source=log.source, lines=log.text.splitlines())
+        return LogView(source=log.source, lines=redact_secrets(log.text).splitlines())
 
     def installed_vllm_version(self, target_id: str) -> str | None:
         """A host target's vLLM version as its launcher reports it, before any boot; None for a
@@ -217,6 +241,10 @@ class ManagedTargetService:
         if not isinstance(spec, HostTargetSpec):
             raise TargetInputError(["only a host target has a launcher to read its machine"])
         return self._require_host_deployer().machine(spec)
+
+    def machine_at(self, launcher_url: str, token: str) -> HostMachine:
+        """What the machine behind a launcher is, before any target names it (a pasted token)."""
+        return self._require_host_deployer().machine_at(launcher_url, token)
 
     # --- a host target's credentials (write-only, like saved targets' keys)
 
@@ -287,14 +315,22 @@ class ManagedTargetService:
     def knob_args(self, target_id: str, knobs: Mapping[str, Any]) -> list[str]:
         """The flags of a knob set, from bench's knob table (for the recommendation)."""
         row = self.get(target_id)
-        return self._require_deployer(parse_spec(row.spec)).render_knobs(knobs)
+        spec = parse_spec(row.spec)
+        return self._require_deployer(spec).render_knobs(knobs, spec.server)
+
+    @property
+    def kubernetes_deploy_unavailable(self) -> str | None:
+        """Why this install cannot deploy on Kubernetes, or None when it can."""
+        return None if self._deployer is not None else NO_KUBERNETES_DEPLOYER
+
+    @property
+    def host_deploy_unavailable(self) -> str | None:
+        """Why this install cannot drive a host's launcher, or None when it can."""
+        return None if self._host_deployer is not None else NO_HOST_DEPLOYER
 
     def _require_host_deployer(self) -> LauncherDeployer:
         if self._host_deployer is None:
-            raise DeployerUnavailableError(
-                "no host deployer: it needs the servtuner binary (SERVTUNER_BENCH_BINARY) "
-                "and a secret store (launcher token)"
-            )
+            raise DeployerUnavailableError(NO_HOST_DEPLOYER)
         return self._host_deployer
 
     def _require_deployer(
@@ -303,28 +339,33 @@ class ManagedTargetService:
         if isinstance(spec, HostTargetSpec):
             return self._require_host_deployer()
         if self._deployer is None:
-            raise DeployerUnavailableError(
-                "no deployer: managed targets are deployed by the api running in Kubernetes "
-                "(the kubernetes runner) with the servtuner binary (SERVTUNER_BENCH_BINARY)"
-            )
+            raise DeployerUnavailableError(NO_KUBERNETES_DEPLOYER)
         return self._deployer
 
-    def _checked(self, raw: bytes, current_id: str | None) -> ManagedTargetCreate:
-        body = parse_body(raw, ManagedTargetCreate)
-        if isinstance(body.spec, ManagedTargetSpec) and body.namespace not in self._namespaces:
-            granted = ", ".join(self._namespaces) or "none"
+    def _placed(self, body: ManagedTargetCreate) -> ManagedTargetCreate:
+        """Every Kubernetes managed server lives in the one managed namespace; a host target
+        names the namespace label of its series."""
+        if not isinstance(body.spec, ManagedTargetSpec):
+            if body.namespace is None:
+                missing = "namespace: a host target needs its series' namespace label"
+                raise TargetInputError([missing])
+            return body
+        if self._namespace is None:
             raise TargetInputError(
-                [
-                    f"namespace {body.namespace} is not a tuning namespace "
-                    f"(granted: {granted}; the chart's rbac.tuning.namespaces)"
-                ]
+                ["Kubernetes managed servers are off on this install (the chart's managedServers)"]
             )
-        other = self._repository.managed_target_using(name=body.name, namespace=body.namespace)
+        if body.namespace not in (None, self._namespace):
+            raise TargetInputError(
+                [f"namespace: managed servers run in {self._namespace}, not {body.namespace}"]
+            )
+        return body.model_copy(update={"namespace": self._namespace})
+
+    def _checked(self, raw: bytes, current_id: str | None) -> ManagedTargetCreate:
+        body = self._placed(parse_body(raw, ManagedTargetCreate))
+        assert body.namespace is not None  # _placed fills or refuses it
+        other = self._repository.managed_target_named(body.name)
         if other is not None and other.id != current_id:
-            what = "name" if other.name == body.name else "namespace"
-            raise TargetConflictError(
-                f"managed target {other.name} already uses this {what}: one target per namespace"
-            )
+            raise TargetConflictError(f"managed target {other.name} already uses this name")
         host_id = getattr(body.spec, "host_id", None)
         if host_id is not None and self._repository.get_host(host_id) is None:
             raise TargetInputError([f"spec.host_id: no host {host_id}"])

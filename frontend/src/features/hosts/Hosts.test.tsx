@@ -5,10 +5,22 @@ import { describe, expect, it } from "vitest";
 import type { Host, HostCreate } from "../../api/types";
 import { host } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
 
 describe("hosts", () => {
-  it("are listed with the managed vLLMs and added with an owned-hardware price", async () => {
+  it("disables reading, editing and deleting for an operator, saying why", async () => {
+    signedInAs("operator");
+    server.use(http.get(`${API}/hosts/:id`, () => HttpResponse.json<Host>(host)));
+    renderApp(`/hosts/${host.id}`);
+    for (const name of ["Read from the launcher", "Edit", "Delete host"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as an operator");
+    }
+  });
+
+  it("are listed in Settings and added with an owned-hardware price", async () => {
     const user = userEvent.setup();
     let created: HostCreate | undefined;
     server.use(
@@ -17,7 +29,7 @@ describe("hosts", () => {
         return HttpResponse.json<Host>({ ...host, id: "01JHOSTNEW0000000000000000" }, { status: 201 });
       }),
     );
-    renderApp("/managed-targets");
+    renderApp("/settings");
     await user.click(await screen.findByRole("button", { name: "Add a host" }));
     const save = screen.getByRole("button", { name: "Save host" });
     expect(save).toBeDisabled(); // no name yet
@@ -70,9 +82,32 @@ describe("hosts", () => {
     expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
-  it("cannot be read from a launcher before a managed vLLM runs on it", async () => {
+  it("cannot be read from a launcher before a managed server runs on it", async () => {
     server.use(http.get(`${API}/hosts/:id`, () => HttpResponse.json<Host>(host)));
     renderApp(`/hosts/${host.id}`);
     expect(await screen.findByRole("button", { name: "Read from the launcher" })).toBeDisabled();
+  });
+
+  it("deletes an unused host, and doesn't ask for it again", async () => {
+    const unused: Host = { ...host, target_ids: [] };
+    let deleted = 0;
+    let askedAfterDelete = 0;
+    server.use(
+      http.get(`${API}/hosts/:id`, () => {
+        if (deleted > 0) askedAfterDelete += 1;
+        return HttpResponse.json<Host>(unused);
+      }),
+      http.get(`${API}/hosts`, () => HttpResponse.json<Host[]>([])),
+      http.delete(`${API}/hosts/:id`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { router } = renderApp(`/hosts/${host.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete host" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleted).toBe(1));
+    await waitFor(() => expect(router.state.location.pathname).not.toBe(`/hosts/${host.id}`));
+    expect(askedAfterDelete).toBe(0);
   });
 });

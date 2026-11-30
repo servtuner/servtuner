@@ -1,4 +1,5 @@
 # expect: ingress.apiPath "/" must be a path such as /api (never /)
-tls: {mode: platform}
+tls: {enabled: false}
 storage: {file: {pvc: {create: true}}}
 ingress: {enabled: true, host: servtuner.example.test, apiPath: /}
+postgres: {auth: password}

@@ -24,6 +24,7 @@ const (
 	CatalogVLLM       = "vllm"
 	CatalogLiteLLM    = "litellm"
 	CatalogBifrost    = "bifrost"
+	CatalogSGLang     = "sglang"
 )
 
 // Knobs maps a RunSpec knob name (for example "vllm.max_num_seqs") to the value
@@ -93,6 +94,8 @@ func AdapterFor(targetType spec.TargetType) (TargetAdapter, error) {
 		return newLiteLLMAdapter(), nil
 	case spec.TargetTypeOpenaiCompatible:
 		return newOpenAICompatibleAdapter(), nil
+	case spec.TargetTypeSglang:
+		return newSGLangAdapter(), nil
 	default:
 		return nil, fmt.Errorf("no target adapter for type %q", targetType)
 	}

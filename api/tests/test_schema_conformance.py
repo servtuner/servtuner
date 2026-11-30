@@ -54,7 +54,10 @@ from servtuner_api.models import (
     parse_run_spec,
     validate,
 )
-from servtuner_api.models.generated.runspec_schema import TlsMtls, TlsPlatform
+from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
+from servtuner_api.models.generated.model_size_request_schema import ModelSizeRequest
+from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
+from servtuner_api.models.generated.runspec_schema import TlsDisabled, TlsEnabled
 from servtuner_api.models.validation import schema_dir, schema_names
 
 SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "schema"
@@ -96,6 +99,9 @@ MODELS: dict[str, type[BaseModel]] = {
     "proposal": Proposal,
     "knob-catalog": KnobCatalog,
     "host-machine": HostMachine,
+    "gpu-catalog": GpuCatalog,
+    "model-size-request": ModelSizeRequest,
+    "model-size-result": ModelSizeResult,
 }
 
 
@@ -227,14 +233,15 @@ def test_defaults_are_applied() -> None:
 
 
 def test_tls_variants_are_typed() -> None:
-    mtls = parse_run_spec(
-        _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-mtls.json")
+    with_cert = parse_run_spec(
+        _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-client-cert.json")
     )
-    platform = parse_run_spec(
-        _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "router-bifrost-platform.json")
+    plain = parse_run_spec(
+        _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "router-bifrost-tls-off.json")
     )
-    assert isinstance(mtls.target.tls.root, TlsMtls)
-    assert isinstance(platform.target.tls.root, TlsPlatform)
+    assert isinstance(with_cert.target.tls.root, TlsEnabled)
+    assert with_cert.target.tls.root.clientCert is not None
+    assert isinstance(plain.target.tls.root, TlsDisabled)
 
 
 @pytest.mark.parametrize(("name", "validity", "path"), INVALID_RUNSPEC_EXAMPLES)
@@ -244,7 +251,7 @@ def test_parse_run_spec_rejects_invalid_examples(name: str, validity: str, path:
 
 
 def test_parse_run_spec_rejects_what_pydantic_alone_accepts() -> None:
-    document = _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-mtls.json")
+    document = _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-client-cert.json")
     document["experiment"] = None
     RunSpec.model_validate(document)  # the generated model tolerates an explicit null
     with pytest.raises(SchemaValidationError) as caught:
@@ -253,7 +260,7 @@ def test_parse_run_spec_rejects_what_pydantic_alone_accepts() -> None:
 
 
 def test_validation_error_lists_every_violation() -> None:
-    document = _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-mtls.json")
+    document = _load_json(EXAMPLES_ROOT / "runspec" / "valid" / "minimal-vllm-client-cert.json")
     document["name"] = "Bad_Name"
     document["extra"] = 1
     with pytest.raises(SchemaValidationError) as caught:

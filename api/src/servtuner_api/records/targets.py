@@ -63,13 +63,11 @@ class TargetRecords(Records):
         with self._sessions() as session:
             return session.get(ManagedTargetRow, target_id)
 
-    def managed_target_using(self, *, name: str, namespace: str) -> ManagedTargetRow | None:
-        """A managed target with this name, or in this namespace (both are unique)."""
+    def managed_target_named(self, name: str) -> ManagedTargetRow | None:
+        """The managed target with this name (names are unique)."""
         with self._sessions() as session:
             return session.scalars(
-                select(ManagedTargetRow).where(
-                    (ManagedTargetRow.name == name) | (ManagedTargetRow.namespace == namespace)
-                )
+                select(ManagedTargetRow).where(ManagedTargetRow.name == name)
             ).first()
 
     def list_managed_targets(self) -> list[ManagedTargetRow]:

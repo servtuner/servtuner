@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from servtuner_api.managed_targets.spec import Toleration
+
 # Where the chart mounts Secrets for the subprocess runner (subprocess.secrets),
 # which is bench's default secrets directory.
 MOUNTED_SECRETS_DIR = Path("/etc/servtuner/secrets")
@@ -34,13 +36,18 @@ class ConfigError(ValueError):
         super().__init__("invalid configuration: " + "; ".join(problems))
 
 
-class TransportMode(StrEnum):
-    MTLS = "mtls"
-    PLATFORM = "platform"
+class ClientAuth(StrEnum):
+    """The api listener's client-certificate policy."""
+
+    REQUIRED = "required"  # refuse a client without a valid certificate
+    OPTIONAL = (
+        "optional"  # verify a certificate that is sent; accept a client with none (tokens then)
+    )
+    NONE = "none"  # ask for no client certificate
 
 
-class Hop(StrEnum):
-    """The five transport hops the chart configures."""
+class Connection(StrEnum):
+    """The five connections of servtuner's own that the chart configures."""
 
     BENCH_API = "bench_api"
     BENCH_PROMETHEUS = "bench_prometheus"
@@ -109,16 +116,29 @@ class CredentialsSource(StrEnum):
     AMBIENT = "ambient"
 
 
+class DatabaseAuth(StrEnum):
+    """How the api signs in to Postgres."""
+
+    CERTIFICATE = "certificate"  # its client certificate, whose CN is the user; needs TLS
+    PASSWORD = "password"
+
+
 class DatabaseSslMode(StrEnum):
     VERIFY_FULL = "verify-full"
     DISABLE = "disable"
 
 
-# Which sslmode each Postgres hop mode requires: they may not disagree.
-SSLMODE_FOR_MODE = {
-    TransportMode.MTLS: DatabaseSslMode.VERIFY_FULL,
-    TransportMode.PLATFORM: DatabaseSslMode.DISABLE,
+# Which sslmode the Postgres connection requires, by whether it uses TLS: they may not disagree.
+SSLMODE_FOR_TLS = {
+    True: DatabaseSslMode.VERIFY_FULL,
+    False: DatabaseSslMode.DISABLE,
 }
+
+
+# The connections that reach the api's own listener: their client certificate follows the
+# listener's policy. The others reach a server servtuner does not run, which decides itself
+# whether to ask for the certificate each component presents.
+API_LISTENER_CONNECTIONS = frozenset({Connection.INGRESS_API, Connection.BENCH_API})
 
 
 DEFAULT_S3_PART_SIZE_MIB = 16
@@ -171,19 +191,37 @@ class DatabaseSettings:
     name: str
     user: str
     ssl_mode: DatabaseSslMode
+    auth: DatabaseAuth = DatabaseAuth.PASSWORD
     password: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
+class ConnectionTls:
+    """One connection: whether it uses TLS, and whether servtuner presents its client certificate
+    on it (derived: the component's one certificate, whenever the server may ask for it)."""
+
+    enabled: bool
+    client_cert: bool
+
+
+@dataclass(frozen=True)
 class TlsSettings:
-    hops: Mapping[Hop, TransportMode]
+    connections: Mapping[Connection, ConnectionTls]
+    # The api listener's policy (ingress_api, bench_api), meaningful when they use TLS.
+    client_auth: ClientAuth
     cert_file: Path | None
     key_file: Path | None
     ca_bundle_file: Path | None  # SSL_CERT_FILE: trust for OUTBOUND connections only
     client_ca_file: Path | None  # private CA only: what the listener accepts client certs from
 
-    def mode_of(self, hop: Hop) -> TransportMode:
-        return self.hops[hop]
+    def connection(self, connection: Connection) -> ConnectionTls:
+        return self.connections[connection]
+
+    def uses_tls(self, connection: Connection) -> bool:
+        return self.connections[connection].enabled
+
+    def presents_cert(self, connection: Connection) -> bool:
+        return self.connections[connection].client_cert
 
 
 @dataclass(frozen=True)
@@ -206,12 +244,15 @@ class KubernetesRunnerSettings:
     node_pinned: bool
     api_component_label: tuple[str, str] | None
     api_namespace: str
-    # Secrets in the runs namespace: bench's client certificate for the api hop,
-    # and the private CA that verifies the api (mtls only).
+    # Secrets in the runs namespace: bench's client certificate, when a connection it opens
+    # presents one, and the private CA that verifies the api (with TLS).
     bench_tls_secret: str | None
     ca_secret: str | None
     # s3 with credentials source secret: the Secret and its two keys.
     s3_credentials: tuple[str, str, str] | None = None
+    # Where bench Jobs may run (the chart's bench.nodeSelector and bench.tolerations).
+    node_selector: Mapping[str, str] = field(default_factory=dict)
+    tolerations: tuple[Toleration, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -288,7 +329,8 @@ class Settings:
     run_token_ttl_seconds: float = DEFAULT_RUN_TOKEN_TTL_SECONDS
     runner_poll_seconds: float = DEFAULT_RUNNER_POLL_SECONDS
     cert_reload_seconds: float = DEFAULT_CERT_RELOAD_SECONDS
-    tuning_namespaces: tuple[str, ...] = ()
+    # The one namespace for every Kubernetes managed server; None turns them off.
+    managed_namespace: str | None = None
     tuning_monitor: str = "podmonitor"
     auth: AuthSettings = field(default_factory=AuthSettings)
     # Air-gapped installs.

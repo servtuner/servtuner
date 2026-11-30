@@ -23,13 +23,14 @@ import {
   useSearchSpaces,
   useWorkloadPresets,
 } from "../../api/hooks";
+import { useGate } from "../../api/auth";
 import type { SearchSpaceTemplate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
 import { KnobEditor } from "../knobs/KnobEditor";
 import { entriesOf, knobsOf } from "../knobs/knobValues";
 import { presetReference } from "../new-run/presets";
-import { ADD_HOST_FOR_TUNING } from "./session";
+import { ADD_HOST_FOR_TUNING, DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
 import { ProbeRates } from "./ProbeRates";
 import { ReuseSessions } from "./ReuseSessions";
 import { SpaceKnobEditor } from "./SpaceKnobEditor";
@@ -37,26 +38,26 @@ import { baseOf, tunedKnobsOf, tunedProblem, withBase, withTunedKnobs } from "./
 import { rankForTarget, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import type { ObjectiveName } from "../../api/types";
-
-const DEFAULT_MAX_RUNS = 40;
-const DEFAULT_MAX_HOURS = 8;
-const SLO_FIELDS = [
-  ["ttft_p95", "TTFT p95"],
-  ["itl_p95", "ITL p95"],
-  ["e2e_p95", "E2E p95"],
-] as const;
+import { PageIntro } from "../../components/PageIntro";
 
 /** Start a tuning session: a managed target, a preset, SLOs, a space and a budget. */
 export function NewSessionPage() {
   const targets = useManagedTargets();
   const presets = useWorkloadPresets();
   const create = useCreateTuningSession();
+  const gate = useGate("tuning.write");
   const navigate = useNavigate();
-  // ?target=<id>: the managed vLLM page's Tune button picks the target.
+  // ?target=<id>: the managed server page's Tune button picks the target.
   const [searchParams] = useSearchParams();
-  const [targetId, setTargetId] = useState<string | null>(searchParams.get("target"));
-  const [preset, setPreset] = useState<string | null>(null);
-  const [slos, setSlos] = useState<Record<string, string>>({});
+  const [pickedTargetId, setTargetId] = useState<string | null>(searchParams.get("target"));
+  const [pickedPreset, setPreset] = useState<string | null>(null);
+  const [editedSlos, setSlos] = useState<Record<string, string> | null>(null);
+  // Start from what the user has: the server they came from or the only one, and the first preset
+  // with its suggested SLOs; a pick or an edit replaces each.
+  const targetId = pickedTargetId ?? (targets.data?.length === 1 ? (targets.data[0]?.id ?? null) : null);
+  const firstPreset = presets.data?.[0];
+  const preset = pickedPreset ?? (firstPreset ? presetReference(firstPreset) : null);
+  const slos = editedSlos ?? (pickedPreset === null && firstPreset ? slosOf(firstPreset) : {});
   const spaces = useSearchSpaces();
   // The space shown: the user's edit, else the starting space they picked, else the best fit.
   const [pickedTemplate, setPickedTemplate] = useState<string | null>(null);
@@ -70,6 +71,9 @@ export function NewSessionPage() {
   const [reused, setReused] = useState<string[]>([]);
   const [maxRuns, setMaxRuns] = useState<number>(DEFAULT_MAX_RUNS);
   const [maxHours, setMaxHours] = useState<number>(DEFAULT_MAX_HOURS);
+  // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
+  const [stageDuration, setStageDuration] = useState("");
+  const [warmup, setWarmup] = useState("");
   const [mode, setMode] = useState<"auto" | "manual">("auto");
   let spaceError: string | null = null;
   let parsedSpace: Record<string, unknown> = {};
@@ -78,7 +82,8 @@ export function NewSessionPage() {
   } catch (error) {
     spaceError = (error as Error).message;
   }
-  const { query: knobCatalog, catalog } = useKnobsByName();
+  const targetServer = target?.spec.server ?? "vllm";
+  const { query: knobCatalog, catalog } = useKnobsByName(targetServer);
   const tuned = tunedKnobsOf(parsedSpace);
   const base = entriesOf(baseOf(parsedSpace));
   const hasKnobProblem =
@@ -88,15 +93,15 @@ export function NewSessionPage() {
     setReused([]); // reuse needs the same preset
     const chosen = presets.data?.find((candidate) => presetReference(candidate) === reference);
     if (chosen) {
-      setSlos(
-        Object.fromEntries(
-          Object.entries(chosen.slos)
-            .filter(([, value]) => value != null)
-            .map(([key, value]) => [key, String(value)]),
-        ),
-      );
+      setSlos(slosOf(chosen));
     }
   };
+  const missing = [
+    !targetId && "choose a managed server",
+    !preset && "choose a workload preset",
+    spaceError !== null && "fix the search space YAML",
+    hasKnobProblem && "fix the knobs marked above",
+  ].filter(Boolean) as string[];
   const submit = () =>
     targetId &&
     preset &&
@@ -104,9 +109,11 @@ export function NewSessionPage() {
       {
         managed_target_id: targetId,
         preset,
-        slos: Object.fromEntries(Object.entries(slos).filter(([, value]) => value.trim())),
+        slos: filledSlos(slos),
         space: parsedSpace,
         budget: { max_runs: maxRuns, max_hours: maxHours },
+        ...(stageDuration.trim() ? { stage_duration: stageDuration.trim() } : {}),
+        ...(warmup.trim() ? { warmup: warmup.trim() } : {}),
         mode,
         ...(reused.length > 0 ? { reuse_from: reused } : {}),
       },
@@ -118,18 +125,22 @@ export function NewSessionPage() {
         Tuning
       </Anchor>
       <Title order={2}>New tuning session</Title>
+      <PageIntro docs="guides/tuning-sessions">
+        A session searches a managed server's flags for one workload and its SLOs, and ends with the command line and
+        sizes to run it with.
+      </PageIntro>
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
         <Select
           description={
             <>
-              A vLLM servtuner deploys.{" "}
+              A server servtuner deploys.{" "}
               <Anchor component={Link} to={ADD_HOST_FOR_TUNING} size="xs">
-                Add a vLLM host
+                Add one on a host
               </Anchor>{" "}
               (servtuner launcher)
             </>
           }
-          label="Managed target"
+          label="Managed server"
           data={(targets.data ?? []).map((target) => ({
             value: target.id,
             label: `${target.name} (${target.spec.model})`,
@@ -158,7 +169,7 @@ export function NewSessionPage() {
             value={slos[key] ?? ""}
             onChange={(event) => {
               const value = event.currentTarget.value;
-              setSlos((current) => ({ ...current, [key]: value }));
+              setSlos({ ...slos, [key]: value });
             }}
             w={160}
           />
@@ -167,7 +178,11 @@ export function NewSessionPage() {
       <Select
         label="Start from"
         description={
-          template ? template.description : "A starting search space from servtuner's catalog; edit it below as needed"
+          template ? (
+            <TemplateDescription key={templateKey(template)} text={template.description} />
+          ) : (
+            "A starting search space from servtuner's catalog; edit it below as needed"
+          )
         }
         placeholder={spaces.isError ? "The catalog did not load: write the space below" : undefined}
         data={[
@@ -269,6 +284,22 @@ export function NewSessionPage() {
           onChange={(value) => setMaxHours(Number(value) || 1)}
           w={140}
         />
+        <TextInput
+          label="Stage duration"
+          description="Each ladder stage; shorter for a quick check"
+          placeholder="Default: 90s"
+          value={stageDuration}
+          onChange={(event) => setStageDuration(event.currentTarget.value)}
+          w={170}
+        />
+        <TextInput
+          label="Warmup"
+          description="Before the first stage"
+          placeholder="Default: 30s"
+          value={warmup}
+          onChange={(event) => setWarmup(event.currentTarget.value)}
+          w={170}
+        />
         <Stack gap={4}>
           <Text size="sm" fw={500}>
             Steps
@@ -291,14 +322,35 @@ export function NewSessionPage() {
       <Group>
         <Button
           onClick={submit}
-          disabled={!targetId || !preset || spaceError !== null || hasKnobProblem}
+          disabled={missing.length > 0 || gate.disabled}
+          title={gate.title}
           loading={create.isPending}
         >
           Start session
         </Button>
+        {missing.length > 0 && (
+          <Text size="sm" c="dimmed">
+            To start, {missing.join(" and ")}.
+          </Text>
+        )}
       </Group>
     </Stack>
   );
 }
 
 const templateOption = (template: SearchSpaceTemplate) => ({ value: templateKey(template), label: template.title });
+
+/** A starting space's first sentence, in plain words; the rest (what it tunes) on request. */
+function TemplateDescription({ text }: { text: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const firstSentence = /^.*?[.:](\s|$)/s.exec(text)?.[0]?.trim() ?? text;
+  if (firstSentence === text.trim()) return <>{text}</>;
+  return (
+    <>
+      {isOpen ? text : firstSentence}{" "}
+      <Anchor component="button" type="button" size="xs" onClick={() => setIsOpen((open) => !open)}>
+        {isOpen ? "Show less" : "Show what it tunes"}
+      </Anchor>
+    </>
+  );
+}

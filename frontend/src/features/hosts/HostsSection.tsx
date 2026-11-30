@@ -5,9 +5,11 @@ import { useHosts, useSaveHost } from "../../api/hooks";
 import { QueryError } from "../../components/QueryError";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
+import { useGate } from "../../api/auth";
 
-/** The machines managed vLLMs run on: each recorded once, with its hardware and price. */
+/** The machines managed servers run on: each recorded once, with its hardware and price. */
 export function HostsSection() {
+  const addGate = useGate("targets.write");
   const hosts = useHosts();
   const create = useSaveHost();
   const [isAdding, setIsAdding] = useState(false);
@@ -15,7 +17,7 @@ export function HostsSection() {
     <Stack gap="sm">
       <Title order={3}>Hosts</Title>
       <Text c="dimmed" size="sm" maw={720}>
-        The machines a host vLLM runs on, each with its hardware and price per hour, set once for every target on it.
+        The machines host servers run on, each with its hardware and price per hour, set once for every target on it.
       </Text>
       {hosts.isPending && <Loader size="sm" aria-label="Loading hosts" />}
       {hosts.isError && <QueryError title="Could not load hosts" error={hosts.error} />}
@@ -49,13 +51,13 @@ export function HostsSection() {
         <HostForm
           submitLabel="Save host"
           isPending={create.isPending}
-          error={create.error?.message}
+          error={create.error}
           onSubmit={(body) => create.mutate(body, { onSuccess: () => setIsAdding(false) })}
           onCancel={() => setIsAdding(false)}
         />
       ) : (
         <Group>
-          <Button variant="default" onClick={() => setIsAdding(true)}>
+          <Button variant="default" {...addGate} onClick={() => setIsAdding(true)}>
             Add a host
           </Button>
         </Group>

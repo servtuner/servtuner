@@ -1,0 +1,20 @@
+{
+  "gpus": [
+    {
+      "id": "rtx-3070-8gb",
+      "vendor": "nvidia",
+      "name": "NVIDIA GeForce RTX 3070",
+      "memory_gib": 8,
+      "memory_bandwidth_gbps": 448,
+      "source": "https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3070-3070ti/"
+    },
+    {
+      "id": "l4-24gb",
+      "vendor": "nvidia",
+      "name": "NVIDIA L4",
+      "memory_gib": 24,
+      "memory_bandwidth_gbps": 300,
+      "source": "https://www.nvidia.com/en-us/data-center/l4/"
+    }
+  ]
+}

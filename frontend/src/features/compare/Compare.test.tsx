@@ -78,6 +78,10 @@ describe("compare", () => {
     serve(comparison());
     renderApp(`/compare?runs=${A.id},${B.id}`);
     expect(await screen.findByRole("heading", { name: "Comparing 2 runs" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+      "href",
+      "https://docs.servtuner.dev/guides/experiments/",
+    );
     const diff = screen.getByRole("heading", {
       name: "What differs",
     }).parentElement!;
