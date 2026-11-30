@@ -15,7 +15,7 @@ import {
   Title,
 } from "@mantine/core";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { useAudit, useAuthStatus, useCan, useUsers } from "../../api/auth";
+import { AUDIT_PAGE_SIZE, useAudit, useAuthStatus, useCan, useUsers } from "../../api/auth";
 import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { PageIntro } from "../../components/PageIntro";
@@ -252,10 +252,17 @@ function UsersTable() {
 }
 
 function AuditLog() {
-  const audit = useAudit();
+  // Where each page shown so far starts: undefined is the newest page, then the oldest id of the page
+  // before. Newer drops the last; Older adds this page's oldest id.
+  const [starts, setStarts] = useState<(number | undefined)[]>([undefined]);
+  const audit = useAudit(starts[starts.length - 1]);
   const { users } = useUsers();
   if (audit.isError) return <QueryError title="The audit log could not be loaded" error={audit.error} />;
   const nameOf = new Map<string, string>((users.data ?? []).map((user) => [user.id, user.username]));
+  const events = (audit.data ?? []).slice(0, AUDIT_PAGE_SIZE);
+  const hasOlder = (audit.data ?? []).length > AUDIT_PAGE_SIZE;
+  const isNewest = starts.length === 1;
+  const oldest = events[events.length - 1];
   return (
     <Stack gap="sm">
       <Title order={3}>Audit log</Title>
@@ -271,7 +278,7 @@ function AuditLog() {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {(audit.data ?? []).map((event) => (
+            {events.map((event) => (
               <Table.Tr key={event.id}>
                 <Table.Td>
                   <TimeValue timestamp={event.at} />
@@ -303,6 +310,29 @@ function AuditLog() {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      <Group justify="space-between" wrap="nowrap">
+        <Button
+          variant="default"
+          size="xs"
+          disabled={isNewest || audit.isPlaceholderData}
+          title={isNewest ? "These are the newest events" : undefined}
+          onClick={() => setStarts((shown) => shown.slice(0, -1))}
+        >
+          Newer
+        </Button>
+        <Text size="sm" c="dimmed">
+          Page {starts.length}
+        </Text>
+        <Button
+          variant="default"
+          size="xs"
+          disabled={!hasOlder || oldest === undefined || audit.isPlaceholderData}
+          title={hasOlder ? undefined : "No older events"}
+          onClick={() => oldest && setStarts((shown) => [...shown, oldest.id])}
+        >
+          Older
+        </Button>
+      </Group>
     </Stack>
   );
 }

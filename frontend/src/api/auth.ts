@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClient } from "./hooks";
 import type { Action, AuthStatus, LoginRequest, PasswordChange, SetupRequest, UserCreate, UserUpdate } from "./types";
 
@@ -137,9 +137,19 @@ export function useUsers() {
   };
 }
 
-export function useAudit() {
+// Rows on one page of the audit log: a screen's worth, not the api's default of 100.
+export const AUDIT_PAGE_SIZE = 25;
+
+/** One page of the audit log, newest first, starting below `beforeId` (none: the newest page). One row
+ * more than a page is asked for, so the page knows whether an older one exists. */
+export function useAudit(beforeId?: number) {
   const client = useApiClient();
-  return useQuery({ queryKey: ["audit"], queryFn: () => client.listAudit() });
+  return useQuery({
+    queryKey: ["audit", beforeId ?? null],
+    queryFn: () => client.listAudit({ beforeId, limit: AUDIT_PAGE_SIZE + 1 }),
+    // Keep the page on screen while the next one loads, so the table doesn't jump.
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** A control's props for a user who may not do `action`: disabled, with a title that says why

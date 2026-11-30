@@ -73,6 +73,60 @@ describe("the users page", () => {
 });
 
 describe("the audit log", () => {
+  it("pages the audit log 25 rows at a time, with Newer and Older", async () => {
+    // 30 sign-ins, ids 1..30; the api answers newest first, `limit` of them below `before_id`.
+    const events = Array.from(
+      { length: 30 },
+      (_, index) =>
+        ({
+          id: index + 1,
+          at: "2026-11-29T15:28:37Z",
+          user_id: operator.id,
+          auth_method: "session",
+          subject: null,
+          action: `login_${index + 1}`,
+          target_kind: null,
+          target_id: null,
+          outcome: "success",
+          detail: {},
+        }) as AuditEvent,
+    ).reverse();
+    const asked: string[] = [];
+    serveUsers([operator]);
+    server.use(
+      http.get(`${API}/audit`, ({ request }) => {
+        const url = new URL(request.url);
+        asked.push(url.search);
+        const before = Number(url.searchParams.get("before_id") ?? Infinity);
+        const limit = Number(url.searchParams.get("limit") ?? 100);
+        return HttpResponse.json<AuditEvent[]>(events.filter((event) => event.id < before).slice(0, limit));
+      }),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/users");
+    expect(await screen.findByText("login 30")).toBeInTheDocument();
+    expect(screen.getByText("login 6")).toBeInTheDocument();
+    expect(screen.queryByText("login 5")).toBeNull();
+    expect(screen.getByText("Page 1")).toBeInTheDocument();
+    const newer = screen.getByRole("button", { name: "Newer" });
+    expect(newer).toBeDisabled();
+    expect(newer).toHaveAttribute("title", "These are the newest events");
+
+    await userAction.click(screen.getByRole("button", { name: "Older" }));
+    expect(await screen.findByText("login 5")).toBeInTheDocument();
+    expect(screen.getByText("login 1")).toBeInTheDocument();
+    expect(screen.queryByText("login 6")).toBeNull();
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    const older = screen.getByRole("button", { name: "Older" });
+    expect(older).toBeDisabled();
+    expect(older).toHaveAttribute("title", "No older events");
+
+    await userAction.click(screen.getByRole("button", { name: "Newer" }));
+    expect(await screen.findByText("login 30")).toBeInTheDocument();
+    // One row more than a page, so the page knows whether an older one exists.
+    expect(asked.slice(0, 2)).toEqual(["?limit=26", "?before_id=6&limit=26"]);
+  });
+
   it("says who did what to whom, with the details", async () => {
     serveUsers(
       [operator],
