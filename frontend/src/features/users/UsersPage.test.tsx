@@ -58,6 +58,23 @@ describe("the users page", () => {
     ]);
   });
 
+  it("shows the server's message when adding a user is refused", async () => {
+    serveUsers([operator]);
+    server.use(
+      http.post(`${API}/users`, () =>
+        HttpResponse.json(
+          { detail: { code: "conflict", message: "A user named ops already exists" } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/users");
+    await userAction.type(await screen.findByLabelText(/^Username/), "ops");
+    await userAction.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^A user named ops already exists\.?$/);
+  });
+
   it("shows a reset's temporary password once", async () => {
     serveUsers([operator]);
     server.use(

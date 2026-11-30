@@ -20,7 +20,6 @@ import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { PageIntro } from "../../components/PageIntro";
 import { TimeValue } from "../../components/TimeValue";
-import { authErrorText } from "../auth/errors";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
@@ -92,7 +91,7 @@ function NewUserForm() {
         />
         {create.error && (
           <Alert color="red" role="alert">
-            {authErrorText(create.error)}
+            {create.error.message}
           </Alert>
         )}
         <Group>
@@ -161,7 +160,7 @@ function UsersTable() {
     <Stack gap="sm">
       {failure && (
         <Alert color="red" role="alert">
-          {authErrorText(failure)}
+          {failure.message}
         </Alert>
       )}
       <Table.ScrollContainer minWidth={960}>

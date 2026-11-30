@@ -3,7 +3,6 @@ import { type FormEvent, useState } from "react";
 import { useSetup } from "../../api/auth";
 import type { AuthStatus } from "../../api/types";
 import { AuthScreen } from "./AuthScreen";
-import { authErrorText } from "./errors";
 
 /** The first admin: with local accounts a username and password; with only
  * the proxy, whoever the proxy names on this request. */
@@ -74,7 +73,7 @@ export function SetupPage({ status }: { status: AuthStatus }) {
           )}
           {setup.error && (
             <Alert color="red" role="alert">
-              {authErrorText(setup.error)}
+              {setup.error.message}
             </Alert>
           )}
           <Button type="submit" loading={setup.isPending} disabled={!isLocal && !status.refused_subject}>
