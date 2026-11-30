@@ -142,6 +142,17 @@ describe("the auth gate", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/^The server failed \(HTTP 502\)\.$/);
   });
 
+  it("doesn't blame the install when a gateway answers 503 in plain text", async () => {
+    serveStatus(local());
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.text("no healthy upstream", { status: 503 })));
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Username/), "ada");
+    await userAction.type(screen.getByLabelText(/Password/), "a password");
+    await userAction.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The server failed \(HTTP 503\)\.$/);
+  });
+
   it("shows the server's message when setup is refused", async () => {
     serveStatus(local({ setup_required: true }));
     server.use(

@@ -192,6 +192,12 @@ export function describeSpecErrors(errors: string[]): BodyProblems {
 }
 
 /** What the status alone says, when the body says nothing readable. */
+/** A body that isn't the api's JSON came from something in between (a gateway, a proxy, an object
+ * store), so describeStatus's sentences, which assume the api answered, would mislead. */
+export function describeForeignStatus(status: number): string {
+  return status >= 500 ? `The server failed (HTTP ${status}).` : `The request was refused (HTTP ${status}).`;
+}
+
 export function describeStatus(status: number): string {
   if (status === 401) return "Sign in again.";
   if (status === 403) return "Your role cannot do this.";
