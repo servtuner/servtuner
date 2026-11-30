@@ -54,15 +54,14 @@ describe("the auth gate", () => {
     Reflect.deleteProperty(window, "isSecureContext");
   });
 
-  it("keeps the app when a background check of the status fails, and says so only with no status at all", async () => {
+  it("keeps the app when a background check of the status fails", async () => {
     serveStatus(local({ user: user() }));
     const { queryClient } = renderApp("/runs");
     expect(await screen.findByRole("button", { name: "Account menu" })).toBeInTheDocument();
     server.use(http.get(`${API}/auth/status`, () => HttpResponse.json({ detail: "down" }, { status: 503 })));
     await queryClient.refetchQueries({ queryKey: AUTH_STATUS_KEY });
+    // waitFor flushes React when it resolves, so the page below is the one after the failed refetch.
     await waitFor(() => expect(queryClient.getQueryState(AUTH_STATUS_KEY)?.status).toBe("error"));
-    // Give React a turn to render the failed refetch before looking.
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole("button", { name: "Account menu" })).toBeInTheDocument();
     expect(screen.queryByText("servtuner could not reach its api")).toBeNull();
   });
