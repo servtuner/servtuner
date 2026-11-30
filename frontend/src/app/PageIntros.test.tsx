@@ -11,7 +11,8 @@ const PAGES: [string, string][] = [
   ["/experiments", "guides/experiments"],
   ["/planner", "guides/planner"],
   ["/tuning/new", "guides/tuning-sessions"],
-  ["/users", "deployment/authentication"],
+  ["/users", "app/users"],
+  ["/settings", "app/settings"],
   ["/managed-targets/new", "guides/managed-servers"],
 ];
 
@@ -26,6 +27,6 @@ describe("page introductions", () => {
     signedInAs("viewer");
     renderApp("/account");
     const learn = await screen.findByRole("link", { name: "Learn more" });
-    expect(learn).toHaveAttribute("href", "https://docs.servtuner.dev/deployment/authentication/");
+    expect(learn).toHaveAttribute("href", "https://docs.servtuner.dev/app/account/");
   });
 });
