@@ -38,6 +38,7 @@ from common import (
     REPOSITORY,
     TERMINAL_STATES,
     check,
+    send_session_cookie,
     stop_process,
     wait_for,
 )
@@ -87,8 +88,6 @@ SITE_VALUES = {
     "storage": {"file": {"pvc": {"create": True, "accessMode": "ReadWriteOnce", "size": "1Gi"}}},
     # Without TLS the api signs in to Postgres with the generated password.
     "postgres": {"auth": "password", "cnpg": {"storage": {"size": "1Gi"}}},
-    # httpx sends a Secure cookie only over https; the e2e reaches the api over plain port-forward.
-    "auth": {"cookie": {"secure": False}},
     # The helmfile's servtuner-gateway release; the routes attach to it by default.
     "gateway": {"hostname": "servtuner.localtest.me"},
 }
@@ -445,6 +444,7 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
         headers={"X-Servtuner-Setup-Token": base64.b64decode(encoded).decode()},
     )
     check(created.status_code == 201, f"the first admin signs in ({created.status_code})")
+    send_session_cookie(client, created)
     defaults = client.get("/run-defaults").json()
     check(
         defaults["offline"] is True and defaults["image_registry"] == REGISTRY,

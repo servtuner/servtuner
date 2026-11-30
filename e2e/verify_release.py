@@ -44,7 +44,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from common import REPOSITORY, TERMINAL_STATES, check, polled_json, stop_process, wait_for
+from common import (
+    REPOSITORY,
+    TERMINAL_STATES,
+    check,
+    polled_json,
+    send_session_cookie,
+    stop_process,
+    wait_for,
+)
 
 RELEASES = "https://github.com/servtuner/servtuner/releases/download"
 REGISTRY = "ghcr.io/servtuner"
@@ -541,11 +549,7 @@ def verify_cluster(
             created.status_code == 201,
             f"the first admin, with the setup token ({created.status_code})",
         )
-        # The session cookie is Secure: a browser sends it to http://localhost, httpx only over
-        # https, so send it as the browser would.
-        client.headers["Cookie"] = "; ".join(
-            f"{name}={value}" for name, value in created.cookies.items()
-        )
+        send_session_cookie(client, created)
         version = client.get("/api/version").json()["version"]
         check(version == expected_version, f"GET /version says {expected_version} ({version})")
         install_mock(release, kubectl, kube, images_tag)
