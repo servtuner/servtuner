@@ -212,7 +212,11 @@ function ManagedServerRow({ target }: { target: ManagedTarget }) {
         <Badge variant="light" color={state.color}>
           {state.label}
         </Badge>
-        {state.since && <TimeValue timestamp={state.since} />}
+        {state.since && (
+          <Text size="xs" c="dimmed">
+            <TimeValue timestamp={state.since} />
+          </Text>
+        )}
       </Group>
     </Group>
   );
