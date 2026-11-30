@@ -140,7 +140,8 @@ export interface ApiClient {
   linkUserIdentity(id: string, body: IdentityLink): Promise<UserAdmin>;
   unlinkUserIdentity(id: string, subject: string): Promise<UserAdmin>;
   revokeUserSessions(id: string): Promise<void>;
-  listAudit(beforeId?: number): Promise<AuditEvent[]>;
+  /** Newest first: `limit` events older than `beforeId` (the oldest id of the page before). */
+  listAudit(page?: { beforeId?: number; limit?: number }): Promise<AuditEvent[]>;
   listRuns(query: ListRunsQuery): Promise<ListRunsResponse>;
   getRun(runId: string): Promise<RunDetail>;
   listRunEvents(runId: string): Promise<ListRunEventsResponse>;
@@ -334,7 +335,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     revokeUserSessions: async (id) => {
       await send("DELETE", `${user(id)}/sessions`);
     },
-    listAudit: (beforeId) => get<AuditEvent[]>("/audit", { before_id: beforeId }),
+    listAudit: (page = {}) => get<AuditEvent[]>("/audit", { before_id: page.beforeId, limit: page.limit }),
     listRuns: (query) => get<ListRunsResponse>("/runs", query),
     getRun: (runId) => get<RunDetail>(`/runs/${encodeURIComponent(runId)}`),
     listRunEvents: (runId) => get<ListRunEventsResponse>(`${run(runId)}/events`),
