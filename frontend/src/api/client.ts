@@ -74,7 +74,7 @@ import type {
   WorkloadPreset,
 } from "./types";
 
-import { describeBody, describeStatus } from "./problems";
+import { describeBody, describeForeignStatus, describeStatus } from "./problems";
 
 // A small hand-written wrapper instead of openapi-fetch: every type comes from schema.d.ts,
 // and it keeps the dependency list short.
@@ -101,7 +101,7 @@ export class ApiError extends Error {
     readonly fields: Record<string, string> = {},
   ) {
     // The raw body stays in detail for Details: a proxy's HTML or a bare "Bad Gateway" is not a sentence.
-    super(problems.length > 0 ? problems.join(" ") : describeStatus(status));
+    super(problems.length > 0 ? problems.join(" ") : detail ? describeForeignStatus(status) : describeStatus(status));
     this.name = "ApiError";
     this.request = `${method} ${url} failed with HTTP ${status}`;
   }
