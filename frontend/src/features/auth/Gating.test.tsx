@@ -22,22 +22,30 @@ describe("controls a role may not use", () => {
     }
   });
 
-  it("show a viewer the managed server's knobs read-only, saying why", async () => {
-    signedInAs("viewer");
+  it.each([
+    ["viewer", VIEWER],
+    ["operator", OPERATOR],
+  ] as const)("show a %s the managed server's knobs read-only, saying why", async (role, reason) => {
+    signedInAs(role);
     const deployed = {
       ...managedTarget,
-      deployment: { knobs: { "vllm.max_num_seqs": 64 }, args: [], deployed_at: "2026-11-25T09:00:00Z" },
+      deployment: { knobs: { max_num_seqs: 64 }, args: [], deployed_at: "2026-11-25T09:00:00Z" },
     };
     server.use(http.get(`${API}/managed-targets/:id`, () => HttpResponse.json(deployed)));
     renderApp(`/managed-targets/${managedTarget.id}`);
     const knobs = await screen.findByRole("list", { name: /knobs$/ });
-    expect(await within(knobs).findByRole("listitem")).toBeInTheDocument();
+    const chip = await within(knobs).findByRole("listitem");
+    // The chip can't be opened or removed, and says why; so does the picker, and a line under the chips.
+    const edit = within(chip).getByRole("button");
+    expect(edit).toBeDisabled();
+    expect(edit).toHaveAttribute("title", reason);
     expect(within(knobs).queryByRole("button", { name: /^Remove / })).toBeNull();
     const add = within(knobs)
       .getAllByLabelText("Add a knob")
       .find((element) => element.tagName === "INPUT")!;
     expect(add).toBeDisabled();
-    expect(add).toHaveAttribute("title", VIEWER);
+    expect(add).toHaveAttribute("title", reason);
+    expect(screen.getAllByText(reason).some((element) => element.tagName === "P")).toBe(true);
   });
 
   it("leave an operator what operators may do, and say why for the rest", async () => {
