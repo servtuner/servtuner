@@ -43,6 +43,19 @@ describe("overview", () => {
     );
   });
 
+  it("shows a freed server's time as small row text, so its badge is not squeezed", async () => {
+    const stopped: ManagedTarget = {
+      ...managedTarget,
+      deployment: { knobs: {}, args: [], deployed_at: "2026-11-25T09:00:00Z", scaled_down_at: "2026-11-25T10:00:00Z" },
+    };
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([stopped])));
+    renderApp("/");
+    const row = (await screen.findByRole("link", { name: "qwen" })).closest("div")!.parentElement!;
+    expect(within(row).getByText("Scaled to zero")).toBeInTheDocument();
+    const time = row.querySelector("time")!;
+    expect(time.parentElement).toHaveAttribute("data-size", "xs");
+  });
+
   it("shows the two ways in when nothing exists yet, each one click away", async () => {
     server.use(
       http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
