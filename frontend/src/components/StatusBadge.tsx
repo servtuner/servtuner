@@ -18,9 +18,16 @@ export function StatusBadge({
   if (hasNoUsableResult(status, grade))
     return (
       <Tooltip label={reason ?? "Open the run to see why"} multiline maw={360} withArrow>
-        <Badge color="orange">{NO_USABLE_RESULT}</Badge>
+        <Badge color="orange" miw="max-content">
+          {NO_USABLE_RESULT}
+        </Badge>
       </Tooltip>
     );
   const { label, color } = RUN_STATUS_META[status];
-  return <Badge color={color}>{label}</Badge>;
+  // A badge keeps its words: in a narrow table cell it would otherwise shrink to an ellipsis.
+  return (
+    <Badge color={color} miw="max-content">
+      {label}
+    </Badge>
+  );
 }

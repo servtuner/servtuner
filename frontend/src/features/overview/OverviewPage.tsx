@@ -207,7 +207,7 @@ function ManagedServerRow({ target }: { target: ManagedTarget }) {
   // On a narrow screen the badge and its time move under the description instead of past the card's edge.
   return (
     <Group justify="space-between" gap="xs">
-      <div style={{ flex: "1 1 14rem", minWidth: 0 }}>
+      <div style={{ flex: "1 1 14rem", minWidth: 0, overflowWrap: "anywhere" }}>
         <Anchor component={Link} to={`/managed-targets/${target.id}`}>
           {target.name}
         </Anchor>
@@ -273,7 +273,8 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
   const badge = STATUS_BADGE[session.status];
   return (
     <Group justify="space-between" wrap="nowrap">
-      <div>
+      {/* A long name breaks anywhere rather than widening the page past its badge. */}
+      <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
         <Anchor component={Link} to={`/tuning/${session.id}`}>
           {session.experiment}
         </Anchor>

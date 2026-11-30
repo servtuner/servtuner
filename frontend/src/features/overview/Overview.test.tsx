@@ -82,6 +82,15 @@ describe("overview", () => {
     expect(screen.queryByRole("link", { name: "Add a target" })).toBeNull();
   });
 
+  it("keeps a session's badge whole beside a long name", async () => {
+    server.use(http.get(`${API}/tuning-sessions`, () => HttpResponse.json([running])));
+    renderApp("/");
+    const session = await screen.findByRole("link", { name: "tune-qwen-00000b" });
+    const row = session.closest("div")!.parentElement!;
+    expect(within(row).getByText("Running").closest("[class*=Badge-root]")).toHaveStyle({ flexShrink: "0" });
+    expect(session.closest("div")).toHaveStyle({ minWidth: "0" });
+  });
+
   it("puts the recent runs in a scroll container, so a phone scrolls the table, not the page", async () => {
     renderApp("/");
     const run = await screen.findByRole("link", { name: succeededRun.name });
