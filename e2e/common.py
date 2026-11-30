@@ -103,9 +103,12 @@ def create_first_admin(client: httpx2.Client) -> None:
     )
 
 
-def check_version(client: httpx2.Client, version: str, commit: str) -> None:
-    """GET /version reports the build that is running: the version and commit it was built from."""
-    reported = client.get("/version")
+def check_version(
+    client: httpx2.Client, version: str, commit: str, headers: dict[str, str] | None = None
+) -> None:
+    """GET /version reports the build that is running: the version and commit it was built from.
+    It needs a signed-in user; ``headers`` names one where a proxy signs requests in."""
+    reported = client.get("/version", headers=headers)
     check(
         reported.status_code == 200 and reported.json() == {"version": version, "commit": commit},
         f"GET /version reports {version} at {commit[:12]} "
