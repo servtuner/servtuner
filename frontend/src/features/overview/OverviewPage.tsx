@@ -204,9 +204,10 @@ function ManagedServers() {
 
 function ManagedServerRow({ target }: { target: ManagedTarget }) {
   const state = deploymentState(target);
+  // On a narrow screen the badge and its time move under the description instead of past the card's edge.
   return (
-    <Group justify="space-between" wrap="nowrap">
-      <div>
+    <Group justify="space-between" gap="xs">
+      <div style={{ flex: "1 1 14rem", minWidth: 0 }}>
         <Anchor component={Link} to={`/managed-targets/${target.id}`}>
           {target.name}
         </Anchor>
@@ -283,7 +284,7 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
             : `${session.runs_started} runs`}
         </Text>
       </div>
-      <Badge variant="light" color={badge.color}>
+      <Badge variant="light" color={badge.color} style={{ flexShrink: 0 }}>
         {badge.label}
       </Badge>
     </Group>
@@ -318,33 +319,35 @@ function RecentRuns() {
 
 function RunsSummary({ runs }: { runs: RunResource[] }) {
   return (
-    <Table verticalSpacing={4}>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Run</Table.Th>
-          <Table.Th>Status</Table.Th>
-          <Table.Th>SLO-max (RPS)</Table.Th>
-          <Table.Th>Created</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {runs.map((run) => (
-          <Table.Tr key={run.id}>
-            <Table.Td>
-              <Anchor component={Link} to={`/runs/${run.id}`}>
-                {run.name}
-              </Anchor>
-            </Table.Td>
-            <Table.Td>
-              <StatusBadge status={run.status} grade={run.quality_grade} />
-            </Table.Td>
-            <Table.Td>{run.slo_max_rps == null ? "–" : formatNumber(run.slo_max_rps, 3)}</Table.Td>
-            <Table.Td>
-              <TimeValue timestamp={run.created_at} />
-            </Table.Td>
+    <Table.ScrollContainer minWidth={640}>
+      <Table verticalSpacing={4}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Run</Table.Th>
+            <Table.Th>Status</Table.Th>
+            <Table.Th>SLO-max (RPS)</Table.Th>
+            <Table.Th>Created</Table.Th>
           </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
+        </Table.Thead>
+        <Table.Tbody>
+          {runs.map((run) => (
+            <Table.Tr key={run.id}>
+              <Table.Td>
+                <Anchor component={Link} to={`/runs/${run.id}`}>
+                  {run.name}
+                </Anchor>
+              </Table.Td>
+              <Table.Td>
+                <StatusBadge status={run.status} grade={run.quality_grade} />
+              </Table.Td>
+              <Table.Td>{run.slo_max_rps == null ? "–" : formatNumber(run.slo_max_rps, 3)}</Table.Td>
+              <Table.Td>
+                <TimeValue timestamp={run.created_at} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   );
 }

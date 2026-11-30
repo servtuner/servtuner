@@ -82,6 +82,12 @@ describe("overview", () => {
     expect(screen.queryByRole("link", { name: "Add a target" })).toBeNull();
   });
 
+  it("puts the recent runs in a scroll container, so a phone scrolls the table, not the page", async () => {
+    renderApp("/");
+    const run = await screen.findByRole("link", { name: succeededRun.name });
+    expect(run.closest("table")!.closest("[class*=scrollContainer]")).not.toBeNull();
+  });
+
   it("shows the two ways in when nothing exists yet, each one click away", async () => {
     server.use(
       http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
