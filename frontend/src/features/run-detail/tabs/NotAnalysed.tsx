@@ -2,6 +2,7 @@ import { Alert, Code, Loader } from "@mantine/core";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { QueryError } from "../../../components/QueryError";
+import { isPermanentError } from "../../../api/queryClient";
 
 /**
  * Renders a run document's query: a loader, the error, a note when bench has
@@ -17,7 +18,8 @@ export function WithDocument<T>({
   children: (document: T) => ReactNode;
 }) {
   if (query.isPending) return <Loader size="sm" aria-label={`Loading ${what}`} />;
-  if (query.isLoadingError) return <QueryError title={`Could not load ${what}`} error={query.error} />;
+  if (query.isLoadingError || (query.isError && isPermanentError(query.error)))
+    return <QueryError title={`Could not load ${what}`} error={query.error} />;
   if (query.data === null) {
     return (
       <Alert variant="light" color="gray" title={`No ${what} yet`}>

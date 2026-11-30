@@ -20,6 +20,7 @@ import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { PageIntro } from "../../components/PageIntro";
 import { TimeValue } from "../../components/TimeValue";
+import { isPermanentError } from "../../api/queryClient";
 
 const ROLES: { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: reads everything" },
@@ -155,7 +156,8 @@ function UsersTable() {
   const { data: status } = useAuthStatus();
   const [temporary, setTemporary] = useState<{ username: string; password: string } | null>(null);
   const failure = update.error ?? resetPassword.error ?? revokeSessions.error;
-  if (users.isLoadingError) return <QueryError title="Users could not be loaded" error={users.error} />;
+  if (users.isLoadingError || (users.isError && isPermanentError(users.error)))
+    return <QueryError title="Users could not be loaded" error={users.error} />;
   return (
     <Stack gap="sm">
       {failure && (

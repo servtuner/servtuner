@@ -10,9 +10,16 @@ const RETRIED_CLIENT_ERRORS = new Set([408, 429]);
  * any other 4xx answer (a missing experiment, a refusal) shows at once instead of after seconds
  * of spinning. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
-  const isClientError = error instanceof ApiError && error.status >= 400 && error.status < 500;
-  if (isClientError && !RETRIED_CLIENT_ERRORS.has(error.status)) return false;
+  if (isPermanentError(error)) return false;
   return failureCount < MAX_RETRIES;
+}
+
+/** An answer that won't change by trying again: a 4xx other than a timeout or rate limiting (a deleted object, a
+ * refusal). A page shows it even over data it loaded before; any other failed refetch keeps the page. */
+export function isPermanentError(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && !RETRIED_CLIENT_ERRORS.has(error.status)
+  );
 }
 
 export function createQueryClient(): QueryClient {

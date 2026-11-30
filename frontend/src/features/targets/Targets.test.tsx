@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -160,14 +160,16 @@ describe("targets", () => {
     await userEvent.type(field, "sk-typed");
     // The tab loses and regains focus while the api is down: React Query refetches the stale target.
     failed = true;
-    act(() => focusManager.setFocused(false));
-    act(() => focusManager.setFocused(true));
-    await waitFor(() => expect(refused).toBeGreaterThan(0));
-    // Let the failed response reach the page before looking.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText("Could not load the target")).toBeNull();
-    expect(screen.getByLabelText(/^New api key/)).toHaveValue("sk-typed");
-    act(() => focusManager.setFocused(undefined));
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      expect(await screen.findByText("Could not refresh the target: showing it as last loaded")).toBeInTheDocument();
+      expect(refused).toBeGreaterThan(0);
+      expect(screen.queryByText("Could not load the target")).toBeNull();
+      expect(screen.getByLabelText(/^New api key/)).toHaveValue("sk-typed");
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
   });
 
   it("sets a key write-only, clears the field, and shows only the masked preview", async () => {

@@ -44,6 +44,7 @@ import { PageIntro } from "../../components/PageIntro";
 import { QueryError } from "../../components/QueryError";
 import { ExperimentInput } from "../../components/ExperimentInput";
 import { useGate } from "../../api/auth";
+import { isPermanentError } from "../../api/queryClient";
 
 type Path = (string | number)[];
 
@@ -99,9 +100,10 @@ function ManagedTargetRun({ managedId }: { managedId: string }) {
   const target = useManagedTarget(managedId);
   const runs = useRuns({ label: target.data ? runLabelFilter(target.data) : "" }, Boolean(target.data));
   const defaults = useRunDefaults();
-  if (target.isPending || defaults.isPending || (target.isSuccess && runs.isPending))
+  if (target.isPending || defaults.isPending || (target.data !== undefined && runs.isPending))
     return <Loader size="sm" aria-label="Loading the managed server" />;
-  if (target.isLoadingError) return <QueryError title="Could not load the managed server" error={target.error} />;
+  if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
+    return <QueryError title="Could not load the managed server" error={target.error} />;
   // Newest first: the latest measurement of this target. A failed runs query only loses the hint.
   const sloMaxRps = runs.data?.find((run) => run.slo_max_rps != null)?.slo_max_rps ?? undefined;
   return (

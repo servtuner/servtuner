@@ -9,13 +9,14 @@ import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
+import { isPermanentError } from "../../api/queryClient";
 
 /** One host: what the machine is, what it costs, and the managed servers on it. */
 export function HostPage() {
   const { hostId = "" } = useParams();
   const host = useHost(hostId);
   if (host.isPending) return <Loader aria-label="Loading host" />;
-  if (host.isLoadingError)
+  if (host.isLoadingError || (host.isError && isPermanentError(host.error)))
     return (
       <Stack>
         <QueryError title="Could not load the host" error={host.error} />

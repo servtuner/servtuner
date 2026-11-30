@@ -41,6 +41,7 @@ import { TargetRuns } from "./TargetRuns";
 import { ManagedTargetForm } from "./ManagedTargetForm";
 import { placementLine } from "./summary";
 import { serverLabel } from "./form";
+import { isPermanentError } from "../../api/queryClient";
 
 /**
  * One managed server: what servtuner deploys, whether it booted, and
@@ -50,7 +51,8 @@ export function ManagedTargetPage() {
   const { targetId = "" } = useParams();
   const target = useManagedTarget(targetId);
   if (target.isPending) return <Loader size="sm" aria-label="Loading the managed server" />;
-  if (target.isLoadingError) return <QueryError title="Could not load the managed server" error={target.error} />;
+  if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
+    return <QueryError title="Could not load the managed server" error={target.error} />;
   return <ManagedTargetView target={target.data} />;
 }
 
