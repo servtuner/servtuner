@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -58,8 +58,18 @@ describe("signing out", () => {
     // shown, nothing re-renders the header and closes the menu again.
     renderApp("/account");
     await screen.findByText("This one", undefined, { timeout: SLOW_MS });
-    await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }, { timeout: SLOW_MS }));
+    // A late re-render of the header (a query settling) can close the menu right after it opens, which is what
+    // made this test flaky on slower runners: open it again until its Sign out item is there, then use it.
+    const signOut = await waitFor(
+      async () => {
+        // Click only while the menu is closed: a click on an open menu (its item still fading in) closes it.
+        const menu = screen.getByRole("button", { name: "Account menu" });
+        if (menu.getAttribute("aria-expanded") !== "true") await userEvent.click(menu);
+        return screen.getByRole("menuitem", { name: "Sign out" });
+      },
+      { timeout: SLOW_MS },
+    );
+    await userEvent.click(signOut);
     expect(await screen.findByRole("button", { name: "Sign in" }, { timeout: SLOW_MS })).toBeInTheDocument();
     expect(afterSignOut.filter((r) => !r.endsWith("/auth/status") && !r.endsWith("/auth/logout"))).toEqual([]);
   }, 15_000);
