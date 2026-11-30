@@ -136,6 +136,8 @@ def test_use_keeps_a_session_alive_until_its_absolute_end(admin_app: AuthApp) ->
 
 
 def test_a_stale_cookie_does_not_break_status(admin_app: AuthApp) -> None:
+    # Replace the session, as a browser would; the jar would otherwise send both cookies.
+    admin_app.client.cookies.clear()
     admin_app.client.cookies.set(COOKIE, "made-up")
     status = admin_app.client.get("/auth/status")
     assert status.status_code == 200 and status.json()["user"] is None
