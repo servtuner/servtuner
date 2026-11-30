@@ -154,7 +154,21 @@ describe("tuning", () => {
     );
     renderApp("/tuning");
     expect(await screen.findByRole("link", { name: "add one first" })).toHaveAttribute("href", "/managed-targets");
-    expect(screen.getByRole("link", { name: "New session" })).toHaveAttribute("data-disabled", "true");
+    const newSession = screen.getByRole("button", { name: "New session" });
+    expect(newSession).toBeDisabled();
+    expect(newSession).toHaveAttribute("title", "Add a managed server first");
+  });
+
+  it("disables adding a host and New session for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([target])));
+    renderApp("/tuning");
+    for (const name of ["Add a host server", "New session"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+    }
+    expect(screen.queryByRole("link", { name: "Tune a model" })).toBeNull();
   });
 
   it("adds a vLLM host from Tuning and comes back to tune it", async () => {

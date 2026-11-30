@@ -515,6 +515,7 @@ function HostFields({
   setLauncherUrl: (launcherUrl: string) => void;
   setHostId: (hostId: string) => void;
 }) {
+  const writeGate = useGate("targets.write");
   const hosts = useHosts();
   const readHost = useCreateHostRead();
   const serverName = serverLabel(state.server);
@@ -570,8 +571,10 @@ function HostFields({
                 variant="default"
                 onClick={addHost}
                 loading={readHost.isPending}
-                disabled={cannotRead !== null}
-                title={cannotRead ?? `Reads ${newHostName}'s GPUs, CPU and memory through the launcher`}
+                disabled={writeGate.disabled || cannotRead !== null}
+                title={
+                  writeGate.title ?? cannotRead ?? `Reads ${newHostName}'s GPUs, CPU and memory through the launcher`
+                }
               >
                 Add this host
               </Button>

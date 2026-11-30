@@ -6,6 +6,7 @@ import type { PlanCreate, Scenario } from "../../api/types";
 import { goldenAnalysis, plan } from "../../test/bundles";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const API = TEST_API_BASE_URL;
@@ -123,6 +124,17 @@ describe("capacity planner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save scenario" }));
     expect(await screen.findByRole("heading", { name: "black friday" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/planner/01JSCENARIO000000000000000");
+  });
+
+  it("disables Save scenario for a viewer, saying why", async () => {
+    signedInAs("viewer");
+    servePlans();
+    renderApp(`/planner?runs=${succeededRun.id}`);
+    await screen.findByText(/runs at 44%/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "black friday");
+    const save = screen.getByRole("button", { name: "Save scenario" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("title", "Not available to you as a viewer");
   });
 
   it("deletes a saved scenario after asking, and goes back to the planner", async () => {

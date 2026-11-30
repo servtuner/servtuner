@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { managedTarget, runningRun, succeededRun, succeededRunDetail } from "../../test/fixtures";
 import { goldenAnalysis, recommendations, unusableAnalysis } from "../../test/bundles";
+import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -93,6 +94,20 @@ describe("run overview", () => {
     );
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByText("Failed: bench exited (exit code 2)")).toBeInTheDocument();
+  });
+
+  it("offers Clone this run and Schedule this spec only to roles that can create runs", async () => {
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByRole("link", { name: "Clone this run" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Schedule this spec" })).toBeInTheDocument();
+  });
+
+  it("hides Clone this run and Schedule this spec from a viewer", async () => {
+    signedInAs("viewer");
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByRole("heading", { name: succeededRun.name })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Clone this run" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Schedule this spec" })).toBeNull();
   });
 
   it("keeps the ID, labels and status timeline under Run details until opened", async () => {

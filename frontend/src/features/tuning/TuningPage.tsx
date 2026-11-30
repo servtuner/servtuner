@@ -4,7 +4,8 @@ import { useManagedTargets, useTuningSessions } from "../../api/hooks";
 import { PresetName } from "../../components/PresetName";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
-import { ADD_HOST_FOR_TUNING, STATUS_BADGE } from "./session";
+import { ADD_HOST_FOR_TUNING, NO_SERVER_TO_TUNE, STATUS_BADGE } from "./session";
+import { GatedLink } from "../../components/GatedLink";
 import { PageIntro } from "../../components/PageIntro";
 import { Allowed } from "../auth/Allowed";
 
@@ -18,12 +19,17 @@ export function TuningPage() {
       <Group justify="space-between">
         <Title order={2}>Tuning</Title>
         <Group gap="xs">
-          <Button component={Link} variant="default" to={ADD_HOST_FOR_TUNING}>
+          <GatedLink variant="default" to={ADD_HOST_FOR_TUNING} action="targets.write">
             Add a host server
-          </Button>
-          <Button component={Link} variant="default" to="/tuning/new" disabled={!targets.data?.length}>
+          </GatedLink>
+          <GatedLink
+            variant="default"
+            to="/tuning/new"
+            blocked={targets.data?.length ? null : NO_SERVER_TO_TUNE}
+            action="tuning.write"
+          >
             New session
-          </Button>
+          </GatedLink>
           <Allowed action="targets.write">
             <Button component={Link} to="/tune">
               Tune a model

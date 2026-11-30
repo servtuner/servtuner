@@ -1,6 +1,7 @@
 import { Anchor, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { useGate } from "../../api/auth";
 import { useApiClient, useRuns } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
 import { RESOURCES_PATCH, sizesFromPatch, type MeasuredSizes } from "./sizes";
@@ -33,6 +34,7 @@ export function MeasuredSizesPanel({
   onUse: (sizes: { cpu: string; memory: string }) => void;
 }) {
   const measured = useMeasuredSizes(target).data;
+  const gate = useGate("targets.write");
   if (target.spec.placement === "host" || !measured) return null;
   const spec = target.spec;
   // A managed server's memory is one value (request and limit); the limit covers the peak.
@@ -76,6 +78,7 @@ export function MeasuredSizesPanel({
             <Button
               size="xs"
               variant="light"
+              {...gate}
               onClick={() => onUse({ cpu: cpu ?? spec.cpu, memory: memory ?? spec.memory })}
             >
               Use these sizes
