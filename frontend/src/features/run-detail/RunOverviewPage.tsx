@@ -215,12 +215,14 @@ export function RunOverviewPage() {
         </Group>
         <Group gap="md">
           {!RUN_STATUS_META[status].isTerminal && <CancelRunButton runId={runId} name={run.data.name} />}
-          <Anchor component={Link} to={`/runs/new?from=${encodeURIComponent(runId)}`} size="sm">
-            Clone this run
-          </Anchor>
-          <Anchor component={Link} to={`/schedules?from=${encodeURIComponent(runId)}`} size="sm">
-            Schedule this spec
-          </Anchor>
+          <Allowed action="runs.write">
+            <Anchor component={Link} to={`/runs/new?from=${encodeURIComponent(runId)}`} size="sm">
+              Clone this run
+            </Anchor>
+            <Anchor component={Link} to={`/schedules?from=${encodeURIComponent(runId)}`} size="sm">
+              Schedule this spec
+            </Anchor>
+          </Allowed>
         </Group>
       </Group>
       {hasNoUsableResult(status, run.data.quality_grade) && (

@@ -55,6 +55,18 @@ describe("overview", () => {
     }
   });
 
+  it("offers an operator New run but not Add a target on a new install", async () => {
+    signedInAs("operator");
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/tuning-sessions`, () => HttpResponse.json([])),
+      http.get(`${API}/runs`, () => HttpResponse.json([])),
+    );
+    renderApp("/");
+    expect(await screen.findByRole("link", { name: "New run" })).toHaveAttribute("href", "/runs/new");
+    expect(screen.queryByRole("link", { name: "Add a target" })).toBeNull();
+  });
+
   it("shows the two ways in when nothing exists yet, each one click away", async () => {
     server.use(
       http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
