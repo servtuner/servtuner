@@ -163,6 +163,41 @@ describe("the audit log", () => {
     expect(await screen.findByText("login 30")).toBeInTheDocument();
   });
 
+  it("keeps the rows it has when a refresh fails, with the error above them", async () => {
+    let calls = 0;
+    serveUsers([operator]);
+    server.use(
+      http.get(`${API}/audit`, () =>
+        calls++ === 0
+          ? HttpResponse.json<AuditEvent[]>([
+              {
+                id: 1,
+                at: "2026-11-29T15:28:37Z",
+                user_id: operator.id,
+                auth_method: "session",
+                subject: null,
+                action: "login",
+                target_kind: null,
+                target_id: null,
+                outcome: "success",
+                detail: {},
+              } as AuditEvent,
+            ])
+          : HttpResponse.json({ detail: "the database is restarting" }, { status: 503 }),
+      ),
+      http.post(`${API}/users/:id/password`, () =>
+        HttpResponse.json<TemporaryPassword>({ password: "temporary-secret-123" }),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/users");
+    expect(await screen.findByText("login")).toBeInTheDocument();
+    // A user action refreshes the log; this refresh fails.
+    await userAction.click(screen.getByRole("button", { name: "Reset password" }));
+    expect(await screen.findByText("The audit log could not be loaded")).toBeInTheDocument();
+    expect(screen.getByText("login")).toBeInTheDocument();
+  });
+
   it("says who did what to whom, with the details", async () => {
     serveUsers(
       [operator],
