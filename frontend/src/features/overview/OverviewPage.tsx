@@ -208,7 +208,7 @@ function ManagedServerRow({ target }: { target: ManagedTarget }) {
           {placementLine(target)} · {target.spec.model}
         </Text>
       </div>
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
         <Badge variant="light" color={state.color}>
           {state.label}
         </Badge>
