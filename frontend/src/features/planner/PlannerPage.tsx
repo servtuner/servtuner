@@ -52,7 +52,7 @@ export function PlannerPage() {
   const runAnalysis = useRunAnalysis(runSlosFrom);
   if (scenarioId && saved.isPending) return <Loader size="sm" aria-label="Loading the scenario" />;
   if (runSlosFrom && runAnalysis.isPending) return <Loader size="sm" aria-label="Reading the run's SLOs" />;
-  if (scenarioId && saved.isError) {
+  if (scenarioId && saved.isLoadingError) {
     return (
       <Alert color="red" title="No such scenario">
         {saved.error.message}.{" "}

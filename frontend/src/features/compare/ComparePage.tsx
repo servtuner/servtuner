@@ -35,7 +35,7 @@ export function ComparePage() {
     );
   }
   if (comparison.isPending) return <Loader aria-label="Loading comparison" />;
-  if (comparison.isError) return <QueryError title="Could not compare these runs" error={comparison.error} />;
+  if (comparison.isLoadingError) return <QueryError title="Could not compare these runs" error={comparison.error} />;
   return <Comparison comparison={comparison.data} />;
 }
 

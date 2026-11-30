@@ -17,7 +17,7 @@ export function WithDocument<T>({
   children: (document: T) => ReactNode;
 }) {
   if (query.isPending) return <Loader size="sm" aria-label={`Loading ${what}`} />;
-  if (query.isError) return <QueryError title={`Could not load ${what}`} error={query.error} />;
+  if (query.isLoadingError) return <QueryError title={`Could not load ${what}`} error={query.error} />;
   if (query.data === null) {
     return (
       <Alert variant="light" color="gray" title={`No ${what} yet`}>

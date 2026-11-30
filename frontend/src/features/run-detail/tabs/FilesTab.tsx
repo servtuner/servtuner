@@ -8,7 +8,7 @@ export function FilesTab({ runId, status }: { runId: string; status: RunStatus |
   const client = useApiClient();
   const files = useRunFiles(runId, status);
   if (files.isPending) return <Loader size="sm" aria-label="Loading files" />;
-  if (files.isError) return <QueryError title="Could not list the bundle's files" error={files.error} />;
+  if (files.isLoadingError) return <QueryError title="Could not list the bundle's files" error={files.error} />;
   return (
     <Table.ScrollContainer minWidth={420}>
       <Table verticalSpacing={4} style={{ fontVariantNumeric: "tabular-nums" }}>

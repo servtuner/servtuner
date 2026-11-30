@@ -28,7 +28,7 @@ export function TargetPage() {
   const [shown, setShown] = useState<TargetCheckView | undefined>();
 
   if (target.isPending) return <Loader size="sm" aria-label="Loading the target" />;
-  if (target.isError) return <QueryError title="Could not load the target" error={target.error} />;
+  if (target.isLoadingError) return <QueryError title="Could not load the target" error={target.error} />;
   const saved = target.data;
   const check = shown ?? saved.last_check ?? undefined;
 

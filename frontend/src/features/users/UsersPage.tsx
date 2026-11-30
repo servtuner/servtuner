@@ -155,7 +155,7 @@ function UsersTable() {
   const { data: status } = useAuthStatus();
   const [temporary, setTemporary] = useState<{ username: string; password: string } | null>(null);
   const failure = update.error ?? resetPassword.error ?? revokeSessions.error;
-  if (users.isError) return <QueryError title="Users could not be loaded" error={users.error} />;
+  if (users.isLoadingError) return <QueryError title="Users could not be loaded" error={users.error} />;
   return (
     <Stack gap="sm">
       {failure && (

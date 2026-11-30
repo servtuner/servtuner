@@ -32,7 +32,7 @@ export function SessionPage() {
   const { sessionId = "" } = useParams();
   const session = useTuningSession(sessionId);
   if (session.isPending) return <Loader size="sm" aria-label="Loading the session" />;
-  if (session.isError) return <QueryError title="Could not load the session" error={session.error} />;
+  if (session.isLoadingError) return <QueryError title="Could not load the session" error={session.error} />;
   return <SessionView session={session.data} />;
 }
 

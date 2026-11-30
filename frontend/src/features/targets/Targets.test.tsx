@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -142,6 +143,31 @@ describe("targets", () => {
 
     await screen.findByRole("heading", { name: "vllm-lan" });
     expect(created?.target.tls).toEqual({ enabled: true, caSecretRef: { name: "vllm-ca" } });
+  });
+
+  it("keeps the page and what was typed when a background refetch of the target fails", async () => {
+    let failed = false;
+    let refused = 0;
+    server.use(
+      http.get(`${API}/targets/${ID}`, () => {
+        if (!failed) return HttpResponse.json(saved);
+        refused += 1;
+        return HttpResponse.json({ detail: "down" }, { status: 503 });
+      }),
+    );
+    renderApp(`/targets/${ID}`);
+    const field = await screen.findByLabelText(/^New api key/);
+    await userEvent.type(field, "sk-typed");
+    // The tab loses and regains focus while the api is down: React Query refetches the stale target.
+    failed = true;
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await waitFor(() => expect(refused).toBeGreaterThan(0));
+    // Let the failed response reach the page before looking.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText("Could not load the target")).toBeNull();
+    expect(screen.getByLabelText(/^New api key/)).toHaveValue("sk-typed");
+    act(() => focusManager.setFocused(undefined));
   });
 
   it("sets a key write-only, clears the field, and shows only the masked preview", async () => {

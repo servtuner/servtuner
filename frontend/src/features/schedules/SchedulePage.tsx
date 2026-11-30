@@ -14,7 +14,7 @@ export function SchedulePage() {
   const { scheduleId = "" } = useParams();
   const schedule = useSchedule(scheduleId);
   if (schedule.isPending) return <Loader aria-label="Loading the schedule" />;
-  if (schedule.isError) return <QueryError title="Could not load the schedule" error={schedule.error} />;
+  if (schedule.isLoadingError) return <QueryError title="Could not load the schedule" error={schedule.error} />;
   return <Schedule schedule={schedule.data} />;
 }
 

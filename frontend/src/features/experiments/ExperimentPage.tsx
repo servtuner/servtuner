@@ -27,7 +27,7 @@ export function ExperimentPage() {
   const experiment = useExperiment(name);
   const text = useKnobText();
   if (experiment.isPending) return <Loader aria-label="Loading experiment" />;
-  if (experiment.isError) {
+  if (experiment.isLoadingError) {
     const missing = experiment.error instanceof ApiError && experiment.error.status === 404;
     return (
       <Stack>
