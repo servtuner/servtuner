@@ -303,6 +303,7 @@ function DeployForm({
         entries={entries}
         catalog={catalog}
         onChange={setEntries}
+        locked={deployGate.disabled ? deployGate.title : undefined}
       />
       <Overrides entries={entries} catalog={catalog} baseFlags={target.spec.base_flags ?? []} />
       <Group>

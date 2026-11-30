@@ -39,6 +39,7 @@ export function KnobEditor({
   catalog,
   exclude,
   onChange,
+  locked,
 }: {
   label: string;
   description: string;
@@ -47,6 +48,8 @@ export function KnobEditor({
   /** Knobs the picker leaves out besides these entries (a space's tuned knobs). */
   exclude?: ReadonlySet<string>;
   onChange: (entries: KnobEntry[]) => void;
+  /** Why the user may not change the knobs (their role): the chips are read-only and the picker says why. */
+  locked?: string;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const set = (name: string, value: KnobValue | null) =>
@@ -70,6 +73,7 @@ export function KnobEditor({
             value={displayValue(entry, catalog.get(entry.name))}
             problem={problemOf(entry, catalog.get(entry.name))}
             isEditing={editing === entry.name}
+            isLocked={locked !== undefined}
             onEdit={() => setEditing(editing === entry.name ? null : entry.name)}
             onRemove={() => {
               if (editing === entry.name) setEditing(null);
@@ -81,6 +85,7 @@ export function KnobEditor({
           catalog={catalog}
           taken={new Set([...entries.map((entry) => entry.name), ...(exclude ?? [])])}
           onPick={add}
+          locked={locked}
         />
       </Group>
       {open && (
@@ -106,6 +111,7 @@ export function KnobChip({
   value,
   problem,
   isEditing,
+  isLocked = false,
   onEdit,
   onRemove,
 }: {
@@ -114,6 +120,8 @@ export function KnobChip({
   value: string;
   problem: string | null;
   isEditing: boolean;
+  /** Read-only: no editing and no removing. */
+  isLocked?: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -130,7 +138,7 @@ export function KnobChip({
       bd={isEditing ? "1px solid var(--mantine-primary-color-filled)" : undefined}
     >
       <Group gap={4} wrap="nowrap">
-        <UnstyledButton onClick={onEdit} title={knob?.flag || name} aria-expanded={isEditing}>
+        <UnstyledButton onClick={onEdit} title={knob?.flag || name} aria-expanded={isEditing} disabled={isLocked}>
           <Text size="sm" span>
             {label}{" "}
             <Text span fw={700} inherit c={problem ? "red" : undefined}>
@@ -138,7 +146,7 @@ export function KnobChip({
             </Text>
           </Text>
         </UnstyledButton>
-        <CloseButton size="sm" aria-label={`Remove ${label}`} onClick={onRemove} />
+        {!isLocked && <CloseButton size="sm" aria-label={`Remove ${label}`} onClick={onRemove} />}
       </Group>
     </Paper>
   );
@@ -283,10 +291,12 @@ export function KnobPicker({
   catalog,
   taken,
   onPick,
+  locked,
 }: {
   catalog: Map<string, KnobDescription>;
   taken: ReadonlySet<string>;
   onPick: (name: string) => void;
+  locked?: string;
 }) {
   const knobs = [...catalog.values()]
     .filter((knob) => !taken.has(knob.name))
@@ -296,7 +306,8 @@ export function KnobPicker({
     <Select
       aria-label="Add a knob"
       placeholder={catalog.size > 0 ? "Add a knob" : "Loading knobs…"}
-      disabled={catalog.size === 0}
+      disabled={catalog.size === 0 || locked !== undefined}
+      title={locked}
       size="xs"
       w={220}
       searchable

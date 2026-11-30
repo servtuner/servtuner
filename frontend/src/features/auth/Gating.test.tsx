@@ -1,8 +1,12 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { managedTarget } from "../../test/fixtures";
 import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
+import { server, TEST_API_BASE_URL } from "../../test/server";
+
+const API = TEST_API_BASE_URL;
 
 const VIEWER = "Not available to you as a viewer";
 const OPERATOR = "Not available to you as an operator";
@@ -16,6 +20,24 @@ describe("controls a role may not use", () => {
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute("title", VIEWER);
     }
+  });
+
+  it("show a viewer the managed server's knobs read-only, saying why", async () => {
+    signedInAs("viewer");
+    const deployed = {
+      ...managedTarget,
+      deployment: { knobs: { "vllm.max_num_seqs": 64 }, args: [], deployed_at: "2026-11-25T09:00:00Z" },
+    };
+    server.use(http.get(`${API}/managed-targets/:id`, () => HttpResponse.json(deployed)));
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    const knobs = await screen.findByRole("list", { name: /knobs$/ });
+    expect(await within(knobs).findByRole("listitem")).toBeInTheDocument();
+    expect(within(knobs).queryByRole("button", { name: /^Remove / })).toBeNull();
+    const add = within(knobs)
+      .getAllByLabelText("Add a knob")
+      .find((element) => element.tagName === "INPUT")!;
+    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute("title", VIEWER);
   });
 
   it("leave an operator what operators may do, and say why for the rest", async () => {
