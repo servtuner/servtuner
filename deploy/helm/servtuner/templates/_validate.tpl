@@ -282,6 +282,19 @@ connection and are never inferred.
   {{- end -}}
 {{- end -}}
 
+{{- /* storage.s3.endpoint: the same rule the api applies at start (settings/reader.py _read_s3), so values it
+     would refuse fail here instead of as a crash-looping api. Case-sensitive, as the api checks. */ -}}
+{{- if and $tlsValid (eq (toString $values.storage.backend) "s3") -}}
+  {{- $s3Endpoint := toString (($values.storage.s3).endpoint | default "") -}}
+  {{- if include "servtuner.connectionTls" (dict "root" $root "connection" "objectStore") -}}
+    {{- if and $s3Endpoint (not (hasPrefix "https://" $s3Endpoint)) -}}
+      {{- $errors = append $errors (printf "storage.s3.endpoint %q is not https:// but the object-store connection uses TLS: use https://, or set tls.connections.objectStore: false for a store that serves plain HTTP" $s3Endpoint) -}}
+    {{- end -}}
+  {{- else if not (hasPrefix "http://" $s3Endpoint) -}}
+    {{- $errors = append $errors (printf "storage.s3.endpoint %q is not http:// but the object-store connection has no TLS: name the store's http:// endpoint (AWS S3 is https only), or turn TLS on for tls.connections.objectStore" $s3Endpoint) -}}
+  {{- end -}}
+{{- end -}}
+
 {{- if $errors -}}
 {{- fail (printf "invalid servtuner values:\n  - %s" (join "\n  - " $errors)) -}}
 {{- end -}}
