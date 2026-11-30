@@ -1,7 +1,6 @@
 import { Alert, Button, PasswordInput, Stack } from "@mantine/core";
 import { type FormEvent, useState } from "react";
 import { useChangePassword } from "../../api/auth";
-import { authErrorText } from "./errors";
 
 /** Needs the current password; the server signs out the user's other sessions. */
 export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
@@ -53,7 +52,7 @@ export function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
         />
         {change.error && (
           <Alert color="red" role="alert">
-            {authErrorText(change.error)}
+            {change.error.message}
           </Alert>
         )}
         {change.isSuccess && <Alert color="green">Password changed; your other sessions were signed out.</Alert>}

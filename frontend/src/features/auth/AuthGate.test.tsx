@@ -84,7 +84,8 @@ describe("the auth gate", () => {
     await userAction.type(await screen.findByLabelText(/Username/), "ada");
     await userAction.type(screen.getByLabelText(/Password/), "wrong password");
     await userAction.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password");
+    // The api's message, not its JSON body.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Invalid username or password\.?$/);
     await userAction.clear(screen.getByLabelText(/Password/));
     await userAction.type(screen.getByLabelText(/Password/), "right password");
     await userAction.click(screen.getByRole("button", { name: "Sign in" }));
@@ -124,6 +125,45 @@ describe("the auth gate", () => {
     renderApp("/runs");
     expect(await screen.findByText(/CN=Jo,O=Example has no servtuner account/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("shows the server's message when setup is refused", async () => {
+    serveStatus(local({ setup_required: true }));
+    server.use(
+      http.post(`${API}/auth/setup`, () =>
+        HttpResponse.json(
+          { detail: { code: "invalid_setup_token", message: "The setup token is wrong" } },
+          { status: 403 },
+        ),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Setup token/), "a-wrong-token");
+    await userAction.type(screen.getByLabelText(/Admin username/), "ada");
+    await userAction.type(screen.getByLabelText(/^Password/), "correct horse battery");
+    await userAction.type(screen.getByLabelText(/Repeat the password/), "correct horse battery");
+    await userAction.click(screen.getByRole("button", { name: "Create admin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The setup token is wrong\.?$/);
+  });
+
+  it("shows the server's message when a new password is refused", async () => {
+    serveStatus(local({ user: user({ must_change_password: true }) }));
+    server.use(
+      http.post(`${API}/auth/password`, () =>
+        HttpResponse.json(
+          { detail: { code: "invalid_credentials", message: "The current password is wrong" } },
+          { status: 400 },
+        ),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Current password/), "not-the-password");
+    await userAction.type(screen.getByLabelText(/^New password/), "correct horse battery");
+    await userAction.type(screen.getByLabelText(/Repeat the new password/), "correct horse battery");
+    await userAction.click(screen.getByRole("button", { name: "Change password" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The current password is wrong\.?$/);
   });
 
   it("asks for a new password after a reset, before anything else", async () => {

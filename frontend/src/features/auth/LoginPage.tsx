@@ -2,7 +2,6 @@ import { Alert, Button, PasswordInput, Stack, TextInput } from "@mantine/core";
 import { type FormEvent, useState } from "react";
 import { useLogin } from "../../api/auth";
 import { AuthScreen } from "./AuthScreen";
-import { authErrorText } from "./errors";
 
 export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }) {
   const login = useLogin();
@@ -37,7 +36,7 @@ export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }
           />
           {login.error && (
             <Alert color="red" role="alert">
-              {authErrorText(login.error)}
+              {login.error.message}
             </Alert>
           )}
           <Button type="submit" loading={login.isPending}>
