@@ -154,6 +154,17 @@ def test_servtuner_0_1_names_are_refused_with_their_replacement(
     assert "SERVTUNER_TLS_ENABLED" in problems
 
 
+@pytest.mark.parametrize("value", ["false", "0", "no"])
+def test_the_plain_http_cookie_is_refused_with_what_to_do(tmp_path: Path, value: str) -> None:
+    problems = problems_of(plain_env(tmp_path, SERVTUNER_AUTH_COOKIE_SECURE=value))
+    assert f"SERVTUNER_AUTH_COOKIE_SECURE={value!r} was removed in servtuner 0.2" in problems
+    assert "HTTPS" in problems and "SERVTUNER_AUTH_MODE=none" in problems
+
+
+def test_a_leftover_secure_cookie_setting_of_true_is_harmless(tmp_path: Path) -> None:
+    Settings.from_env(plain_env(tmp_path, SERVTUNER_AUTH_COOKIE_SECURE="true"))
+
+
 def test_postgres_tls_without_a_client_certificate_takes_a_password(tmp_path: Path) -> None:
     env = mtls_env(
         tmp_path,

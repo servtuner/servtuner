@@ -30,6 +30,10 @@ connection and are never inferred.
 {{- if (((.Values.rbac).tuning).namespaces) -}}
   {{- $errors = append $errors "rbac.tuning.namespaces was replaced in servtuner 0.2 by managedServers.namespace: one namespace (default: the release namespace) for every managed server" -}}
 {{- end -}}
+{{- /* Sign-in is HTTPS only; a leftover true is what 0.2 always does, so only false is refused. */ -}}
+{{- if eq (toString ((($values.auth).cookie).secure)) "false" -}}
+  {{- $errors = append $errors "auth.cookie.secure: false was removed in servtuner 0.2: sign-in is HTTPS only. Open servtuner over HTTPS (the Gateway's https listener) or at localhost, or set auth.mode: none to turn sign-in off" -}}
+{{- end -}}
 {{- if hasKey $tls "hops" -}}
   {{- $tlsValid = false -}}
   {{- $errors = append $errors "tls.hops was replaced in servtuner 0.2: set tls.connections.<name>: true|false (benchApi, benchPrometheus, ingressApi, objectStore, postgres); each component presents its one certificate with TLS, and postgres.auth (certificate or password) replaces tls.hops.postgres.clientCert" -}}

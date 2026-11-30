@@ -1,10 +1,12 @@
 import { Alert, Button, PasswordInput, Stack, TextInput } from "@mantine/core";
 import { type FormEvent, useState } from "react";
-import { useLogin } from "../../api/auth";
+import { InsecurePageAlert } from "./InsecurePage";
+import { INSECURE_PAGE_REASON, isInsecurePage, useLogin } from "../../api/auth";
 import { AuthScreen } from "./AuthScreen";
 
 export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }) {
   const login = useLogin();
+  const isInsecure = isInsecurePage();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const submit = (event: FormEvent) => {
@@ -18,6 +20,7 @@ export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }
           {refusedSubject} is not linked to a servtuner user; sign in with a password, or ask an admin to link it.
         </Alert>
       )}
+      {isInsecure && <InsecurePageAlert />}
       <form onSubmit={submit}>
         <Stack gap="sm">
           <TextInput
@@ -39,7 +42,12 @@ export function LoginPage({ refusedSubject }: { refusedSubject?: string | null }
               {login.error.message}
             </Alert>
           )}
-          <Button type="submit" loading={login.isPending}>
+          <Button
+            type="submit"
+            loading={login.isPending}
+            disabled={isInsecure}
+            title={isInsecure ? INSECURE_PAGE_REASON : undefined}
+          >
             Sign in
           </Button>
         </Stack>

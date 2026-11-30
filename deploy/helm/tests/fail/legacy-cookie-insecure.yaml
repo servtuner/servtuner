@@ -1,0 +1,3 @@
+# expect: auth.cookie.secure: false was removed in servtuner 0.2
+auth: {cookie: {secure: false}}
+storage: {file: {pvc: {create: true}}}

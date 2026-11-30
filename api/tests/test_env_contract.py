@@ -16,9 +16,11 @@ def read_by_the_api() -> set[str]:
     literal_names = {name for source in sources for name in ENV_NAME.findall(source)}
     connection_names = {env.connection_env_name(connection) for connection in models.Connection}
     # servtuner 0.1's names are read only to be refused, so they are not part of the contract.
-    legacy = {env.LEGACY_ENV_TLS_MODE, env.LEGACY_ENV_TUNING_NAMESPACES} | {
-        env.legacy_hop_env_name(hop) for hop in models.Connection
-    }
+    legacy = {
+        env.LEGACY_ENV_TLS_MODE,
+        env.LEGACY_ENV_TUNING_NAMESPACES,
+        env.LEGACY_ENV_AUTH_COOKIE_SECURE,
+    } | {env.legacy_hop_env_name(hop) for hop in models.Connection}
     return (literal_names | connection_names) - legacy
 
 
