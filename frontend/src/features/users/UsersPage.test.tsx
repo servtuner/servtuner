@@ -87,6 +87,22 @@ describe("the users page", () => {
     await userAction.click(await screen.findByRole("button", { name: "Reset password" }));
     expect(await screen.findByText("temporary-secret-123")).toBeInTheDocument();
   });
+
+  it("shows the server's message when a row action is refused", async () => {
+    serveUsers([operator]);
+    server.use(
+      http.post(`${API}/users/:id/password`, () =>
+        HttpResponse.json(
+          { detail: { code: "conflict", message: "Disabled users can't get a temporary password" } },
+          { status: 409 },
+        ),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/users");
+    await userAction.click(await screen.findByRole("button", { name: "Reset password" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Disabled users can't get a temporary password\.?$/);
+  });
 });
 
 describe("the audit log", () => {

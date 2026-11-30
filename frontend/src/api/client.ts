@@ -100,7 +100,8 @@ export class ApiError extends Error {
     /** The problems about one field, by its api name (launcher_url), for a form to show there. */
     readonly fields: Record<string, string> = {},
   ) {
-    super(problems.length > 0 ? problems.join(" ") : (detail ?? describeStatus(status)));
+    // The raw body stays in detail for Details: a proxy's HTML or a bare "Bad Gateway" is not a sentence.
+    super(problems.length > 0 ? problems.join(" ") : describeStatus(status));
     this.name = "ApiError";
     this.request = `${method} ${url} failed with HTTP ${status}`;
   }
