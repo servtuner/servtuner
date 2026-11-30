@@ -7,7 +7,7 @@ import { PageIntro } from "../../components/PageIntro";
 
 function Sessions() {
   const { sessions, revoke, revokeOthers } = useMySessions();
-  if (sessions.isError) return <QueryError title="Your sessions could not be loaded" error={sessions.error} />;
+  if (sessions.isLoadingError) return <QueryError title="Your sessions could not be loaded" error={sessions.error} />;
   const rows = sessions.data ?? [];
   return (
     <Stack gap="sm">

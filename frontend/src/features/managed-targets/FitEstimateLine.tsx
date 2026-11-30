@@ -30,7 +30,7 @@ export function FitEstimateLine({ state }: { state: FormState }) {
     staleTime: ESTIMATE_STALE_MILLISECONDS,
   });
   if (!canEstimate || request === null || estimate.isPending) return null;
-  if (estimate.isError)
+  if (estimate.isLoadingError)
     return (
       <Text size="sm" c="dimmed">
         No estimate: {estimate.error.message}

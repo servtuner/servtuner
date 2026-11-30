@@ -15,7 +15,7 @@ export function HostPage() {
   const { hostId = "" } = useParams();
   const host = useHost(hostId);
   if (host.isPending) return <Loader aria-label="Loading host" />;
-  if (host.isError)
+  if (host.isLoadingError)
     return (
       <Stack>
         <QueryError title="Could not load the host" error={host.error} />

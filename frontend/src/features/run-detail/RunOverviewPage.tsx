@@ -185,7 +185,7 @@ export function RunOverviewPage() {
   const tab: TabValue = isTab(requested) ? requested : "overview";
 
   if (run.isPending) return <Loader aria-label="Loading run" />;
-  if (run.isError) {
+  if (run.isLoadingError) {
     const isNotFound = run.error instanceof ApiError && run.error.status === 404;
     return (
       <Stack>
