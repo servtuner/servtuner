@@ -209,6 +209,12 @@ check "gateway certificate: issued with TLS off too (it is the browser's, not se
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}")"
 check "gateway certificate: none without gateway.certificate.secretName" "$(grep -qF 'servtuner-gateway-tls' <<<"$rendered" && echo 1 || echo 0)"
 
+# Pull secrets reach every pod servtuner renders, the CNPG Cluster's included (the operator pulls Postgres).
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" --set 'global.imagePullSecrets[0].name=regcred')"
+check "imagePullSecrets: the CNPG Cluster carries them" "$(grep -A30 '^kind: Cluster$' <<<"$rendered" | grep -A1 'imagePullSecrets:' | grep -qF -- '- name: regcred' && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml")"
+check "imagePullSecrets: none on the CNPG Cluster without them" "$(grep -A30 '^kind: Cluster$' <<<"$rendered" | grep -q 'imagePullSecrets:' && echo 1 || echo 0)"
+
 # Air-gapped installs: global.imageRegistry swaps the registry host of every image and keeps the path.
 registry_args=(--set global.imageRegistry=registry.example.internal:5000/ --set postgres.cnpg.imageName=ghcr.io/cloudnative-pg/postgresql:17.6 --set 'global.imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[0].name=regcred' --set 'imagePullSecrets[1].name=other')
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${registry_args[@]}" --set api.image.repository=servtuner/servtuner-api --set frontend.image.repository=servtuner/servtuner-frontend --set bench.image.repository=servtuner/servtuner-bench --set offline=true)"
@@ -216,7 +222,7 @@ check "registry: every rendered image is under global.imageRegistry" "$([ "$(cou
 check "registry: bench Jobs get the rewritten bench image" "$(grep -qF 'SERVTUNER_BENCH_IMAGE: "registry.example.internal:5000/servtuner/servtuner-bench:' <<<"$rendered" && echo 0 || echo 1)"
 check "registry: the Postgres image keeps its path under the registry" "$(grep -qF 'imageName: "registry.example.internal:5000/cloudnative-pg/postgresql:17.6"' <<<"$rendered" && echo 0 || echo 1)"
 check "registry: the api learns the registry and offline" "$(grep -qF 'SERVTUNER_IMAGE_REGISTRY: "registry.example.internal:5000"' <<<"$rendered" && grep -qF 'SERVTUNER_OFFLINE: "true"' <<<"$rendered" && echo 0 || echo 1)"
-check "registry: pull secrets merged once, for pods and bench Jobs" "$(grep -qF 'SERVTUNER_IMAGE_PULL_SECRETS: "regcred,other"' <<<"$rendered" && [ "$(count '^ *- name: regcred$')" -eq 2 ] && echo 0 || echo 1)"
+check "registry: pull secrets merged once, for pods (api, frontend, the CNPG Cluster) and bench Jobs" "$(grep -qF 'SERVTUNER_IMAGE_PULL_SECRETS: "regcred,other"' <<<"$rendered" && [ "$(count '^ *- name: regcred$')" -eq 3 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" --set api.image.digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef)"
 check "image digest wins over the tag" "$(grep -qF 'image: "ghcr.io/servtuner/servtuner-api@sha256:0123456789abcdef' <<<"$rendered" && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" "${registry_args[@]}")"
