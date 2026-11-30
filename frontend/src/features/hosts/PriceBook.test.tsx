@@ -67,6 +67,22 @@ describe("the prices section", () => {
     }
   });
 
+  it("still says it could not load the prices when a refresh is refused for good", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await user.click(await screen.findByRole("button", { name: "Edit prices" }));
+    server.use(http.get(`${API}/price-book`, () => HttpResponse.json({ detail: "forbidden" }, { status: 403 })));
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      expect(await screen.findByText("Could not load prices")).toBeInTheDocument();
+      expect(screen.queryByText(/^Could not refresh the prices/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save prices" })).toBeNull();
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
+  });
+
   it("prices GPUs from Settings", async () => {
     const user = userEvent.setup();
     let saved: PriceBook | undefined;

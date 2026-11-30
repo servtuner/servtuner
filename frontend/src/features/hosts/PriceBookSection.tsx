@@ -14,6 +14,7 @@ import {
 } from "@mantine/core";
 import { useState } from "react";
 import { useDatasheet, usePriceBook, useSavePriceBook } from "../../api/hooks";
+import { isPermanentError } from "../../api/queryClient";
 import type { PriceBook, PriceBookResource } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { Allowed } from "../auth/Allowed";
@@ -30,7 +31,6 @@ import {
   priceBookLine,
   usdPerHour,
 } from "./priceBook";
-import { isPermanentError } from "../../api/queryClient";
 
 /** What this install's Kubernetes machines cost: new runs and tuning sessions copy it
  * into their RunSpec, so each run keeps the prices it was made with. Hosts carry their own price. */
