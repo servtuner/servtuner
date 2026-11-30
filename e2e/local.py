@@ -215,7 +215,7 @@ def run_e2e(mode: Security) -> None:
             "SERVTUNER_DATA_DIR": str(data_dir),
             "SERVTUNER_API_PORT": str(port),
             "SERVTUNER_TLS_ENABLED": mode.tls_flag,
-        } | auth_environment(scratch, is_cookie_secure=mode is Security.MUTUAL_TLS)
+        } | auth_environment(scratch)
         client_options: dict[str, object] = {"base_url": f"http://localhost:{port}"}
         smoke_spec: dict[str, Any] | None = None
         if mode is Security.MUTUAL_TLS:

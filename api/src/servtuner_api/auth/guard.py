@@ -27,17 +27,12 @@ from servtuner_api.settings.models import AuthMode, AuthSettings
 
 logger = logging.getLogger(__name__)
 
-SESSION_COOKIE_SECURE = "__Host-servtuner_session"
-# Without Secure a browser refuses the __Host- prefix, so a plain-HTTP install uses this name.
-SESSION_COOKIE_PLAIN = "servtuner_session"
+# Always Secure, with the __Host- prefix: sign-in is HTTPS only (browsers keep it at localhost too).
+SESSION_COOKIE = "__Host-servtuner_session"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 BEARER_PREFIX = "Bearer "
 # Ambient credentials: a browser sends them on its own, so they need the CSRF check.
 AMBIENT_METHODS = frozenset({AuthMethod.SESSION, AuthMethod.FORWARD_HEADER})
-
-
-def session_cookie_name(settings: AuthSettings) -> str:
-    return SESSION_COOKIE_SECURE if settings.is_cookie_secure else SESSION_COOKIE_PLAIN
 
 
 def refusal(status_code: int, code: str, message: str, **extra: str) -> HTTPException:
@@ -76,7 +71,7 @@ class AuthGuard:
 
     @property
     def cookie_name(self) -> str:
-        return session_cookie_name(self.settings)
+        return SESSION_COOKIE
 
     @property
     def is_checking(self) -> bool:

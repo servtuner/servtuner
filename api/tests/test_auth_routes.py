@@ -9,7 +9,7 @@ from starlette.routing import BaseRoute
 
 from servtuner_api.app import create_app
 from servtuner_api.auth.access import ROUTE_ACCESS, Open
-from servtuner_api.auth.guard import SESSION_COOKIE_SECURE, AuthGuard
+from servtuner_api.auth.guard import SESSION_COOKIE, AuthGuard
 from servtuner_api.auth.principal import (
     ROLE_ACTIONS,
     RUN_TOKEN_ACTIONS,
@@ -169,7 +169,7 @@ def test_the_job_route_takes_only_a_run_token() -> None:
         400,
         "forward_header_on_job_request",
     )
-    with_cookie = {**bearer, "Cookie": f"{SESSION_COOKIE_SECURE}=abc"}
+    with_cookie = {**bearer, "Cookie": f"{SESSION_COOKIE}=abc"}
     assert refusal_of(guard(), request("POST", with_cookie, RUN_ID), job) == (403, "run_token_only")
 
 

@@ -194,8 +194,6 @@ auth:
   session:
     idleTimeoutSeconds: 43200     # 12 hours unused
     absoluteLifetimeSeconds: 604800  # 7 days after sign-in, whatever the use
-  cookie:
-    secure: true                  # false only for a plain-HTTP install not on localhost
   lockout:
     maxFailures: 5                # failed logins per username
     windowSeconds: 900            # the counting window and how long the lock lasts

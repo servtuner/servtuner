@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Action, AuthStatus, AuthUser } from "../../api/types";
 import { renderApp } from "../../test/render";
 import { TEST_API_BASE_URL as API, server } from "../../test/server";
@@ -43,7 +43,16 @@ function serveStatus(initial: AuthStatus) {
   return state;
 }
 
+/** A page opened over plain HTTP at a hostname that isn't localhost. */
+function openOverPlainHttp() {
+  Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+}
+
 describe("the auth gate", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "isSecureContext");
+  });
+
   it("creates the first admin with the setup token, then shows the app", async () => {
     const state = serveStatus(local({ setup_required: true }));
     const sent: { token: string | null; body: unknown }[] = [];
@@ -117,6 +126,35 @@ describe("the auth gate", () => {
     expect(
       await screen.findByText(/The admin was created, but your browser didn.t keep the session cookie/),
     ).toBeInTheDocument();
+  });
+
+  it("says sign-in needs HTTPS on a plain-HTTP page, and sends no password", async () => {
+    openOverPlainHttp();
+    serveStatus(local());
+    const sent: unknown[] = [];
+    server.use(http.post(`${API}/auth/login`, async ({ request }) => void sent.push(await request.json())));
+    renderApp("/runs");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in needs HTTPS");
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    expect(signIn).toBeDisabled();
+    expect(signIn).toHaveAttribute("title", "Sign-in needs HTTPS");
+    expect(sent).toEqual([]);
+  });
+
+  it("says the first admin needs HTTPS on a plain-HTTP page", async () => {
+    openOverPlainHttp();
+    serveStatus(local({ setup_required: true }));
+    renderApp("/runs");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in needs HTTPS");
+    expect(screen.getByRole("button", { name: "Create admin" })).toBeDisabled();
+  });
+
+  it("lets a proxy's first admin be made over plain HTTP: it needs no cookie", async () => {
+    openOverPlainHttp();
+    serveStatus(local({ methods: ["forward_header"], setup_required: true, refused_subject: "CN=Jo,O=Example" }));
+    renderApp("/runs");
+    expect(await screen.findByRole("button", { name: "Create admin" })).toBeEnabled();
+    expect(screen.queryByText("Sign-in needs HTTPS")).toBeNull();
   });
 
   it("tells a proxy user with no account who the proxy said they are", async () => {

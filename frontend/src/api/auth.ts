@@ -27,8 +27,16 @@ function useResetAfterAuthChange() {
 }
 
 // Where the docs say how to open servtuner over HTTPS (the Gateway's listener, the private CA).
-const HTTPS_DOCS = "https://docs.servtuner.dev/deployment/helm/#5-sign-in";
+export const HTTPS_DOCS = "https://docs.servtuner.dev/deployment/helm/#5-sign-in";
 const COOKIE_NEEDS = `servtuner's cookie needs HTTPS, or localhost: open servtuner over HTTPS (${HTTPS_DOCS})`;
+
+/** Sign-in is HTTPS only: over plain HTTP (anywhere but localhost) the browser drops servtuner's Secure
+ * session cookie, so a password sent from that page would sign no one in. Said before anyone types one. */
+export function isInsecurePage(): boolean {
+  return window.isSecureContext === false;
+}
+
+export const INSECURE_PAGE_REASON = "Sign-in needs HTTPS";
 
 /** The browser drops servtuner's Secure session cookie over plain HTTP on any host but localhost: the
  * api says yes, but the next request has no session. Said plainly, instead of a silent return to the form. */

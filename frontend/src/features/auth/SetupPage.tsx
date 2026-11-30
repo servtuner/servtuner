@@ -1,6 +1,7 @@
 import { Alert, Button, Code, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
 import { type FormEvent, useState } from "react";
-import { useSetup } from "../../api/auth";
+import { InsecurePageAlert } from "./InsecurePage";
+import { INSECURE_PAGE_REASON, isInsecurePage, useSetup } from "../../api/auth";
 import type { AuthStatus } from "../../api/types";
 import { AuthScreen } from "./AuthScreen";
 import { authErrorText } from "./errors";
@@ -10,6 +11,8 @@ import { authErrorText } from "./errors";
 export function SetupPage({ status }: { status: AuthStatus }) {
   const setup = useSetup();
   const isLocal = status.methods.includes("local");
+  // Only a password setup signs in with the cookie; a proxy's setup needs none.
+  const isInsecure = isLocal && isInsecurePage();
   const [setupToken, setSetupToken] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -37,6 +40,7 @@ export function SetupPage({ status }: { status: AuthStatus }) {
             : "This request did not come through the proxy, so there is nobody to make admin."}
         </Alert>
       )}
+      {isInsecure && <InsecurePageAlert />}
       <form onSubmit={submit}>
         <Stack gap="sm">
           <PasswordInput
@@ -77,7 +81,12 @@ export function SetupPage({ status }: { status: AuthStatus }) {
               {authErrorText(setup.error)}
             </Alert>
           )}
-          <Button type="submit" loading={setup.isPending} disabled={!isLocal && !status.refused_subject}>
+          <Button
+            type="submit"
+            loading={setup.isPending}
+            disabled={isInsecure || (!isLocal && !status.refused_subject)}
+            title={isInsecure ? INSECURE_PAGE_REASON : undefined}
+          >
             Create admin
           </Button>
         </Stack>
