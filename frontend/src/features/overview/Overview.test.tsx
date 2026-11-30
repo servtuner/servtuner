@@ -54,6 +54,8 @@ describe("overview", () => {
     expect(within(row).getByText("Scaled to zero")).toBeInTheDocument();
     const time = row.querySelector("time")!;
     expect(time.parentElement).toHaveAttribute("data-size", "xs");
+    // The badge and its time keep their width; the server's description wraps instead.
+    expect(time.parentElement!.parentElement).toHaveStyle({ flexShrink: "0" });
   });
 
   it("shows the two ways in when nothing exists yet, each one click away", async () => {
