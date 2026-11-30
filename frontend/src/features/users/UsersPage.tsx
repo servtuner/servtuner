@@ -262,15 +262,16 @@ function AuditLog() {
   const oldest = events[events.length - 1];
   // While a page loads (or before the first one) neither button can know where it would go.
   const isLoading = audit.isPending || audit.isPlaceholderData;
-  const canGoOlder = !isLoading && !audit.isError && audit.data?.hasOlder === true && oldest !== undefined;
-  const olderReason = isLoading ? "Loading…" : audit.isError ? "This page could not be loaded" : "No older events";
+  // A page that never loaded has no rows; a refresh that failed keeps the rows it had.
+  const isPageMissing = audit.isError && audit.data === undefined;
+  const canGoOlder = !isLoading && !isPageMissing && audit.data?.hasOlder === true && oldest !== undefined;
+  const olderReason = isLoading ? "Loading…" : isPageMissing ? "This page could not be loaded" : "No older events";
   return (
     <Stack gap="sm">
       <Title order={3}>Audit log</Title>
-      {audit.isError ? (
-        // The pager stays below, so Newer still leads back from a page that failed.
-        <QueryError title="The audit log could not be loaded" error={audit.error} />
-      ) : (
+      {/* The pager stays below either way, so Newer still leads back from a page that failed. */}
+      {audit.isError && <QueryError title="The audit log could not be loaded" error={audit.error} />}
+      {!isPageMissing && (
         <Table.ScrollContainer minWidth={AUDIT_TABLE_MIN_WIDTH}>
           <Table>
             <Table.Thead>
@@ -320,8 +321,8 @@ function AuditLog() {
         <Button
           variant="default"
           size="xs"
-          disabled={isNewest || audit.isPlaceholderData}
-          title={isNewest ? "These are the newest events" : audit.isPlaceholderData ? "Loading…" : undefined}
+          disabled={isNewest || isLoading}
+          title={isLoading ? "Loading…" : isNewest ? "These are the newest events" : undefined}
           onClick={() => setStarts((shown) => shown.slice(0, -1))}
         >
           Newer
