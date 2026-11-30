@@ -15,7 +15,7 @@ import {
   Title,
 } from "@mantine/core";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { AUDIT_PAGE_SIZE, useAudit, useAuthStatus, useCan, useUsers } from "../../api/auth";
+import { useAudit, useAuthStatus, useCan, useUsers } from "../../api/auth";
 import type { AuditEvent, Role, UserAdmin } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
 import { PageIntro } from "../../components/PageIntro";
@@ -256,65 +256,72 @@ function AuditLog() {
   const [starts, setStarts] = useState<(number | undefined)[]>([undefined]);
   const audit = useAudit(starts[starts.length - 1]);
   const { users } = useUsers();
-  if (audit.isError) return <QueryError title="The audit log could not be loaded" error={audit.error} />;
   const nameOf = new Map<string, string>((users.data ?? []).map((user) => [user.id, user.username]));
-  const events = (audit.data ?? []).slice(0, AUDIT_PAGE_SIZE);
-  const hasOlder = (audit.data ?? []).length > AUDIT_PAGE_SIZE;
+  const events = audit.data?.events ?? [];
   const isNewest = starts.length === 1;
   const oldest = events[events.length - 1];
+  // While a page loads (or before the first one) neither button can know where it would go.
+  const isLoading = audit.isPending || audit.isPlaceholderData;
+  const canGoOlder = !isLoading && !audit.isError && audit.data?.hasOlder === true && oldest !== undefined;
+  const olderReason = isLoading ? "Loading…" : audit.isError ? "This page could not be loaded" : "No older events";
   return (
     <Stack gap="sm">
       <Title order={3}>Audit log</Title>
-      <Table.ScrollContainer minWidth={AUDIT_TABLE_MIN_WIDTH}>
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>When</Table.Th>
-              <Table.Th>Who</Table.Th>
-              <Table.Th>What</Table.Th>
-              <Table.Th>Outcome</Table.Th>
-              <Table.Th>Details</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {events.map((event) => (
-              <Table.Tr key={event.id}>
-                <Table.Td>
-                  <TimeValue timestamp={event.at} />
-                </Table.Td>
-                <Table.Td>{actorOf(event, nameOf)}</Table.Td>
-                <Table.Td>
-                  {event.action.replaceAll("_", " ")}
-                  {event.target_id && (
-                    <Text span c="dimmed">
-                      {" "}
-                      (
-                      {event.target_kind === "user"
-                        ? (nameOf.get(event.target_id) ?? event.target_id)
-                        : `${event.target_kind} ${event.target_id}`}
-                      )
-                    </Text>
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  <Badge color={event.outcome === "success" ? "green" : "red"} variant="light">
-                    {event.outcome}
-                  </Badge>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm">{detailOf(event.detail)}</Text>
-                </Table.Td>
+      {audit.isError ? (
+        // The pager stays below, so Newer still leads back from a page that failed.
+        <QueryError title="The audit log could not be loaded" error={audit.error} />
+      ) : (
+        <Table.ScrollContainer minWidth={AUDIT_TABLE_MIN_WIDTH}>
+          <Table>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>When</Table.Th>
+                <Table.Th>Who</Table.Th>
+                <Table.Th>What</Table.Th>
+                <Table.Th>Outcome</Table.Th>
+                <Table.Th>Details</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+            </Table.Thead>
+            <Table.Tbody>
+              {events.map((event) => (
+                <Table.Tr key={event.id}>
+                  <Table.Td>
+                    <TimeValue timestamp={event.at} />
+                  </Table.Td>
+                  <Table.Td>{actorOf(event, nameOf)}</Table.Td>
+                  <Table.Td>
+                    {event.action.replaceAll("_", " ")}
+                    {event.target_id && (
+                      <Text span c="dimmed">
+                        {" "}
+                        (
+                        {event.target_kind === "user"
+                          ? (nameOf.get(event.target_id) ?? event.target_id)
+                          : `${event.target_kind} ${event.target_id}`}
+                        )
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge color={event.outcome === "success" ? "green" : "red"} variant="light">
+                      {event.outcome}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="sm">{detailOf(event.detail)}</Text>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
       <Group justify="space-between" wrap="nowrap">
         <Button
           variant="default"
           size="xs"
           disabled={isNewest || audit.isPlaceholderData}
-          title={isNewest ? "These are the newest events" : undefined}
+          title={isNewest ? "These are the newest events" : audit.isPlaceholderData ? "Loading…" : undefined}
           onClick={() => setStarts((shown) => shown.slice(0, -1))}
         >
           Newer
@@ -325,8 +332,8 @@ function AuditLog() {
         <Button
           variant="default"
           size="xs"
-          disabled={!hasOlder || oldest === undefined || audit.isPlaceholderData}
-          title={hasOlder ? undefined : "No older events"}
+          disabled={!canGoOlder}
+          title={canGoOlder ? undefined : olderReason}
           onClick={() => oldest && setStarts((shown) => [...shown, oldest.id])}
         >
           Older

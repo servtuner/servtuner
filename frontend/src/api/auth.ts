@@ -1,6 +1,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClient } from "./hooks";
-import type { Action, AuthStatus, LoginRequest, PasswordChange, SetupRequest, UserCreate, UserUpdate } from "./types";
+import type {
+  Action,
+  AuditEvent,
+  AuthStatus,
+  LoginRequest,
+  PasswordChange,
+  SetupRequest,
+  UserCreate,
+  UserUpdate,
+} from "./types";
 
 // User auth. The server is the only authority: these hooks only decide what
 // the UI shows.
@@ -155,6 +164,10 @@ export function useAudit(beforeId?: number) {
   return useQuery({
     queryKey: ["audit", beforeId ?? null],
     queryFn: () => client.listAudit({ beforeId, limit: AUDIT_PAGE_SIZE + 1 }),
+    select: (events): { events: AuditEvent[]; hasOlder: boolean } => ({
+      events: events.slice(0, AUDIT_PAGE_SIZE),
+      hasOlder: events.length > AUDIT_PAGE_SIZE,
+    }),
     // Keep the page on screen while the next one loads, so the table doesn't jump.
     placeholderData: keepPreviousData,
   });
