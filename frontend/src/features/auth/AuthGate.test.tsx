@@ -127,6 +127,21 @@ describe("the auth gate", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
+  it("says the server failed when a proxy answers sign-in with an HTML page", async () => {
+    serveStatus(local());
+    server.use(
+      http.post(`${API}/auth/login`, () =>
+        HttpResponse.text("<html><body><h1>502 Bad Gateway</h1></body></html>", { status: 502 }),
+      ),
+    );
+    const userAction = userEvent.setup();
+    renderApp("/runs");
+    await userAction.type(await screen.findByLabelText(/Username/), "ada");
+    await userAction.type(screen.getByLabelText(/Password/), "a password");
+    await userAction.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The server failed \(HTTP 502\)\.$/);
+  });
+
   it("shows the server's message when setup is refused", async () => {
     serveStatus(local({ setup_required: true }));
     server.use(
