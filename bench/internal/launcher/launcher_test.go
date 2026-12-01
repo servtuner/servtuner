@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // fakeVLLM prints a version for --version, logs its args and the API key it got, fails like vLLM on --fail,
@@ -275,5 +277,18 @@ func TestVersionReportsTheInstalledSGLang(t *testing.T) {
 	response, body := call(t, server, http.MethodGet, "/server/version?server=sglang", nil)
 	if response.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"version":"0.5.23"}` {
 		t.Fatalf("GET /server/version?server=sglang: %d %s", response.StatusCode, body)
+	}
+}
+
+// The key file's key is SGLang's flag as written: SGLang turns a config key into "--" plus the key,
+// so a spelling its argparse lacks (api_key) stops the server at boot. The catalog is dumped from
+// SGLang's own argparse.
+func TestSGLangKeyFileSpellsARealFlag(t *testing.T) {
+	catalog, err := target.SGLangKnobCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flag := "--" + sglangKeyConfigKey; !slices.Contains(catalog.OtherFlags, flag) {
+		t.Errorf("%s is not an SGLang flag (other_flags: %d spellings)", flag, len(catalog.OtherFlags))
 	}
 }
