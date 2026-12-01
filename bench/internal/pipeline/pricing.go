@@ -98,7 +98,9 @@ func (r *run) writeTokenPricing(ctx context.Context, bifrostConfig []byte) error
 		r.logger.Warn("token pricing datasheet not fetched: servtuner run --offline never fetches the public datasheet; supply one in the price book", "url", url)
 		return nil
 	}
-	raw, err := pricing.FetchDatasheet(ctx, client, url, patience)
+	raw, err := pricing.FetchDatasheet(ctx, client, url, patience, func(err error, pause time.Duration) {
+		r.logger.Warn("token pricing datasheet not fetched yet; trying again", "url", url, "error", err, "pause", pause)
+	})
 	if err != nil {
 		r.logger.Warn("token pricing datasheet not fetched", "url", url, "error", err)
 		return nil

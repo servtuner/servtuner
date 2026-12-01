@@ -32,8 +32,8 @@ import (
 // eventTimeout bounds one status-event POST, so a hung api cannot stall a run.
 const eventTimeout = 10 * time.Second
 
-// priceBookTimeout bounds the one download of the price book's datasheet from
-// the api: the sheet was about 5 MB in November 2026.
+// priceBookTimeout bounds one download of the price book's datasheet from the
+// api: the sheet was about 5 MB in November 2026.
 const priceBookTimeout = 60 * time.Second
 
 // objectStoreTimeout bounds one object-store request; large bundle files

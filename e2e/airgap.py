@@ -442,20 +442,24 @@ def create_runs_cut_off_from_the_api(create: Callable[[], list[str]]) -> list[st
         run_ids = create()
         for run_id in run_ids:
             job = f"app.kubernetes.io/component=bench,servtuner.dev/run-id={run_id.lower()}"
+            # Running, or already ended: a pod that failed at start then fails the status check
+            # below, not as a timeout here.
             wait_for(
                 f"run {run_id}'s Job to start",
-                lambda job=job: (
-                    "Running"
-                    in kubectl(
-                        "-n",
-                        NAMESPACE,
-                        "get",
-                        "pod",
-                        "-l",
-                        job,
-                        "-o",
-                        "jsonpath={.items[*].status.phase}",
-                        capture=True,
+                lambda job=job: bool(
+                    {"Running", "Succeeded", "Failed"}
+                    & set(
+                        kubectl(
+                            "-n",
+                            NAMESPACE,
+                            "get",
+                            "pod",
+                            "-l",
+                            job,
+                            "-o",
+                            "jsonpath={.items[*].status.phase}",
+                            capture=True,
+                        ).split()
                     )
                 ),
                 300.0,
@@ -564,6 +568,13 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
             f"{found['name']} records that it ran offline",
         )
 
+    # The outage met at least one run's fetch, which then tried again (bench logs each retry).
+    logs = [client.get(f"/runs/{run_id}/files/bench.log").text for run_id in run_ids]
+    check(
+        any("token pricing datasheet not fetched yet; trying again" in log for log in logs),
+        "a run's datasheet fetch met the api outage and tried again",
+    )
+
     compared = client.get("/compare", params={"runs": ",".join(run_ids)})
     metrics = {metric["metric"] for metric in compared.json().get("metrics", [])}
     check(
@@ -633,7 +644,7 @@ def port_forward_api(scratch: Path) -> tuple[subprocess.Popen[bytes], str]:
                 "-n",
                 NAMESPACE,
                 "port-forward",
-                "svc/servtuner-api",
+                API_SERVICE,
                 ":8080",
             ],
             stdout=output,
