@@ -12,8 +12,8 @@ export function TargetRuns({ target }: { target: ManagedTarget }) {
   return (
     <Stack gap="sm">
       <Title order={4}>Runs</Title>
-      {runs.isPending && <Loader size="sm" aria-label="Loading the target's runs" />}
-      <QueryFailure query={runs} what="the target's runs" />
+      {runs.isPending && <Loader size="sm" aria-label="Loading the server's runs" />}
+      <QueryFailure query={runs} what="the server's runs" />
       {showsData(runs) && runs.data.length === 0 && (
         <Text size="sm" c="dimmed">
           No runs yet: Benchmark starts one, and tuning sessions add theirs.

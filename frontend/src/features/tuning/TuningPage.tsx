@@ -90,7 +90,7 @@ export function TuningPage() {
           </Table>
         </Table.ScrollContainer>
       )}
-      {targets.isSuccess && targets.data.length === 0 && (
+      {showsData(targets) && targets.data.length === 0 && (
         <Text size="sm">
           A session needs a managed server to deploy:{" "}
           <Anchor component={Link} to="/managed-targets">
