@@ -8,7 +8,7 @@ import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../ap
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
 import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
-import { QueryError } from "../../components/QueryError";
+import { QueryError, QueryFailure } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { StageSummaryTable } from "./StageSummaryTable";
@@ -25,7 +25,7 @@ import { RecommendationsTab } from "./tabs/RecommendationsTab";
 import { Allowed } from "../auth/Allowed";
 import { CancelRunButton } from "./CancelRunButton";
 import { NextActions, TopRecommendation, Verdict } from "./Verdict";
-import { isPermanentError } from "../../api/queryClient";
+import { isPermanentError, showsData } from "../../api/queryClient";
 
 // The chart tabs pull in ECharts, so they load when first opened.
 const LatencyTab = lazy(() =>
@@ -166,8 +166,8 @@ function RunDetails({ run, events }: { run: RunDetail; events: ReturnType<typeof
         Status timeline
       </Title>
       {events.isPending && <Loader aria-label="Loading events" />}
-      {events.isError && <QueryError title="Could not load events" error={events.error} />}
-      {events.isSuccess && <StatusTimeline events={events.data} />}
+      <QueryFailure query={events} what="events" />
+      {showsData(events) && <StatusTimeline events={events.data} />}
     </Stack>
   );
 }

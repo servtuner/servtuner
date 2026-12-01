@@ -1,8 +1,9 @@
+import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
 import { useManagedTargets, useTuningSessions } from "../../api/hooks";
 import { PresetName } from "../../components/PresetName";
-import { QueryError } from "../../components/QueryError";
+import { QueryFailure } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { ADD_HOST_FOR_TUNING, NO_SERVER_TO_TUNE, STATUS_BADGE } from "./session";
 import { GatedLink } from "../../components/GatedLink";
@@ -42,13 +43,13 @@ export function TuningPage() {
       </PageIntro>
       <Title order={4}>Sessions</Title>
       {sessions.isPending && <Loader size="sm" aria-label="Loading sessions" />}
-      {sessions.isError && <QueryError title="Could not load sessions" error={sessions.error} />}
-      {sessions.isSuccess && sessions.data.length === 0 && (
+      <QueryFailure query={sessions} what="sessions" />
+      {showsData(sessions) && sessions.data.length === 0 && (
         <Text size="sm" c="dimmed">
           No sessions yet.
         </Text>
       )}
-      {sessions.isSuccess && sessions.data.length > 0 && (
+      {showsData(sessions) && sessions.data.length > 0 && (
         <Table striped verticalSpacing={6}>
           <Table.Thead>
             <Table.Tr>

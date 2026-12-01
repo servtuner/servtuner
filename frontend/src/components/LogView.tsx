@@ -1,7 +1,8 @@
 import { Button, Code, Group, Loader, ScrollArea, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { TAIL_CHOICES } from "./logTail";
-import { QueryError } from "./QueryError";
+import { showsData } from "../api/queryClient";
+import { QueryFailure } from "./QueryError";
 
 const LOG_HEIGHT_PX = 420; // about 25 lines before the box scrolls
 
@@ -37,8 +38,8 @@ export function LogView({
         </Group>
       </Group>
       {log.isPending && <Loader size="sm" aria-label={`Loading the ${title}`} />}
-      {log.isError && <QueryError title={`Could not read the ${title}`} error={log.error} />}
-      {log.isSuccess && (
+      <QueryFailure query={log} what={`the ${title}`} />
+      {showsData(log) && (
         <>
           <Text size="xs" c="dimmed">
             From {log.data.source}

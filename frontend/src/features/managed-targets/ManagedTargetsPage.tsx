@@ -1,8 +1,9 @@
+import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useManagedTargets, useSaveManagedTarget } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
-import { QueryError } from "../../components/QueryError";
+import { QueryFailure } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import type { Placement } from "./form";
 import { ManagedTargetForm } from "./ManagedTargetForm";
@@ -43,13 +44,13 @@ export function ManagedTargetsPage() {
         .
       </PageIntro>
       {targets.isPending && <Loader size="sm" aria-label="Loading managed servers" />}
-      {targets.isError && <QueryError title="Could not load managed servers" error={targets.error} />}
-      {targets.isSuccess && targets.data.length === 0 && (
+      <QueryFailure query={targets} what="managed servers" />
+      {showsData(targets) && targets.data.length === 0 && (
         <Text size="sm" c="dimmed">
           No managed servers yet.
         </Text>
       )}
-      {targets.isSuccess && targets.data.length > 0 && <ManagedTargetsTable targets={targets.data} />}
+      {showsData(targets) && targets.data.length > 0 && <ManagedTargetsTable targets={targets.data} />}
       <Text size="sm" c="dimmed">
         Host machines and prices are in{" "}
         <Anchor component={Link} to="/settings" size="sm">

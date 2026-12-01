@@ -25,3 +25,27 @@ export function isPermanentError(error: unknown): boolean {
 export function createQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: shouldRetry } } });
 }
+
+/** The parts of a query's state that say what a page shows when it fails. */
+export interface QueryState {
+  data: unknown;
+  error: Error | null;
+  isError: boolean;
+  isLoadingError: boolean;
+  isRefetchError: boolean;
+}
+
+/** The query's error replaces its content: the first load failed, or the answer is permanent. */
+export function failedToLoad(query: QueryState): boolean {
+  return query.isLoadingError || (query.isError && isPermanentError(query.error));
+}
+
+/** A background refresh failed in a way that can heal: the content stays as last loaded, with a notice. */
+export function failedToRefresh(query: QueryState): boolean {
+  return query.isRefetchError && !isPermanentError(query.error);
+}
+
+/** The query has content to show: it loaded, or it keeps what it loaded over a refresh that failed. */
+export function showsData<T extends QueryState>(query: T): query is T & { data: NonNullable<T["data"]> } {
+  return query.data !== undefined && query.data !== null && !failedToLoad(query);
+}
