@@ -51,6 +51,8 @@ const (
 	logFileName     = "server.log"
 	// sglangKeyFileName holds SGLang's API key as a --config file (YAML); SGLang wants a .yaml name.
 	sglangKeyFileName = "sglang-api-key.yaml"
+	// sglangKeyConfigKey is SGLang's --api-key flag, spelled as its config file must spell it.
+	sglangKeyConfigKey = "api-key"
 )
 
 // The servers the launcher starts.
@@ -304,13 +306,15 @@ func (l *Launcher) Start(server string, args, env []string) error {
 
 // writeSGLangKeyFile writes SGLang's API key as a --config YAML only the launcher's user can read.
 // The value is a JSON string, which is valid YAML, so no character of the key can break the file.
+// The key is the flag's own spelling, api-key: SGLang (v0.5.23) turns a config key into "--" plus
+// the key as written, and refuses --api_key as an unrecognized argument.
 func (l *Launcher) writeSGLangKeyFile() (string, error) {
 	path := filepath.Join(l.options.LogDir, sglangKeyFileName)
 	value, err := json.Marshal(l.options.APIKey)
 	if err != nil {
 		return "", fmt.Errorf("encode the API key: %w", err)
 	}
-	if err := os.WriteFile(path, append([]byte("api_key: "), append(value, '\n')...), 0o600); err != nil {
+	if err := os.WriteFile(path, append([]byte(sglangKeyConfigKey+": "), append(value, '\n')...), 0o600); err != nil {
 		return "", fmt.Errorf("write SGLang's key file: %w", err)
 	}
 	return path, nil
