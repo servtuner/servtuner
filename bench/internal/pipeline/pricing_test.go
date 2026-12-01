@@ -137,6 +137,30 @@ func TestTheDatasheetComesFromThePriceBookWhenTheRunSaysSo(t *testing.T) {
 	}
 }
 
+// restartingAPI refuses the first connection, as an api pod that is
+// restarting does, then answers like cannedDatasheet.
+type restartingAPI struct{ attempts *int }
+
+func (r restartingAPI) RoundTrip(request *http.Request) (*http.Response, error) {
+	*r.attempts++
+	if *r.attempts == 1 {
+		return nil, errors.New("connect: connection refused")
+	}
+	return cannedDatasheet{}.RoundTrip(request)
+}
+
+func TestThePriceBookOutlastsAnAPIRestart(t *testing.T) {
+	options, store, _ := newOptions(t, readExample(t, "valid", "token-pricing-price-book.json"))
+	attempts := 0
+	options.PriceBook = &PriceBookSource{URL: "http://api.test/price-book/datasheet", Client: &http.Client{Transport: restartingAPI{&attempts}}}
+	if result := Execute(context.Background(), options); result.Err != nil {
+		t.Fatalf("result = %+v", result)
+	}
+	if _, err := store.Get(context.Background(), bundle.DatasheetJSON); err != nil || attempts != 2 {
+		t.Errorf("the datasheet after the api came back: %v, %d attempts", err, attempts)
+	}
+}
+
 func TestThePriceBookNeedsTheAPI(t *testing.T) {
 	options, store, _ := newOptions(t, readExample(t, "valid", "token-pricing-price-book.json"))
 	var public []string

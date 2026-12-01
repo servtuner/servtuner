@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/api"
+
+	"github.com/servtuner/servtuner/bench/internal/backoff"
 )
 
 // retryingClient wraps an api.Client and repeats a request after a bounded,
@@ -47,14 +49,7 @@ func (c retryingClient) Do(ctx context.Context, request *http.Request) (*http.Re
 // backoff is initialBackoff doubled for every attempt already made, capped at
 // maxBackoff.
 func (c retryingClient) backoff(attemptsMade int) time.Duration {
-	pause := c.initialBackoff
-	for range attemptsMade - 1 {
-		pause *= 2
-		if pause >= c.maxBackoff {
-			return c.maxBackoff
-		}
-	}
-	return min(pause, c.maxBackoff)
+	return backoff.Pause(c.initialBackoff, c.maxBackoff, attemptsMade)
 }
 
 // shouldRetry reports whether the outcome of one attempt is worth repeating.
