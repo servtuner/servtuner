@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
@@ -50,42 +51,44 @@ export function TuningPage() {
         </Text>
       )}
       {showsData(sessions) && sessions.data.length > 0 && (
-        <Table striped verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Session</Table.Th>
-              <Table.Th>Target</Table.Th>
-              <Table.Th>Workload</Table.Th>
-              <Table.Th>Runs</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Started</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {sessions.data.map((session) => (
-              <Table.Tr key={session.id}>
-                <Table.Td>
-                  <Anchor component={Link} to={`/tuning/${session.id}`}>
-                    {session.experiment}
-                  </Anchor>
-                </Table.Td>
-                <Table.Td>{targetName.get(session.managed_target_id) ?? session.managed_target_id}</Table.Td>
-                <Table.Td>
-                  <PresetName preset={session.request.preset} />
-                </Table.Td>
-                <Table.Td>{session.runs_started}</Table.Td>
-                <Table.Td>
-                  <Badge variant="light" color={STATUS_BADGE[session.status].color}>
-                    {STATUS_BADGE[session.status].label}
-                  </Badge>
-                </Table.Td>
-                <Table.Td>
-                  <TimeValue timestamp={session.created_at} />
-                </Table.Td>
+        <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+          <Table striped verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Session</Table.Th>
+                <Table.Th>Target</Table.Th>
+                <Table.Th>Workload</Table.Th>
+                <Table.Th>Runs</Table.Th>
+                <Table.Th>Status</Table.Th>
+                <Table.Th>Started</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {sessions.data.map((session) => (
+                <Table.Tr key={session.id}>
+                  <Table.Td>
+                    <Anchor component={Link} to={`/tuning/${session.id}`}>
+                      {session.experiment}
+                    </Anchor>
+                  </Table.Td>
+                  <Table.Td>{targetName.get(session.managed_target_id) ?? session.managed_target_id}</Table.Td>
+                  <Table.Td>
+                    <PresetName preset={session.request.preset} />
+                  </Table.Td>
+                  <Table.Td>{session.runs_started}</Table.Td>
+                  <Table.Td>
+                    <Badge variant="light" color={STATUS_BADGE[session.status].color}>
+                      {STATUS_BADGE[session.status].label}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    <TimeValue timestamp={session.created_at} />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       {targets.isSuccess && targets.data.length === 0 && (
         <Text size="sm">

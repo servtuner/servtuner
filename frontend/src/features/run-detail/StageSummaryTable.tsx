@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Table, Text } from "@mantine/core";
 import type { AnalysisResult, RunDetail } from "../../api/types";
 import { formatNumber } from "../../components/format";
@@ -56,7 +57,7 @@ export function StageSummaryTable({ summary, analysis }: { summary: Summary; ana
       {!analysis && summary.max_sustainable_rps != null && (
         <Text size="sm">Max sustainable RPS: {summary.max_sustainable_rps} req/s</Text>
       )}
-      <Table.ScrollContainer minWidth={640}>
+      <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
         <Table>
           <Table.Thead>
             <Table.Tr>

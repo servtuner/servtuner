@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { Link, useNavigate, useParams } from "react-router";
 import { useGate } from "../../api/auth";
@@ -98,60 +99,62 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
                 : "The baseline is the first run with an SLO-max."
               : "No run has an SLO-max yet, so there is no baseline."}
           </Text>
-          <Table striped verticalSpacing={6} style={{ fontVariantNumeric: "tabular-nums" }}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Run</Table.Th>
-                <Table.Th>Status</Table.Th>
-                <Table.Th>Started</Table.Th>
-                <Table.Th>SLO-max RPS</Table.Th>
-                <Table.Th>Against baseline</Table.Th>
-                <Table.Th>Verdict</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {schedule.runs.map((run) => {
-                const meta = VERDICT_META[run.verdict];
-                return (
-                  <Table.Tr key={run.run_id}>
-                    <Table.Td>
-                      <Anchor component={Link} to={`/runs/${run.run_id}`} ff="monospace" size="sm">
-                        {run.run_id}
-                      </Anchor>
-                    </Table.Td>
-                    <Table.Td>
-                      <StatusBadge status={run.status} />
-                    </Table.Td>
-                    <Table.Td>
-                      <TimeValue timestamp={run.created_at} />
-                    </Table.Td>
-                    <Table.Td>{formatNumber(run.slo_max_rps)}</Table.Td>
-                    <Table.Td>
-                      {run.change == null ? "–" : `${run.change > 0 ? "+" : ""}${formatPercent(run.change)}`}
-                    </Table.Td>
-                    <Table.Td>
-                      <Badge color={meta.color} variant="light">
-                        {meta.label}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td>
-                      {run.slo_max_rps != null && run.verdict !== "baseline" && (
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          {...gate}
-                          onClick={() => update.mutate({ baseline_run_id: run.run_id })}
-                        >
-                          Use as baseline
-                        </Button>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
+          <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+            <Table striped verticalSpacing={6} style={{ fontVariantNumeric: "tabular-nums" }}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Run</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Started</Table.Th>
+                  <Table.Th>SLO-max RPS</Table.Th>
+                  <Table.Th>Against baseline</Table.Th>
+                  <Table.Th>Verdict</Table.Th>
+                  <Table.Th />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {schedule.runs.map((run) => {
+                  const meta = VERDICT_META[run.verdict];
+                  return (
+                    <Table.Tr key={run.run_id}>
+                      <Table.Td>
+                        <Anchor component={Link} to={`/runs/${run.run_id}`} ff="monospace" size="sm">
+                          {run.run_id}
+                        </Anchor>
+                      </Table.Td>
+                      <Table.Td>
+                        <StatusBadge status={run.status} />
+                      </Table.Td>
+                      <Table.Td>
+                        <TimeValue timestamp={run.created_at} />
+                      </Table.Td>
+                      <Table.Td>{formatNumber(run.slo_max_rps)}</Table.Td>
+                      <Table.Td>
+                        {run.change == null ? "–" : `${run.change > 0 ? "+" : ""}${formatPercent(run.change)}`}
+                      </Table.Td>
+                      <Table.Td>
+                        <Badge color={meta.color} variant="light">
+                          {meta.label}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td>
+                        {run.slo_max_rps != null && run.verdict !== "baseline" && (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            {...gate}
+                            onClick={() => update.mutate({ baseline_run_id: run.run_id })}
+                          >
+                            Use as baseline
+                          </Button>
+                        )}
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
           {latest && schedule.effective_baseline_run_id && latest.run_id !== schedule.effective_baseline_run_id && (
             <Anchor
               component={Link}

@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../../components/layout";
 import { Badge, Stack, Table, Text, Title } from "@mantine/core";
 import { useMemo } from "react";
 import { useRunDocument } from "../../../api/hooks";
@@ -182,40 +183,42 @@ function LittleChecks({ chart }: { chart: InFlightChart }) {
   return (
     <Stack gap="xs">
       <Title order={4}>Little's law per stage</Title>
-      <Table verticalSpacing={6} style={{ fontVariantNumeric: "tabular-nums" }}>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Stage</Table.Th>
-            <Table.Th>Arrivals λ</Table.Th>
-            <Table.Th>Mean E2E W</Table.Th>
-            <Table.Th>λ × W</Table.Th>
-            <Table.Th>Mean in flight L</Table.Th>
-            <Table.Th>Error</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {chart.stages.map((stage) => (
-            <Table.Tr key={stage.stage_index}>
-              <Table.Td>{stage.stage_index}</Table.Td>
-              <Table.Td>{formatNumber(stage.arrival_rps)}/s</Table.Td>
-              <Table.Td>{formatSeconds(stage.mean_e2e_seconds)}</Table.Td>
-              <Table.Td>
-                {stage.mean_e2e_seconds == null ? "–" : formatNumber(stage.arrival_rps * stage.mean_e2e_seconds)}
-              </Table.Td>
-              <Table.Td>{formatNumber(stage.mean_in_flight)}</Table.Td>
-              <Table.Td>
-                {stage.little_error == null ? (
-                  "–"
-                ) : (
-                  <Badge variant="light" size="sm" color={stage.little_error <= STEADY_ERROR ? "teal" : "orange"}>
-                    {formatPercent(stage.little_error)}
-                  </Badge>
-                )}
-              </Table.Td>
+      <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+        <Table verticalSpacing={6} style={{ fontVariantNumeric: "tabular-nums" }}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Stage</Table.Th>
+              <Table.Th>Arrivals λ</Table.Th>
+              <Table.Th>Mean E2E W</Table.Th>
+              <Table.Th>λ × W</Table.Th>
+              <Table.Th>Mean in flight L</Table.Th>
+              <Table.Th>Error</Table.Th>
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {chart.stages.map((stage) => (
+              <Table.Tr key={stage.stage_index}>
+                <Table.Td>{stage.stage_index}</Table.Td>
+                <Table.Td>{formatNumber(stage.arrival_rps)}/s</Table.Td>
+                <Table.Td>{formatSeconds(stage.mean_e2e_seconds)}</Table.Td>
+                <Table.Td>
+                  {stage.mean_e2e_seconds == null ? "–" : formatNumber(stage.arrival_rps * stage.mean_e2e_seconds)}
+                </Table.Td>
+                <Table.Td>{formatNumber(stage.mean_in_flight)}</Table.Td>
+                <Table.Td>
+                  {stage.little_error == null ? (
+                    "–"
+                  ) : (
+                    <Badge variant="light" size="sm" color={stage.little_error <= STEADY_ERROR ? "teal" : "orange"}>
+                      {formatPercent(stage.little_error)}
+                    </Badge>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Text size="xs" c="dimmed">
         Within {formatPercent(STEADY_ERROR)} the stage was in steady state, so the queue sizes below can be read from
         it; a larger error means the queue was still filling or draining.

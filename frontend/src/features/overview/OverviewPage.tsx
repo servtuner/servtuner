@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
@@ -321,7 +322,7 @@ function RecentRuns() {
 
 function RunsSummary({ runs }: { runs: RunResource[] }) {
   return (
-    <Table.ScrollContainer minWidth={640}>
+    <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
       <Table verticalSpacing={4}>
         <Table.Thead>
           <Table.Tr>
