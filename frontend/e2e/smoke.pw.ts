@@ -41,7 +41,8 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 720 });
-  // On a wide screen there is no menu button.
+  // On a wide screen the header has the links, and there is no menu button.
+  await expect(page.getByRole("banner").getByRole("link", { name: "Targets" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open the menu" })).toBeHidden();
 
   await page.getByRole("link", { name: "All runs" }).click();
