@@ -232,7 +232,7 @@ func TestStartsSGLangWithTheKeyInAConfigFileOnly(t *testing.T) {
 		return strings.Contains(string(log), "config: ")
 	}, "the log")
 	_, log := call(t, server, http.MethodGet, "/server/log", nil)
-	if !strings.Contains(string(log), "args: -m sglang.launch_server --model-path=tiny") || !strings.Contains(string(log), `config: api_key: "sk-vllm"`) {
+	if !strings.Contains(string(log), "args: -m sglang.launch_server --model-path=tiny") || !strings.Contains(string(log), `config: api-key: "sk-vllm"`) {
 		t.Errorf("log = %q", log)
 	}
 	cmdline, _ := os.ReadFile(filepath.Join("/proc", strconv.Itoa(running.PID), "cmdline"))
