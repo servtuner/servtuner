@@ -11897,9 +11897,9 @@ type TokenPricing struct {
 }
 
 // Token cost for routers in front of priced providers. With datasheet, servtuner
-// run fetches the pricing datasheet once and stores it in the bundle; the analysis
-// prices only from that copy. With manual, the prices are given here (a private
-// API no datasheet lists).
+// run fetches the pricing datasheet at the start of the run and stores it in the
+// bundle; the analysis prices only from that copy. With manual, the prices are
+// given here (a private API no datasheet lists).
 type TokenPricingPolicy struct {
 	// Fetch the datasheet the operator supplied in the install's price book, from the
 	// api (GET /runs/{id}/datasheet) with the run's token. Needs servtuner run

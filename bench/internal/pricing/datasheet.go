@@ -2,7 +2,10 @@ package pricing
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,13 +52,24 @@ var (
 // FetchDatasheet downloads the sheet. The caller stores the bytes as they came.
 // For up to patience it tries again after a failure that can heal: no answer at
 // all (the server is restarting or unreachable), a 5xx, a timeout (408) or rate
-// limiting (429). Any other answer, such as 404 for no datasheet, is final at
-// once. A patience of 0 makes one attempt.
-func FetchDatasheet(ctx context.Context, client *http.Client, url string, patience time.Duration) ([]byte, error) {
-	deadline := time.Now().Add(patience)
+// limiting (429). Any other answer, such as 404 for no datasheet, and a TLS
+// failure (a misconfigured hop) are final at once. No attempt runs past the
+// patience. A patience of 0 makes one attempt. onRetry, when set, hears each
+// failure that will be tried again and the pause before the next attempt.
+func FetchDatasheet(ctx context.Context, client *http.Client, url string, patience time.Duration,
+	onRetry func(err error, pause time.Duration)) ([]byte, error) {
+	if patience > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, patience)
+		defer cancel()
+	}
+	deadline, _ := ctx.Deadline()
 	for attempt := 1; ; attempt++ {
 		body, retry, err := fetchDatasheetOnce(ctx, client, url)
-		if err == nil || !retry || ctx.Err() != nil {
+		if err == nil || !retry || ctx.Err() != nil || patience == 0 {
+			if err != nil && attempt > 1 {
+				err = fmt.Errorf("after %d attempts: %w", attempt, err)
+			}
 			return body, err
 		}
 		pause := backoff.Pause(retryInitial, retryLimit, attempt)
@@ -65,12 +79,28 @@ func FetchDatasheet(ctx context.Context, client *http.Client, url string, patien
 			}
 			return nil, err
 		}
+		if onRetry != nil {
+			onRetry(err, pause)
+		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("after %d attempts: %w", attempt, err)
 		case <-time.After(pause):
 		}
 	}
+}
+
+// isTLSFailure is a refused certificate or handshake: the hop is misconfigured,
+// so trying again cannot help.
+func isTLSFailure(err error) bool {
+	var verification *tls.CertificateVerificationError
+	var alert tls.AlertError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var record tls.RecordHeaderError
+	return errors.As(err, &verification) || errors.As(err, &alert) || errors.As(err, &unknownAuthority) ||
+		errors.As(err, &hostname) || errors.As(err, &invalid) || errors.As(err, &record)
 }
 
 // fetchDatasheetOnce is one attempt; retry says whether its failure can heal.
@@ -81,7 +111,7 @@ func fetchDatasheetOnce(ctx context.Context, client *http.Client, url string) (b
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, true, err
+		return nil, !isTLSFailure(err), err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {

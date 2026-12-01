@@ -66,11 +66,11 @@ func TestFetchStoresTheSheetAndRefusesErrors(t *testing.T) {
 		_, _ = w.Write([]byte(sheetJSON))
 	}))
 	defer server.Close()
-	body, err := FetchDatasheet(context.Background(), server.Client(), server.URL+"/datasheet", 0)
+	body, err := FetchDatasheet(context.Background(), server.Client(), server.URL+"/datasheet", 0, nil)
 	if err != nil || !strings.Contains(string(body), "claude-sonnet-4-5") {
 		t.Fatalf("%v %s", err, body)
 	}
-	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL+"/missing", 0); err == nil {
+	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL+"/missing", 0, nil); err == nil {
 		t.Error("a 404 is not a datasheet")
 	}
 }
@@ -102,15 +102,17 @@ func flakyServer(t *testing.T, codes ...int) (*httptest.Server, *int) {
 func TestFetchTriesAgainOnWhatCanHeal(t *testing.T) {
 	fastRetries(t)
 	server, attempts := flakyServer(t, http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusBadGateway)
-	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, time.Minute); err != nil || *attempts != 4 {
-		t.Errorf("after 503, 429, 502: %v, %d attempts", err, *attempts)
+	heard := 0
+	onRetry := func(error, time.Duration) { heard++ }
+	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, time.Minute, onRetry); err != nil || *attempts != 4 || heard != 3 {
+		t.Errorf("after 503, 429, 502: %v, %d attempts, %d retries heard", err, *attempts, heard)
 	}
 }
 
 func TestFetchStopsAtOnceOnAFinalAnswer(t *testing.T) {
 	fastRetries(t)
 	server, attempts := flakyServer(t, http.StatusNotFound)
-	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, time.Minute); err == nil || *attempts != 1 {
+	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, time.Minute, nil); err == nil || *attempts != 1 {
 		t.Errorf("a 404 is final: %v, %d attempts", err, *attempts)
 	}
 }
@@ -118,14 +120,29 @@ func TestFetchStopsAtOnceOnAFinalAnswer(t *testing.T) {
 func TestFetchGivesUpWhenPatienceRunsOut(t *testing.T) {
 	fastRetries(t)
 	server, attempts := flakyServer(t, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
-	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, 0); err == nil || *attempts != 1 {
+	if _, err := FetchDatasheet(context.Background(), server.Client(), server.URL, 0, nil); err == nil || *attempts != 1 {
 		t.Errorf("no patience, one attempt: %v, %d attempts", err, *attempts)
 	}
 	unreachable := httptest.NewServer(http.NotFoundHandler())
 	url := unreachable.URL
 	unreachable.Close() // connections are refused from now on
-	_, err := FetchDatasheet(context.Background(), &http.Client{}, url, 10*time.Millisecond)
+	_, err := FetchDatasheet(context.Background(), &http.Client{}, url, 200*time.Millisecond, nil)
 	if err == nil || !strings.Contains(err.Error(), "attempts") {
 		t.Errorf("an unreachable server, retried until patience ran out: %v", err)
+	}
+}
+
+func TestFetchNeverRetriesAnUntrustedServer(t *testing.T) {
+	fastRetries(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(sheetJSON))
+	}))
+	t.Cleanup(server.Close)
+	// A client without the test server's CA: the hop is misconfigured, and trying again cannot help.
+	_, err := FetchDatasheet(context.Background(), &http.Client{}, server.URL, time.Minute, func(err error, _ time.Duration) {
+		t.Errorf("retried a TLS failure: %v", err)
+	})
+	if err == nil || strings.Contains(err.Error(), "attempts") {
+		t.Errorf("an untrusted server is final at once: %v", err)
 	}
 }
