@@ -14,7 +14,9 @@ export function ModelName({ model, size = "sm" }: { model: string | null | undef
   }
   return (
     <Tooltip label="The model this run tested (target.model)">
+      {/* A name of any length: where space is short it shrinks to an ellipsis rather than push the page sideways. */}
       <Badge
+        miw={0}
         variant="light"
         color="indigo"
         size={size}

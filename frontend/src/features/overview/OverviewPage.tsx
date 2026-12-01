@@ -30,7 +30,7 @@ export function OverviewPage() {
   const runs = useRuns({ limit: RECENT_RUNS });
   const isEmpty =
     showsData(targets) &&
-    managed.isSuccess &&
+    showsData(managed) &&
     showsData(runs) &&
     targets.data.length + managed.data.length + runs.data.length === 0;
   return (
@@ -264,9 +264,10 @@ function Sessions() {
           {showsData(targets) && targets.data.length === 0 && ` ${NO_SERVER_TO_TUNE}.`}
         </Text>
       )}
-      {shown.map((session) => (
-        <SessionRow key={session.id} session={session} target={targetName.get(session.managed_target_id)} />
-      ))}
+      {showsData(sessions) &&
+        shown.map((session) => (
+          <SessionRow key={session.id} session={session} target={targetName.get(session.managed_target_id)} />
+        ))}
     </Section>
   );
 }

@@ -1,3 +1,4 @@
+import { showsData } from "../../api/queryClient";
 import { useState } from "react";
 import { useRunFiles, useRunLog } from "../../api/hooks";
 import { RUN_STATUS_META } from "../../api/runStatus";
@@ -17,7 +18,7 @@ export function BenchLogPanel({ runId, status }: { runId: string; status: RunSta
   const isActive = !RUN_STATUS_META[status].isTerminal;
   const files = useRunFiles(runId, status);
   const hasNoBundleLog =
-    status !== "succeeded" && files.isSuccess && !files.data.some((file) => file.path === BENCH_LOG_FILE);
+    status !== "succeeded" && showsData(files) && !files.data.some((file) => file.path === BENCH_LOG_FILE);
   const isShown = isActive || (RUN_STATUS_META[status].isTerminal && hasNoBundleLog);
   const log = useRunLog(runId, Number(tailLines), { enabled: isShown, isActive });
   if (!isShown) return null;
