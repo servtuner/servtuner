@@ -2,8 +2,8 @@ package sglang
 
 import (
 	"fmt"
-	"math"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/runcap"
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -20,11 +20,6 @@ const (
 	// S4: under 50% of prompt tokens served from the prefix cache on a
 	// workload built to share prefixes.
 	prefixReuseLow = 0.5
-	// S3: the KV usage the advised running cap aims for, the same target as
-	// vLLM's V1: room is left for longer requests than the run's.
-	kvTarget = 0.90
-	// S3: the most one step raises the running cap (a doubling), as vLLM's V1.
-	runningCapStep = 2.0
 	// SGLang's default schedule policy (v0.5.23, --schedule-policy).
 	defaultSchedulePolicy = "fcfs"
 	// The cache-aware policy: longest prefix match first.
@@ -130,19 +125,13 @@ func (a *advisor) runningCap() {
 		return // the effective cap was not captured: nothing to compare against
 	}
 	stage := a.firstStage(func(s StageView) bool {
-		return s.HasScheduler && s.QueuePeak > 0 && s.RunningPeak >= limit && s.TokenUsagePeak < kvRoom
+		return s.HasScheduler && s.QueuePeak > 0 && s.RunningPeak >= limit && s.HasTokenUsage && s.TokenUsagePeak < kvRoom
 	})
 	if stage == nil {
 		return
 	}
-	// C_kv: the requests the KV pool would hold at kvTarget, from the stage's
-	// running peak at its KV usage. Without usage there is no bound.
-	ceiling := math.Inf(1)
-	if stage.TokenUsagePeak > 0 {
-		ceiling = math.Floor(kvTarget * stage.RunningPeak / stage.TokenUsagePeak)
-	}
-	recommended := math.Min(runningCapStep*limit, ceiling)
-	if recommended <= limit {
+	recommended, ceiling, ok := runcap.Raise(limit, stage.RunningPeak, stage.TokenUsagePeak)
+	if !ok {
 		return // the KV pool could not hold more running requests
 	}
 	recommendation := a.adviseKnob(RuleRunningCap, target.KnobSGLangMaxRunningRequests, limit,
@@ -152,13 +141,8 @@ func (a *advisor) runningCap() {
 			stage.Index, derive.FormatNumber(stage.RPS), derive.FormatNumber(stage.RunningPeak), derive.FormatNumber(stage.QueuePeak), 100*stage.TokenUsagePeak),
 		"sglang/num_running_reqs", nil)
 	unit := "requests"
-	recommendation.Recommended, recommendation.Unit, recommendation.Min = recommended, &unit, &limit
-	if !math.IsInf(ceiling, 1) {
-		recommendation.Max = &ceiling
-		recommendation.Caveats = append(recommendation.Caveats,
-			fmt.Sprintf("C_kv %s: the requests the KV pool could hold at %.0f%%, from %s running at %.0f%% usage.",
-				derive.FormatNumber(ceiling), 100*kvTarget, derive.FormatNumber(stage.RunningPeak), 100*stage.TokenUsagePeak))
-	}
+	recommendation.Recommended, recommendation.Unit = recommended, &unit
+	runcap.Bound(recommendation, limit, ceiling, stage.RunningPeak, stage.TokenUsagePeak)
 }
 
 // prefixReuse (S4): a workload built to share prefixes hits the prefix cache

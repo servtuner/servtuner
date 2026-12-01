@@ -157,7 +157,7 @@ func advisedBundle(t *testing.T, stage sglang.StageView, knobs sglang.Knobs) []A
 func TestSGLangAdvisorFilesMoveTheSchedulerTier(t *testing.T) {
 	knobs := sglang.Knobs{MemFractionStatic: 0.8, MaxRunningRequests: 64}
 	scheduler := func(running, queue, usage float64) sglang.StageView {
-		return sglang.StageView{Index: 0, RPS: 10, RunningPeak: running, QueuePeak: queue, TokenUsagePeak: usage, HasScheduler: true}
+		return sglang.StageView{Index: 0, RPS: 10, RunningPeak: running, QueuePeak: queue, TokenUsagePeak: usage, HasTokenUsage: true, HasScheduler: true}
 	}
 	t.Run("S3 raises the cap to its advised value", func(t *testing.T) {
 		// Queued at the cap of 64 with the pool at 50%: C_kv floor(0.9 x 64 / 0.5) = 115.

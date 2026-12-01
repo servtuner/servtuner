@@ -19,8 +19,8 @@ func server() spec.RecommendationTarget {
 // prefixes reused.
 func calm() Input {
 	stages := []StageView{
-		{Index: 0, RPS: 10, RunningPeak: 20, HasScheduler: true, TokenUsagePeak: 0.3, HasRetracted: true, PrefixReuse: 0.8, HasPrefixReuse: true},
-		{Index: 1, RPS: 20, RunningPeak: 40, HasScheduler: true, TokenUsagePeak: 0.5, HasRetracted: true, PrefixReuse: 0.8, HasPrefixReuse: true},
+		{Index: 0, RPS: 10, RunningPeak: 20, HasScheduler: true, TokenUsagePeak: 0.3, HasTokenUsage: true, HasRetracted: true, PrefixReuse: 0.8, HasPrefixReuse: true},
+		{Index: 1, RPS: 20, RunningPeak: 40, HasScheduler: true, TokenUsagePeak: 0.5, HasTokenUsage: true, HasRetracted: true, PrefixReuse: 0.8, HasPrefixReuse: true},
 	}
 	return Input{
 		Target: server(), Stages: stages, Operating: stages[1],
@@ -119,6 +119,12 @@ func TestRunningCapNeedsTheCapturedCapAndRoomInThePool(t *testing.T) {
 	if slices.Contains(rules(Advise(in)), RuleRunningCap) {
 		t.Error("S3 fired without a captured cap")
 	}
+	in = calm()
+	in.Stages[1].RunningPeak, in.Stages[1].QueuePeak = 64, 30
+	in.Stages[1].TokenUsagePeak, in.Stages[1].HasTokenUsage = 0, false // no usage series: room unknown
+	if slices.Contains(rules(Advise(in)), RuleRunningCap) {
+		t.Error("S3 fired without KV usage")
+	}
 }
 
 func TestPrefixReuseSuggestsLPMOnSharedPrefixWorkloads(t *testing.T) {
@@ -184,7 +190,7 @@ func TestViewStageAggregatesRanksAndGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.RunningPeak != 14 || view.QueuePeak != 2 || view.TokenUsagePeak != 0.9 || !view.HasScheduler {
+	if view.RunningPeak != 14 || view.QueuePeak != 2 || view.TokenUsagePeak != 0.9 || !view.HasTokenUsage || !view.HasScheduler {
 		t.Errorf("scheduler view = %+v", view)
 	}
 	if !view.HasRetracted || view.Retracted != 4 {

@@ -35,8 +35,10 @@ type StageView struct {
 	// group, which report the same batch).
 	RunningPeak, QueuePeak float64
 	HasScheduler           bool
-	// TokenUsagePeak is the fullest any KV pool got, 0 to 1.
+	// TokenUsagePeak is the fullest any KV pool got, 0 to 1. HasTokenUsage is
+	// false when SGLang reported no usage in the stage: 0 then means unknown.
 	TokenUsagePeak float64
+	HasTokenUsage  bool
 	// Retracted is how many running requests were sent back to the queue.
 	Retracted    float64
 	HasRetracted bool
@@ -77,7 +79,7 @@ func ViewStage(matrix input.MatrixSource, pods map[string]bool, stage input.Stag
 	var hasRunning, hasQueue bool
 	view.RunningPeak, hasRunning = groupPeak(running, stage.Start, stage.End, true)
 	view.QueuePeak, hasQueue = groupPeak(queue, stage.Start, stage.End, true)
-	view.TokenUsagePeak, _ = groupPeak(usage, stage.Start, stage.End, false)
+	view.TokenUsagePeak, view.HasTokenUsage = groupPeak(usage, stage.Start, stage.End, false)
 	view.HasScheduler = hasRunning && hasQueue
 	retracted, err := read(retractedTotal)
 	if err != nil {
