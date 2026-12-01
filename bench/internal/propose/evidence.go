@@ -21,7 +21,7 @@ type Evidence struct {
 }
 
 // Advice is one knob recommendation of recommendations.json: the rule that
-// fired (V1 to V5), the knob, and where it points.
+// fired (vLLM's V1 to V5, SGLang's S1 to S3), the knob, and where it points.
 type Advice struct {
 	Rule        string
 	Knob        string

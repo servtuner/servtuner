@@ -8,6 +8,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 func server() spec.RecommendationTarget {
@@ -60,8 +61,18 @@ func TestKVBoundNeedsAFullPoolAndAQueue(t *testing.T) {
 	}
 	in.Stages[1].QueuePeak = 12
 	s1 := only(t, Advise(in), RuleKVBound)
-	if !strings.Contains(s1.Recommended.(string), "--mem-fraction-static above 0.82") || *s1.Evidence[0].StageIndex != 1 {
-		t.Errorf("S1 = %v %v", s1.Recommended, s1.Evidence)
+	// A knob recommendation with a direction only, so the tuning loop follows it.
+	isKnob(t, s1, target.KnobSGLangMemFractionStatic, 0.82)
+	if s1.Recommended != nil || !strings.Contains(s1.Caveats[0], "--mem-fraction-static above 0.82") || *s1.Evidence[0].StageIndex != 1 {
+		t.Errorf("S1 = %v %v %v", s1.Recommended, s1.Caveats, s1.Evidence)
+	}
+}
+
+// isKnob checks a rule the tuning loop follows: a knob subject, the captured value as current.
+func isKnob(t *testing.T, got spec.Recommendation, knob string, current float64) {
+	t.Helper()
+	if got.Subject.Kind != spec.RecommendationSubjectKindKnob || got.Subject.Name != knob || got.Current != current {
+		t.Errorf("%s: subject %+v, current %v; want knob %s, current %v", got.Rule, got.Subject, got.Current, knob, current)
 	}
 }
 
@@ -69,8 +80,14 @@ func TestRetractionAtTheOperatingPoint(t *testing.T) {
 	in := calm()
 	in.Operating.Retracted = 7
 	s2 := only(t, Advise(in), RuleRetraction)
-	if !strings.Contains(s2.Evidence[0].Text, "7 requests were retracted") {
-		t.Errorf("S2 evidence = %v", s2.Evidence)
+	isKnob(t, s2, target.KnobSGLangMaxRunningRequests, 64)
+	if s2.Recommended != nil || !strings.Contains(s2.Caveats[0], "Lower --max-running-requests") ||
+		!strings.Contains(s2.Evidence[0].Text, "7 requests were retracted") {
+		t.Errorf("S2 = %v %v %v", s2.Recommended, s2.Caveats, s2.Evidence)
+	}
+	in.Knobs.MaxRunningRequests = 0 // not captured: no current value, still the move
+	if s2 = only(t, Advise(in), RuleRetraction); s2.Current != nil {
+		t.Errorf("S2 current without a captured cap = %v", s2.Current)
 	}
 }
 
@@ -78,8 +95,19 @@ func TestRunningCapNeedsTheCapturedCapAndRoomInThePool(t *testing.T) {
 	in := calm()
 	in.Stages[1].RunningPeak, in.Stages[1].QueuePeak = 64, 30
 	s3 := only(t, Advise(in), RuleRunningCap)
-	if !strings.Contains(s3.Recommended.(string), "--max-running-requests above 64") {
-		t.Errorf("S3 = %v", s3.Recommended)
+	isKnob(t, s3, target.KnobSGLangMaxRunningRequests, 64)
+	// C_kv = floor(0.9 x 64 running / 0.5 usage) = 115, under the doubling (128).
+	if s3.Recommended != 115.0 || *s3.Min != 64 || s3.Max == nil || *s3.Max != 115 || *s3.Unit != "requests" ||
+		!strings.Contains(s3.Caveats[0], "--max-running-requests above 64") || !strings.Contains(s3.Caveats[1], "C_kv 115") {
+		t.Errorf("S3 = %v min %v max %v caveats %v", s3.Recommended, s3.Min, s3.Max, s3.Caveats)
+	}
+	in.Stages[1].TokenUsagePeak = 0.2 // room for far more: one step doubles, no further
+	if s3 = only(t, Advise(in), RuleRunningCap); s3.Recommended != 128.0 || *s3.Max != 288 {
+		t.Errorf("S3 with room = %v max %v", s3.Recommended, *s3.Max)
+	}
+	in.Stages[1].TokenUsagePeak = 0.79 // C_kv floor(0.9 x 64 / 0.79) = 72: a smaller step
+	if s3 = only(t, Advise(in), RuleRunningCap); s3.Recommended != 72.0 {
+		t.Errorf("S3 near the pool's limit = %v", s3.Recommended)
 	}
 	in.Stages[1].TokenUsagePeak = 0.9 // the pool is the limit too: not the cap alone
 	if slices.Contains(rules(Advise(in)), RuleRunningCap) {
@@ -103,6 +131,9 @@ func TestPrefixReuseSuggestsLPMOnSharedPrefixWorkloads(t *testing.T) {
 	s4 := only(t, Advise(in), RulePrefixReuse)
 	if !strings.Contains(s4.Recommended.(string), "--schedule-policy lpm (now fcfs)") {
 		t.Errorf("S4 = %v", s4.Recommended)
+	}
+	if s4.Subject.Kind != spec.RecommendationSubjectKindAdvice { // not a move the tuning loop takes
+		t.Errorf("S4 subject = %+v", s4.Subject)
 	}
 	in.Knobs.SchedulePolicy = "lpm"
 	if got := Advise(in); len(got) != 0 {

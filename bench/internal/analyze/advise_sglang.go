@@ -17,7 +17,7 @@ func adviseSGLang(run input.Run, analysis spec.AnalysisResult, stages []input.St
 		return nil
 	}
 	in := sglang.Input{
-		Target:     spec.RecommendationTarget{Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeSglang},
+		Target:     serverTarget(run, outputs.Usage),
 		Knobs:      sglangKnobs(run.CapturedKnobs),
 		Confidence: spec.RecommendationConfidenceMedium,
 	}
@@ -27,8 +27,6 @@ func adviseSGLang(run input.Run, analysis spec.AnalysisResult, stages []input.St
 	var pods map[string]bool
 	for _, one := range outputs.Usage {
 		if one.Target.Role == spec.WorkloadRoleTarget {
-			in.Target = one.Target
-			in.Target.Container = nil
 			pods = one.Pods
 			break
 		}

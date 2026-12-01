@@ -46,10 +46,10 @@ var advisorMoves = map[string]advisorMove{
 }
 
 // sglangAdvisorMoves are the SGLang rules the scheduler tier follows: S3 raises
-// max_running_requests (bounded by the KV cache), S2 lowers it, and S1 gives the
-// KV pool more memory. None names a value, only a direction.
+// max_running_requests to the value it advises (bounded by the KV cache), S2
+// lowers it, and S1 gives the KV pool more memory. S2 and S1 name only a direction.
 var sglangAdvisorMoves = map[string]advisorMove{
-	sglang.RuleRunningCap: {knob: target.KnobSGLangMaxRunningRequests, direction: +1, capByCKV: true,
+	sglang.RuleRunningCap: {knob: target.KnobSGLangMaxRunningRequests, direction: +1, useAdvised: true, capByCKV: true,
 		finding: "Requests queued at the max_running_requests cap while the KV pool had room"},
 	sglang.RuleRetraction: {knob: target.KnobSGLangMaxRunningRequests, direction: -1,
 		finding: "Requests were retracted"},
@@ -74,7 +74,7 @@ var (
 	}
 	sglangProfile = serverProfile{
 		runningCap: target.KnobSGLangMaxRunningRequests, prefillChunk: target.KnobSGLangChunkedPrefillSize,
-		moves: sglangAdvisorMoves, ceilingRules: map[string]bool{},
+		moves: sglangAdvisorMoves, ceilingRules: map[string]bool{sglang.RuleRunningCap: true},
 	}
 )
 
@@ -162,8 +162,8 @@ func (s *state) currentValue(config *configuration, knob KnobSpec) (float64, boo
 
 // ceiling is the most the running cap (vLLM's max_num_seqs, SGLang's
 // max_running_requests) may reach on a configuration: the C_kv of the boot probe
-// and, for vLLM, the maximum of its V1 and V2 advice (the requests the measured
-// KV usage could hold), the smaller. The advisor step and the coordinate step
+// and the Max of the ceiling rules' advice (vLLM's V1 and V2, SGLang's S3: the
+// requests the measured KV usage could hold), the smaller. The advisor step and the coordinate step
 // both use it.
 func (s *state) ceiling(config *configuration) *float64 {
 	profile := s.profile()
