@@ -237,7 +237,7 @@
           "$ref": "search-space.schema.json#/definitions/tuningTier"
         },
         "advisor": {
-          "description": "The vLLM advisor rule that fired (V1 to V7).",
+          "description": "The advisor rule that fired: vLLM V1 to V7, or SGLang S1 to S3.",
           "type": "string"
         },
         "grid_cell": {

@@ -7788,7 +7788,7 @@ func (j *ProposalProposed) UnmarshalJSON(value []byte) error {
 }
 
 type ProposalRationale struct {
-	// The vLLM advisor rule that fired (V1 to V7).
+	// The advisor rule that fired: vLLM V1 to V7, or SGLang S1 to S3.
 	Advisor *string `json:"advisor,omitempty,omitzero"`
 
 	// The leader's config_id, for a step that is an A/B against it.

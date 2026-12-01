@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/runcap"
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -40,10 +41,6 @@ const (
 	KVHeadroomCeiling = 0.80
 	// KVBoundFloor: KV usage at 95% or more is KV-bound (V2).
 	KVBoundFloor = 0.95
-	// KVTarget is the KV usage V1's ceiling aims for, short of KVBoundFloor.
-	KVTarget = 0.90
-	// SeqCapStep: V1 at most doubles max_num_seqs in one step, then confirms with a run.
-	SeqCapStep = 2.0
 	// ModelLenSlackFraction: V3 fires when the observed p99.9 length is below half of max_model_len.
 	ModelLenSlackFraction = 0.5
 	// ModelLenMargin and ModelLenStep: V3 recommends 1.2 × the p99.9, rounded up to 256 tokens.
@@ -399,12 +396,8 @@ func seqCapBound(in Input, stages []StageView) *spec.Recommendation {
 			stage.KVMax >= KVHeadroomCeiling || (stage.HasPreemptions && stage.Preemptions > 0) {
 			continue
 		}
-		ceiling := math.Inf(1)
-		if stage.KVMax > 0 {
-			ceiling = math.Floor(KVTarget * stage.RunningMax / stage.KVMax)
-		}
-		recommended := math.Min(SeqCapStep*seqCap, ceiling)
-		if recommended <= seqCap {
+		recommended, ceiling, ok := runcap.Raise(seqCap, stage.RunningMax, stage.KVMax)
+		if !ok {
 			return nil
 		}
 		recommendation := in.recommendation(RuleSeqCapBound, target.KnobVLLMMaxNumSeqs, "sequences", recommended, []spec.RecommendationEvidence{
@@ -413,13 +406,7 @@ func seqCapBound(in Input, stages []StageView) *spec.Recommendation {
 		}, []string{
 			"The scheduler cap binds before KV memory: raise max_num_seqs in steps (at most doubling) and confirm each with a run; an experiment over the values is the empirical answer.",
 		})
-		recommendation.Min = &seqCap
-		if !math.IsInf(ceiling, 1) {
-			recommendation.Max = &ceiling
-			recommendation.Caveats = append(recommendation.Caveats,
-				fmt.Sprintf("C_kv %s: the requests the KV cache could hold at %.0f%%, from %.0f running at %.1f%% usage.", derive.FormatNumber(ceiling), 100*KVTarget,
-					stage.RunningMax, 100*stage.KVMax))
-		}
+		runcap.Bound(recommendation, seqCap, ceiling, stage.RunningMax, stage.KVMax)
 		return recommendation
 	}
 	return nil

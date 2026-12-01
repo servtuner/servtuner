@@ -147,7 +147,8 @@ class ProposalRationale(BaseModel):
         Field(description="Absent for the baseline and the confirmation."),
     ] = None
     advisor: Annotated[
-        str | None, Field(description="The vLLM advisor rule that fired (V1 to V7).")
+        str | None,
+        Field(description="The advisor rule that fired: vLLM V1 to V7, or SGLang S1 to S3."),
     ] = None
     grid_cell: ProposalGridCell | None = None
     against: Annotated[
