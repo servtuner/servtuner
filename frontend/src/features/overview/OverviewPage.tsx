@@ -1,9 +1,10 @@
+import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
 import { useRunDefaults, useManagedTargets, useRuns, useTargets, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget, RunResource, TuningSession } from "../../api/types";
 import { formatNumber } from "../../components/format";
-import { QueryError } from "../../components/QueryError";
+import { QueryFailure } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { deploymentState, placementLine } from "../managed-targets/summary";
@@ -27,9 +28,9 @@ export function OverviewPage() {
   const managed = useManagedTargets();
   const runs = useRuns({ limit: RECENT_RUNS });
   const isEmpty =
-    targets.isSuccess &&
+    showsData(targets) &&
     managed.isSuccess &&
-    runs.isSuccess &&
+    showsData(runs) &&
     targets.data.length + managed.data.length + runs.data.length === 0;
   return (
     <Stack gap="lg">
@@ -191,13 +192,13 @@ function ManagedServers() {
         </Text>
       )}
       {targets.isPending && <Loader size="sm" aria-label="Loading managed servers" />}
-      {targets.isError && <QueryError title="Could not load managed servers" error={targets.error} />}
-      {targets.isSuccess && targets.data.length === 0 && (
+      <QueryFailure query={targets} what="managed servers" />
+      {showsData(targets) && targets.data.length === 0 && (
         <Text size="sm" c="dimmed">
           None yet: add a server for servtuner to deploy, benchmark and tune.
         </Text>
       )}
-      {targets.isSuccess && targets.data.map((target) => <ManagedServerRow key={target.id} target={target} />)}
+      {showsData(targets) && targets.data.map((target) => <ManagedServerRow key={target.id} target={target} />)}
     </Section>
   );
 }
@@ -255,11 +256,11 @@ function Sessions() {
       }
     >
       {sessions.isPending && <Loader size="sm" aria-label="Loading sessions" />}
-      {sessions.isError && <QueryError title="Could not load sessions" error={sessions.error} />}
-      {sessions.isSuccess && shown.length === 0 && (
+      <QueryFailure query={sessions} what="sessions" />
+      {showsData(sessions) && shown.length === 0 && (
         <Text size="sm" c="dimmed">
           No sessions yet: a session finds the best server flags for a workload and SLOs.
-          {targets.isSuccess && targets.data.length === 0 && ` ${NO_SERVER_TO_TUNE}.`}
+          {showsData(targets) && targets.data.length === 0 && ` ${NO_SERVER_TO_TUNE}.`}
         </Text>
       )}
       {shown.map((session) => (
@@ -307,13 +308,13 @@ function RecentRuns() {
       }
     >
       {runs.isPending && <Loader size="sm" aria-label="Loading runs" />}
-      {runs.isError && <QueryError title="Could not load runs" error={runs.error} />}
-      {runs.isSuccess && runs.data.length === 0 && (
+      <QueryFailure query={runs} what="runs" />
+      {showsData(runs) && runs.data.length === 0 && (
         <Text size="sm" c="dimmed">
           No runs yet.
         </Text>
       )}
-      {runs.isSuccess && runs.data.length > 0 && <RunsSummary runs={runs.data} />}
+      {showsData(runs) && runs.data.length > 0 && <RunsSummary runs={runs.data} />}
     </Section>
   );
 }

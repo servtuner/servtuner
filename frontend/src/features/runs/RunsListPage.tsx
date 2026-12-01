@@ -1,9 +1,10 @@
+import { showsData } from "../../api/queryClient";
 import { Button, Group, Loader, Stack, Title } from "@mantine/core";
 import { useCallback } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useRuns } from "../../api/hooks";
 import type { ListRunsQuery } from "../../api/types";
-import { QueryError } from "../../components/QueryError";
+import { QueryFailure } from "../../components/QueryError";
 import { RunsFilters } from "./RunsFilters";
 import { RunsTable } from "./RunsTable";
 import { Allowed } from "../auth/Allowed";
@@ -53,8 +54,8 @@ export function RunsListPage() {
       </PageIntro>
       <RunsFilters filters={filters} onChange={changeFilters} />
       {runs.isPending && <Loader aria-label="Loading runs" />}
-      {runs.isError && <QueryError title="Could not load runs" error={runs.error} />}
-      {runs.isSuccess && <RunsTable runs={runs.data} hasFilters={Object.keys(filters).length > 0} />}
+      <QueryFailure query={runs} what="runs" />
+      {showsData(runs) && <RunsTable runs={runs.data} hasFilters={Object.keys(filters).length > 0} />}
     </Stack>
   );
 }

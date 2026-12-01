@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCreateTarget, useTargets } from "../../api/hooks";
 import type { SavedTarget } from "../../api/types";
-import { QueryError } from "../../components/QueryError";
+import { showsData } from "../../api/queryClient";
+import { QueryFailure } from "../../components/QueryError";
 import { TargetForm } from "./TargetForm";
 import { Allowed } from "../auth/Allowed";
 import { PageIntro } from "../../components/PageIntro";
@@ -67,11 +68,10 @@ export function TargetsPage() {
           />
         </Paper>
       )}
+      <QueryFailure query={targets} what="targets" />
       {targets.isPending ? (
         <Loader size="sm" aria-label="Loading targets" />
-      ) : targets.isError ? (
-        <QueryError title="Could not load targets" error={targets.error} />
-      ) : targets.data.length === 0 ? (
+      ) : !showsData(targets) ? null : targets.data.length === 0 ? (
         <Text c="dimmed">No saved targets yet.</Text>
       ) : (
         <Table striped highlightOnHover>

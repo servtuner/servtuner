@@ -1,3 +1,4 @@
+import { showsData } from "../../api/queryClient";
 import {
   Select,
   Alert,
@@ -19,7 +20,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
 import { useGate } from "../../api/auth";
 import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../../api/hooks";
-import { QueryError } from "../../components/QueryError";
+import { QueryError, QueryFailure } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
 import { PageIntro } from "../../components/PageIntro";
@@ -43,8 +44,8 @@ export function SchedulesPage() {
         A schedule re-runs one RunSpec on an interval and flags a run whose SLO-max RPS fell below its baseline.
       </PageIntro>
       {schedules.isPending && <Loader aria-label="Loading schedules" />}
-      {schedules.isError && <QueryError title="Could not load schedules" error={schedules.error} />}
-      {schedules.isSuccess && schedules.data.length > 0 && (
+      <QueryFailure query={schedules} what="schedules" />
+      {showsData(schedules) && schedules.data.length > 0 && (
         <Table striped verticalSpacing={6}>
           <Table.Thead>
             <Table.Tr>
@@ -76,7 +77,7 @@ export function SchedulesPage() {
           </Table.Tbody>
         </Table>
       )}
-      {schedules.isSuccess && schedules.data.length === 0 && !from && (
+      {showsData(schedules) && schedules.data.length === 0 && !from && (
         <Text c="dimmed" size="sm">
           No schedules yet. Pick a run to repeat below.
         </Text>

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +24,51 @@ const experimentInput = () => screen.getByRole("combobox", { name: "Experiment" 
 
 describe("runs list", () => {
   afterEach(() => vi.useRealTimers());
+
+  /** Lists one run, then answers ``status`` while the tab loses and regains focus, which refetches. */
+  async function refetchFails(status: number) {
+    const failing = { on: false };
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs`, () =>
+        failing.on
+          ? HttpResponse.json({ detail: { code: "down", message: "the api is down" } }, { status })
+          : HttpResponse.json<ListRunsResponse>([succeededRun]),
+      ),
+    );
+    renderApp("/runs");
+    expect(await screen.findByRole("link", { name: succeededRun.name })).toBeInTheDocument();
+    failing.on = true;
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+  }
+
+  it("keeps its rows when a background refresh fails, with a notice", async () => {
+    try {
+      await refetchFails(503);
+      expect(await screen.findByText("Could not refresh runs: showing what loaded last")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: succeededRun.name })).toBeInTheDocument();
+      expect(screen.queryByText("Could not load runs")).toBeNull();
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
+  });
+
+  it("replaces its rows with the error when the refresh is refused", async () => {
+    try {
+      await refetchFails(403);
+      expect(await screen.findByText("Could not load runs")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: succeededRun.name })).toBeNull();
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
+  });
+
+  it("shows the error when the first load fails", async () => {
+    server.use(http.get(`${TEST_API_BASE_URL}/runs`, () => HttpResponse.json({ detail: "down" }, { status: 503 })));
+    renderApp("/runs");
+    expect(await screen.findByText("Could not load runs")).toBeInTheDocument();
+    expect(screen.queryByText(/Could not refresh/)).toBeNull();
+  });
 
   it("renders every run", async () => {
     renderApp("/runs");

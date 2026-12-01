@@ -1,8 +1,9 @@
+import { showsData } from "../../api/queryClient";
 import { Anchor, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useHosts, useSaveHost } from "../../api/hooks";
-import { QueryError } from "../../components/QueryError";
+import { QueryFailure } from "../../components/QueryError";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
 import { useGate } from "../../api/auth";
@@ -20,8 +21,8 @@ export function HostsSection() {
         The machines host servers run on, each with its hardware and price per hour, set once for every target on it.
       </Text>
       {hosts.isPending && <Loader size="sm" aria-label="Loading hosts" />}
-      {hosts.isError && <QueryError title="Could not load hosts" error={hosts.error} />}
-      {hosts.isSuccess && hosts.data.length > 0 && (
+      <QueryFailure query={hosts} what="hosts" />
+      {showsData(hosts) && hosts.data.length > 0 && (
         <Table verticalSpacing={6}>
           <Table.Thead>
             <Table.Tr>
