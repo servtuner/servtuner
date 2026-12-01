@@ -2,9 +2,11 @@ package sglang
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // SGLang advisor thresholds.
@@ -18,6 +20,11 @@ const (
 	// S4: under 50% of prompt tokens served from the prefix cache on a
 	// workload built to share prefixes.
 	prefixReuseLow = 0.5
+	// S3: the KV usage the advised running cap aims for, the same target as
+	// vLLM's V1: room is left for longer requests than the run's.
+	kvTarget = 0.90
+	// S3: the most one step raises the running cap (a doubling), as vLLM's V1.
+	runningCapStep = 2.0
 	// SGLang's default schedule policy (v0.5.23, --schedule-policy).
 	defaultSchedulePolicy = "fcfs"
 	// The cache-aware policy: longest prefix match first.
@@ -92,7 +99,7 @@ func (a *advisor) kvBound() {
 		directive = fmt.Sprintf("Raise --mem-fraction-static above %s, or lower --max-running-requests: the KV pool is full.",
 			derive.FormatNumber(a.in.Knobs.MemFractionStatic))
 	}
-	a.advise(RuleKVBound, "sglang.mem_fraction_static", directive, stage,
+	a.adviseKnob(RuleKVBound, target.KnobSGLangMemFractionStatic, a.in.Knobs.MemFractionStatic, directive, stage,
 		fmt.Sprintf("The KV pool reached %.0f%% with %s requests waiting in stage %d at %s RPS",
 			100*stage.TokenUsagePeak, derive.FormatNumber(stage.QueuePeak), stage.Index, derive.FormatNumber(stage.RPS)),
 		"sglang/token_usage",
@@ -106,7 +113,7 @@ func (a *advisor) retraction() {
 	if !operating.HasRetracted || operating.Retracted <= 0 {
 		return
 	}
-	a.advise(RuleRetraction, "sglang.max_running_requests",
+	a.adviseKnob(RuleRetraction, target.KnobSGLangMaxRunningRequests, a.in.Knobs.MaxRunningRequests,
 		"Lower --max-running-requests, or give the KV pool more memory (--mem-fraction-static): SGLang retracted running requests to make room.",
 		&operating,
 		fmt.Sprintf("%s requests were retracted at the operating point (stage %d, %s RPS)",
@@ -128,12 +135,30 @@ func (a *advisor) runningCap() {
 	if stage == nil {
 		return
 	}
-	a.advise(RuleRunningCap, "sglang.max_running_requests",
+	// C_kv: the requests the KV pool would hold at kvTarget, from the stage's
+	// running peak at its KV usage. Without usage there is no bound.
+	ceiling := math.Inf(1)
+	if stage.TokenUsagePeak > 0 {
+		ceiling = math.Floor(kvTarget * stage.RunningPeak / stage.TokenUsagePeak)
+	}
+	recommended := math.Min(runningCapStep*limit, ceiling)
+	if recommended <= limit {
+		return // the KV pool could not hold more running requests
+	}
+	recommendation := a.adviseKnob(RuleRunningCap, target.KnobSGLangMaxRunningRequests, limit,
 		fmt.Sprintf("Raise --max-running-requests above %s: requests wait for a running slot while the KV pool has room.", derive.FormatNumber(limit)),
 		stage,
 		fmt.Sprintf("Stage %d at %s RPS: %s running (the cap), %s waiting, KV pool at %.0f%%",
 			stage.Index, derive.FormatNumber(stage.RPS), derive.FormatNumber(stage.RunningPeak), derive.FormatNumber(stage.QueuePeak), 100*stage.TokenUsagePeak),
 		"sglang/num_running_reqs", nil)
+	unit := "requests"
+	recommendation.Recommended, recommendation.Unit, recommendation.Min = recommended, &unit, &limit
+	if !math.IsInf(ceiling, 1) {
+		recommendation.Max = &ceiling
+		recommendation.Caveats = append(recommendation.Caveats,
+			fmt.Sprintf("C_kv %s: the requests the KV pool could hold at %.0f%%, from %s running at %.0f%% usage.",
+				derive.FormatNumber(ceiling), 100*kvTarget, derive.FormatNumber(stage.RunningPeak), 100*stage.TokenUsagePeak))
+	}
 }
 
 // prefixReuse (S4): a workload built to share prefixes hits the prefix cache
@@ -171,7 +196,22 @@ func (a *advisor) prefixReuse() {
 		"sglang/cached_tokens_total", caveats)
 }
 
-func (a *advisor) advise(rule, name, directive string, stage *StageView, evidence, series string, caveats []string) {
+// adviseKnob records a rule that moves a scheduler flag, as a knob
+// recommendation the tuning loop follows (propose reads only knob subjects).
+// It names no value (the caller adds one when the rule has it); the directive
+// leads the caveats, as vLLM's direction-only rules put theirs. current is the
+// captured value, 0 when not captured.
+func (a *advisor) adviseKnob(rule, knob string, current float64, directive string, stage *StageView, evidence, series string, caveats []string) *spec.Recommendation {
+	a.advise(rule, knob, nil, stage, evidence, series, append([]string{directive}, caveats...))
+	recommendation := &a.out[len(a.out)-1]
+	recommendation.Subject.Kind = spec.RecommendationSubjectKindKnob
+	if current > 0 {
+		recommendation.Current = current
+	}
+	return recommendation
+}
+
+func (a *advisor) advise(rule, name string, recommended spec.RecommendationValue, stage *StageView, evidence, series string, caveats []string) {
 	index := stage.Index
 	item := spec.RecommendationEvidence{Text: evidence, StageIndex: &index}
 	if series != "" {
@@ -180,7 +220,7 @@ func (a *advisor) advise(rule, name, directive string, stage *StageView, evidenc
 	a.out = append(a.out, spec.Recommendation{
 		Id: rule + "/" + string(a.in.Target.Role), Rule: rule, Target: a.in.Target,
 		Subject:     spec.RecommendationSubject{Kind: spec.RecommendationSubjectKindAdvice, Name: name},
-		Recommended: directive, Tier: spec.RecommendationTierDiagnostic, Confidence: a.in.Confidence,
+		Recommended: recommended, Tier: spec.RecommendationTierDiagnostic, Confidence: a.in.Confidence,
 		// The schema wants an array, never null, for a rule with no caveats.
 		Evidence: []spec.RecommendationEvidence{item}, Caveats: append([]string{}, caveats...),
 	})

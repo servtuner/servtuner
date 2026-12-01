@@ -80,3 +80,24 @@ func TestSGLangKnobsReadTheCapturedFlags(t *testing.T) {
 		t.Errorf("no captured knobs = %+v", empty)
 	}
 }
+
+// An SGLang outside Kubernetes (a host server) has no sized workload, yet its
+// recommendations name a namespace: the schema requires one, and analyze
+// validates recommendations.json as it writes it.
+func TestSGLangAdviceOffClusterNamesANamespace(t *testing.T) {
+	run, analysis, stages, outputs := sglangRun(spec.TargetTypeSglang)
+	if err := adviseSGLang(run, analysis, stages, outputs); err != nil {
+		t.Fatal(err)
+	}
+	if got := outputs.Recommendations.Recommendations[0].Target.Namespace; got != offClusterNamespace {
+		t.Errorf("namespace = %q, want %q", got, offClusterNamespace)
+	}
+	run, analysis, stages, outputs = sglangRun(spec.TargetTypeSglang)
+	run.Spec.Target.Metrics = &spec.TargetMetrics{Namespace: "gpu-host"}
+	if err := adviseSGLang(run, analysis, stages, outputs); err != nil {
+		t.Fatal(err)
+	}
+	if got := outputs.Recommendations.Recommendations[0].Target.Namespace; got != "gpu-host" {
+		t.Errorf("namespace = %q, want the one target.metrics labels it with", got)
+	}
+}

@@ -1,10 +1,13 @@
 package propose
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/sglang"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
+	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
@@ -119,4 +122,93 @@ func TestSGLangsCoordinateStepMovesItsOwnKnobs(t *testing.T) {
 func readBootsValue(t *testing.T, document string) BootResults {
 	t.Helper()
 	return readBoots(t, document)
+}
+
+// advisedBundle writes what the SGLang advisor says about one stage as a whole
+// recommendations.json, and reads it back the way propose reads a bundle.
+func advisedBundle(t *testing.T, stage sglang.StageView, knobs sglang.Knobs) []Advice {
+	t.Helper()
+	recommendations := sglang.Advise(sglang.Input{
+		Target: spec.RecommendationTarget{Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeSglang, Namespace: "inference"},
+		Stages: []sglang.StageView{stage}, Operating: stage, Knobs: knobs, Confidence: spec.RecommendationConfidenceMedium,
+	})
+	advice := make([]map[string]any, 0, len(recommendations))
+	for _, recommendation := range recommendations {
+		encoded, err := json.Marshal(recommendation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var item map[string]any
+		if err := json.Unmarshal(encoded, &item); err != nil {
+			t.Fatal(err)
+		}
+		advice = append(advice, item)
+	}
+	directory := t.TempDir()
+	writeFixtureDocument(t, directory, bundle.RecommendationsJSON, spec.SchemaRecommendations, fixtureRecommendations(advice))
+	read, err := readAdvice(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return read
+}
+
+// The advisor's own recommendations.json, not injected Advice, moves the scheduler tier (#167).
+func TestSGLangAdvisorFilesMoveTheSchedulerTier(t *testing.T) {
+	knobs := sglang.Knobs{MemFractionStatic: 0.8, MaxRunningRequests: 64}
+	scheduler := func(running, queue, usage float64) sglang.StageView {
+		return sglang.StageView{Index: 0, RPS: 10, RunningPeak: running, QueuePeak: queue, TokenUsagePeak: usage, HasScheduler: true}
+	}
+	t.Run("S3 raises the cap to its advised value", func(t *testing.T) {
+		// Queued at the cap of 64 with the pool at 50%: C_kv floor(0.9 x 64 / 0.5) = 115.
+		advice := advisedBundle(t, scheduler(64, 30, 0.5), knobs)
+		if len(advice) != 1 || advice[0].Rule != sglang.RuleRunningCap || advice[0].Recommended == nil || *advice[0].Max != 115 {
+			t.Fatalf("advice read = %+v", advice)
+		}
+		s := sglangState(t, advice, BootResults{})
+		b := newBatch(s)
+		s.followAdvisors(b)
+		if len(b.proposals) != 1 || *b.proposals[0].Rationale.Advisor != sglang.RuleRunningCap {
+			t.Fatalf("proposals %+v, notes %v", b.proposals, b.notes)
+		}
+		if got, _ := Knobs(b.proposals[0].Knobs).number(target.KnobSGLangMaxRunningRequests); got != 115 {
+			t.Errorf("max_running_requests = %v, want 115", got)
+		}
+		if ceiling := s.ceiling(s.leader); ceiling == nil || *ceiling != 115 {
+			t.Errorf("S3's Max bounds the running cap: ceiling %v", ceiling)
+		}
+	})
+	t.Run("S2 lowers the cap", func(t *testing.T) {
+		stage := scheduler(40, 0, 0.6)
+		stage.Retracted, stage.HasRetracted = 5, true
+		s := sglangState(t, advisedBundle(t, stage, knobs), BootResults{})
+		b := newBatch(s)
+		s.followAdvisors(b)
+		if len(b.proposals) != 1 || *b.proposals[0].Rationale.Advisor != sglang.RuleRetraction {
+			t.Fatalf("proposals %+v, notes %v", b.proposals, b.notes)
+		}
+		if got, _ := Knobs(b.proposals[0].Knobs).number(target.KnobSGLangMaxRunningRequests); got != 32 {
+			t.Errorf("max_running_requests = %v, want 32", got)
+		}
+	})
+	t.Run("S1 gives the KV pool more memory", func(t *testing.T) {
+		advice := advisedBundle(t, scheduler(50, 12, 0.97), knobs)
+		s := sglangState(t, advice, BootResults{})
+		b := newBatch(s)
+		s.followAdvisors(b)
+		// The test space does not tune mem_fraction_static: the step says so rather than moving silently.
+		if len(b.proposals) != 0 || len(b.notes) != 1 || !strings.Contains(b.notes[0], "advisor rule S1") ||
+			!strings.Contains(b.notes[0], "not in the search space") {
+			t.Fatalf("proposals %+v, notes %v", b.proposals, b.notes)
+		}
+		s.space = parseSpace(t, sglangSpace+"  - {name: sglang.mem_fraction_static, tier: scheduler, values: [0.7, 0.8, 0.85, 0.9], default: 0.8}\n")
+		b = newBatch(s)
+		s.followAdvisors(b)
+		if len(b.proposals) != 1 || *b.proposals[0].Rationale.Advisor != sglang.RuleKVBound {
+			t.Fatalf("proposals %+v, notes %v", b.proposals, b.notes)
+		}
+		if got, _ := Knobs(b.proposals[0].Knobs).number(target.KnobSGLangMemFractionStatic); got != 0.85 {
+			t.Errorf("mem_fraction_static = %v, want 0.85, the next value up", got)
+		}
+	})
 }

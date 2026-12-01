@@ -24,23 +24,17 @@ func adviseLiteLLM(run input.Run, analysis spec.AnalysisResult, stages []input.S
 		Workers: litellmDefaultWorkers, IsStreaming: run.Spec.Workload.Streaming,
 		Confidence: spec.RecommendationConfidenceMedium,
 	}
-	found := false
+	// Off-cluster there is no sized container, but the proxy's metrics still speak.
+	in.Proxy = serverTarget(run, outputs.Usage)
 	for _, one := range outputs.Usage {
 		if one.Target.Role != spec.WorkloadRoleTarget {
 			continue
 		}
-		in.Proxy = one.Target
-		in.Proxy.Container = nil
 		in.Container = litellm.Container{
 			Pods: one.Pods, CPUP95: one.CPUP95, CPULimitCores: one.CPULimitCores,
 			Throttle: one.Throttle, ThrottleStage: one.ThrottleStage,
 		}
-		found = true
 		break
-	}
-	if !found {
-		// Off-cluster: no sized container, but the proxy's metrics still speak.
-		in.Proxy = spec.RecommendationTarget{Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeLitellm}
 	}
 	if workers := knobNumber(run.CapturedKnobs, target.KnobLiteLLMWorkers); workers > 0 {
 		in.Workers, in.IsWorkersCaptured = workers, true
