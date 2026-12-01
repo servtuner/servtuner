@@ -34,7 +34,15 @@ test("create a run, watch it finish, and read it", async ({ page }) => {
   await page.getByRole("tab", { name: "Overview" }).click();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, `the run page scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+  // On a phone the pages are in a menu; the header's links are not shown.
+  await expect(page.getByRole("banner").getByRole("link", { name: "Targets" })).toBeHidden();
+  await page.getByRole("button", { name: "Open the menu" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Targets" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 720 });
+  // On a wide screen there is no menu button.
+  await expect(page.getByRole("button", { name: "Open the menu" })).toBeHidden();
 
   await page.getByRole("link", { name: "All runs" }).click();
   await expect(page.getByRole("link", { name: "smoke-run" })).toBeVisible();
