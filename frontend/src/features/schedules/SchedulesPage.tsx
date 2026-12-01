@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { showsData } from "../../api/queryClient";
 import {
   Select,
@@ -46,36 +47,38 @@ export function SchedulesPage() {
       {schedules.isPending && <Loader aria-label="Loading schedules" />}
       <QueryFailure query={schedules} what="schedules" />
       {showsData(schedules) && schedules.data.length > 0 && (
-        <Table striped verticalSpacing={6}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Schedule</Table.Th>
-              <Table.Th>Interval</Table.Th>
-              <Table.Th>Next run</Table.Th>
-              <Table.Th>State</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {schedules.data.map((schedule) => (
-              <Table.Tr key={schedule.id}>
-                <Table.Td>
-                  <Anchor component={Link} to={`/schedules/${schedule.id}`}>
-                    {schedule.name}
-                  </Anchor>
-                </Table.Td>
-                <Table.Td>{describeInterval(schedule.every_hours)}</Table.Td>
-                <Table.Td>
-                  <TimeValue timestamp={schedule.next_run_at} />
-                </Table.Td>
-                <Table.Td>
-                  <Badge color={schedule.is_enabled ? "teal" : "gray"} variant="light">
-                    {schedule.is_enabled ? "Enabled" : "Paused"}
-                  </Badge>
-                </Table.Td>
+        <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+          <Table striped verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Schedule</Table.Th>
+                <Table.Th>Interval</Table.Th>
+                <Table.Th>Next run</Table.Th>
+                <Table.Th>State</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {schedules.data.map((schedule) => (
+                <Table.Tr key={schedule.id}>
+                  <Table.Td>
+                    <Anchor component={Link} to={`/schedules/${schedule.id}`}>
+                      {schedule.name}
+                    </Anchor>
+                  </Table.Td>
+                  <Table.Td>{describeInterval(schedule.every_hours)}</Table.Td>
+                  <Table.Td>
+                    <TimeValue timestamp={schedule.next_run_at} />
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge color={schedule.is_enabled ? "teal" : "gray"} variant="light">
+                      {schedule.is_enabled ? "Enabled" : "Paused"}
+                    </Badge>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       {showsData(schedules) && schedules.data.length === 0 && !from && (
         <Text c="dimmed" size="sm">

@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Anchor, Badge, Button, Group, Loader, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -74,51 +75,53 @@ export function TargetsPage() {
       ) : !showsData(targets) ? null : targets.data.length === 0 ? (
         <Text c="dimmed">No saved targets yet.</Text>
       ) : (
-        <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Name</Table.Th>
-              <Table.Th>Type</Table.Th>
-              <Table.Th>Endpoint</Table.Th>
-              <Table.Th>Key</Table.Th>
-              <Table.Th>Last check</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {targets.data.map((target) => {
-              const check = target.last_check ? CHECK_BADGE[target.last_check.result.status] : undefined;
-              return (
-                <Table.Tr key={target.id}>
-                  <Table.Td>
-                    <Anchor component={Link} to={`/targets/${target.id}`}>
-                      {target.name}
-                    </Anchor>
-                  </Table.Td>
-                  <Table.Td>{target.type}</Table.Td>
-                  <Table.Td>
-                    <Text size="sm" ff="monospace">
-                      {target.target.endpoint}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <KeyBadge target={target} />
-                  </Table.Td>
-                  <Table.Td>
-                    {check ? (
-                      <Badge color={check.color} variant="light">
-                        {check.label}
-                      </Badge>
-                    ) : (
-                      <Text size="sm" c="dimmed">
-                        not checked
+        <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+          <Table striped highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Name</Table.Th>
+                <Table.Th>Type</Table.Th>
+                <Table.Th>Endpoint</Table.Th>
+                <Table.Th>Key</Table.Th>
+                <Table.Th>Last check</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {targets.data.map((target) => {
+                const check = target.last_check ? CHECK_BADGE[target.last_check.result.status] : undefined;
+                return (
+                  <Table.Tr key={target.id}>
+                    <Table.Td>
+                      <Anchor component={Link} to={`/targets/${target.id}`}>
+                        {target.name}
+                      </Anchor>
+                    </Table.Td>
+                    <Table.Td>{target.type}</Table.Td>
+                    <Table.Td>
+                      <Text size="sm" ff="monospace">
+                        {target.target.endpoint}
                       </Text>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
+                    </Table.Td>
+                    <Table.Td>
+                      <KeyBadge target={target} />
+                    </Table.Td>
+                    <Table.Td>
+                      {check ? (
+                        <Badge color={check.color} variant="light">
+                          {check.label}
+                        </Badge>
+                      ) : (
+                        <Text size="sm" c="dimmed">
+                          not checked
+                        </Text>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
     </Stack>
   );

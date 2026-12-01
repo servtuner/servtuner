@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
@@ -64,38 +65,40 @@ export function ManagedTargetsPage() {
 
 function ManagedTargetsTable({ targets }: { targets: ManagedTarget[] }) {
   return (
-    <Table verticalSpacing={6}>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Name</Table.Th>
-          <Table.Th>Where</Table.Th>
-          <Table.Th>Model</Table.Th>
-          <Table.Th>GPUs</Table.Th>
-          <Table.Th>Transport</Table.Th>
-          <Table.Th>State</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {targets.map((target) => (
-          <Table.Tr key={target.id}>
-            <Table.Td>
-              <Anchor component={Link} to={`/managed-targets/${target.id}`}>
-                {target.name}
-              </Anchor>
-            </Table.Td>
-            <Table.Td>{placementLine(target)}</Table.Td>
-            <Table.Td ff="monospace">{target.spec.model}</Table.Td>
-            <Table.Td>{target.spec.placement === "host" ? "–" : target.spec.gpus}</Table.Td>
-            <Table.Td>
-              {target.spec.placement !== "host" && target.spec.transport?.enabled ? "TLS" : "Plain HTTP"}
-            </Table.Td>
-            <Table.Td>
-              <DeploymentStateCell target={target} />
-            </Table.Td>
+    <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+      <Table verticalSpacing={6}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Name</Table.Th>
+            <Table.Th>Where</Table.Th>
+            <Table.Th>Model</Table.Th>
+            <Table.Th>GPUs</Table.Th>
+            <Table.Th>Transport</Table.Th>
+            <Table.Th>State</Table.Th>
           </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
+        </Table.Thead>
+        <Table.Tbody>
+          {targets.map((target) => (
+            <Table.Tr key={target.id}>
+              <Table.Td>
+                <Anchor component={Link} to={`/managed-targets/${target.id}`}>
+                  {target.name}
+                </Anchor>
+              </Table.Td>
+              <Table.Td>{placementLine(target)}</Table.Td>
+              <Table.Td ff="monospace">{target.spec.model}</Table.Td>
+              <Table.Td>{target.spec.placement === "host" ? "–" : target.spec.gpus}</Table.Td>
+              <Table.Td>
+                {target.spec.placement !== "host" && target.spec.transport?.enabled ? "TLS" : "Plain HTTP"}
+              </Table.Td>
+              <Table.Td>
+                <DeploymentStateCell target={target} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
   );
 }
 

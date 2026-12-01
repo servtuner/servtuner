@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { ModelName } from "../../components/ModelName";
 import { PresetName } from "../../components/PresetName";
 import { Anchor, Button, Checkbox, Group, Stack, Table, Text } from "@mantine/core";
@@ -39,7 +40,7 @@ function SelectableRuns({ runs }: { runs: RunResource[] }) {
           Compare {selected.length >= 2 ? `${selected.length} runs` : "runs"}
         </Button>
       </Group>
-      <Table.ScrollContainer minWidth={640}>
+      <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
         <Table highlightOnHover>
           <Table.Thead>
             <Table.Tr>

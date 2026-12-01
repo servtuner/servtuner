@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -210,7 +211,7 @@ function Configurations({ comparison }: { comparison: Comparison }) {
   return (
     <Stack gap="xs">
       <Title order={4}>Configurations</Title>
-      <Table.ScrollContainer minWidth={640}>
+      <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
         <Table verticalSpacing={6} style={{ fontVariantNumeric: "tabular-nums" }}>
           <Table.Thead>
             <Table.Tr>

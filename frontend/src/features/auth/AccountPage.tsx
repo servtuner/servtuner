@@ -1,3 +1,4 @@
+import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Badge, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
 import { useAuthStatus, useMySessions } from "../../api/auth";
 import { QueryError } from "../../components/QueryError";
@@ -19,46 +20,48 @@ function Sessions() {
           Sign out everywhere else
         </Button>
       </Group>
-      <Table>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Signed in</Table.Th>
-            <Table.Th>Last used</Table.Th>
-            <Table.Th>Ends</Table.Th>
-            <Table.Th>Browser</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((session) => (
-            <Table.Tr key={session.id}>
-              <Table.Td>
-                <TimeValue timestamp={session.created_at} />
-              </Table.Td>
-              <Table.Td>
-                <TimeValue timestamp={session.last_seen_at} />
-              </Table.Td>
-              <Table.Td>
-                <TimeValue timestamp={session.expires_at} />
-              </Table.Td>
-              <Table.Td>
-                <Text size="xs" lineClamp={1}>
-                  {session.user_agent ?? "-"}
-                </Text>
-              </Table.Td>
-              <Table.Td>
-                {session.is_current ? (
-                  <Badge variant="light">This one</Badge>
-                ) : (
-                  <Button size="xs" variant="subtle" onClick={() => revoke.mutate(session.id)}>
-                    Sign out
-                  </Button>
-                )}
-              </Table.Td>
+      <Table.ScrollContainer minWidth={TABLE_MIN_WIDTH}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Signed in</Table.Th>
+              <Table.Th>Last used</Table.Th>
+              <Table.Th>Ends</Table.Th>
+              <Table.Th>Browser</Table.Th>
+              <Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((session) => (
+              <Table.Tr key={session.id}>
+                <Table.Td>
+                  <TimeValue timestamp={session.created_at} />
+                </Table.Td>
+                <Table.Td>
+                  <TimeValue timestamp={session.last_seen_at} />
+                </Table.Td>
+                <Table.Td>
+                  <TimeValue timestamp={session.expires_at} />
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" lineClamp={1}>
+                    {session.user_agent ?? "-"}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  {session.is_current ? (
+                    <Badge variant="light">This one</Badge>
+                  ) : (
+                    <Button size="xs" variant="subtle" onClick={() => revoke.mutate(session.id)}>
+                      Sign out
+                    </Button>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </Stack>
   );
 }
