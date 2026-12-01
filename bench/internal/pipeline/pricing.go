@@ -61,11 +61,17 @@ func (r *run) awsPrices(ctx context.Context, policy spec.InfraPricingPolicy) (sp
 	return pricing.FromAWS(ctx, api, policy, pricing.InstanceTypes(r.preSnapshot), r.opts.Now())
 }
 
-// datasheetTimeout bounds the one datasheet download of a run.
+// datasheetTimeout bounds one datasheet download.
 const datasheetTimeout = 60 * time.Second
 
-// writeTokenPricing fetches the token pricing datasheet once, at the start of
-// the run, and stores it byte for byte as pricing/datasheet.json with
+// priceBookPatience is how long a run keeps asking the api for the price
+// book's datasheet while the api is unreachable or failing: long enough for the
+// api to restart (a rolling update, a crash). The public datasheet gets one
+// attempt, so a cluster that cannot reach it does not hold every run up.
+const priceBookPatience = 2 * time.Minute
+
+// writeTokenPricing fetches the token pricing datasheet at the start of the
+// run, and stores it byte for byte as pricing/datasheet.json with
 // pricing/token.json saying where it came from. A
 // failed fetch is logged and leaves the run's token cost unpriced; only a
 // failed bundle write fails the step.
@@ -80,22 +86,24 @@ func (r *run) writeTokenPricing(ctx context.Context, bifrostConfig []byte) error
 	if client == nil {
 		client = &http.Client{Timeout: datasheetTimeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
 	}
+	var patience time.Duration
 	switch {
 	case policy.FromPriceBook && r.opts.PriceBook == nil:
 		r.logger.Warn("token pricing datasheet not fetched: token_pricing.from_price_book needs servtuner run --api-url, which serves the price book")
 		return nil
 	case policy.FromPriceBook:
 		url, basis, client = r.opts.PriceBook.URL, spec.TokenPricingUrlBasisPriceBook, r.opts.PriceBook.Client
+		patience = priceBookPatience
 	case basis == spec.TokenPricingUrlBasisDefault && r.opts.Offline:
 		r.logger.Warn("token pricing datasheet not fetched: servtuner run --offline never fetches the public datasheet; supply one in the price book", "url", url)
 		return nil
 	}
-	fetchedAt := r.opts.Now()
-	raw, err := pricing.FetchDatasheet(ctx, client, url)
+	raw, err := pricing.FetchDatasheet(ctx, client, url, patience)
 	if err != nil {
 		r.logger.Warn("token pricing datasheet not fetched", "url", url, "error", err)
 		return nil
 	}
+	fetchedAt := r.opts.Now() // after any retries: the prices are as of the answer that came
 	sheet, err := pricing.ParseDatasheet(raw)
 	if err != nil {
 		r.logger.Warn("token pricing datasheet does not parse", "url", url, "error", err)

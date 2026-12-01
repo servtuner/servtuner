@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/servtuner/servtuner/bench/internal/backoff"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -38,28 +40,63 @@ func EffectiveDatasheetURL(policy spec.TokenPricingPolicy, bifrostConfig []byte)
 	return DefaultDatasheetURL, spec.TokenPricingUrlBasisDefault
 }
 
+// Pauses between datasheet attempts: one second, doubling, at most ten.
+var (
+	retryInitial = time.Second
+	retryLimit   = 10 * time.Second
+)
+
 // FetchDatasheet downloads the sheet. The caller stores the bytes as they came.
-func FetchDatasheet(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+// For up to patience it tries again after a failure that can heal: no answer at
+// all (the server is restarting or unreachable), a 5xx, a timeout (408) or rate
+// limiting (429). Any other answer, such as 404 for no datasheet, is final at
+// once. A patience of 0 makes one attempt.
+func FetchDatasheet(ctx context.Context, client *http.Client, url string, patience time.Duration) ([]byte, error) {
+	deadline := time.Now().Add(patience)
+	for attempt := 1; ; attempt++ {
+		body, retry, err := fetchDatasheetOnce(ctx, client, url)
+		if err == nil || !retry || ctx.Err() != nil {
+			return body, err
+		}
+		pause := backoff.Pause(retryInitial, retryLimit, attempt)
+		if time.Now().Add(pause).After(deadline) {
+			if attempt > 1 {
+				err = fmt.Errorf("after %d attempts: %w", attempt, err)
+			}
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
+// fetchDatasheetOnce is one attempt; retry says whether its failure can heal.
+func fetchDatasheetOnce(ctx context.Context, client *http.Client, url string) (body []byte, retry bool, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: status %d", url, response.StatusCode)
+		code := response.StatusCode
+		healable := code >= http.StatusInternalServerError || code == http.StatusRequestTimeout || code == http.StatusTooManyRequests
+		return nil, healable, fmt.Errorf("GET %s: status %d", url, code)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxDatasheetBytes+1))
+	body, err = io.ReadAll(io.LimitReader(response.Body, maxDatasheetBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", url, err)
+		return nil, true, fmt.Errorf("read %s: %w", url, err)
 	}
 	if len(body) > maxDatasheetBytes {
-		return nil, fmt.Errorf("%s is over %d bytes", url, maxDatasheetBytes)
+		return nil, false, fmt.Errorf("%s is over %d bytes", url, maxDatasheetBytes)
 	}
-	return body, nil
+	return body, false, nil
 }
 
 // Datasheet is the part of a model-price sheet servtuner reads. The field names

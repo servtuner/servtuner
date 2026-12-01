@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -394,6 +395,77 @@ def finished_run(client: httpx2.Client, run_id: str) -> dict[str, Any]:
     return found
 
 
+# Seconds bench is cut off from the api once both runs' Jobs run: longer than a Job takes from
+# starting to fetching the price book's datasheet, so the fetch meets the outage.
+OUTAGE_AFTER_JOBS_START = 20
+API_SERVICE = "svc/servtuner-api"
+# Seconds for kube-proxy to drop the api's endpoints from every node's rules once the Service has
+# none: it syncs within about a second of an EndpointSlice change.
+KUBE_PROXY_SYNC = 5
+
+
+def set_api_service_component(component: str) -> None:
+    """Point the api's Service at pods of ``component``: anything but "api" leaves it with no
+    endpoints, so bench's connections to the api are refused while the api pod (which bench
+    Jobs are scheduled beside) keeps running."""
+    patch = {"spec": {"selector": {"app.kubernetes.io/component": component}}}
+    kubectl("-n", NAMESPACE, "patch", API_SERVICE, "-p", json.dumps(patch))
+    wait_for(
+        f"the api Service to {'lose' if component != 'api' else 'regain'} its endpoints",
+        lambda: (
+            bool(
+                kubectl(
+                    "-n",
+                    NAMESPACE,
+                    "get",
+                    "endpointslices",
+                    "-l",
+                    "kubernetes.io/service-name=servtuner-api",
+                    "-o",
+                    "jsonpath={.items[*].endpoints[*].addresses[*]}",
+                    capture=True,
+                ).strip()
+            )
+            == (component == "api")
+        ),
+        60.0,
+    )
+    time.sleep(KUBE_PROXY_SYNC)
+
+
+def create_runs_cut_off_from_the_api(create: Callable[[], list[str]]) -> list[str]:
+    """Create the runs with bench cut off from the api until both Jobs have fetched the price
+    book's datasheet, then reconnect it: each run's fetch must outlast the outage. The port-forward
+    is already on the api pod, so the test itself still reaches it."""
+    set_api_service_component("api-outage")
+    try:
+        run_ids = create()
+        for run_id in run_ids:
+            job = f"app.kubernetes.io/component=bench,servtuner.dev/run-id={run_id.lower()}"
+            wait_for(
+                f"run {run_id}'s Job to start",
+                lambda job=job: (
+                    "Running"
+                    in kubectl(
+                        "-n",
+                        NAMESPACE,
+                        "get",
+                        "pod",
+                        "-l",
+                        job,
+                        "-o",
+                        "jsonpath={.items[*].status.phase}",
+                        capture=True,
+                    )
+                ),
+                300.0,
+            )
+        time.sleep(OUTAGE_AFTER_JOBS_START)
+    finally:
+        set_api_service_component("api")
+    return run_ids
+
+
 def restart_api() -> None:
     """Restart the api while runs are unfinished: it must pick their Jobs up again. With two
     unfinished runs the restart once crashed it (servtuner_api.kubernetes_decoders)."""
@@ -458,11 +530,15 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
         f"the operator uploads a datasheet ({uploaded.status_code})",
     )
 
-    run_ids = []
-    for name, rates in (("airgap-low", [5, 10]), ("airgap-high", [10, 20])):
-        response = client.post("/runs", content=json.dumps(priced_spec(name, rates)).encode())
-        check(response.status_code == 201, f"run {name} created ({response.status_code})")
-        run_ids.append(response.json()["id"])
+    def create() -> list[str]:
+        run_ids = []
+        for name, rates in (("airgap-low", [5, 10]), ("airgap-high", [10, 20])):
+            response = client.post("/runs", content=json.dumps(priced_spec(name, rates)).encode())
+            check(response.status_code == 201, f"run {name} created ({response.status_code})")
+            run_ids.append(response.json()["id"])
+        return run_ids
+
+    run_ids = create_runs_cut_off_from_the_api(create)
     restart_api()
     client.base_url = httpx2.URL(reconnect())
     wait_for("the restarted api", lambda: client.get("/healthz").is_success, 60.0)
@@ -476,7 +552,7 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
         token = capacity.get("token_cost") or {}
         check(
             token.get("is_priced") is True and token.get("datasheet_source") == "price_book",
-            f"{found['name']} is priced by the token from the uploaded datasheet",
+            f"{found['name']} is priced by the token from the uploaded datasheet ({token})",
         )
         check(
             bool((capacity.get("infra_cost") or {}).get("is_priced")),
