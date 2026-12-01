@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
 
 describe("navigation", () => {
@@ -22,7 +22,23 @@ describe("navigation", () => {
     expect(router.state.location.pathname).toBe("/schedules");
   });
 
+  /**
+   * jsdom applies stylesheet media queries at its fixed desktop width, so Mantine's phone-only parts
+   * (`hiddenFrom="sm"`) are display: none here. This shows them, to test what the phone menu does; whether
+   * it shows only on a phone is the browser's to check (e2e/smoke.pw.ts). Mantine's rule is !important too, and
+   * jsdom lets it win a tie whatever the order, so this one is more specific.
+   */
+  function showPhoneOnlyParts() {
+    const style = document.createElement("style");
+    style.textContent = "html body .mantine-hidden-from-sm { display: block !important; }";
+    document.head.append(style);
+    afterEachCleanups.push(() => style.remove());
+  }
+  const afterEachCleanups: (() => void)[] = [];
+  afterEach(() => afterEachCleanups.splice(0).forEach((cleanup) => cleanup()));
+
   it("puts every page in a menu on a phone, and closes it on the way", async () => {
+    showPhoneOnlyParts();
     const user = userEvent.setup();
     const { router } = renderApp("/runs");
     await user.click(await screen.findByRole("button", { name: "Open the menu" }));
