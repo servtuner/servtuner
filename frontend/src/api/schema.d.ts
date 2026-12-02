@@ -1998,7 +1998,7 @@ export interface components {
          * CatalogName
          * @enum {string}
          */
-        CatalogName: "kubernetes" | "bifrost" | "vllm" | "litellm" | "sglang" | "dcgm" | "extra";
+        CatalogName: "kubernetes" | "bifrost" | "vllm" | "litellm" | "sglang" | "dcgm" | "lmcache" | "extra";
         /** Caveat */
         Caveat: string;
         /**

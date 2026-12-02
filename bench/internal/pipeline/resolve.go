@@ -101,6 +101,11 @@ func (r *run) catalogNames() (required, optional []spec.CatalogName, err error) 
 	for _, name := range adapter.DefaultCatalogs() {
 		add(&required, name)
 	}
+	if r.runSpec.Target.Type == spec.TargetTypeVllm {
+		// LMCache is a server of its own that vLLM attaches to; only its series
+		// say whether this vLLM uses one, so every vLLM run probes for it.
+		add(&optional, string(spec.CatalogNameLmcache))
+	}
 	if r.runSpec.Prometheus != nil {
 		for _, name := range r.runSpec.Prometheus.Catalogs {
 			add(&required, name)
