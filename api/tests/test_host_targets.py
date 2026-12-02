@@ -611,7 +611,9 @@ def test_the_launcher_check_says_what_its_server_is_doing() -> None:
 
 def test_a_host_target_with_kv_offload_does_not_deploy_yet(tmp_path: Path) -> None:
     launcher = FakeLauncher()
-    with_offload = SPEC.model_copy(update={"kv_offload": KvOffloadSpec(memory_tier_gb=2)})
+    with_offload = HostTargetSpec.model_validate(
+        {**SPEC.model_dump(), "kv_offload": KvOffloadSpec(memory_tier_gb=2).model_dump()}
+    )
     with pytest.raises(DeployInputError, match="not deployed yet"):
         deployer(tmp_path, launcher).deploy("rtx3070", "servtuner-external", with_offload, {})
     assert launcher.requests == []  # nothing reached the launcher

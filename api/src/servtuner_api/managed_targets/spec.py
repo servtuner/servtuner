@@ -365,7 +365,7 @@ class KvOffloadSpec(BaseModel):
 # launcher's kv_offload request (hosts) come with the deployer's next step.
 KV_OFFLOAD_NOT_DEPLOYED = (
     "kv_offload is stored but not deployed yet: this servtuner does not start LMCache beside vLLM;"
-    " remove kv_offload to deploy the target"
+    " remove kv_offload from the target's spec (PUT /managed-targets/{id}) to deploy or tune it"
 )
 
 

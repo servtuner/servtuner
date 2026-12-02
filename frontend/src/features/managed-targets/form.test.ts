@@ -33,6 +33,16 @@ const hostTarget: ManagedTarget = {
 };
 
 describe("managed target form body", () => {
+  it("keeps a kv_offload the form does not show when a target is edited", () => {
+    const offload = { kind: "lmcache" as const, memory_tier_gb: 2 };
+    const withOffload: ManagedTarget = {
+      ...hostTarget,
+      spec: { ...hostTarget.spec, kv_offload: offload },
+    } as ManagedTarget;
+    const state = initialState(withOffload, "host", "");
+    expect((buildBody(state, withOffload).spec as Record<string, unknown>).kv_offload).toEqual(offload);
+  });
+
   it("reads the weights from a mirror or a seeded claim", () => {
     const state = initialState(undefined, "kubernetes", "registry.example.internal:5000");
     expect(state.fields.image).toBe("registry.example.internal:5000/vllm/vllm-openai:v0.34.0");

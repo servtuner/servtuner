@@ -9,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from servtuner_api.managed_targets.spec import (
-    KV_OFFLOAD_NOT_DEPLOYED,
     HostTargetSpec,
     ManagedTargetSpec,
     parse_spec,
@@ -54,6 +53,7 @@ def test_a_host_target_takes_lmcache_without_a_container() -> None:
         ({**KUBERNETES, "server": "sglang", "kv_offload": SIDECAR}, "beside vLLM only"),
         ({**KUBERNETES, "kv_offload": {"memory_tier_gb": 2}}, "needs the image and cpu"),
         ({**KUBERNETES, "kv_offload": {**SIDECAR, "image": "lmcache/standalone"}}, "pin the image"),
+        ({**KUBERNETES, "kv_offload": {**SIDECAR, "image": "lmcache/standalone:latest"}}, "moves"),
         ({**KUBERNETES, "kv_offload": {**SIDECAR, "memory_tier_gb": 0}}, "greater than 0"),
         ({**KUBERNETES, "kv_offload": {**SIDECAR, "kind": "mooncake"}}, "lmcache"),
         (
@@ -71,8 +71,3 @@ def test_a_host_target_takes_lmcache_without_a_container() -> None:
 def test_kv_offload_refusals(stored: dict[str, Any], reason: str) -> None:
     with pytest.raises(ValidationError, match=reason):
         parse_spec(stored)
-
-
-def test_the_message_says_kv_offload_is_not_deployed_yet() -> None:
-    assert "not deployed yet" in KV_OFFLOAD_NOT_DEPLOYED
-    assert "remove kv_offload" in KV_OFFLOAD_NOT_DEPLOYED
