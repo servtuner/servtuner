@@ -9373,6 +9373,45 @@
         "minLength": 1,
         "type": "string"
       },
+      "ResponseTimeSplit": {
+        "additionalProperties": false,
+        "properties": {
+          "decode_mean_seconds": {
+            "minimum": 0.0,
+            "title": "Decode Mean Seconds",
+            "type": "number"
+          },
+          "e2e_mean_seconds": {
+            "description": "The client's mean end-to-end time of the stage's successful requests.",
+            "minimum": 0.0,
+            "title": "E2E Mean Seconds",
+            "type": "number"
+          },
+          "other_mean_seconds": {
+            "title": "Other Mean Seconds",
+            "type": "number"
+          },
+          "prefill_mean_seconds": {
+            "minimum": 0.0,
+            "title": "Prefill Mean Seconds",
+            "type": "number"
+          },
+          "queue_mean_seconds": {
+            "minimum": 0.0,
+            "title": "Queue Mean Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "e2e_mean_seconds",
+          "queue_mean_seconds",
+          "prefill_mean_seconds",
+          "decode_mean_seconds",
+          "other_mean_seconds"
+        ],
+        "title": "ResponseTimeSplit",
+        "type": "object"
+      },
       "RevokedSessions": {
         "properties": {
           "revoked": {
@@ -12471,6 +12510,16 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "response_time_split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseTimeSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "send_lag_max_seconds": {
             "anyOf": [

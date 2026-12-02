@@ -5006,6 +5006,22 @@ export interface components {
             [key: string]: components["schemas"]["ResourceQuantitiesAdditionalProperty"];
         };
         ResourceQuantitiesAdditionalProperty: string;
+        /** ResponseTimeSplit */
+        ResponseTimeSplit: {
+            /** Decode Mean Seconds */
+            decode_mean_seconds: number;
+            /**
+             * E2E Mean Seconds
+             * @description The client's mean end-to-end time of the stage's successful requests.
+             */
+            e2e_mean_seconds: number;
+            /** Other Mean Seconds */
+            other_mean_seconds: number;
+            /** Prefill Mean Seconds */
+            prefill_mean_seconds: number;
+            /** Queue Mean Seconds */
+            queue_mean_seconds: number;
+        };
         /** RevokedSessions */
         RevokedSessions: {
             /** Revoked */
@@ -6148,6 +6164,7 @@ export interface components {
             output_tokens_per_second?: number | null;
             /** Requests */
             requests: number;
+            response_time_split?: components["schemas"]["ResponseTimeSplit"] | null;
             /** Send Lag Max Seconds */
             send_lag_max_seconds?: number | null;
             /** Send Lag P50 Seconds */
