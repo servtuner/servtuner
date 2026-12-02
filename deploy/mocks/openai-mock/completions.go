@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 )
 
 // completionsRequest is the OpenAI legacy completions body. min_tokens and ignore_eos are accepted but, as
@@ -35,8 +36,9 @@ func decodeCompletionsRequest(body io.Reader) (inferenceRequest, error) {
 	if err != nil {
 		return inferenceRequest{}, err
 	}
+	words := strings.Fields(prompt)
 	return inferenceRequest{
-		promptTokens: countWords(prompt), maxTokens: req.MaxTokens,
+		promptTokens: len(words), promptWords: words, maxTokens: req.MaxTokens,
 		stream: req.Stream, includeUsage: req.StreamOptions.IncludeUsage,
 	}, nil
 }

@@ -69,7 +69,20 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   default 2048, x `--tensor-parallel-size` x `--gpu-memory-utilization` / 0.9), requests running and waiting,
   KV-cache usage, token and preemption counters;
 - `--max-num-seqs` (default 256) caps requests in service, the rest queue, so the scheduler knob changes
-  throughput. Latency and the other knobs still come from `OPENAI_MOCK_*`.
+  throughput. Latency and the other knobs still come from `OPENAI_MOCK_*`;
+- a prefix cache: an LRU over 16-token blocks (`--block-size`) of whole-word tokens, as large as the KV cache,
+  off with `--no-enable-prefix-caching`. A request hits the longest run of its blocks the cache holds;
+  `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` count tokens, and with
+  `--enable-prompt-tokens-details` usage reports `prompt_tokens_details.cached_tokens`. The cache only lowers
+  TTFT when `OPENAI_MOCK_PREFILL_PER_TOKEN` (default 0) adds a delay per prompt token computed;
+- with a `--kv-transfer-config` naming LMCache's connector, it also plays the LMCache server: a memory tier
+  behind the prefix cache (whole 256-token chunks, LRU) and LMCache's HTTP frontend on `LMCACHE_MOCK_LISTEN`
+  (default `:8090`, plain HTTP): `/healthcheck`, `/version`, `/config`, `/config/adapters`, `/status` and the
+  `lmcache_mp_` metrics servtuner's `lmcache` catalog reads. A request takes what the GPU cache holds, then the
+  whole chunks the memory tier holds beyond it; loaded tokens add `LMCACHE_MOCK_LOAD_PER_TOKEN` (default 0)
+  each to TTFT. The tier's size is `LMCACHE_MOCK_L1_SIZE_GB` (default 1) at `LMCACHE_MOCK_BYTES_PER_TOKEN`
+  (default 12288), its chunk `LMCACHE_MOCK_CHUNK_SIZE`; `LMCACHE_MOCK_API_KEY_FILE` puts a bearer key on every
+  route but `/healthcheck`, `/metrics` included. The running requests' own KV is not modelled.
 
 Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 

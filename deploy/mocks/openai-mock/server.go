@@ -25,9 +25,16 @@ const (
 )
 
 type usage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens        int                  `json:"prompt_tokens"`
+	CompletionTokens    int                  `json:"completion_tokens"`
+	TotalTokens         int                  `json:"total_tokens"`
+	PromptTokensDetails *promptTokensDetails `json:"prompt_tokens_details,omitempty"`
+}
+
+// promptTokensDetails is what vLLM adds with --enable-prompt-tokens-details: the prompt tokens its prefix
+// cache and a KV connector (LMCache) served.
+type promptTokensDetails struct {
+	CachedTokens int `json:"cached_tokens"`
 }
 
 // completionPlan is what one request will return, decided before any delay.
@@ -37,6 +44,10 @@ type completionPlan struct {
 	promptTokens     int
 	completionTokens int
 	finishReason     string
+	// cachedTokens is reported in usage when reportCached; prefillDelay is added to TTFT (kvcache.go).
+	cachedTokens int
+	reportCached bool
+	prefillDelay time.Duration
 }
 
 type server struct {
@@ -44,6 +55,8 @@ type server struct {
 	faults   Faults
 	metrics  *metrics
 	requests atomic.Uint64
+	// kv is the prefix caches, nil unless the mock is vLLM with prefix caching on.
+	kv *kvCacheModel
 }
 
 // newHandlers returns the handler for the main listener and the /metrics-only handler for the metrics
@@ -52,6 +65,12 @@ type server struct {
 func newHandlers(cfg Config) (main, metricsOnly http.Handler, m *metrics) {
 	m = newMetrics()
 	s := &server{cfg: cfg, faults: newFaults(cfg.Faults, m), metrics: m}
+	if cfg.VLLM != nil && cfg.VLLM.PrefixCachingOn {
+		s.kv = newKVCacheModel(cfg.VLLM.GPUBlocks, cfg.VLLM.BlockSize, cfg.PrefillPerToken, cfg.VLLM.Offload)
+		if cfg.VLLM.Offload != nil {
+			m.lmcache = lmcacheHandler(s.kv, cfg.ModelName, cfg.VLLM.GPUBlocks, cfg.VLLM.BlockSize)
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+chatCompletionsPath, s.handleInference(chatEndpoint))
 	mux.HandleFunc("POST "+completionsPath, s.handleInference(completionsEndpoint))
@@ -63,7 +82,7 @@ func newHandlers(cfg Config) (main, metricsOnly http.Handler, m *metrics) {
 	mux.HandleFunc("GET /healthz", health)
 	if cfg.VLLM != nil {
 		mux.HandleFunc("GET /health", health) // vLLM's path, which the deployer's probes use
-		registerVLLMMetrics(m, *cfg.VLLM)
+		registerVLLMMetrics(m, *cfg.VLLM, s.kv)
 	}
 	if cfg.SGLang != nil {
 		registerSGLang(mux, m, cfg)
@@ -89,6 +108,8 @@ func (s *server) handleModels(w http.ResponseWriter, _ *http.Request) {
 // inferenceRequest is what both endpoints reduce a request body to.
 type inferenceRequest struct {
 	promptTokens int
+	// promptWords are the prompt's tokens (words) in order, chat messages concatenated, for the prefix caches.
+	promptWords []string
 	// maxTokens is the requested completion length, 0 when the request sets none.
 	maxTokens    int
 	stream       bool
@@ -176,25 +197,33 @@ func (s *server) plan(ep endpoint, req inferenceRequest) completionPlan {
 		plan.completionTokens = req.maxTokens
 		plan.finishReason = "length"
 	}
+	if s.kv != nil {
+		lookup := s.kv.serve(req.promptWords)
+		plan.cachedTokens = lookup.cachedTokens()
+		plan.prefillDelay = s.kv.prefillDelay(lookup)
+	} else {
+		plan.prefillDelay = time.Duration(req.promptTokens) * s.cfg.PrefillPerToken
+	}
+	plan.reportCached = s.cfg.VLLM != nil && s.cfg.VLLM.PromptTokensDetails
 	return plan
 }
 
-// countWords approximates a tokenizer with whitespace-separated words; the mock only needs a stable,
-// input-dependent number.
-func countWords(text string) int { return len(strings.Fields(text)) }
-
 func (p completionPlan) usage() usage {
-	return usage{
+	reported := usage{
 		PromptTokens:     p.promptTokens,
 		CompletionTokens: p.completionTokens,
 		TotalTokens:      p.promptTokens + p.completionTokens,
 	}
+	if p.reportCached {
+		reported.PromptTokensDetails = &promptTokensDetails{CachedTokens: p.cachedTokens}
+	}
+	return reported
 }
 
 // writeComplete serves a non-streaming response after the time a streaming one would take to finish
 // generating.
 func (s *server) writeComplete(w http.ResponseWriter, ctx context.Context, start time.Time, ep endpoint, plan completionPlan) error {
-	generationTime := s.cfg.TimeToFirstToken + time.Duration(plan.completionTokens-1)*s.cfg.InterTokenLatency
+	generationTime := s.cfg.TimeToFirstToken + plan.prefillDelay + time.Duration(plan.completionTokens-1)*s.cfg.InterTokenLatency
 	if err := sleep(ctx, generationTime); err != nil {
 		return err
 	}
@@ -233,7 +262,7 @@ func (s *server) stream(w http.ResponseWriter, ctx context.Context, start time.T
 	if s.cfg.SendRoleOnlyFirstChunk {
 		send(openingEvent)
 	}
-	if err := sleep(ctx, s.cfg.TimeToFirstToken); err != nil {
+	if err := sleep(ctx, s.cfg.TimeToFirstToken+plan.prefillDelay); err != nil {
 		return err
 	}
 	for i := range plan.completionTokens {

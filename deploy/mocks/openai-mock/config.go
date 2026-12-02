@@ -47,8 +47,11 @@ type Config struct {
 	KeyFile      string
 	ClientCAFile string
 
-	TimeToFirstToken       time.Duration
-	InterTokenLatency      time.Duration
+	TimeToFirstToken  time.Duration
+	InterTokenLatency time.Duration
+	// PrefillPerToken is added to TTFT for every prompt token the server computes, so prefix-cache hits
+	// (kvcache.go) shorten TTFT. 0, the default, keeps TTFT fixed.
+	PrefillPerToken        time.Duration
 	OutputTokens           int
 	HonorRequestMaxTokens  bool
 	SendRoleOnlyFirstChunk bool
@@ -154,6 +157,9 @@ func (c Config) Validate() error {
 	if c.ModelName == "" {
 		return fmt.Errorf("model name must not be empty")
 	}
+	if c.PrefillPerToken < 0 {
+		return fmt.Errorf("prefill-per-token (%s) must not be negative", c.PrefillPerToken)
+	}
 	if c.TimeToFirstToken < 0 || c.InterTokenLatency < 0 {
 		return fmt.Errorf("ttft (%s) and inter-token latency (%s) must not be negative", c.TimeToFirstToken, c.InterTokenLatency)
 	}
@@ -206,6 +212,7 @@ func loadConfig(args []string, environment func(string) string, usageOutput io.W
 	flags.StringVar(&cfg.ClientCAFile, "tls-client-ca-file", env.String("TLS_CLIENT_CA_FILE", cfg.ClientCAFile), "CA that signs accepted client certificates (--client-auth required or optional)")
 	flags.DurationVar(&cfg.TimeToFirstToken, "ttft", env.Duration("TTFT", cfg.TimeToFirstToken), "delay before the first content token")
 	flags.DurationVar(&cfg.InterTokenLatency, "itl", env.Duration("ITL", cfg.InterTokenLatency), "delay between content tokens")
+	flags.DurationVar(&cfg.PrefillPerToken, "prefill-per-token", env.Duration("PREFILL_PER_TOKEN", cfg.PrefillPerToken), "delay added to TTFT per prompt token computed (not served from a prefix cache)")
 	flags.IntVar(&cfg.OutputTokens, "output-tokens", env.Int("OUTPUT_TOKENS", cfg.OutputTokens), "completion tokens when the request gives no max_tokens")
 	flags.BoolVar(&cfg.HonorRequestMaxTokens, "honor-max-tokens", env.Bool("HONOR_MAX_TOKENS", cfg.HonorRequestMaxTokens), "use the request's max_tokens as the completion length when present")
 	faults := &cfg.Faults

@@ -39,12 +39,12 @@ func decodeChatRequest(body io.Reader) (inferenceRequest, error) {
 	if maxTokens == 0 {
 		maxTokens = req.MaxTokens
 	}
-	promptTokens := 0
+	var words []string
 	for _, message := range req.Messages {
-		promptTokens += countWords(messageText(message.Content))
+		words = append(words, strings.Fields(messageText(message.Content))...)
 	}
 	return inferenceRequest{
-		promptTokens: promptTokens, maxTokens: maxTokens,
+		promptTokens: len(words), promptWords: words, maxTokens: maxTokens,
 		stream: req.Stream, includeUsage: req.StreamOptions.IncludeUsage,
 	}, nil
 }
