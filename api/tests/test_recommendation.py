@@ -351,7 +351,7 @@ def test_a_host_server_gets_the_gpus_its_command_line_uses() -> None:
 
 
 def test_the_parallel_spellings_come_from_the_knob_catalog(bench_binary: Path) -> None:
-    from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+    from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
     from servtuner_api.specs import SpecValidator
     from servtuner_api.tuning.outcome import parallel_flags
 

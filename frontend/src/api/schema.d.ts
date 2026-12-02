@@ -2897,7 +2897,7 @@ export interface components {
              *       "vllm"
              *     ]
              */
-            servers: components["schemas"]["servtuner_api__models__generated__search_space_template_schema__Server"][];
+            servers: components["schemas"]["Server"][];
         };
         /**
          * FollowupCreate
@@ -3476,14 +3476,18 @@ export interface components {
              * @description Every other spelling the server accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.
              */
             other_flags: components["schemas"]["OtherFlag"][];
-            /** @description The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag). */
-            server: components["schemas"]["servtuner_api__models__generated__knob_catalog_schema__Server"];
+            server: components["schemas"]["KnobCatalogServer"];
             /**
              * Version
              * @description The server release the catalog was read from.
              */
             version: string;
         };
+        /**
+         * KnobCatalogServer
+         * @enum {string}
+         */
+        KnobCatalogServer: "vllm" | "sglang" | "lmcache";
         /** KnobCheck */
         KnobCheck: {
             /**
@@ -5809,7 +5813,7 @@ export interface components {
          * Server
          * @enum {string}
          */
-        "Server-Input": "vllm" | "sglang" | "lmcache";
+        Server: "vllm" | "sglang";
         /** ServerChart */
         ServerChart: {
             /** Analyzer Version */
@@ -7504,11 +7508,6 @@ export interface components {
          * @enum {string}
          */
         servtuner_api__models__generated__comparison_schema__Tier: "empirical";
-        /**
-         * Server
-         * @enum {string}
-         */
-        servtuner_api__models__generated__knob_catalog_schema__Server: "vllm" | "sglang" | "lmcache";
         /** Slos */
         servtuner_api__models__generated__plan_request_schema__Slos: {
             e2e_p95?: components["schemas"]["Duration"] | null;
@@ -7543,11 +7542,6 @@ export interface components {
             max_error_rate?: number | null;
             ttft_p95?: components["schemas"]["Duration"] | null;
         };
-        /**
-         * Server
-         * @enum {string}
-         */
-        servtuner_api__models__generated__search_space_template_schema__Server: "vllm" | "sglang";
     };
     responses: never;
     parameters: never;
@@ -8214,7 +8208,7 @@ export interface operations {
     knob_catalog_knobs_get: {
         parameters: {
             query?: {
-                server?: components["schemas"]["Server-Input"];
+                server?: components["schemas"]["KnobCatalogServer"];
             };
             header?: never;
             path?: never;

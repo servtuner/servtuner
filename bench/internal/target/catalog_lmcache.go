@@ -52,14 +52,22 @@ var readLMCacheCatalog = sync.OnceValues(func() (lmcacheCatalogFile, error) {
 // lmcacheOwnedFields are the server flags servtuner sets itself or that are
 // out of scope, so they are never knobs: where the server listens and how it is
 // reached (the deployer and launcher own them), the metrics servtuner needs,
-// paths on the host, remote code execution, and the multi-server features
-// (peer-to-peer, the coordinator) that single-server tuning does not use.
+// paths on the host and the settings that only matter with one, code loaded or
+// run from a value (runtime plugins, a load policy class, scripts), tracing,
+// which needs an OTLP endpoint and records prompt token ids, and the
+// multi-server features (peer-to-peer, the coordinator) single-server tuning
+// does not use.
 var lmcacheOwnedFields = map[string]bool{
 	"host": true, "port": true, "http_host": true, "http_port": true, "transport": true, "instance_id": true,
+	"grpc_server_mode": true, "grpc_server_workers": true, "disable_grpc_metrics": true,
 	"shm_name": true, "prometheus_port": true, "otlp_endpoint": true,
 	"disable_observability": true, "disable_metrics": true, "disable_logging": true,
-	"lookup_hash_log_dir": true, "trace_output": true, "gds_l1_path": true, "l1_devdax_path": true,
-	"run_script_api_enabled": true, "runtime_plugin_config": true,
+	"enable_tracing": true, "enable_token_trace": true, "trace_level": true, "trace_output": true,
+	"lookup_hash_log_dir": true, "lookup_hash_log_max_files": true,
+	"lookup_hash_log_rotation_interval": true, "lookup_hash_log_rotation_max_size": true,
+	"gds_l1_path": true, "gds_l1_backend": true, "gds_l1_use_direct_io": true,
+	"l1_devdax_path": true, "l1_devdax_offset_gb": true,
+	"run_script_api_enabled": true, "runtime_plugin_config": true, "kv_load_policy": true,
 }
 
 // lmcacheOwnedPrefixes are field prefixes that are never knobs: peer-to-peer
@@ -104,6 +112,12 @@ var lmcacheConnectorSettings = map[string]lmcacheConnectorSetting{
 		"FIFO only: finished requests that trigger a drain."},
 	"lmcache.mp.lazy_offload_select_count": {"Lazy offload batch", spec.KnobKindInteger, nil, 10,
 		"FIFO only: most finished requests one drain stores."},
+	"lmcache.mp.lazy_offload_horizon_steps": {"Lazy offload horizon (steps)", spec.KnobKindNumber, nil, 2.5,
+		"EVICTION_AWARE only: scheduler steps of block use treated as imminent eviction. Larger stores earlier, losing less to eviction but storing blocks that stay on the GPU."},
+	"lmcache.mp.lazy_offload_max_drain_per_step": {"Lazy offload drain per step", spec.KnobKindInteger, nil, 64,
+		"EVICTION_AWARE only: most stores one scheduler step emits; below the prefill admission rate, buffered stores can be lost to eviction."},
+	"lmcache.mp.lazy_offload_max_deferral_seconds": {"Lazy offload max deferral (s)", spec.KnobKindNumber, nil, 0.0,
+		"EVICTION_AWARE only: how long a buffered store may wait before it is emitted regardless of eviction pressure; 0 leaves it to eviction alone."},
 	"lmcache.mp.save_unfull_chunk": {"Save partial chunks", spec.KnobKindBoolean, nil, false,
 		"Also store the trailing partial chunk of each prompt. lmcache_driven only; not with lazy offload or speculative decoding."},
 	"lmcache.mp.save_decode_cache": {"Save decode tokens", spec.KnobKindBoolean, nil, false,
@@ -125,6 +139,7 @@ var lmcacheConnectorNotKnobs = map[string]bool{
 	"lmcache.mp.host": true, "lmcache.mp.port": true, "lmcache.mp.server_urls": true,
 	"lmcache.mp.autostart": true, "lmcache.mp.autostart.server_args": true, "lmcache.mp.autostart.wait_timeout": true,
 	"lmcache.mp.use_vmm_api": true, "lmcache.mp.transfer_intermediate_tensors": true,
+	"lmcache.mp.q.ring_depth": true, // the SDK's ring buffer, not the vLLM connector's
 }
 
 func isLMCacheCatalogKnob(flag vllmCatalogFlag) bool {

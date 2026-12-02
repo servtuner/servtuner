@@ -3736,7 +3736,7 @@
             ],
             "description": "The model servers it tunes (its knobs are theirs); vLLM when absent.",
             "items": {
-              "$ref": "#/components/schemas/servtuner_api__models__generated__search_space_template_schema__Server"
+              "$ref": "#/components/schemas/Server"
             },
             "minItems": 1,
             "title": "Servers",
@@ -5308,8 +5308,7 @@
             "type": "array"
           },
           "server": {
-            "$ref": "#/components/schemas/servtuner_api__models__generated__knob_catalog_schema__Server",
-            "description": "The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag)."
+            "$ref": "#/components/schemas/KnobCatalogServer"
           },
           "version": {
             "description": "The server release the catalog was read from.",
@@ -5327,6 +5326,15 @@
         ],
         "title": "KnobCatalog",
         "type": "object"
+      },
+      "KnobCatalogServer": {
+        "enum": [
+          "vllm",
+          "sglang",
+          "lmcache"
+        ],
+        "title": "KnobCatalogServer",
+        "type": "string"
       },
       "KnobCheck": {
         "additionalProperties": false,
@@ -11592,11 +11600,10 @@
         "title": "SensitivityItem",
         "type": "object"
       },
-      "Server-Input": {
+      "Server": {
         "enum": [
           "vllm",
-          "sglang",
-          "lmcache"
+          "sglang"
         ],
         "title": "Server",
         "type": "string"
@@ -16298,15 +16305,6 @@
         "title": "Tier",
         "type": "string"
       },
-      "servtuner_api__models__generated__knob_catalog_schema__Server": {
-        "enum": [
-          "vllm",
-          "sglang",
-          "lmcache"
-        ],
-        "title": "Server",
-        "type": "string"
-      },
       "servtuner_api__models__generated__plan_request_schema__Slos": {
         "additionalProperties": false,
         "properties": {
@@ -16480,14 +16478,6 @@
         },
         "title": "Slos",
         "type": "object"
-      },
-      "servtuner_api__models__generated__search_space_template_schema__Server": {
-        "enum": [
-          "vllm",
-          "sglang"
-        ],
-        "title": "Server",
-        "type": "string"
       }
     }
   },
@@ -17317,7 +17307,7 @@
             "name": "server",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Server-Input",
+              "$ref": "#/components/schemas/KnobCatalogServer",
               "default": "vllm"
             }
           }

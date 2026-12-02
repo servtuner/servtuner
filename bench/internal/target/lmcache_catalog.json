@@ -246,7 +246,7 @@
    "dest": "enable_blend_reorder",
    "group": "MP Server",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "--engine-type blend only: answer the cb_reorder_plan RPC, which orders a prompt so it starts with an exact copy of a cached prompt.",
@@ -259,7 +259,7 @@
    "dest": "enable_dedup_content_fingerprint",
    "group": "MP Server",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "Blend only: don't re-register fingerprints for content already indexed. KV is still stored.",
@@ -272,7 +272,7 @@
    "dest": "enable_dedup_content_kv",
    "group": "MP Server",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "Blend only: don't store chunks fully covered by this request's fingerprint hits (content already cached under another prefix).",
@@ -311,7 +311,7 @@
    "dest": "enable_p2p_write",
    "group": "P2P",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "Store objects into peers' L1 once the local DRAM L1 is fuller than --p2p-write-l1-usage-threshold, and drop the local copy. Use it on a server whose peers extend its DRAM (for example headless peers), and on only one side of a pair. Selects the 'p2p' store policy and the 'skip_l1' prefetch policy unless --l2-store-policy or --l2-prefetch-policy is set.",
@@ -324,7 +324,7 @@
    "dest": "enable_segmented_prefix",
    "group": "MP Server",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "CacheBlend (--engine-type blend) only: on a mid-prefix L2 retrieve failure, retain the gapped prefix so post-gap chunks stay L1-resident instead of truncating at the gap. No effect otherwise.",
@@ -627,10 +627,10 @@
    "dest": "kv_event_log_size",
    "group": "MP Server",
    "kind": "integer",
-   "default": null,
+   "default": 32768,
    "choices": null,
    "suggestions": null,
-   "help": "CPU store/eviction records retained for KV-event subscribers. 0 disables the channel. Default is %(default)s.",
+   "help": "CPU store/eviction records retained for KV-event subscribers. 0 disables the channel. Default is 32768.",
    "limits": null
   },
   {
@@ -705,7 +705,7 @@
    "dest": "l1_mlock",
    "group": "L1 Memory Manager",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "ROCm only: mlock the L1 buffer so memory compaction cannot migrate it. Requires sysctl vm.compact_unevictable_allowed=0 and an unlimited memlock ulimit (or CAP_IPC_LOCK).",
@@ -865,7 +865,7 @@
    "dest": "lookup_hash_log_rotation_interval",
    "group": "Lookup Hash Logging",
    "kind": "integer",
-   "default": null,
+   "default": 21600,
    "choices": null,
    "suggestions": null,
    "help": "Time interval in seconds before rotating to a new log file. Default is 21600 (6 hours).",
@@ -878,7 +878,7 @@
    "dest": "lookup_hash_log_rotation_max_size",
    "group": "Lookup Hash Logging",
    "kind": "integer",
-   "default": null,
+   "default": 104857600,
    "choices": null,
    "suggestions": null,
    "help": "Max file size in bytes before rotating even if the time interval has not elapsed. Default is 100MB (104857600).",
@@ -933,7 +933,7 @@
    "default": 0.01,
    "choices": null,
    "suggestions": null,
-   "help": "Fraction of chunks/blocks to track for lifecycle histograms (0, 1.0]. Counters always count all events. Default is 0.01 (1%%).",
+   "help": "Fraction of chunks/blocks to track for lifecycle histograms (0, 1.0]. Counters always count all events. Default is 0.01 (1%).",
    "limits": null
   },
   {
@@ -1112,7 +1112,7 @@
    "dest": "rocm_host_event_wait",
    "group": "MP Server",
    "kind": "switch",
-   "default": null,
+   "default": false,
    "choices": null,
    "suggestions": null,
    "help": "ROCm workaround: a stream wait on the serving engine's pending event can slow the engine's kernels on the same hardware pipe. With this flag STORE / RETRIEVE enqueue their copies only once that event has completed (polled on the host). Enable it when this server runs next to the engine on ROCm; ignored elsewhere. LMCACHE_ROCM_HOST_EVENT_WAIT=1 enables it too. (Default is off)",
@@ -1320,6 +1320,18 @@
    "default": null
   },
   {
+   "key": "lmcache.mp.lazy_offload_horizon_steps",
+   "default": 2.5
+  },
+  {
+   "key": "lmcache.mp.lazy_offload_max_deferral_seconds",
+   "default": 0.0
+  },
+  {
+   "key": "lmcache.mp.lazy_offload_max_drain_per_step",
+   "default": 64
+  },
+  {
    "key": "lmcache.mp.lazy_offload_policy",
    "default": null
   },
@@ -1345,6 +1357,10 @@
   },
   {
    "key": "lmcache.mp.port",
+   "default": null
+  },
+  {
+   "key": "lmcache.mp.q.ring_depth",
    "default": null
   },
   {

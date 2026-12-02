@@ -2,19 +2,19 @@
 #   filename:  knob-catalog.schema.json
 
 from __future__ import annotations
-from enum import Enum
 from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, RootModel
-
-
-class Server(Enum):
-    vllm = "vllm"
-    sglang = "sglang"
-    lmcache = "lmcache"
+from enum import Enum
 
 
 class OtherFlag(RootModel[str]):
     root: Annotated[str, Field(pattern="^-")]
+
+
+class KnobCatalogServer(Enum):
+    vllm = "vllm"
+    sglang = "sglang"
+    lmcache = "lmcache"
 
 
 class KnobKind(Enum):
@@ -103,12 +103,7 @@ class KnobCatalog(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    server: Annotated[
-        Server,
-        Field(
-            description="The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag)."
-        ),
-    ]
+    server: KnobCatalogServer
     version: Annotated[
         str, Field(description="The server release the catalog was read from.", min_length=1)
     ]

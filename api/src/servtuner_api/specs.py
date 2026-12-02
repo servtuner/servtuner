@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 from servtuner_api.cli_contract import error_message
 from servtuner_api.models import KnobCatalog, SearchSpaceTemplate, WorkloadPreset
 from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
-from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 
 VALIDATE_TIMEOUT_SECONDS = 15.0
 # bench's exit codes (bench/internal/cli): 0 valid, 2 invalid; both print the report.
