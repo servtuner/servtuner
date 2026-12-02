@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"time"
 )
 
@@ -87,9 +88,31 @@ type Usage struct {
 }
 
 // PromptTokensDetails holds the prompt's cached share. CachedTokens is nil when
-// the server sent the object without it.
+// the server sent the object without it, or with a value that is not a whole
+// number of tokens at least 0.
 type PromptTokensDetails struct {
 	CachedTokens *int `json:"cached_tokens"`
+}
+
+// UnmarshalJSON never fails: an odd details object (a string, a fraction, a
+// negative count, an array) drops only the cached count. Failing would discard
+// the whole usage object, and with it the request's token counts.
+func (d *PromptTokensDetails) UnmarshalJSON(data []byte) error {
+	*d = PromptTokensDetails{}
+	var raw struct {
+		CachedTokens json.RawMessage `json:"cached_tokens"`
+	}
+	// An absent or null count stays nil (unmarshalling null into a number is a
+	// no-op that would leave 0).
+	if json.Unmarshal(data, &raw) != nil || len(raw.CachedTokens) == 0 || string(raw.CachedTokens) == "null" {
+		return nil
+	}
+	var value float64
+	if json.Unmarshal(raw.CachedTokens, &value) == nil && value >= 0 && value == math.Trunc(value) && value <= math.MaxInt32 {
+		count := int(value)
+		d.CachedTokens = &count
+	}
+	return nil
 }
 
 // StreamError is an error object the server sent inside the stream, after the

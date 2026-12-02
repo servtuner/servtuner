@@ -482,3 +482,39 @@ func TestStreamMemoryStaysBoundedFor1MRows(t *testing.T) {
 		t.Errorf("read back %d rows, want %d", count, total)
 	}
 }
+
+// TestRequestRowsBeforeCachedInputTokens: a requests.parquet written before
+// the cached_input_tokens column reads with the column nil and every other
+// field intact.
+func TestRequestRowsBeforeCachedInputTokens(t *testing.T) {
+	type rowBeforeCachedTokens struct {
+		SentAt      time.Time `parquet:"sent_at,timestamp(nanosecond)"`
+		E2ESeconds  float64   `parquet:"e2e_seconds"`
+		InputTokens *int64    `parquet:"input_tokens,optional"`
+		Status      int64     `parquet:"status"`
+		Phase       string    `parquet:"phase"`
+	}
+	dir := t.TempDir()
+	input := int64(42)
+	sentAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := parquet.WriteFile(filepath.Join(dir, RequestsParquet), []rowBeforeCachedTokens{{SentAt: sentAt, E2ESeconds: 1.5, InputTokens: &input, Status: 200, Phase: engine.RowPhaseStage}}); err != nil {
+		t.Fatal(err)
+	}
+	var rows []engine.RequestRow
+	for row, err := range ReadRequestRows(dir) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("%d rows, want 1", len(rows))
+	}
+	row := rows[0]
+	if row.CachedInputTokens != nil {
+		t.Errorf("cached_input_tokens %d, want nil for a bundle without the column", *row.CachedInputTokens)
+	}
+	if row.InputTokens == nil || *row.InputTokens != 42 || row.Status != 200 || row.E2ESeconds != 1.5 || !row.SentAt.Equal(sentAt) {
+		t.Errorf("row %+v lost fields", row)
+	}
+}
