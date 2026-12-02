@@ -92,6 +92,17 @@ func serve(ctx context.Context, cfg Config, listener, metricsListener net.Listen
 		servers = append(servers, &http.Server{Handler: metricsHandler, ReadHeaderTimeout: 10 * time.Second})
 		listeners = append(listeners, metricsListener)
 	}
+	if m.lmcache != nil {
+		// LMCache's frontend is plain HTTP on its own port, as lmcache server serves it without TLS options.
+		address := cfg.VLLM.Offload.ListenAddress
+		offloadListener, err := net.Listen("tcp", address)
+		if err != nil {
+			return fmt.Errorf("listen for the LMCache frontend on %s: %w", address, err)
+		}
+		servers = append(servers, &http.Server{Handler: m.lmcache, ReadHeaderTimeout: 10 * time.Second})
+		listeners = append(listeners, offloadListener)
+		log.Printf("openai-mock serving LMCache's frontend in plain HTTP on %s", offloadListener.Addr())
+	}
 
 	go func() {
 		<-ctx.Done()

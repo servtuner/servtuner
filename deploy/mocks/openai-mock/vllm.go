@@ -62,6 +62,11 @@ type VLLMEmulation struct {
 	MemoryBound     float64 // the utilization above which free memory sizes the cache
 	MaxNumSeqs      int
 	PrefixCachingOn bool
+	// PromptTokensDetails is --enable-prompt-tokens-details: usage reports the cached prompt tokens.
+	PromptTokensDetails bool
+	// Offload is set by a --kv-transfer-config naming LMCache: the mock also plays the LMCache server
+	// (lmcache.go), its memory tier behind the prefix cache.
+	Offload *offloadEmulation
 }
 
 type vllmArgs struct {
@@ -216,19 +221,26 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 	if _, disabled := parsed.flags["--disable-prefix-caching"]; disabled {
 		prefixOff = true
 	}
+	_, promptTokensDetails := parsed.flags["--enable-prompt-tokens-details"]
+	offload, err := offloadFromKVTransferConfig(parsed.flags["--kv-transfer-config"], environment)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.VLLM = &VLLMEmulation{
-		GPUBlocks:       int(math.Round(baseBlocks * tensorParallel * math.Min(memoryUtil, memoryBound) / memoryBound)),
-		MemoryBound:     memoryBound,
-		BlockSize:       int(parsed.number("--block-size", vllmDefaultBlockSize)),
-		GPUMemoryUtil:   memoryUtil,
-		MaxNumSeqs:      maxNumSeqs,
-		PrefixCachingOn: !prefixOff,
+		GPUBlocks:           int(math.Round(baseBlocks * tensorParallel * math.Min(memoryUtil, memoryBound) / memoryBound)),
+		MemoryBound:         memoryBound,
+		BlockSize:           int(parsed.number("--block-size", vllmDefaultBlockSize)),
+		GPUMemoryUtil:       memoryUtil,
+		MaxNumSeqs:          maxNumSeqs,
+		PrefixCachingOn:     !prefixOff,
+		PromptTokensDetails: promptTokensDetails,
+		Offload:             offload,
 	}
 	return cfg, nil
 }
 
 // registerVLLMMetrics adds vLLM's metric names, read from the mock's own counters.
-func registerVLLMMetrics(m *metrics, emulation VLLMEmulation) {
+func registerVLLMMetrics(m *metrics, emulation VLLMEmulation, kv *kvCacheModel) {
 	read := func(collector prometheus.Metric) float64 {
 		var metric dto.Metric
 		if err := collector.Write(&metric); err != nil {
@@ -265,6 +277,16 @@ func registerVLLMMetrics(m *metrics, emulation VLLMEmulation) {
 			func() float64 { return read(m.outputTokens) }),
 		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "vllm:num_preemptions_total", Help: "Cumulative number of preemptions."},
 			func() float64 { return 0 }),
+	)
+	if kv == nil {
+		return
+	}
+	// vLLM's prefix-cache counters, in tokens: what was looked up and what its GPU cache held.
+	m.registry.MustRegister(
+		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "vllm:prefix_cache_queries_total", Help: "Prefix cache queries, in terms of number of queried tokens."},
+			func() float64 { counters, _, _ := kv.snapshot(); return float64(counters.queries) }),
+		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "vllm:prefix_cache_hits_total", Help: "Prefix cache hits, in terms of number of cached tokens."},
+			func() float64 { counters, _, _ := kv.snapshot(); return float64(counters.gpuHits) }),
 	)
 }
 
