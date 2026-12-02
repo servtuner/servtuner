@@ -43,6 +43,9 @@ type Stats struct {
 
 type counters struct {
 	warmupRequests, warmupErrors, capWaits, unsent, shed, rowQueueBlocks, lost, abandoned atomic.Int64
+	// primeGroups is how many priming requests the prime phase had to send (-1
+	// before one ran); primed counts those answered without error.
+	primeGroups, primed atomic.Int64
 }
 
 // Stats returns the counts so far.
@@ -237,6 +240,7 @@ func (r *runState) runPrime(phase engine.Phase, start time.Time) (engine.Window,
 		return cutShort(err)
 	}
 	requests := r.engine.generator.PrimeRequests()
+	r.engine.counters.primeGroups.Store(int64(len(requests)))
 	rate := r.engine.runSpec.Load.Stages[0].Rate
 	sendStart := r.engine.now()
 	var primed sync.WaitGroup
@@ -280,6 +284,17 @@ func (r *runState) waitFor(wait func()) error {
 		return context.Cause(r.pacingCtx)
 	}
 }
+
+// PrimeOutcome implements engine.PrimeReporter.
+func (e *Engine) PrimeOutcome() (groups, primed int, ran bool) {
+	groups64 := e.counters.primeGroups.Load()
+	if groups64 < 0 {
+		return 0, 0, false
+	}
+	return int(groups64), int(e.counters.primed.Load()), true
+}
+
+var _ engine.PrimeReporter = (*Engine)(nil)
 
 // pacerFor returns the pacer of a phase. A stage uses its own pacer. Warmup has
 // no rate of its own in the plan (engine.PlanPhases), so it offers the first

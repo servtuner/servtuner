@@ -53,6 +53,11 @@ func (r *run) load(ctx context.Context) (string, error) {
 	if reporter, ok := r.engine.(engine.StatsReporter); ok {
 		r.logger.Info("engine counters", reporter.LogAttrs()...)
 	}
+	if reporter, ok := r.engine.(engine.PrimeReporter); ok {
+		if groups, primed, ran := reporter.PrimeOutcome(); ran && primed < groups {
+			r.logger.Warn("some shared prefixes were not primed: the first stage met them cold", "groups", groups, "primed", primed)
+		}
+	}
 
 	var writeErrs []error
 	if len(r.windows) > 0 {
@@ -91,6 +96,11 @@ func (r *run) phasesDocument() spec.Phases {
 		Phases:         []spec.Phase{},
 		Warnings:       r.report.StageWarnings,
 		ScrapeWarnings: r.report.ScrapeWarnings,
+	}
+	if reporter, ok := r.engine.(engine.PrimeReporter); ok {
+		if groups, primed, ran := reporter.PrimeOutcome(); ran && groups > 0 {
+			document.Prime = &spec.PhasesPrime{Groups: groups, Primed: primed}
+		}
 	}
 	var offeredHits []float64
 	if reporter, ok := r.engine.(engine.OfferedReporter); ok {

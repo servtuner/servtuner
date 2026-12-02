@@ -4415,8 +4415,10 @@ type Load struct {
 	// rows and the phase is named prime. off: no priming, for measuring a cold start
 	// (set warmup to 0s as well for an empty cache). Runs never share a prefix (their
 	// prompts are salted per run), so priming is what fills a cache, never an earlier
-	// run. Only the loadgen engine primes; a workload without shared_prefix has
-	// nothing to prime.
+	// run. Only the loadgen engine primes, and not yet in a sharded run
+	// (engine.shards above 1: the shards would need a common end to priming); a
+	// workload without shared_prefix has nothing to prime. phases.json records how
+	// many prefixes were primed.
 	Prime LoadPrime `json:"prime,omitempty,omitzero"`
 
 	// Profile corresponds to the JSON schema field "profile".
@@ -6323,6 +6325,11 @@ type Phases struct {
 	// Phases corresponds to the JSON schema field "phases".
 	Phases []Phase `json:"phases"`
 
+	// The priming phase's outcome, present when the run primed (load.prime): how many
+	// shared prefix groups it had to send and how many were answered without error. A
+	// group that failed, was shed or was never sent met the first stage cold.
+	Prime *PhasesPrime `json:"prime,omitempty,omitzero"`
+
 	// Relevant Prometheus scrape roles that have no job, found when the scrape
 	// interval was resolved (the structured form of the text warning servtuner
 	// validate prints). The run still ran; series of that role may be missing or
@@ -6332,6 +6339,44 @@ type Phases struct {
 	// Stage-length rule violations found by servtuner validate. The run still ran;
 	// the analyzer marks the affected stages.
 	Warnings []StageLengthWarning `json:"warnings,omitempty,omitzero"`
+}
+
+// The priming phase's outcome, present when the run primed (load.prime): how many
+// shared prefix groups it had to send and how many were answered without error. A
+// group that failed, was shed or was never sent met the first stage cold.
+type PhasesPrime struct {
+	// Groups corresponds to the JSON schema field "groups".
+	Groups int `json:"groups"`
+
+	// Primed corresponds to the JSON schema field "primed".
+	Primed int `json:"primed"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PhasesPrime) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["groups"]; raw != nil && !ok {
+		return fmt.Errorf("field groups in PhasesPrime: required")
+	}
+	if _, ok := raw["primed"]; raw != nil && !ok {
+		return fmt.Errorf("field primed in PhasesPrime: required")
+	}
+	type Plain PhasesPrime
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.Groups {
+		return fmt.Errorf("field %s: must be >= %v", "groups", 1)
+	}
+	if 0 > plain.Primed {
+		return fmt.Errorf("field %s: must be >= %v", "primed", 0)
+	}
+	*j = PhasesPrime(plain)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

@@ -56,6 +56,7 @@ func TestPlanPhasesSkipsPriming(t *testing.T) {
 		"no shared prefix": primeSpec(spec.EngineTypeLoadgen, spec.LoadPrimeAuto, nil),
 		"prime off":        primeSpec(spec.EngineTypeLoadgen, spec.LoadPrimeOff, prefix),
 		"inference-perf":   primeSpec(spec.EngineTypeInferencePerf, spec.LoadPrimeAuto, prefix),
+		"sharded":          shardedPrimeSpec(prefix),
 	} {
 		phases, err := PlanPhases(runSpec)
 		if err != nil {
@@ -70,4 +71,11 @@ func TestPlanPhasesSkipsPriming(t *testing.T) {
 			t.Errorf("%s: %d phases, want warmup and two stages", name, len(phases))
 		}
 	}
+}
+
+func shardedPrimeSpec(prefix *spec.SharedPrefix) spec.RunSpec {
+	runSpec := primeSpec(spec.EngineTypeLoadgen, spec.LoadPrimeAuto, prefix)
+	shards := 2
+	runSpec.Engine.Shards = &shards
+	return runSpec
 }

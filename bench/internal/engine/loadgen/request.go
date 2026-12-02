@@ -266,6 +266,9 @@ func (r *runState) record(phase engine.Phase, request workload.Request, result o
 	if phase.StageIndex == nil {
 		r.noteWarmup(request, result, !phase.Prime)
 	}
+	if phase.Prime && result.errorClass == "" {
+		r.engine.counters.primed.Add(1)
+	}
 	r.queueRow(requestRow(phase, request, result))
 }
 

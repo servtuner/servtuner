@@ -518,7 +518,7 @@ class Load(BaseModel):
     prime: Annotated[
         Prime,
         Field(
-            description="Priming, for a workload whose prompts share prefixes (dataset.shared_prefix), so a cache is measured at steady state instead of while it fills. auto: after warmup, send each prefix group once, with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes; a workload without shared_prefix has nothing to prime."
+            description="Priming, for a workload whose prompts share prefixes (dataset.shared_prefix), so a cache is measured at steady state instead of while it fills. auto: after warmup, send each prefix group once, with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes, and not yet in a sharded run (engine.shards above 1: the shards would need a common end to priming); a workload without shared_prefix has nothing to prime. phases.json records how many prefixes were primed."
         ),
     ] = Prime.auto
     pacing: Annotated[

@@ -2,11 +2,19 @@
 #   filename:  bundle/phases.schema.json
 
 from __future__ import annotations
-from enum import Enum
 from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
+from enum import Enum
 from .. import common_schema
 from . import prometheus_targets_schema
+
+
+class Prime(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    groups: Annotated[int, Field(ge=1)]
+    primed: Annotated[int, Field(ge=0)]
 
 
 class StageLengthRule(Enum):
@@ -114,6 +122,12 @@ class Phases(BaseModel):
         list[ScrapeWarning] | None,
         Field(
             description="Relevant Prometheus scrape roles that have no job, found when the scrape interval was resolved (the structured form of the text warning servtuner validate prints). The run still ran; series of that role may be missing or scraped more slowly than reported."
+        ),
+    ] = None
+    prime: Annotated[
+        Prime | None,
+        Field(
+            description="The priming phase's outcome, present when the run primed (load.prime): how many shared prefix groups it had to send and how many were answered without error. A group that failed, was shed or was never sent met the first stage cold."
         ),
     ] = None
     warnings: Annotated[
