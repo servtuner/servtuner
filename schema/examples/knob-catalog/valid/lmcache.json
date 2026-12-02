@@ -1,0 +1,38 @@
+{
+  "server": "lmcache",
+  "version": "v0.5.8",
+  "commit": "651617efcd556edf27387b646997869a2805fad2",
+  "knobs": [
+    {
+      "name": "lmcache.l1_size_gb",
+      "label": "Memory tier size (GB)",
+      "flag": "--l1-size-gb",
+      "aliases": [],
+      "negative_flags": [],
+      "group": "L1 Memory Manager",
+      "kind": "number",
+      "default": null,
+      "help": "The size of L1 memory in GB.",
+      "built_in": true,
+      "tuned_as_range": false
+    },
+    {
+      "name": "lmcache.mp.lazy_offload",
+      "label": "Lazy offload",
+      "flag": "",
+      "aliases": [],
+      "negative_flags": [],
+      "group": "vLLM connector (kv_connector_extra_config)",
+      "kind": "boolean",
+      "default": false,
+      "help": "Defer stores to LMCache and submit them in batches; needs vLLM's prefix caching.",
+      "built_in": true,
+      "tuned_as_range": false
+    }
+  ],
+  "other_flags": [
+    "--host",
+    "--http-port",
+    "--port"
+  ]
+}

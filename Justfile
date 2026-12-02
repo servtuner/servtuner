@@ -57,6 +57,10 @@ vllm-catalog vllm_src venv version:
 sglang-catalog sglang_src version:
     python3 -I tools/sglang-catalog/dump.py {{sglang_src}} {{version}} > bench/internal/target/sglang_catalog.json
 
+# LMCache's server flags and connector keys at a release, from a checkout at its tag (dev-time only).
+lmcache-catalog lmcache_src version:
+    python3 -I tools/lmcache-catalog/dump.py {{lmcache_src}} {{version}} > bench/internal/target/lmcache_catalog.json
+
 # Local end to end, no cluster: Postgres container + api + the real bench binary (needs docker, go, openssl).
 e2e-local-mutual-tls: (_e2e-local "mutual-tls")
 e2e-local-tls-off: (_e2e-local "tls-off")

@@ -57,13 +57,14 @@ func newSpacesCommand(streams streams) *cobra.Command {
 func newKnobsCommand(streams streams) *cobra.Command {
 	server := string(spec.KnobCatalogServerVllm)
 	command := &cobra.Command{
-		Use:   "knobs [--server vllm|sglang]",
+		Use:   "knobs [--server vllm|sglang|lmcache]",
 		Short: "Print every flag of a model server as a knob, with the server's own description and limits, as JSON",
 		Long: "Prints a knob catalog embedded in this binary as one KnobCatalog document: every " +
-			"flag of vllm serve (the default) or of SGLang's server (--server sglang) that is a knob, with " +
+			"flag of vllm serve (the default), of SGLang's server (--server sglang) or of the LMCache server " +
+			"vLLM can attach to (--server lmcache, with its connector's lmcache.mp.* settings) that is a knob, with " +
 			"its label, kind, default, choices and limits, read from the server's source at the pinned " +
 			"version, marking the knobs servtuner captures and tunes. The api serves it at " +
-			"GET /knobs[?server=sglang], so each catalog has one source.",
+			"GET /knobs[?server=sglang|lmcache], so each catalog has one source.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return printCatalog(streams, "knob catalog", func() (spec.KnobCatalog, error) {
@@ -71,7 +72,7 @@ func newKnobsCommand(streams streams) *cobra.Command {
 			})
 		},
 	}
-	command.Flags().StringVar(&server, "server", server, "the model server: vllm or sglang")
+	command.Flags().StringVar(&server, "server", server, "the server: vllm, sglang or lmcache")
 	return command
 }
 

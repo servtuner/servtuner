@@ -3736,7 +3736,7 @@
             ],
             "description": "The model servers it tunes (its knobs are theirs); vLLM when absent.",
             "items": {
-              "$ref": "#/components/schemas/Server"
+              "$ref": "#/components/schemas/servtuner_api__models__generated__search_space_template_schema__Server"
             },
             "minItems": 1,
             "title": "Servers",
@@ -5308,8 +5308,8 @@
             "type": "array"
           },
           "server": {
-            "$ref": "#/components/schemas/Server",
-            "description": "The model server the catalog describes."
+            "$ref": "#/components/schemas/servtuner_api__models__generated__knob_catalog_schema__Server",
+            "description": "The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag)."
           },
           "version": {
             "description": "The server release the catalog was read from.",
@@ -5506,7 +5506,7 @@
             "title": "Default"
           },
           "flag": {
-            "description": "vLLM's long flag; empty for a field set through --compilation-config.",
+            "description": "The server's long flag; empty for a field set through vLLM's --compilation-config or LMCache's connector settings (kv_connector_extra_config).",
             "title": "Flag",
             "type": "string"
           },
@@ -5541,7 +5541,7 @@
           },
           "name": {
             "description": "The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.",
-            "pattern": "^(vllm|sglang)\\.[a-z0-9_]+$",
+            "pattern": "^((vllm|sglang)\\.[a-z0-9_]+|lmcache\\.(mp\\.)?[a-z0-9_]+)$",
             "title": "Name",
             "type": "string"
           },
@@ -11592,10 +11592,11 @@
         "title": "SensitivityItem",
         "type": "object"
       },
-      "Server": {
+      "Server-Input": {
         "enum": [
           "vllm",
-          "sglang"
+          "sglang",
+          "lmcache"
         ],
         "title": "Server",
         "type": "string"
@@ -16297,6 +16298,15 @@
         "title": "Tier",
         "type": "string"
       },
+      "servtuner_api__models__generated__knob_catalog_schema__Server": {
+        "enum": [
+          "vllm",
+          "sglang",
+          "lmcache"
+        ],
+        "title": "Server",
+        "type": "string"
+      },
       "servtuner_api__models__generated__plan_request_schema__Slos": {
         "additionalProperties": false,
         "properties": {
@@ -16470,6 +16480,14 @@
         },
         "title": "Slos",
         "type": "object"
+      },
+      "servtuner_api__models__generated__search_space_template_schema__Server": {
+        "enum": [
+          "vllm",
+          "sglang"
+        ],
+        "title": "Server",
+        "type": "string"
       }
     }
   },
@@ -17291,7 +17309,7 @@
     },
     "/knobs": {
       "get": {
-        "description": "Every flag of a model server (vllm, the default, or sglang) as a knob: label, kind,\ndefault, limits and the server's own description, read from its source at the pinned\nversion. Built-in knobs are the ones servtuner captures from a running target.",
+        "description": "Every flag of a server (vllm, the default, sglang, or lmcache: the KV offload layer vLLM\nattaches to, with its connector's settings) as a knob: label, kind,\ndefault, limits and the server's own description, read from its source at the pinned\nversion. Built-in knobs are the ones servtuner captures from a running target.",
         "operationId": "knob_catalog_knobs_get",
         "parameters": [
           {
@@ -17299,7 +17317,7 @@
             "name": "server",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Server",
+              "$ref": "#/components/schemas/Server-Input",
               "default": "vllm"
             }
           }

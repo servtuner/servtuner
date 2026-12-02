@@ -32,7 +32,7 @@ servtuner propose --space space.yaml [--bundles <bundle>,...] [--infeasible boot
 servtuner presets                    # the embedded workload presets as a JSON array, with a start rate for every GPU class (the api serves it at GET /workload-presets)
 servtuner gpus                       # the GPU catalog (schema/gpus.yaml): each class's memory and bandwidth with its source
 servtuner spaces                     # the embedded starting search spaces (schema/search-spaces) as a JSON array (GET /search-spaces)
-servtuner knobs [--server sglang]   # every vllm serve (or SGLang server) flag that is a knob (KnobCatalog; one value, not servtuner's own): label, kind, default, limits and vLLM's own
+servtuner knobs [--server sglang|lmcache]   # every vllm serve (or SGLang server, or LMCache server and connector setting) flag that is a knob (KnobCatalog; one value, not servtuner's own): label, kind, default, limits and vLLM's own
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)
 servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
 servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it

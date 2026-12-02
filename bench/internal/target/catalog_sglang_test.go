@@ -69,7 +69,7 @@ func TestSGLangSecretsAndOwnedFieldsAreNotKnobs(t *testing.T) {
 }
 
 func TestKnobCatalogForPicksTheServer(t *testing.T) {
-	for _, server := range []spec.KnobCatalogServer{spec.KnobCatalogServerVllm, spec.KnobCatalogServerSglang} {
+	for _, server := range []spec.KnobCatalogServer{spec.KnobCatalogServerVllm, spec.KnobCatalogServerSglang, spec.KnobCatalogServerLmcache} {
 		catalog, err := KnobCatalogFor(server)
 		if err != nil || catalog.Server != server {
 			t.Errorf("%s: %s %v", server, catalog.Server, err)
