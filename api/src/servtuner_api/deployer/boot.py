@@ -172,7 +172,23 @@ BOOT_RULES: tuple[BootRule, ...] = (
     # vLLM 0.34 with LMCache 0.5.8 (LMCacheMPConnector), recorded live on a GPU (#295). They come
     # before certificate-files: the fd-channel failure follows a FileNotFoundError in the same
     # traceback. The memory-tier and port lines are the LMCache server's own, for a log that holds
-    # both processes' output.
+    # both processes' output; they are the root cause when vLLM then cannot reach the server, so
+    # they come first. All are deploy defects for now: servtuner renders none of these settings
+    # yet, so none is a configuration the tuning loop proposed. The memory tier becomes
+    # infeasible once --l1-size-gb is a knob.
+    BootRule(
+        "lmcache-memory-tier-unpinnable",
+        "deploy_defect",
+        re.compile(r"cudaHost(Alloc|Register) failed: (2\b|out of memory)"),
+        "the LMCache server could not pin its memory tier: lower --l1-size-gb to what this host"
+        " can pin",
+    ),
+    BootRule(
+        "zmq-port-in-use",
+        "deploy_defect",
+        re.compile(r"ZMQError: Address already in use \(addr='([^']+)'\)"),
+        "another process already listens on a port this server needs",
+    ),
     BootRule(
         "lmcache-server-unreachable",
         "deploy_defect",
@@ -189,30 +205,17 @@ BOOT_RULES: tuple[BootRule, ...] = (
     ),
     BootRule(
         "lmcache-transfer-mode-mismatch",
-        "render_bug",
+        "deploy_defect",
         re.compile(r"\(operation_not_enabled\): register_kv_cache_\w+"),
         "vLLM asked for a transfer mode the LMCache server was not started for:"
         " lmcache.mp.mp_transfer_mode and the server's --supported-transfer-mode disagree",
     ),
     BootRule(
         "kv-offload-with-gpu-blocks-override",
-        "render_bug",
-        re.compile(r"enable_extensible_kv_cache: a KV connector .*num_gpu_blocks_override"),
+        "deploy_defect",
+        re.compile(r"enable_extensible_kv_cache: a KV connector"),
         "a KV connector needs vLLM to size its KV cache from measured memory, which"
         " num_gpu_blocks_override overrides: size the cache with gpu_memory_utilization instead",
-    ),
-    BootRule(
-        "lmcache-memory-tier-unpinnable",
-        "infeasible",
-        re.compile(r"cudaHost(Alloc|Register) failed"),
-        "the LMCache server could not pin its memory tier: --l1-size-gb is more than this host"
-        " can pin",
-    ),
-    BootRule(
-        "lmcache-port-in-use",
-        "deploy_defect",
-        re.compile(r"ZMQError: Address already in use \(addr='tcp://"),
-        "another process already listens on the LMCache server's request port",
     ),
     BootRule(
         "certificate-files",
