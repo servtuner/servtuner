@@ -4756,6 +4756,16 @@
             ],
             "title": "Host Id"
           },
+          "kv_offload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KvOffloadSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "launcher_token": {
             "anyOf": [
               {
@@ -5714,6 +5724,54 @@
         "description": "A knob is a string, number or boolean.",
         "title": "KnobValue"
       },
+      "KvOffloadSpec": {
+        "additionalProperties": false,
+        "description": "A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the\nimage and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.",
+        "properties": {
+          "cpu": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "kind": {
+            "const": "lmcache",
+            "default": "lmcache",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_tier_gb": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Memory Tier Gb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "memory_tier_gb"
+        ],
+        "title": "KvOffloadSpec",
+        "type": "object"
+      },
       "LatencyHistograms": {
         "additionalProperties": false,
         "properties": {
@@ -6136,6 +6194,17 @@
             "default": null,
             "title": "Host Id"
           },
+          "kv_offload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedTargetCreate_KvOffloadSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "launcher_token": {
             "anyOf": [
               {
@@ -6208,6 +6277,56 @@
         "title": "HostTargetSpec",
         "type": "object"
       },
+      "ManagedTargetCreate_KvOffloadSpec": {
+        "additionalProperties": false,
+        "description": "A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the\nimage and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.",
+        "properties": {
+          "cpu": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cpu"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image"
+          },
+          "kind": {
+            "const": "lmcache",
+            "default": "lmcache",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_tier_gb": {
+            "exclusiveMinimum": 0,
+            "maximum": 4096,
+            "title": "Memory Tier Gb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "memory_tier_gb"
+        ],
+        "title": "KvOffloadSpec",
+        "type": "object"
+      },
       "ManagedTargetCreate_ManagedTargetSpec": {
         "additionalProperties": false,
         "description": "A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the\ndeployer creates, and the flags never tuned.",
@@ -6253,6 +6372,17 @@
             "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
             "title": "Image",
             "type": "string"
+          },
+          "kv_offload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedTargetCreate_KvOffloadSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "memory": {
             "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
@@ -6785,6 +6915,16 @@
             "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
             "title": "Image",
             "type": "string"
+          },
+          "kv_offload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KvOffloadSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "memory": {
             "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",

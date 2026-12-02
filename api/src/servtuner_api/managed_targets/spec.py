@@ -329,6 +329,70 @@ def checked_sglang_flags(flags: list[str]) -> None:
         raise ValueError(f"servtuner sets {', '.join(owned)} itself")
 
 
+# The largest memory tier a target may ask for, in GB (LMCache's --l1-size-gb, GiB): far above any
+# one host's RAM, so only a typo is refused here; the launcher checks the host's free memory.
+MAX_KV_OFFLOAD_GB = 4096
+
+
+# With a KV offload layer, servtuner renders vLLM's connector (--kv-transfer-config) itself, and
+# vLLM refuses --num-gpu-blocks-override beside it (LMCache needs the KV cache sized from measured
+# memory).
+KV_OFFLOAD_OWNED_FLAGS = frozenset({"--kv-transfer-config", "--num-gpu-blocks-override"})
+
+
+class KvOffloadSpec(BaseModel):
+    """A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
+    image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["lmcache"] = "lmcache"
+    # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb).
+    memory_tier_gb: float = Field(gt=0, le=MAX_KV_OFFLOAD_GB)
+    # Kubernetes: the image LMCache's server runs from (one with vLLM's LMCache release), and its
+    # CPU. A host's launcher runs the lmcache executable it was given, so neither applies there.
+    image: str | None = Field(default=None, pattern=IMAGE, max_length=512)
+    cpu: str | None = Field(default=None, pattern=QUANTITY)
+
+    @field_validator("image")
+    @classmethod
+    def _pinned(cls, image: str | None) -> str | None:
+        return None if image is None else pinned_image(image)
+
+
+# Why a target with kv_offload does not deploy yet: the LMCache container (Kubernetes) and the
+# launcher's kv_offload request (hosts) come with the deployer's next step.
+KV_OFFLOAD_NOT_DEPLOYED = (
+    "kv_offload is stored but not deployed yet: this servtuner does not start LMCache beside vLLM;"
+    " remove kv_offload to deploy the target"
+)
+
+
+def checked_kv_offload(server: str, kv_offload: KvOffloadSpec | None, flags: list[str]) -> None:
+    """A KV offload layer runs beside vLLM only, and its connector flags are servtuner's."""
+    if kv_offload is None:
+        return
+    if server != "vllm":
+        raise ValueError("kv_offload runs beside vLLM only")
+    owned = sorted({flag.split("=", 1)[0] for flag in flags} & KV_OFFLOAD_OWNED_FLAGS)
+    if owned:
+        raise ValueError(
+            f"with kv_offload, servtuner sets {', '.join(owned)} itself, or vLLM refuses it"
+        )
+
+
+def pinned_image(image: str) -> str:
+    """An image pinned by a tag other than latest, or by a digest."""
+    has_digest = "@sha256:" in image
+    tag = image.split("@")[0].rsplit("/", 1)[-1].partition(":")[2]
+    if not tag and not has_digest:
+        raise ValueError("pin the image with a tag or a digest")
+    if tag == "latest" and not has_digest:
+        raise ValueError("the latest tag moves; pin a version or a digest")
+    return image
+
+
 def checked_base_flags(flags: list[str]) -> list[str]:
     """Flags never tuned, and none the deployer sets itself."""
     owned = sorted({flag.split("=", 1)[0] for flag in flags} & SERVTUNER_OWNED_FLAGS)
@@ -367,6 +431,19 @@ class ManagedTargetSpec(BaseModel):
     # /dev/shm, a memory-backed volume: tensor parallel workers (NCCL) and large models exchange
     # data through it. Unset, it is unbounded (up to the memory limit, which it counts against).
     shm_size: str | None = Field(default=None, pattern=QUANTITY)
+    # An LMCache server beside vLLM, in a container of its own in vLLM's pod.
+    kv_offload: KvOffloadSpec | None = None
+
+    @model_validator(mode="after")
+    def _kv_offload(self) -> ManagedTargetSpec:
+        checked_kv_offload(self.server, self.kv_offload, self.base_flags)
+        if self.kv_offload is not None and (
+            self.kv_offload.image is None or self.kv_offload.cpu is None
+        ):
+            raise ValueError(
+                "kv_offload on Kubernetes needs the image and cpu of LMCache's container"
+            )
+        return self
 
     @model_validator(mode="after")
     def _one_model_cache(self) -> ManagedTargetSpec:
@@ -407,13 +484,7 @@ class ManagedTargetSpec(BaseModel):
     @field_validator("image")
     @classmethod
     def _pinned(cls, image: str) -> str:
-        has_digest = "@sha256:" in image
-        tag = image.split("@")[0].rsplit("/", 1)[-1].partition(":")[2]
-        if not tag and not has_digest:
-            raise ValueError("pin the image with a tag or a digest")
-        if tag == "latest" and not has_digest:
-            raise ValueError("the latest tag moves; pin a version or a digest")
-        return image
+        return pinned_image(image)
 
     @field_validator("env")
     @classmethod
@@ -463,6 +534,8 @@ class HostTargetSpec(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     auth: SecretKeyRef | None = None
     metrics: TargetMetricsRef
+    # An LMCache server the host's launcher starts beside vLLM (its lmcache executable).
+    kv_offload: KvOffloadSpec | None = None
 
     @field_validator("env")
     @classmethod
@@ -478,6 +551,17 @@ class HostTargetSpec(BaseModel):
     def _sglang_flags(self) -> HostTargetSpec:
         if self.server == "sglang":
             checked_sglang_flags(self.base_flags)
+        return self
+
+    @model_validator(mode="after")
+    def _kv_offload(self) -> HostTargetSpec:
+        checked_kv_offload(self.server, self.kv_offload, self.base_flags)
+        if self.kv_offload is not None and (
+            self.kv_offload.image is not None or self.kv_offload.cpu is not None
+        ):
+            raise ValueError(
+                "a host's launcher runs its own lmcache executable: drop kv_offload image and cpu"
+            )
         return self
 
 

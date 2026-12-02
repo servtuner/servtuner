@@ -21,7 +21,7 @@ from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.deployer.launcher import LauncherDeployer, LauncherError
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
-from servtuner_api.managed_targets.spec import HostTargetSpec
+from servtuner_api.managed_targets.spec import HostTargetSpec, KvOffloadSpec
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -607,3 +607,11 @@ def test_the_launcher_check_says_what_its_server_is_doing() -> None:
     assert _server_state("vLLM", "stopped") == "vLLM is stopped"
     assert _server_state("SGLang", "none") == "no SGLang started yet"
     assert _server_state("vLLM", "exited") == "vLLM exited on its own"
+
+
+def test_a_host_target_with_kv_offload_does_not_deploy_yet(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    with_offload = SPEC.model_copy(update={"kv_offload": KvOffloadSpec(memory_tier_gb=2)})
+    with pytest.raises(DeployInputError, match="not deployed yet"):
+        deployer(tmp_path, launcher).deploy("rtx3070", "servtuner-external", with_offload, {})
+    assert launcher.requests == []  # nothing reached the launcher
