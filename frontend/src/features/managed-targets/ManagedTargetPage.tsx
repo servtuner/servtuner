@@ -370,6 +370,13 @@ function Details({
           ["Transport", spec.transport?.enabled ? "TLS (its own certificate)" : "Plain HTTP"],
         ];
   rows.push(["Base flags", spec.base_flags?.length ? spec.base_flags.join(" ") : "–"]);
+  if (spec.kv_offload) {
+    // Stored through the api; this servtuner does not deploy it yet, so say so where it shows.
+    rows.push([
+      "KV offload",
+      `LMCache, ${spec.kv_offload.memory_tier_gb} GB memory tier (not deployed yet: remove it from the spec to deploy or tune)`,
+    ]);
+  }
   return (
     // Folded: what servtuner deploys matters when editing it, not on every visit. Editing keeps it open.
     <Accordion

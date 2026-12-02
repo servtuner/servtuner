@@ -662,3 +662,13 @@ def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
     unrun = type("Row", (), {"history": [BOOT, RUN]})()
     assert _progress(unrun, {"winner": winner}, comparison, "slo_max_rps") == {}  # type: ignore[arg-type]
     assert _progress(row, {"winner": winner}, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]
+
+
+def test_a_target_with_kv_offload_cannot_be_tuned_yet(service: RunService) -> None:
+    engine, _ = tuning(service, ScriptedProposer(propose(BOOT)))
+    offload = {"memory_tier_gb": 2, "image": "lmcache/standalone:v0.5.8", "cpu": "2"}
+    target = service.managed_targets.create(
+        json.dumps({**TARGET, "spec": {**TARGET["spec"], "kv_offload": offload}}).encode()
+    )
+    with pytest.raises(SessionConflictError, match="not deployed yet"):
+        engine.create(SessionCreate.model_validate(new_session_body(target.id)))

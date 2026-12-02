@@ -10,6 +10,7 @@ from typing import Any
 
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.ids import new_ulid
+from servtuner_api.managed_targets.spec import KV_OFFLOAD_NOT_DEPLOYED, parse_spec
 from servtuner_api.records.base import (
     FINAL_STATUSES,
     REWATCH_LIMIT,
@@ -69,6 +70,9 @@ class TuningService:
 
     def create(self, body: SessionCreate) -> TuningSessionRow:
         target = self._managed.get(body.managed_target_id)
+        if parse_spec(target.spec).kv_offload is not None:
+            # Every deploy would be refused: say so now, not after the session's ticks fail.
+            raise SessionConflictError(KV_OFFLOAD_NOT_DEPLOYED)
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
         self._preset(body.preset)  # an unknown preset fails now, not at the first run
