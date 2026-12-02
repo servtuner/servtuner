@@ -928,11 +928,20 @@ func TestNoRankingSaysWhichContenderMissedTheLadder(t *testing.T) {
 	unjudged := ladderRun("r3", nil, nil)    // nothing judged: a lower rung would not help
 	excluded := ladderRun("r4", &missed)
 	excluded.Analysis.Quality.IsExcludedFromComparison = true
-	factors := []float64{0.85, 1, 1.15}
+	factors := []float64{1, 0.85, 1.15} // not sorted: the hint quotes the smallest
 	got := belowTheLadder([]*configuration{{id: "c-a", full: []compare.Run{held}}, {id: "c-b", full: []compare.Run{held, tooHigh, unjudged, excluded}}}, factors)
 	if !strings.Contains(got, "c-b (run r2)") || strings.Contains(got, "r1") || strings.Contains(got, "r3") || strings.Contains(got, "r4") ||
-		!strings.Contains(got, "below 0.85") {
+		!strings.Contains(got, "smallest, 0.85") {
 		t.Errorf("hint = %q, want only r2 and the session's first factor", got)
+	}
+	saturated := ladderRun("r5", &missed, &missed) // the target fell behind on every rung
+	for i := range saturated.Analysis.Quality.Stages {
+		stage := &saturated.Analysis.Quality.Stages[i]
+		stage.IsValid, stage.IsExcluded = false, true
+		stage.Issues = []spec.QualityIssue{{Code: spec.QualityIssueCodeTargetSaturated}}
+	}
+	if got := belowTheLadder([]*configuration{{id: "c-c", full: []compare.Run{saturated}}}, factors); !strings.Contains(got, "c-c (run r5)") {
+		t.Errorf("every rung saturated, hint = %q", got)
 	}
 	if got := belowTheLadder([]*configuration{{id: "c-b", full: []compare.Run{unjudged, excluded}}}, factors); got != "" {
 		t.Errorf("no run missed a judged stage, hint = %q", got)

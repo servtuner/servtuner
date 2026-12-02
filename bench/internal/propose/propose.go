@@ -10,6 +10,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
+	"github.com/servtuner/servtuner/bench/internal/analyze/quality"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -292,21 +293,27 @@ func belowTheLadder(contenders []*configuration, fullFactors []float64) string {
 	if len(held) == 0 || len(fullFactors) == 0 {
 		return ""
 	}
-	return fmt.Sprintf(". No stage of the confirmation ladder held its SLOs for %s: give ladder.full_factors a first rung below %g of the leader's SLO-max",
-		strings.Join(held, ", "), fullFactors[0])
+	return fmt.Sprintf(". No stage of the confirmation ladder held its SLOs for %s: give ladder.full_factors a factor below its smallest, %g",
+		strings.Join(held, ", "), slices.Min(fullFactors))
 }
 
-// missedFirstJudgedStage reports whether the run's first usable stage with a
-// judged SLO (one with an observed value) missed it: stages too short to judge
-// are skipped, as the SLO-max scan skips them.
+// missedFirstJudgedStage reports whether the run's first ladder stage that says
+// anything missed: a stage where the target fell behind (it counts as failing,
+// as in the SLO-max scan), or a usable stage whose observed SLO values include a
+// miss. Stages with no observed value are skipped. It is conservative where the
+// SLO-max scan is not: a stage with some SLOs observed and met counts as held.
 func missedFirstJudgedStage(run compare.Run) bool {
-	usable := map[int]bool{}
+	usable, saturated := map[int]bool{}, map[int]bool{}
 	for _, stage := range run.Analysis.Quality.Stages {
 		usable[stage.StageIndex] = stage.IsValid && !stage.IsExcluded
+		saturated[stage.StageIndex] = quality.IsTargetSaturated(stage)
 	}
 	stages := slices.Clone(run.Analysis.Stages)
 	slices.SortFunc(stages, func(a, b spec.StageAggregate) int { return a.StageIndex - b.StageIndex })
 	for _, stage := range stages {
+		if saturated[stage.StageIndex] {
+			return true
+		}
 		if !usable[stage.StageIndex] {
 			continue
 		}
