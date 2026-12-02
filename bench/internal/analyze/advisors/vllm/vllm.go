@@ -64,6 +64,10 @@ const (
 	FramebufferFreeFloor = 0.02
 	// IdleGPUCeiling: V9 fires below 50% GPU activity at the SLO-max stage.
 	IdleGPUCeiling = 0.50
+	// ReuseFactor: V13 needs the requests at or below the knee to be at least
+	// this many times the prefix groups, so every prefix had the chance to be
+	// reused a few times and a low hit rate means eviction.
+	ReuseFactor = 3
 	// HistogramFirstBucket is the upper bound, in seconds, of the first bucket of
 	// vLLM's request-phase histograms: a p95
 	// below it is interpolated inside that bucket (V10).
@@ -137,9 +141,13 @@ type Input struct {
 	// block_size from vLLM's cache_config_info), when it was captured (V13).
 	KVCapacityTokens float64
 	HasKVCapacity    bool
-	// HasKVConnector is true when vLLM was started with --kv-transfer-config:
-	// a KV offload layer already sits behind its cache (V13 stays silent).
+	// HasKVConnector is true when vLLM already offloads its KV cache
+	// (--kv-transfer-config or --kv-offloading-size): V13 stays silent.
 	HasKVConnector bool
+	// PrefixGroups is how many distinct shared prefixes the workload has: V13
+	// needs each to come back several times before a low hit rate means
+	// eviction rather than prefixes seen once.
+	PrefixGroups int
 }
 
 // Advise applies V1 to V13 and returns their recommendations.
@@ -148,8 +156,7 @@ func Advise(in Input) []spec.Recommendation {
 	var out []spec.Recommendation
 	fired := map[string]bool{}
 	rules := []func(Input, []StageView) *spec.Recommendation{
-		seqCapBound, kvBound, modelLenSlack, prefillHeavy, decodeHeavy, prefixCacheHits, frontendBound, gpuMemoryHeadroom,
-		kvOffloadWouldHelp,
+		seqCapBound, kvBound, modelLenSlack, prefillHeavy, decodeHeavy, kvOffloadWouldHelp, prefixCacheHits, frontendBound, gpuMemoryHeadroom,
 	}
 	for _, rule := range rules {
 		recommendation := rule(in, stages)
@@ -159,6 +166,11 @@ func Advise(in Input) []spec.Recommendation {
 		// Requests queueing behind a pinned sequence cap make TTFT fail while
 		// ITL holds; that is V1's cause, so V4 would blame prefill wrongly.
 		if recommendation.Rule == RulePrefillHeavy && fired[RuleSeqCapBound] {
+			continue
+		}
+		// V13 explains the low hit rate (the pool overflows the KV cache), so
+		// V6's "check prefix caching is on" would point the wrong way.
+		if recommendation.Rule == RulePrefixCacheHit && fired[RuleKVOffload] {
 			continue
 		}
 		fired[recommendation.Rule] = true
@@ -571,17 +583,21 @@ func kvOffloadWouldHelp(in Input, stages []StageView) *spec.Recommendation {
 	if in.HasKVConnector || in.SharedPrefixShare <= 0 || !in.HasKVCapacity || in.KVCapacityTokens <= 0 || in.PrefixPoolTokens <= in.KVCapacityTokens {
 		return nil
 	}
-	var hits, queries, prefillP95 float64
-	for _, stage := range stages {
+	var hits, queries float64
+	requests := 0
+	var slowestPrefill *StageView
+	for i, stage := range stages {
+		requests += stage.Requests
 		if stage.HasPrefix {
 			hits += stage.PrefixHits
 			queries += stage.PrefixQueries
 		}
-		if stage.HasPrefillP95 {
-			prefillP95 = max(prefillP95, stage.PrefillP95)
+		// A p95 inside the first bucket is interpolated (V10), not evidence.
+		if stage.HasPrefillP95 && stage.PrefillP95 >= HistogramFirstBucket && (slowestPrefill == nil || stage.PrefillP95 > slowestPrefill.PrefillP95) {
+			slowestPrefill = &stages[i]
 		}
 	}
-	if queries <= 0 {
+	if queries <= 0 || requests < ReuseFactor*in.PrefixGroups {
 		return nil
 	}
 	rate := hits / queries
@@ -589,16 +605,16 @@ func kvOffloadWouldHelp(in Input, stages []StageView) *spec.Recommendation {
 		return nil
 	}
 	evidence := []spec.RecommendationEvidence{
-		{Text: fmt.Sprintf("The workload's shared prefixes total %.0f tokens, %.1f times the GPU KV cache of %.0f tokens",
-			in.PrefixPoolTokens, in.PrefixPoolTokens/in.KVCapacityTokens, in.KVCapacityTokens)},
-		{Text: fmt.Sprintf("Prefix cache hit rate %.1f%% (%.0f of %.0f prompt tokens) against a shared share of %.1f%%: prefixes are evicted before they are reused",
-			100*rate, hits, queries, 100*in.SharedPrefixShare)},
+		{Text: fmt.Sprintf("The workload's %d shared prefixes total %s tokens, %.2f times the GPU KV cache of %s tokens",
+			in.PrefixGroups, derive.FormatNumber(in.PrefixPoolTokens), in.PrefixPoolTokens/in.KVCapacityTokens, derive.FormatNumber(in.KVCapacityTokens))},
+		{Text: fmt.Sprintf("Prefix cache hit rate %.1f%% (%s of %s prompt tokens over %d requests) against a shared share of %.1f%%: prefixes are evicted before they are reused",
+			100*rate, derive.FormatNumber(hits), derive.FormatNumber(queries), requests, 100*in.SharedPrefixShare)},
 	}
-	if prefillP95 > 0 {
-		evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("Prefill p95 up to %.3f s: the recomputed prefixes are prefill time", prefillP95)})
+	if slowestPrefill != nil {
+		evidence = append(evidence, stageEvidence(*slowestPrefill, "Prefill p95 %.3f s: the recomputed prefixes are prefill time", slowestPrefill.PrefillP95))
 	}
 	recommendation := in.recommendation(RuleKVOffload, "", "", nil, evidence, []string{
-		fmt.Sprintf("A KV offload layer such as LMCache keeps evicted prefixes in CPU memory and loads them back instead of recomputing them; its memory tier needs room for about %.0f tokens to hold the pool.", in.PrefixPoolTokens),
+		fmt.Sprintf("A KV offload layer such as LMCache keeps evicted prefixes in CPU memory and loads them back instead of recomputing them; its memory tier needs room for about %s tokens to hold the pool.", derive.FormatNumber(in.PrefixPoolTokens)),
 		"Whether it pays depends on how fast the layer loads against how fast the GPU prefills: on a small model recomputing can be faster. Compare a run with offload against this one.",
 		"A vLLM outside Kubernetes may run a KV connector servtuner cannot see; if this one does, ignore this.",
 	})
