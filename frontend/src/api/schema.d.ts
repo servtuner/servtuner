@@ -3256,6 +3256,7 @@ export interface components {
             };
             /** Host Id */
             host_id?: string | null;
+            kv_offload?: components["schemas"]["KvOffloadSpec"] | null;
             launcher_token?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /** Launcher Url */
             launcher_url: string;
@@ -3769,6 +3770,25 @@ export interface components {
             version: string;
         };
         /**
+         * KvOffloadSpec
+         * @description A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
+         *     image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+         */
+        KvOffloadSpec: {
+            /** Cpu */
+            cpu?: string | null;
+            /** Image */
+            image?: string | null;
+            /**
+             * Kind
+             * @default lmcache
+             * @constant
+             */
+            kind: "lmcache";
+            /** Memory Tier Gb */
+            memory_tier_gb: number;
+        };
+        /**
          * KvOffloadType
          * @enum {string}
          */
@@ -3936,6 +3956,8 @@ export interface components {
              */
             host_id: string | null;
             /** @default null */
+            kv_offload: components["schemas"]["ManagedTargetCreate_KvOffloadSpec"] | null;
+            /** @default null */
             launcher_token: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /** Launcher Url */
             launcher_url: string;
@@ -3965,6 +3987,31 @@ export interface components {
             server: "vllm" | "sglang";
         };
         /**
+         * KvOffloadSpec
+         * @description A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
+         *     image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+         */
+        ManagedTargetCreate_KvOffloadSpec: {
+            /**
+             * Cpu
+             * @default null
+             */
+            cpu: string | null;
+            /**
+             * Image
+             * @default null
+             */
+            image: string | null;
+            /**
+             * Kind
+             * @default lmcache
+             * @constant
+             */
+            kind: "lmcache";
+            /** Memory Tier Gb */
+            memory_tier_gb: number;
+        };
+        /**
          * ManagedTargetSpec
          * @description A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the
          *     deployer creates, and the flags never tuned.
@@ -3984,6 +4031,8 @@ export interface components {
             hf_token: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /** Image */
             image: string;
+            /** @default null */
+            kv_offload: components["schemas"]["ManagedTargetCreate_KvOffloadSpec"] | null;
             /** Memory */
             memory: string;
             /** Model */
@@ -4204,6 +4253,7 @@ export interface components {
             hf_token?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /** Image */
             image: string;
+            kv_offload?: components["schemas"]["KvOffloadSpec"] | null;
             /** Memory */
             memory: string;
             /** Model */

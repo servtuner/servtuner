@@ -37,6 +37,7 @@ from servtuner_api.deployer.manifests import (
 from servtuner_api.kubernetes_decoders import prepare_decoders
 from servtuner_api.managed_targets.runs import ca_secret_name, run_target
 from servtuner_api.managed_targets.spec import (
+    KV_OFFLOAD_NOT_DEPLOYED,
     MANAGED_TARGET_LABEL,
     ManagedTargetSpec,
     ObjectStoreModel,
@@ -66,6 +67,8 @@ class Deployer(BootProbes):
     ) -> list[str]:
         """Apply the target with these knobs; returns the container args it rendered."""
         spec = kubernetes_spec(any_spec)
+        if spec.kv_offload is not None:
+            raise DeployInputError([KV_OFFLOAD_NOT_DEPLOYED])
         if self.monitor == "scrape-annotations" and tls_secret_name(name, spec) is not None:
             # The community chart's servtuner-targets job has no CA for a private certificate, so
             # the scrape would fail and the deploy would only time out.

@@ -382,3 +382,16 @@ def test_a_stored_exists_toleration_with_a_value_still_loads(
     assert opened.status_code == 200
     assert opened.json()["spec"]["tolerations"] == [{"key": "gpu", "operator": "Exists"}]
     assert client.delete(f"/managed-targets/{created['id']}").status_code == 204
+
+
+def test_a_kubernetes_target_with_kv_offload_does_not_deploy_yet(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    offload = {"memory_tier_gb": 2, "image": "lmcache/standalone:v0.5.8", "cpu": "2"}
+    target = deploying.post("/managed-targets", json=with_spec(kv_offload=offload))
+    assert target.status_code == 201, target.text
+    assert target.json()["spec"]["kv_offload"]["memory_tier_gb"] == 2
+    response = deploying.post(f"/managed-targets/{target.json()['id']}/deploy", json={"knobs": {}})
+    assert response.status_code == 422, response.text
+    assert "not deployed yet" in response.text
+    assert cluster.applied == []  # nothing was applied

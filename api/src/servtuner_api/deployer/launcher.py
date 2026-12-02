@@ -23,7 +23,7 @@ from servtuner_api.deployer.base import (
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
 from servtuner_api.managed_targets.runs import run_target
-from servtuner_api.managed_targets.spec import HostTargetSpec
+from servtuner_api.managed_targets.spec import KV_OFFLOAD_NOT_DEPLOYED, HostTargetSpec
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
@@ -95,6 +95,8 @@ class LauncherDeployer(BootProbes):
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
         spec = host_spec(any_spec)
+        if spec.kv_offload is not None:
+            raise DeployInputError([KV_OFFLOAD_NOT_DEPLOYED])
         args = host_args(spec, self.render_knobs(knobs, spec.server))
         env = offline_env(spec.env, self.offline)
         response = self._call(
