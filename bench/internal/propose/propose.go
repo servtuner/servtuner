@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -232,7 +233,8 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 	}
 	if len(result.Rankings) == 0 || result.Rankings[0].Objective != s.space.Objective {
 		return s.finish(p, reasons, Done{Outcome: OutcomeNoSignificantWinner,
-			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " + unrankedReason(result.Comparability.Issues, result.ExcludedRuns)}), nil
+			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " +
+				unrankedReason(result, s.space.Objective, byCompareID) + belowTheLadder(contenders, s.space.Ladder.FullFactors)}), nil
 	}
 	ranking := result.Rankings[0]
 	best := byCompareID[ranking.Order[0].ConfigurationId]
@@ -245,21 +247,84 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 	return s.finish(p, reasons, Done{Outcome: outcome, Reason: inConfigIDs(ranking.Reason, byCompareID), Winner: winner}), nil
 }
 
-// unrankedReason says why the comparison named no ranking: the comparability
-// issues it found, or the runs it excluded, or else that an objective was
-// unavailable for some configuration.
-func unrankedReason(issues []spec.ComparisonIssue, excluded []spec.ExcludedRun) string {
+// unrankedReason says why the comparison named no ranking: the runs it excluded,
+// or the configurations whose objective is unavailable and why, with the
+// comparability issues it found as context.
+func unrankedReason(result spec.Comparison, objective spec.ObjectiveName, byCompareID map[string]*configuration) string {
 	var reasons []string
-	for _, issue := range issues {
+	for _, issue := range result.Comparability.Issues {
 		reasons = append(reasons, issue.Message)
 	}
-	for _, run := range excluded {
+	for _, run := range result.ExcludedRuns {
 		reasons = append(reasons, fmt.Sprintf("run %s: %s", run.RunId, run.Reason))
+	}
+	for _, config := range result.Configurations {
+		for _, estimate := range config.Objectives {
+			if estimate.Objective == objective && estimate.Estimate.UnavailableReason != nil {
+				id := config.Id
+				if named, ok := byCompareID[id]; ok {
+					id = named.id
+				}
+				reasons = append(reasons, fmt.Sprintf("%s has no %s (%s)", id, objective, *estimate.Estimate.UnavailableReason))
+			}
+		}
 	}
 	if len(reasons) == 0 {
 		return "the objective is unavailable for some configuration"
 	}
 	return strings.Join(reasons, "; ")
+}
+
+// belowTheLadder says which contenders held no stage of the confirmation ladder:
+// a run, not excluded from comparison, whose first judged stage missed an SLO.
+// Its lowest rung, a multiple of the leader's SLO-max, was above what it could
+// hold, so a lower first rung would measure it. Runs with no SLO-max for other
+// reasons (excluded, no stage with enough requests to judge) get no such hint.
+func belowTheLadder(contenders []*configuration, fullFactors []float64) string {
+	var held []string
+	for _, config := range contenders {
+		for _, run := range config.full {
+			if run.Analysis.Capacity.SloMax == nil && !run.Analysis.Quality.IsExcludedFromComparison && missedFirstJudgedStage(run) {
+				held = append(held, fmt.Sprintf("%s (run %s)", config.id, run.ID))
+			}
+		}
+	}
+	if len(held) == 0 || len(fullFactors) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(". No stage of the confirmation ladder held its SLOs for %s: give ladder.full_factors a first rung below %g of the leader's SLO-max",
+		strings.Join(held, ", "), fullFactors[0])
+}
+
+// missedFirstJudgedStage reports whether the run's first usable stage with a
+// judged SLO (one with an observed value) missed it: stages too short to judge
+// are skipped, as the SLO-max scan skips them.
+func missedFirstJudgedStage(run compare.Run) bool {
+	usable := map[int]bool{}
+	for _, stage := range run.Analysis.Quality.Stages {
+		usable[stage.StageIndex] = stage.IsValid && !stage.IsExcluded
+	}
+	stages := slices.Clone(run.Analysis.Stages)
+	slices.SortFunc(stages, func(a, b spec.StageAggregate) int { return a.StageIndex - b.StageIndex })
+	for _, stage := range stages {
+		if !usable[stage.StageIndex] {
+			continue
+		}
+		judged := false
+		for _, result := range stage.SloResults {
+			if result.Observed == nil {
+				continue
+			}
+			judged = true
+			if !result.IsMet {
+				return true
+			}
+		}
+		if judged {
+			return false
+		}
+	}
+	return false
 }
 
 var compareID = regexp.MustCompile(`\bc\d+\b`)
