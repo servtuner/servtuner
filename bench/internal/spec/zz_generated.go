@@ -8623,6 +8623,7 @@ type QualityIssueCode string
 
 const QualityIssueCodeAchievedRpsLow QualityIssueCode = "achieved_rps_low"
 const QualityIssueCodeBurstStage QualityIssueCode = "burst_stage"
+const QualityIssueCodeCacheNotSteady QualityIssueCode = "cache_not_steady"
 const QualityIssueCodeCatalogMissing QualityIssueCode = "catalog_missing"
 const QualityIssueCodeClientBound QualityIssueCode = "client_bound"
 const QualityIssueCodeConfigDrift QualityIssueCode = "config_drift"
@@ -8653,6 +8654,7 @@ var enumValues_QualityIssueCode = []interface{}{
 	"oom_restart",
 	"burst_stage",
 	"stream_batched",
+	"cache_not_steady",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

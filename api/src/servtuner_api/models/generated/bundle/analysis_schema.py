@@ -36,6 +36,7 @@ class QualityIssueCode(Enum):
     oom_restart = "oom_restart"
     burst_stage = "burst_stage"
     stream_batched = "stream_batched"
+    cache_not_steady = "cache_not_steady"
 
 
 class QualityIssue(BaseModel):
