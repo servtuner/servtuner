@@ -156,6 +156,14 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 			result.ConfigDocuments[documentPrefix+name] = document
 		}
 	}
+	if ref.Adapter.Type() == spec.TargetTypeVllm {
+		if offload := kvOffloadFromWorkload(workload); offload != nil {
+			if workload.TargetInfo == nil {
+				workload.TargetInfo = &spec.TargetInfo{}
+			}
+			workload.TargetInfo.KvOffload = offload
+		}
+	}
 	return workload, knobs
 }
 
