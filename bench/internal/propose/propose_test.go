@@ -886,3 +886,19 @@ results:
 		t.Fatalf("notes %q, tiers %+v", proposal.Notes, proposal.Tiers[0])
 	}
 }
+
+func TestNoRankingNamesTheMissingObjective(t *testing.T) {
+	reason := "run r1: no stage is valid and meets the SLOs, so there is no SLO-max"
+	result := spec.Comparison{Configurations: []spec.KnobConfiguration{{
+		Id: "c2",
+		Objectives: []spec.ObjectiveEstimate{{Objective: spec.ObjectiveNameSloMaxRps,
+			Estimate: spec.ObjectiveInterval{UnavailableReason: &reason}}},
+	}}}
+	got := unrankedReason(result, spec.ObjectiveNameSloMaxRps)
+	if !strings.Contains(got, "c2 has no slo_max_rps") || !strings.Contains(got, "run r1") {
+		t.Errorf("reason = %q, want the configuration and why", got)
+	}
+	if got := unrankedReason(spec.Comparison{}, spec.ObjectiveNameSloMaxRps); got != "the objective is unavailable for some configuration" {
+		t.Errorf("with nothing to name, reason = %q", got)
+	}
+}

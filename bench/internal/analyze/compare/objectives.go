@@ -303,8 +303,17 @@ func stageAggregate(run Run, index int) (spec.StageAggregate, bool) {
 // stage (token cost): censoring does not bound it.
 func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, readsSLOMax bool) spec.ObjectiveInterval {
 	values := make([]float64, 0, len(runs))
+	overstated := false
 	for _, run := range runs {
 		v, reason := value(run)
+		if reason != "" && readsSLOMax {
+			// A run that held no stage still tells how weak it was: count it at its lowest
+			// stage's rate, which flatters it, rather than leave the configuration unranked.
+			if ceiling, ok := atLowestStage(run); ok {
+				v, reason = value(ceiling)
+				overstated = overstated || reason == ""
+			}
+		}
 		if reason != "" {
 			return unavailable(len(runs), fmt.Sprintf("run %s: %s", run.ID, reason))
 		}
@@ -312,7 +321,7 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 	}
 	mean := aggregate.Mean(values)
 	censored := readsSLOMax && anyCensored(runs)
-	interval := spec.ObjectiveInterval{Value: &mean, Samples: len(values)}
+	interval := spec.ObjectiveInterval{Value: &mean, Samples: len(values), IsOverstated: overstated}
 	interval.IsLowerBound = censored && dir == spec.ObjectiveDirectionMaximize
 	interval.IsUpperBound = censored && dir == spec.ObjectiveDirectionMinimize
 	if len(values) == 1 {
@@ -325,6 +334,41 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 	method := spec.IntervalMethodRepeats
 	interval.CiLow, interval.CiHigh, interval.Method = &low, &high, &method
 	return interval
+}
+
+// atLowestStage is the run as if it had held its lowest stage, for a run with no SLO-max because
+// that stage failed an SLO: the stage's achieved rate, the most this run could have held. A run
+// with no valid stage, or no SLO, has no such bound.
+func atLowestStage(run Run) (Run, bool) {
+	if run.Analysis.Capacity.SloMax != nil {
+		return run, false
+	}
+	valid := map[int]bool{}
+	for _, stage := range run.Analysis.Quality.Stages {
+		valid[stage.StageIndex] = stage.IsValid && !stage.IsExcluded
+	}
+	var lowest *spec.StageAggregate
+	for i, stage := range run.Analysis.Stages {
+		if valid[stage.StageIndex] && (lowest == nil || stage.OfferedRps < lowest.OfferedRps) {
+			lowest = &run.Analysis.Stages[i]
+		}
+	}
+	if lowest == nil || len(lowest.SloResults) == 0 || allMet(lowest.SloResults) {
+		return run, false
+	}
+	ceiling := run
+	ceiling.Analysis.Capacity.SloMax = &spec.SloMaxRps{Rps: lowest.AchievedRps, ValidStageIndex: lowest.StageIndex,
+		FailedStageIndex: &lowest.StageIndex}
+	return ceiling, true
+}
+
+func allMet(results []spec.SloResult) bool {
+	for _, result := range results {
+		if !result.IsMet {
+			return false
+		}
+	}
+	return true
 }
 
 // anyCensored reports whether some run never failed its SLOs within its

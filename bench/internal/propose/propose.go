@@ -232,7 +232,7 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 	}
 	if len(result.Rankings) == 0 || result.Rankings[0].Objective != s.space.Objective {
 		return s.finish(p, reasons, Done{Outcome: OutcomeNoSignificantWinner,
-			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " + unrankedReason(result.Comparability.Issues, result.ExcludedRuns)}), nil
+			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " + inConfigIDs(unrankedReason(result, s.space.Objective), byCompareID)}), nil
 	}
 	ranking := result.Rankings[0]
 	best := byCompareID[ranking.Order[0].ConfigurationId]
@@ -246,15 +246,22 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 }
 
 // unrankedReason says why the comparison named no ranking: the comparability
-// issues it found, or the runs it excluded, or else that an objective was
-// unavailable for some configuration.
-func unrankedReason(issues []spec.ComparisonIssue, excluded []spec.ExcludedRun) string {
+// issues it found, the runs it excluded, or the configurations whose objective
+// is unavailable and why.
+func unrankedReason(result spec.Comparison, objective spec.ObjectiveName) string {
 	var reasons []string
-	for _, issue := range issues {
+	for _, issue := range result.Comparability.Issues {
 		reasons = append(reasons, issue.Message)
 	}
-	for _, run := range excluded {
+	for _, run := range result.ExcludedRuns {
 		reasons = append(reasons, fmt.Sprintf("run %s: %s", run.RunId, run.Reason))
+	}
+	for _, config := range result.Configurations {
+		for _, estimate := range config.Objectives {
+			if estimate.Objective == objective && estimate.Estimate.UnavailableReason != nil {
+				reasons = append(reasons, fmt.Sprintf("%s has no %s (%s)", config.Id, objective, *estimate.Estimate.UnavailableReason))
+			}
+		}
 	}
 	if len(reasons) == 0 {
 		return "the objective is unavailable for some configuration"

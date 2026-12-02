@@ -27,6 +27,8 @@ type fixture struct {
 	gpus      int
 	// neverFailed: every stage met the SLOs, so SLO-max is a lower bound.
 	neverFailed bool
+	// heldNoStage: every stage failed an SLO, so there is no SLO-max (sloMax must be 0).
+	heldNoStage bool
 	// targetType defaults to bifrost; model and hardware to none.
 	targetType spec.TargetType
 	model      string
@@ -47,7 +49,11 @@ func (f fixture) run() Run {
 	}
 	for i, rps := range offered {
 		output := rps * 10
-		analysis.Stages = append(analysis.Stages, spec.StageAggregate{StageIndex: i, OfferedRps: rps, AchievedRps: rps, Requests: 2000, OutputTokensPerSecond: &output})
+		stage := spec.StageAggregate{StageIndex: i, OfferedRps: rps, AchievedRps: rps, Requests: 2000, OutputTokensPerSecond: &output}
+		if f.heldNoStage {
+			stage.SloResults = []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: 0.5, IsMet: false}}
+		}
+		analysis.Stages = append(analysis.Stages, stage)
 		analysis.Quality.Stages = append(analysis.Quality.Stages, spec.StageQuality{StageIndex: i, IsValid: true})
 	}
 	if f.sloMax > 0 {
@@ -320,6 +326,42 @@ func TestUnavailableObjectivesAreNotRanked(t *testing.T) {
 	}
 	if result.Recommendation != nil {
 		t.Errorf("no ranking on the primary objective means no recommendation")
+	}
+}
+
+func TestARunThatHeldNoStageCountsAtItsLowestStage(t *testing.T) {
+	// One of B's runs failed even its lowest stage (50 RPS): it counts as 50, a figure that
+	// flatters it, and A still wins on separated intervals instead of nothing being ranked.
+	weak := fixture{id: "B-weak", knobs: knobs(4), heldNoStage: true}
+	input := runs(append(append(repeats("A", 8, 95, 96, 95.5), weak), repeats("B", 4, 52, 51)...)...)
+	result := mustCompare(t, input, spec.ObjectiveNameSloMaxRps)
+	estimate, _ := objectiveOf(result.Configurations[1], spec.ObjectiveNameSloMaxRps)
+	if estimate.Value == nil || !estimate.IsOverstated || estimate.Samples != 3 {
+		t.Fatalf("B's estimate = %+v, want an overstated value over 3 runs", estimate)
+	}
+	if len(result.Rankings) == 0 || result.Rankings[0].Objective != spec.ObjectiveNameSloMaxRps || result.Rankings[0].WinnerId == nil ||
+		*result.Rankings[0].WinnerId != result.Configurations[0].Id {
+		t.Errorf("rankings = %+v, want A the winner on slo_max_rps", result.Rankings)
+	}
+}
+
+func TestAnOverstatedLeaderIsNeverTheWinner(t *testing.T) {
+	// One of A's runs held no stage: it ranks first only on a figure that flatters it.
+	weak := fixture{id: "A-weak", knobs: knobs(8), heldNoStage: true}
+	input := runs(append(append(repeats("A", 8, 99, 98), weak), repeats("B", 4, 20, 21, 19)...)...)
+	result := mustCompare(t, input, spec.ObjectiveNameSloMaxRps)
+	primary := result.Rankings[0]
+	if primary.Objective != spec.ObjectiveNameSloMaxRps || primary.IsSignificant || primary.WinnerId != nil ||
+		!strings.Contains(primary.Reason, "held no stage") {
+		t.Errorf("ranking = %+v, want no winner because the leader's value is overstated", primary)
+	}
+}
+
+func TestARunWithNoSLOStaysUnavailable(t *testing.T) {
+	// No stage has an SLO result: there is no bound to count it at.
+	result := mustCompare(t, runs(fixture{id: "A", knobs: knobs(1), sloMax: 100}, fixture{id: "B", knobs: knobs(2)}), spec.ObjectiveNameSloMaxRps)
+	if estimate, _ := objectiveOf(result.Configurations[1], spec.ObjectiveNameSloMaxRps); estimate.Value != nil || estimate.IsOverstated {
+		t.Errorf("B's estimate = %+v, want unavailable", estimate)
 	}
 }
 
