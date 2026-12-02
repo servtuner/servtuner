@@ -4160,6 +4160,385 @@ func (j *KnobStatus) UnmarshalJSON(value []byte) error {
 // A knob is a string, number or boolean.
 type KnobValue interface{}
 
+// vLLM's --kv-transfer-config, parsed.
+type KvConnector struct {
+	// The LMCache request port the connector reaches (lmcache.mp.host and
+	// lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.
+	Endpoint *string `json:"endpoint,omitempty,omitzero"`
+
+	// kv_connector_module_path, when set: the connector LMCache ships instead of the
+	// one vLLM vendors.
+	ModulePath *string `json:"module_path,omitempty,omitzero"`
+
+	// kv_connector, for example LMCacheMPConnector.
+	Name string `json:"name"`
+
+	// The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+	Options KvConnectorOptions `json:"options,omitempty,omitzero"`
+
+	// kv_role, for example kv_both.
+	Role *string `json:"role,omitempty,omitzero"`
+
+	// True when vLLM loads the connector it vendors (no module_path). That copy can
+	// lag LMCache's server protocol.
+	Vendored *bool `json:"vendored,omitempty,omitzero"`
+}
+
+// The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+type KvConnectorOptions map[string]KnobValue
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvConnector) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in KvConnector: required")
+	}
+	type Plain KvConnector
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Endpoint != nil && utf8.RuneCountInString(string(*plain.Endpoint)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
+	}
+	if plain.ModulePath != nil && utf8.RuneCountInString(string(*plain.ModulePath)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "module_path", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
+	}
+	if plain.Role != nil && utf8.RuneCountInString(string(*plain.Role)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "role", 1)
+	}
+	*j = KvConnector(plain)
+	return nil
+}
+
+// A KV cache offload layer the target's vLLM attaches to (LMCache, through
+// --kv-transfer-config). servtuner reads the layer's version, configuration and
+// status from its HTTP frontend into the target snapshot; its metrics come from
+// Prometheus. Only on a vllm target. servtuner never clears the layer's cache:
+// runs salt their prompts, so one run never hits another's entries.
+type KvOffload struct {
+	// The frontend's bearer key (lmcache server --api-key-file), when it has one. A
+	// reference by name; the value is never in the RunSpec.
+	Auth *KvOffloadAuth `json:"auth,omitempty,omitzero"`
+
+	// The layer's HTTP frontend (lmcache server --http-host and --http-port), not the
+	// request port vLLM connects to.
+	Endpoint string `json:"endpoint"`
+
+	// Tls corresponds to the JSON schema field "tls".
+	Tls Tls `json:"tls"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type KvOffloadType `json:"type"`
+}
+
+// The frontend's bearer key (lmcache server --api-key-file), when it has one. A
+// reference by name; the value is never in the RunSpec.
+type KvOffloadAuth struct {
+	// SecretRef corresponds to the JSON schema field "secretRef".
+	SecretRef SecretKeyRef `json:"secretRef"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadAuth) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["secretRef"]; raw != nil && !ok {
+		return fmt.Errorf("field secretRef in KvOffloadAuth: required")
+	}
+	type Plain KvOffloadAuth
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = KvOffloadAuth(plain)
+	return nil
+}
+
+// An engine registered with an offload server.
+type KvOffloadEngine struct {
+	// GpuBlocks corresponds to the JSON schema field "gpu_blocks".
+	GpuBlocks *int `json:"gpu_blocks,omitempty,omitzero"`
+
+	// cache_size_per_token: turns the memory tier's bytes into tokens.
+	KvBytesPerToken *int `json:"kv_bytes_per_token,omitempty,omitzero"`
+
+	// Model corresponds to the JSON schema field "model".
+	Model string `json:"model"`
+
+	// TokensPerBlock corresponds to the JSON schema field "tokens_per_block".
+	TokensPerBlock *int `json:"tokens_per_block,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadEngine) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["model"]; raw != nil && !ok {
+		return fmt.Errorf("field model in KvOffloadEngine: required")
+	}
+	type Plain KvOffloadEngine
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.GpuBlocks != nil && 0 > *plain.GpuBlocks {
+		return fmt.Errorf("field %s: must be >= %v", "gpu_blocks", 0)
+	}
+	if plain.KvBytesPerToken != nil && 1 > *plain.KvBytesPerToken {
+		return fmt.Errorf("field %s: must be >= %v", "kv_bytes_per_token", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Model)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "model", 1)
+	}
+	if plain.TokensPerBlock != nil && 1 > *plain.TokensPerBlock {
+		return fmt.Errorf("field %s: must be >= %v", "tokens_per_block", 1)
+	}
+	*j = KvOffloadEngine(plain)
+	return nil
+}
+
+// The KV cache offload layer the target uses. connector is what vLLM was started
+// with (--kv-transfer-config); server is what the layer reports about itself, when
+// the RunSpec names its frontend (target.kv_offload) and it answered; server_error
+// says why it is absent otherwise.
+type KvOffloadInfo struct {
+	// Connector corresponds to the JSON schema field "connector".
+	Connector *KvConnector `json:"connector,omitempty,omitzero"`
+
+	// Server corresponds to the JSON schema field "server".
+	Server *KvOffloadServer `json:"server,omitempty,omitzero"`
+
+	// Why server is absent: the RunSpec names no frontend, or reading it failed (with
+	// the reason).
+	ServerError *string `json:"server_error,omitempty,omitzero"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type KvOffloadKind `json:"type"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadInfo) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in KvOffloadInfo: required")
+	}
+	type Plain KvOffloadInfo
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.ServerError != nil && utf8.RuneCountInString(string(*plain.ServerError)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "server_error", 1)
+	}
+	*j = KvOffloadInfo(plain)
+	return nil
+}
+
+type KvOffloadKind string
+
+const KvOffloadKindInProcess KvOffloadKind = "in_process"
+const KvOffloadKindLmcache KvOffloadKind = "lmcache"
+
+var enumValues_KvOffloadKind = []interface{}{
+	"lmcache",
+	"in_process",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadKind) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_KvOffloadKind {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_KvOffloadKind, v)
+	}
+	*j = KvOffloadKind(v)
+	return nil
+}
+
+// An offload server's memory tier (L1).
+type KvOffloadMemoryTier struct {
+	// dram, devdax or gds.
+	Backend *string `json:"backend,omitempty,omitzero"`
+
+	// CapacityBytes corresponds to the JSON schema field "capacity_bytes".
+	CapacityBytes int `json:"capacity_bytes"`
+
+	// At capture time.
+	UsedBytes *int `json:"used_bytes,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadMemoryTier) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["capacity_bytes"]; raw != nil && !ok {
+		return fmt.Errorf("field capacity_bytes in KvOffloadMemoryTier: required")
+	}
+	type Plain KvOffloadMemoryTier
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Backend != nil && utf8.RuneCountInString(string(*plain.Backend)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "backend", 1)
+	}
+	if 0 > plain.CapacityBytes {
+		return fmt.Errorf("field %s: must be >= %v", "capacity_bytes", 0)
+	}
+	if plain.UsedBytes != nil && 0 > *plain.UsedBytes {
+		return fmt.Errorf("field %s: must be >= %v", "used_bytes", 0)
+	}
+	*j = KvOffloadMemoryTier(plain)
+	return nil
+}
+
+// What an LMCache server reports from its HTTP frontend (/version, /config,
+// /config/adapters, /status).
+type KvOffloadServer struct {
+	// The chunk size after the connector negotiated it (/status).
+	ChunkSizeTokens *int `json:"chunk_size_tokens,omitempty,omitzero"`
+
+	// The server's flags as /config reports them, flattened to dotted names
+	// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes),
+	// with secrets and storage adapter settings left out.
+	Config KvOffloadServerConfig `json:"config,omitempty,omitzero"`
+
+	// The engines registered with the server (/status cache_context_meta).
+	Engines []KvOffloadEngine `json:"engines,omitempty,omitzero"`
+
+	// EvictionPolicy corresponds to the JSON schema field "eviction_policy".
+	EvictionPolicy *string `json:"eviction_policy,omitempty,omitzero"`
+
+	// MemoryTier corresponds to the JSON schema field "memory_tier".
+	MemoryTier *KvOffloadMemoryTier `json:"memory_tier,omitempty,omitzero"`
+
+	// The storage adapters (L2), in cascade order: their types only, never their
+	// settings, which can hold credentials.
+	StorageTiers []string `json:"storage_tiers,omitempty,omitzero"`
+
+	// The transfer paths the server accepts (--supported-transfer-mode):
+	// lmcache_driven, engine_driven or auto.
+	TransferMode *string `json:"transfer_mode,omitempty,omitzero"`
+
+	// /version, for example 0.5.8-g651617ef.
+	Version string `json:"version"`
+}
+
+// The server's flags as /config reports them, flattened to dotted names
+// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes),
+// with secrets and storage adapter settings left out.
+type KvOffloadServerConfig map[string]KnobValue
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadServer) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["version"]; raw != nil && !ok {
+		return fmt.Errorf("field version in KvOffloadServer: required")
+	}
+	type Plain KvOffloadServer
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.ChunkSizeTokens != nil && 1 > *plain.ChunkSizeTokens {
+		return fmt.Errorf("field %s: must be >= %v", "chunk_size_tokens", 1)
+	}
+	if plain.EvictionPolicy != nil && utf8.RuneCountInString(string(*plain.EvictionPolicy)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "eviction_policy", 1)
+	}
+	if plain.TransferMode != nil && utf8.RuneCountInString(string(*plain.TransferMode)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "transfer_mode", 1)
+	}
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
+	}
+	*j = KvOffloadServer(plain)
+	return nil
+}
+
+type KvOffloadType string
+
+const KvOffloadTypeLmcache KvOffloadType = "lmcache"
+
+var enumValues_KvOffloadType = []interface{}{
+	"lmcache",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadType) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_KvOffloadType {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_KvOffloadType, v)
+	}
+	*j = KvOffloadType(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffload) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["endpoint"]; raw != nil && !ok {
+		return fmt.Errorf("field endpoint in KvOffload: required")
+	}
+	if _, ok := raw["tls"]; raw != nil && !ok {
+		return fmt.Errorf("field tls in KvOffload: required")
+	}
+	if _, ok := raw["type"]; raw != nil && !ok {
+		return fmt.Errorf("field type in KvOffload: required")
+	}
+	type Plain KvOffload
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^https?://`, string(plain.Endpoint)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Endpoint", `^https?://`)
+	}
+	*j = KvOffload(plain)
+	return nil
+}
+
 // charts/histograms.json, written by servtuner analyze: TTFT, E2E and ITL
 // distributions per stage over fixed logarithmic buckets, warmup excluded. Each
 // counts array has one more entry than edges_seconds: counts[0] is below
@@ -11249,6 +11628,9 @@ type Target struct {
 	// Hardware corresponds to the JSON schema field "hardware".
 	Hardware *DeclaredHardware `json:"hardware,omitempty,omitzero"`
 
+	// KvOffload corresponds to the JSON schema field "kv_offload".
+	KvOffload *KvOffload `json:"kv_offload,omitempty,omitzero"`
+
 	// Metrics corresponds to the JSON schema field "metrics".
 	Metrics *TargetMetrics `json:"metrics,omitempty,omitzero"`
 
@@ -11369,6 +11751,9 @@ type TargetInfo struct {
 	// vLLM cache_config_info labels, or SGLang's KV pool from /server_info
 	// (max_total_num_tokens, page_size).
 	CacheConfig TargetInfoCacheConfig `json:"cache_config,omitempty,omitzero"`
+
+	// KvOffload corresponds to the JSON schema field "kv_offload".
+	KvOffload *KvOffloadInfo `json:"kv_offload,omitempty,omitzero"`
 
 	// Model ids from /v1/models.
 	Models []string `json:"models,omitempty,omitzero"`

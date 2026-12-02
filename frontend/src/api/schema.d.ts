@@ -3638,6 +3638,141 @@ export interface components {
          * @description A knob is a string, number or boolean.
          */
         KnobValue: string | number | boolean;
+        /** KvConnector */
+        KvConnector: {
+            /**
+             * Endpoint
+             * @description The LMCache request port the connector reaches (lmcache.mp.host and lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.
+             */
+            endpoint?: string | null;
+            /**
+             * Module Path
+             * @description kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.
+             */
+            module_path?: string | null;
+            /**
+             * Name
+             * @description kv_connector, for example LMCacheMPConnector.
+             */
+            name: string;
+            /**
+             * Options
+             * @description The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+             */
+            options?: {
+                [key: string]: components["schemas"]["KnobValue"];
+            } | null;
+            /**
+             * Role
+             * @description kv_role, for example kv_both.
+             */
+            role?: string | null;
+            /**
+             * Vendored
+             * @description True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol.
+             */
+            vendored?: boolean | null;
+        };
+        /** KvOffload */
+        KvOffload: {
+            /** @description The frontend's bearer key (lmcache server --api-key-file), when it has one. A reference by name; the value is never in the RunSpec. */
+            auth?: components["schemas"]["Auth"] | null;
+            /**
+             * Endpoint
+             * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
+             */
+            endpoint: string;
+            tls: components["schemas"]["Tls"];
+            type: components["schemas"]["KvOffloadType"];
+        };
+        /** KvOffloadEngine */
+        KvOffloadEngine: {
+            /** Gpu Blocks */
+            gpu_blocks?: number | null;
+            /**
+             * Kv Bytes Per Token
+             * @description cache_size_per_token: turns the memory tier's bytes into tokens.
+             */
+            kv_bytes_per_token?: number | null;
+            /** Model */
+            model: string;
+            /** Tokens Per Block */
+            tokens_per_block?: number | null;
+        };
+        /** KvOffloadInfo */
+        KvOffloadInfo: {
+            connector?: components["schemas"]["KvConnector"] | null;
+            server?: components["schemas"]["KvOffloadServer"] | null;
+            /**
+             * Server Error
+             * @description Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).
+             */
+            server_error?: string | null;
+            type: components["schemas"]["KvOffloadKind"];
+        };
+        /**
+         * KvOffloadKind
+         * @enum {string}
+         */
+        KvOffloadKind: "lmcache" | "in_process";
+        /** KvOffloadMemoryTier */
+        KvOffloadMemoryTier: {
+            /**
+             * Backend
+             * @description dram, devdax or gds.
+             */
+            backend?: string | null;
+            /** Capacity Bytes */
+            capacity_bytes: number;
+            /**
+             * Used Bytes
+             * @description At capture time.
+             */
+            used_bytes?: number | null;
+        };
+        /** KvOffloadServer */
+        KvOffloadServer: {
+            /**
+             * Chunk Size Tokens
+             * @description The chunk size after the connector negotiated it (/status).
+             */
+            chunk_size_tokens?: number | null;
+            /**
+             * Config
+             * @description The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out.
+             */
+            config?: {
+                [key: string]: components["schemas"]["KnobValue"];
+            } | null;
+            /**
+             * Engines
+             * @description The engines registered with the server (/status cache_context_meta).
+             */
+            engines?: components["schemas"]["KvOffloadEngine"][] | null;
+            /** Eviction Policy */
+            eviction_policy?: string | null;
+            memory_tier?: components["schemas"]["KvOffloadMemoryTier"] | null;
+            /**
+             * Storage Tiers
+             * @description The storage adapters (L2), in cascade order: their types only, never their settings, which can hold credentials.
+             */
+            storage_tiers?: components["schemas"]["StorageTier"][] | null;
+            /**
+             * Transfer Mode
+             * @description The transfer paths the server accepts (--supported-transfer-mode): lmcache_driven, engine_driven or auto.
+             */
+            transfer_mode?: string | null;
+            /**
+             * Version
+             * @description /version, for example 0.5.8-g651617ef.
+             */
+            version: string;
+        };
+        /**
+         * KvOffloadType
+         * @enum {string}
+         */
+        KvOffloadType: "lmcache";
         /** LatencyHistograms */
         LatencyHistograms: {
             /** Analyzer Version */
@@ -5346,6 +5481,21 @@ export interface components {
              */
             host: string;
         };
+        /** KvOffload */
+        RunSpec_KvOffload: {
+            /**
+             * @description The frontend's bearer key (lmcache server --api-key-file), when it has one. A reference by name; the value is never in the RunSpec.
+             * @default null
+             */
+            auth: components["schemas"]["RunSpec_Auth"] | null;
+            /**
+             * Endpoint
+             * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
+             */
+            endpoint: string;
+            tls: components["schemas"]["RunSpec_Tls"];
+            type: components["schemas"]["KvOffloadType"];
+        };
         /** Target */
         RunSpec_Target: {
             /**
@@ -5359,6 +5509,8 @@ export interface components {
             endpoint: string;
             /** @default null */
             hardware: components["schemas"]["RunSpec_DeclaredHardware"] | null;
+            /** @default null */
+            kv_offload: components["schemas"]["RunSpec_KvOffload"] | null;
             /** @default null */
             metrics: components["schemas"]["RunSpec_TargetMetrics"] | null;
             /** Model */
@@ -6354,6 +6506,8 @@ export interface components {
              */
             store: string;
         };
+        /** StorageTier */
+        StorageTier: string;
         /** Subject */
         Subject: {
             kind: components["schemas"]["Kind"];
@@ -6378,6 +6532,7 @@ export interface components {
             /** Endpoint */
             endpoint: string;
             hardware?: components["schemas"]["DeclaredHardware"] | null;
+            kv_offload?: components["schemas"]["KvOffload"] | null;
             metrics?: components["schemas"]["TargetMetrics"] | null;
             /** Model */
             model: string;
@@ -6512,6 +6667,21 @@ export interface components {
              */
             host: string;
         };
+        /** KvOffload */
+        TargetCreate_KvOffload: {
+            /**
+             * @description The frontend's bearer key (lmcache server --api-key-file), when it has one. A reference by name; the value is never in the RunSpec.
+             * @default null
+             */
+            auth: components["schemas"]["TargetCreate_Auth"] | null;
+            /**
+             * Endpoint
+             * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
+             */
+            endpoint: string;
+            tls: components["schemas"]["TargetCreate_Tls"];
+            type: components["schemas"]["KvOffloadType"];
+        };
         /**
          * NodeTypeHourly
          * @description Priced as the GPUs it holds on a node type from the price book (node price ÷ its GPUs,
@@ -6546,6 +6716,8 @@ export interface components {
             endpoint: string;
             /** @default null */
             hardware: components["schemas"]["TargetCreate_DeclaredHardware"] | null;
+            /** @default null */
+            kv_offload: components["schemas"]["TargetCreate_KvOffload"] | null;
             /** @default null */
             metrics: components["schemas"]["TargetCreate_TargetMetrics"] | null;
             /** Model */
@@ -6642,6 +6814,7 @@ export interface components {
             cache_config?: {
                 [key: string]: string;
             } | null;
+            kv_offload?: components["schemas"]["KvOffloadInfo"] | null;
             /**
              * Models
              * @description Model ids from /v1/models.
@@ -7133,6 +7306,21 @@ export interface components {
              */
             host: string;
         };
+        /** KvOffload */
+        UnsavedTargetCheck_KvOffload: {
+            /**
+             * @description The frontend's bearer key (lmcache server --api-key-file), when it has one. A reference by name; the value is never in the RunSpec.
+             * @default null
+             */
+            auth: components["schemas"]["UnsavedTargetCheck_Auth"] | null;
+            /**
+             * Endpoint
+             * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
+             */
+            endpoint: string;
+            tls: components["schemas"]["UnsavedTargetCheck_Tls"];
+            type: components["schemas"]["KvOffloadType"];
+        };
         /** Prometheus */
         UnsavedTargetCheck_Prometheus: {
             /**
@@ -7171,6 +7359,8 @@ export interface components {
             endpoint: string;
             /** @default null */
             hardware: components["schemas"]["UnsavedTargetCheck_DeclaredHardware"] | null;
+            /** @default null */
+            kv_offload: components["schemas"]["UnsavedTargetCheck_KvOffload"] | null;
             /** @default null */
             metrics: components["schemas"]["UnsavedTargetCheck_TargetMetrics"] | null;
             /** Model */

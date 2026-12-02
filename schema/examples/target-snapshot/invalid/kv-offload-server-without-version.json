@@ -1,0 +1,55 @@
+{
+  "phase": "pre",
+  "captured_at": "2026-12-02T07:25:30Z",
+  "workloads": [
+    {
+      "role": "target",
+      "target_type": "vllm",
+      "pods": [],
+      "target_info": {
+        "version": "0.34.0",
+        "models": [
+          "Qwen/Qwen2.5-0.5B-Instruct"
+        ],
+        "kv_offload": {
+          "type": "lmcache",
+          "connector": {
+            "name": "LMCacheMPConnector",
+            "module_path": "lmcache.integration.vllm.lmcache_mp_connector",
+            "vendored": false,
+            "role": "kv_both",
+            "endpoint": "tcp://127.0.0.1:6555",
+            "options": {
+              "lmcache.mp.mp_transfer_mode": "auto",
+              "lmcache.mp.lazy_offload": false
+            }
+          },
+          "server": {
+            "chunk_size_tokens": 256,
+            "transfer_mode": "lmcache_driven",
+            "eviction_policy": "LRU",
+            "memory_tier": {
+              "backend": "dram",
+              "capacity_bytes": 1073741824,
+              "used_bytes": 22020096
+            },
+            "storage_tiers": [],
+            "engines": [
+              {
+                "model": "Qwen/Qwen2.5-0.5B-Instruct",
+                "kv_bytes_per_token": 12288,
+                "gpu_blocks": 3328,
+                "tokens_per_block": 64
+              }
+            ],
+            "config": {
+              "mp.chunk_size": 256,
+              "mp.max_workers": 1,
+              "storage_manager.l1_manager_config.memory_config.size_in_bytes": 1073741824
+            }
+          }
+        }
+      }
+    }
+  ]
+}

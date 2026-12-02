@@ -205,6 +205,7 @@ VALIDATOR_ONLY_INVALID_RUNSPECS = {
     "workload-preset-with-dataset.json",
     "workload-preset-with-conversation.json",
     "workload-without-dataset-or-preset.json",
+    "kv-offload-on-non-vllm-target.json",
 }
 
 
