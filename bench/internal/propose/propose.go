@@ -232,7 +232,8 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 	}
 	if len(result.Rankings) == 0 || result.Rankings[0].Objective != s.space.Objective {
 		return s.finish(p, reasons, Done{Outcome: OutcomeNoSignificantWinner,
-			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " + inConfigIDs(unrankedReason(result, s.space.Objective), byCompareID)}), nil
+			Reason: "the confirmation runs gave no ranking on " + string(s.space.Objective) + ": " +
+				inConfigIDs(unrankedReason(result, s.space.Objective), byCompareID) + belowTheLadder(contenders)}), nil
 	}
 	ranking := result.Rankings[0]
 	best := byCompareID[ranking.Order[0].ConfigurationId]
@@ -267,6 +268,25 @@ func unrankedReason(result spec.Comparison, objective spec.ObjectiveName) string
 		return "the objective is unavailable for some configuration"
 	}
 	return strings.Join(reasons, "; ")
+}
+
+// belowTheLadder says which contenders held no stage of the confirmation ladder,
+// whose lowest rung is a multiple of the leader's SLO-max: that run has no
+// SLO-max, so the comparison cannot rank them. A lower first rung measures them.
+func belowTheLadder(contenders []*configuration) string {
+	var held []string
+	for _, config := range contenders {
+		for _, run := range config.full {
+			if run.Analysis.Capacity.SloMax == nil {
+				held = append(held, fmt.Sprintf("%s (run %s)", config.id, run.ID))
+			}
+		}
+	}
+	if len(held) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(". No stage of the confirmation ladder held its SLOs for %s: give ladder.full_factors a lower first rung (the default starts at %g)",
+		strings.Join(held, ", "), defaultFullFactors[0])
 }
 
 var compareID = regexp.MustCompile(`\bc\d+\b`)

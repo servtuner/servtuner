@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -900,5 +901,18 @@ func TestNoRankingNamesTheMissingObjective(t *testing.T) {
 	}
 	if got := unrankedReason(spec.Comparison{}, spec.ObjectiveNameSloMaxRps); got != "the objective is unavailable for some configuration" {
 		t.Errorf("with nothing to name, reason = %q", got)
+	}
+}
+
+func TestNoRankingSaysWhichContenderMissedTheLadder(t *testing.T) {
+	held := compare.Run{ID: "r2"}
+	held.Analysis.Capacity.SloMax = &spec.SloMaxRps{Rps: 5}
+	missed := compare.Run{ID: "r3"} // no SLO-max: no stage held
+	got := belowTheLadder([]*configuration{{id: "c-a", full: []compare.Run{held}}, {id: "c-b", full: []compare.Run{held, missed}}})
+	if !strings.Contains(got, "c-b (run r3)") || strings.Contains(got, "c-a") || !strings.Contains(got, "starts at 0.5") {
+		t.Errorf("hint = %q", got)
+	}
+	if got := belowTheLadder([]*configuration{{id: "c-a", full: []compare.Run{held}}}); got != "" {
+		t.Errorf("every run held a stage, hint = %q", got)
 	}
 }

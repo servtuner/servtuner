@@ -98,12 +98,6 @@ class ObjectiveInterval1(BaseModel):
             description="The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either."
         ),
     ] = False
-    is_overstated: Annotated[
-        bool,
-        Field(
-            description="True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner."
-        ),
-    ] = False
 
 
 class ObjectiveInterval2(BaseModel):
@@ -128,12 +122,6 @@ class ObjectiveInterval2(BaseModel):
         bool,
         Field(
             description="The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either."
-        ),
-    ] = False
-    is_overstated: Annotated[
-        bool,
-        Field(
-            description="True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner."
         ),
     ] = False
 

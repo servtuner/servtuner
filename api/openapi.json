@@ -7400,12 +7400,6 @@
             "title": "Is Lower Bound",
             "type": "boolean"
           },
-          "is_overstated": {
-            "default": false,
-            "description": "True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner.",
-            "title": "Is Overstated",
-            "type": "boolean"
-          },
           "is_upper_bound": {
             "default": false,
             "description": "The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either.",
@@ -7478,12 +7472,6 @@
             "default": false,
             "description": "True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder.",
             "title": "Is Lower Bound",
-            "type": "boolean"
-          },
-          "is_overstated": {
-            "default": false,
-            "description": "True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner.",
-            "title": "Is Overstated",
             "type": "boolean"
           },
           "is_upper_bound": {

@@ -4305,12 +4305,6 @@ export interface components {
              */
             is_lower_bound: boolean;
             /**
-             * Is Overstated
-             * @description True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner.
-             * @default false
-             */
-            is_overstated: boolean;
-            /**
              * Is Upper Bound
              * @description The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either.
              * @default false
@@ -4339,12 +4333,6 @@ export interface components {
              * @default false
              */
             is_lower_bound: boolean;
-            /**
-             * Is Overstated
-             * @description True when some run held no stage within its SLOs: that run counts at the rate of its lowest stage, which it failed, so the value flatters the configuration. An overstated runner-up still loses to a better value; an overstated leader is never called the winner.
-             * @default false
-             */
-            is_overstated: boolean;
             /**
              * Is Upper Bound
              * @description The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either.

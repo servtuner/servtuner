@@ -31,7 +31,7 @@ export function EstimateValue({ objective, estimate }: { objective: ObjectiveNam
   return (
     <Tooltip label={boundText(how, estimate)} multiline w={300}>
       <span>
-        {estimate.is_overstated ? "at best " : estimate.is_lower_bound ? "≥ " : estimate.is_upper_bound ? "≤ " : ""}
+        {estimate.is_lower_bound ? "≥ " : estimate.is_upper_bound ? "≤ " : ""}
         {formatObjective(objective, estimate.value)}{" "}
         <Text span size="xs" c="dimmed">
           {estimate.ci_low != null && estimate.ci_high != null
@@ -44,12 +44,8 @@ export function EstimateValue({ objective, estimate }: { objective: ObjectiveNam
 }
 
 // A run that never failed its SLOs is censored: better than measured, so a
-// lower bound when more is better and an upper bound for a cost per unit. A run
-// that held no stage counts at its lowest stage's rate, which flatters it: "at
-// best" reads right for both directions.
+// lower bound when more is better and an upper bound for a cost per unit.
 function boundText(how: string, estimate: Estimate): string {
-  if (estimate.is_overstated)
-    return `${how}. At best: some run held no stage within its SLOs and counts at its lowest stage's rate, so the true figure is worse.`;
   if (estimate.is_lower_bound) return `${how}. A lower bound: some run never failed its SLOs.`;
   if (estimate.is_upper_bound)
     return `${how}. An upper bound: some run never failed its SLOs, so the cost may be lower.`;

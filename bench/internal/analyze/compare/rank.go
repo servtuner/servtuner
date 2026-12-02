@@ -70,9 +70,6 @@ func rank(configurations []spec.KnobConfiguration, name spec.ObjectiveName, judg
 // single sample, a lead of more than twice the noise floor.
 func significant(best, runnerUp ranked, dir spec.ObjectiveDirection) (bool, string) {
 	b, r := best.interval, runnerUp.interval
-	if b.IsOverstated {
-		return false, fmt.Sprintf("%s held no stage within its SLOs in some run, so its value counts that run at its lowest stage's rate and may be below %s's: give it a lower ladder", best.id, runnerUp.id)
-	}
 	if r.IsLowerBound && dir == spec.ObjectiveDirectionMaximize {
 		return false, fmt.Sprintf("%s never failed its SLOs within the ladder, so its value is a lower bound and may exceed %s's: extend the ladder", runnerUp.id, best.id)
 	}

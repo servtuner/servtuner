@@ -5643,12 +5643,6 @@ type ObjectiveInterval struct {
 	// cannot be beaten; extend the ladder.
 	IsLowerBound bool `json:"is_lower_bound,omitempty,omitzero"`
 
-	// True when some run held no stage within its SLOs: that run counts at the rate
-	// of its lowest stage, which it failed, so the value flatters the configuration.
-	// An overstated runner-up still loses to a better value; an overstated leader is
-	// never called the winner.
-	IsOverstated bool `json:"is_overstated,omitempty,omitzero"`
-
 	// The same censoring for an objective where less is better, such as a cost per
 	// request: the true value may be lower. An upper-bound runner-up cannot be beaten
 	// either.
@@ -5689,9 +5683,6 @@ func (j *ObjectiveInterval) UnmarshalJSON(value []byte) error {
 	}
 	if v, ok := raw["is_lower_bound"]; !ok || v == nil {
 		plain.IsLowerBound = false
-	}
-	if v, ok := raw["is_overstated"]; !ok || v == nil {
-		plain.IsOverstated = false
 	}
 	if v, ok := raw["is_upper_bound"]; !ok || v == nil {
 		plain.IsUpperBound = false
