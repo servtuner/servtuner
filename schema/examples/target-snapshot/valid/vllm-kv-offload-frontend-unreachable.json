@@ -1,0 +1,31 @@
+{
+  "phase": "pre",
+  "captured_at": "2026-12-02T07:25:30Z",
+  "workloads": [
+    {
+      "role": "target",
+      "target_type": "vllm",
+      "pods": [],
+      "target_info": {
+        "version": "0.34.0",
+        "models": [
+          "Qwen/Qwen2.5-0.5B-Instruct"
+        ],
+        "kv_offload": {
+          "type": "lmcache",
+          "connector": {
+            "name": "LMCacheMPConnector",
+            "module_path": "lmcache.integration.vllm.lmcache_mp_connector",
+            "role": "kv_both",
+            "endpoint": "tcp://127.0.0.1:6555",
+            "options": {
+              "lmcache.mp.mp_transfer_mode": "auto",
+              "lmcache.mp.lazy_offload": false
+            }
+          },
+          "server_absent_reason": "GET http://lmcache.example:8090/version: connection refused"
+        }
+      }
+    }
+  ]
+}

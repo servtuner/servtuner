@@ -296,7 +296,7 @@
       }
     },
     "kvOffloadInfo": {
-      "description": "The KV cache offload layer the target uses. connector is what vLLM was started with (--kv-transfer-config); server is what the layer reports about itself, when the RunSpec names its frontend (target.kv_offload) and it answered; server_error says why it is absent otherwise.",
+      "description": "The KV cache offload layer the target uses. connector is what vLLM was started with (--kv-transfer-config); server is what the layer reports about itself, when the RunSpec names its frontend (target.kv_offload) and it answered; server_absent_reason says why it is absent otherwise. Exactly one of server and server_absent_reason is present when type is lmcache.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type"],
@@ -304,17 +304,27 @@
         "type": { "$ref": "#/definitions/kvOffloadKind" },
         "connector": { "$ref": "#/definitions/kvConnector" },
         "server": { "$ref": "#/definitions/kvOffloadServer" },
-        "server_error": {
+        "server_absent_reason": {
           "description": "Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
           "type": "string",
           "minLength": 1
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["server"] },
+          "then": { "not": { "required": ["server_absent_reason"] } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "lmcache" } }, "required": ["type"] },
+          "then": { "anyOf": [{ "required": ["server"] }, { "required": ["server_absent_reason"] }] }
+        }
+      ]
     },
     "kvOffloadKind": {
-      "description": "lmcache: LMCache's connector (LMCacheMPConnector) and server. in_process: the legacy in-process LMCache connector, recorded but not analysed.",
+      "description": "lmcache: LMCache's connector (LMCacheMPConnector) and server. in_process: the legacy in-process LMCache connector, recorded but not analysed. other: another KV connector (for example NixlConnector), recorded by its connector only.",
       "type": "string",
-      "enum": ["lmcache", "in_process"]
+      "enum": ["lmcache", "in_process", "other"]
     },
     "kvOffloadMemoryTier": {
       "description": "An offload server's memory tier (L1).",
@@ -346,12 +356,11 @@
       "required": ["name"],
       "properties": {
         "name": { "description": "kv_connector, for example LMCacheMPConnector.", "type": "string", "minLength": 1 },
-        "module_path": { "description": "kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.", "type": "string", "minLength": 1 },
-        "vendored": { "description": "True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol.", "type": "boolean" },
+        "module_path": { "description": "kv_connector_module_path, when set: the connector LMCache ships. Absent means vLLM loads the copy it vendors, which can lag LMCache's server protocol.", "type": "string", "minLength": 1 },
         "role": { "description": "kv_role, for example kv_both.", "type": "string", "minLength": 1 },
         "endpoint": { "description": "The LMCache request port the connector reaches (lmcache.mp.host and lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.", "type": "string", "minLength": 1 },
         "options": {
-          "description": "The other lmcache.mp.* keys of kv_connector_extra_config, as given.",
+          "description": "The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an allowlist the snapshot writer holds: transfer mode, lazy offload and its policy, unfull chunks, decode cache, eager prefetch, timeouts), never hosts or credentials. Null values are left out; a list is joined with commas.",
           "type": "object",
           "additionalProperties": { "$ref": "../runspec.schema.json#/definitions/knobValue" }
         }
@@ -379,7 +388,7 @@
           "items": { "$ref": "#/definitions/kvOffloadEngine" }
         },
         "config": {
-          "description": "The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out.",
+          "description": "The server's tunable flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes). Only keys on an allowlist the snapshot writer holds are copied, so paths, hosts, key files and storage adapter settings, which can hold credentials, never are. Null values are left out; a list is joined with commas.",
           "type": "object",
           "additionalProperties": { "$ref": "../runspec.schema.json#/definitions/knobValue" }
         }

@@ -4166,25 +4166,27 @@ type KvConnector struct {
 	// lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.
 	Endpoint *string `json:"endpoint,omitempty,omitzero"`
 
-	// kv_connector_module_path, when set: the connector LMCache ships instead of the
-	// one vLLM vendors.
+	// kv_connector_module_path, when set: the connector LMCache ships. Absent means
+	// vLLM loads the copy it vendors, which can lag LMCache's server protocol.
 	ModulePath *string `json:"module_path,omitempty,omitzero"`
 
 	// kv_connector, for example LMCacheMPConnector.
 	Name string `json:"name"`
 
-	// The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+	// The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an
+	// allowlist the snapshot writer holds: transfer mode, lazy offload and its
+	// policy, unfull chunks, decode cache, eager prefetch, timeouts), never hosts or
+	// credentials. Null values are left out; a list is joined with commas.
 	Options KvConnectorOptions `json:"options,omitempty,omitzero"`
 
 	// kv_role, for example kv_both.
 	Role *string `json:"role,omitempty,omitzero"`
-
-	// True when vLLM loads the connector it vendors (no module_path). That copy can
-	// lag LMCache's server protocol.
-	Vendored *bool `json:"vendored,omitempty,omitzero"`
 }
 
-// The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+// The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an
+// allowlist the snapshot writer holds: transfer mode, lazy offload and its policy,
+// unfull chunks, decode cache, eager prefetch, timeouts), never hosts or
+// credentials. Null values are left out; a list is joined with commas.
 type KvConnectorOptions map[string]KnobValue
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4220,8 +4222,9 @@ func (j *KvConnector) UnmarshalJSON(value []byte) error {
 // A KV cache offload layer the target's vLLM attaches to (LMCache, through
 // --kv-transfer-config). servtuner reads the layer's version, configuration and
 // status from its HTTP frontend into the target snapshot; its metrics come from
-// Prometheus. Only on a vllm target. servtuner never clears the layer's cache:
-// runs salt their prompts, so one run never hits another's entries.
+// Prometheus. Only on a vllm target (not on a vllm upstream behind a router).
+// servtuner never clears the layer's cache: runs salt their prompts, so one run
+// never hits another's entries.
 type KvOffload struct {
 	// The frontend's bearer key (lmcache server --api-key-file), when it has one. A
 	// reference by name; the value is never in the RunSpec.
@@ -4310,8 +4313,9 @@ func (j *KvOffloadEngine) UnmarshalJSON(value []byte) error {
 
 // The KV cache offload layer the target uses. connector is what vLLM was started
 // with (--kv-transfer-config); server is what the layer reports about itself, when
-// the RunSpec names its frontend (target.kv_offload) and it answered; server_error
-// says why it is absent otherwise.
+// the RunSpec names its frontend (target.kv_offload) and it answered;
+// server_absent_reason says why it is absent otherwise. Exactly one of server and
+// server_absent_reason is present when type is lmcache.
 type KvOffloadInfo struct {
 	// Connector corresponds to the JSON schema field "connector".
 	Connector *KvConnector `json:"connector,omitempty,omitzero"`
@@ -4321,7 +4325,7 @@ type KvOffloadInfo struct {
 
 	// Why server is absent: the RunSpec names no frontend, or reading it failed (with
 	// the reason).
-	ServerError *string `json:"server_error,omitempty,omitzero"`
+	ServerAbsentReason *string `json:"server_absent_reason,omitempty,omitzero"`
 
 	// Type corresponds to the JSON schema field "type".
 	Type KvOffloadKind `json:"type"`
@@ -4341,8 +4345,8 @@ func (j *KvOffloadInfo) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.ServerError != nil && utf8.RuneCountInString(string(*plain.ServerError)) < 1 {
-		return fmt.Errorf("field %s length: must be >= %d", "server_error", 1)
+	if plain.ServerAbsentReason != nil && utf8.RuneCountInString(string(*plain.ServerAbsentReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "server_absent_reason", 1)
 	}
 	*j = KvOffloadInfo(plain)
 	return nil
@@ -4352,10 +4356,12 @@ type KvOffloadKind string
 
 const KvOffloadKindInProcess KvOffloadKind = "in_process"
 const KvOffloadKindLmcache KvOffloadKind = "lmcache"
+const KvOffloadKindOther KvOffloadKind = "other"
 
 var enumValues_KvOffloadKind = []interface{}{
 	"lmcache",
 	"in_process",
+	"other",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4423,9 +4429,11 @@ type KvOffloadServer struct {
 	// The chunk size after the connector negotiated it (/status).
 	ChunkSizeTokens *int `json:"chunk_size_tokens,omitempty,omitzero"`
 
-	// The server's flags as /config reports them, flattened to dotted names
-	// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes),
-	// with secrets and storage adapter settings left out.
+	// The server's tunable flags as /config reports them, flattened to dotted names
+	// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes).
+	// Only keys on an allowlist the snapshot writer holds are copied, so paths,
+	// hosts, key files and storage adapter settings, which can hold credentials,
+	// never are. Null values are left out; a list is joined with commas.
 	Config KvOffloadServerConfig `json:"config,omitempty,omitzero"`
 
 	// The engines registered with the server (/status cache_context_meta).
@@ -4449,9 +4457,11 @@ type KvOffloadServer struct {
 	Version string `json:"version"`
 }
 
-// The server's flags as /config reports them, flattened to dotted names
-// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes),
-// with secrets and storage adapter settings left out.
+// The server's tunable flags as /config reports them, flattened to dotted names
+// (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes).
+// Only keys on an allowlist the snapshot writer holds are copied, so paths, hosts,
+// key files and storage adapter settings, which can hold credentials, never are.
+// Null values are left out; a list is joined with commas.
 type KvOffloadServerConfig map[string]KnobValue
 
 // UnmarshalJSON implements json.Unmarshaler.

@@ -3647,7 +3647,7 @@ export interface components {
             endpoint?: string | null;
             /**
              * Module Path
-             * @description kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.
+             * @description kv_connector_module_path, when set: the connector LMCache ships. Absent means vLLM loads the copy it vendors, which can lag LMCache's server protocol.
              */
             module_path?: string | null;
             /**
@@ -3657,7 +3657,7 @@ export interface components {
             name: string;
             /**
              * Options
-             * @description The other lmcache.mp.* keys of kv_connector_extra_config, as given.
+             * @description The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an allowlist the snapshot writer holds: transfer mode, lazy offload and its policy, unfull chunks, decode cache, eager prefetch, timeouts), never hosts or credentials. Null values are left out; a list is joined with commas.
              */
             options?: {
                 [key: string]: components["schemas"]["KnobValue"];
@@ -3667,11 +3667,6 @@ export interface components {
              * @description kv_role, for example kv_both.
              */
             role?: string | null;
-            /**
-             * Vendored
-             * @description True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol.
-             */
-            vendored?: boolean | null;
         };
         /** KvOffload */
         KvOffload: {
@@ -3704,17 +3699,17 @@ export interface components {
             connector?: components["schemas"]["KvConnector"] | null;
             server?: components["schemas"]["KvOffloadServer"] | null;
             /**
-             * Server Error
+             * Server Absent Reason
              * @description Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).
              */
-            server_error?: string | null;
+            server_absent_reason?: string | null;
             type: components["schemas"]["KvOffloadKind"];
         };
         /**
          * KvOffloadKind
          * @enum {string}
          */
-        KvOffloadKind: "lmcache" | "in_process";
+        KvOffloadKind: "lmcache" | "in_process" | "other";
         /** KvOffloadMemoryTier */
         KvOffloadMemoryTier: {
             /**
@@ -3739,7 +3734,7 @@ export interface components {
             chunk_size_tokens?: number | null;
             /**
              * Config
-             * @description The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out.
+             * @description The server's tunable flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes). Only keys on an allowlist the snapshot writer holds are copied, so paths, hosts, key files and storage adapter settings, which can hold credentials, never are. Null values are left out; a list is joined with commas.
              */
             config?: {
                 [key: string]: components["schemas"]["KnobValue"];

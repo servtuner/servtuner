@@ -311,7 +311,7 @@
       "enum": ["lmcache"]
     },
     "kvOffload": {
-      "description": "A KV cache offload layer the target's vLLM attaches to (LMCache, through --kv-transfer-config). servtuner reads the layer's version, configuration and status from its HTTP frontend into the target snapshot; its metrics come from Prometheus. Only on a vllm target. servtuner never clears the layer's cache: runs salt their prompts, so one run never hits another's entries.",
+      "description": "A KV cache offload layer the target's vLLM attaches to (LMCache, through --kv-transfer-config). servtuner reads the layer's version, configuration and status from its HTTP frontend into the target snapshot; its metrics come from Prometheus. Only on a vllm target (not on a vllm upstream behind a router). servtuner never clears the layer's cache: runs salt their prompts, so one run never hits another's entries.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "endpoint", "tls"],
