@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -145,8 +146,12 @@ func TestOpenAIChatStream(t *testing.T) {
 	if result.FirstBodyByteAt != at(5*time.Millisecond) {
 		t.Errorf("first byte at %v, want 5ms", result.FirstBodyByteAt)
 	}
-	assertFinished(t, result, "stop", &Usage{PromptTokens: 9, CompletionTokens: 3, TotalTokens: 12})
+	assertFinished(t, result, "stop", openAIFixtureUsage)
 }
+
+// openAIFixtureUsage is openai-chat-usage.sse's usage, including its
+// prompt_tokens_details (cached_tokens 0).
+var openAIFixtureUsage = &Usage{PromptTokens: 9, CompletionTokens: 3, TotalTokens: 12, PromptTokensDetails: &PromptTokensDetails{CachedTokens: new(0)}}
 
 func TestCompletionsStreamUsesTextField(t *testing.T) {
 	result := mustParse(t, stepsPerEvent(fixture(t, "openai-completions.sse"), 5*time.Millisecond))
@@ -187,7 +192,7 @@ func TestCRLFLineEndings(t *testing.T) {
 					t.Errorf("%s as %s in %d-byte reads: %d tokens, finish %q, done %v; want %d tokens, finish %q",
 						name, terminatorName, size, len(got.TokenArrivals), got.FinishReason, got.Done, len(want.TokenArrivals), want.FinishReason)
 				}
-				if (got.Usage == nil) != (want.Usage == nil) || got.Usage != nil && *got.Usage != *want.Usage {
+				if !reflect.DeepEqual(got.Usage, want.Usage) {
 					t.Errorf("%s as %s in %d-byte reads: usage %v, want %v", name, terminatorName, size, got.Usage, want.Usage)
 				}
 			}
@@ -209,7 +214,7 @@ func TestFramesSplitAcrossReads(t *testing.T) {
 		wantArrivals = append(wantArrivals, at(time.Duration(readIndex+1)*time.Millisecond))
 	}
 	assertArrivals(t, result, wantArrivals)
-	assertFinished(t, result, "stop", &Usage{PromptTokens: 9, CompletionTokens: 3, TotalTokens: 12})
+	assertFinished(t, result, "stop", openAIFixtureUsage)
 }
 
 func TestMidStreamErrorIsRecorded(t *testing.T) {
@@ -324,7 +329,7 @@ func assertFinished(t *testing.T, result Result, wantFinishReason string, wantUs
 	if result.FinishReason != wantFinishReason {
 		t.Errorf("finish reason %q, want %q", result.FinishReason, wantFinishReason)
 	}
-	if (result.Usage == nil) != (wantUsage == nil) || result.Usage != nil && *result.Usage != *wantUsage {
+	if !reflect.DeepEqual(result.Usage, wantUsage) {
 		t.Errorf("usage %+v, want %+v", result.Usage, wantUsage)
 	}
 	if result.Error != nil {

@@ -312,6 +312,10 @@ func requestRow(phase engine.Phase, request workload.Request, result outcome) en
 	if result.usage != nil {
 		input, output := int64(result.usage.PromptTokens), int64(result.usage.CompletionTokens)
 		row.InputTokens, row.OutputTokens = &input, &output
+		if details := result.usage.PromptTokensDetails; details != nil && details.CachedTokens != nil {
+			cached := int64(*details.CachedTokens)
+			row.CachedInputTokens = &cached
+		}
 	}
 	if result.errorClass != "" {
 		row.Error = &result.errorClass
