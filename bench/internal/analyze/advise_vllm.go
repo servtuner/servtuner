@@ -3,6 +3,8 @@ package analyze
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/vllm"
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
@@ -31,7 +33,10 @@ func adviseVLLM(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 	in := vllm.Input{
 		Target: serverTarget(run, outputs.Usage), Knobs: effectiveKnobs(run), Confidence: spec.RecommendationConfidenceMedium,
 		SharedPrefixShare: sharedPrefixShare(run.Spec.Workload.Dataset),
+		PrefixPoolTokens:  prefixPoolTokens(run.Spec.Workload.Dataset),
 	}
+	in.KVCapacityTokens, in.HasKVCapacity = kvCapacityTokens(run.PreSnapshot, run.PostSnapshot)
+	in.HasKVConnector = hasKVConnector(run.PreSnapshot, run.PostSnapshot)
 	if knee := analysis.Capacity.Knee; knee != nil {
 		index := knee.StageIndex
 		in.KneeIndex = &index
@@ -71,6 +76,63 @@ func sharedPrefixShare(dataset *spec.Dataset) float64 {
 		return 0
 	}
 	return float64(dataset.SharedPrefix.Tokens) / dataset.InputTokens.Mean
+}
+
+// prefixPoolTokens is every shared prefix together, or 0 without one.
+func prefixPoolTokens(dataset *spec.Dataset) float64 {
+	if dataset == nil || dataset.SharedPrefix == nil {
+		return 0
+	}
+	return float64(dataset.SharedPrefix.Groups * dataset.SharedPrefix.Tokens)
+}
+
+// targetWorkloads are the target workloads of the snapshots given, pre first.
+func targetWorkloads(snapshots ...*spec.TargetSnapshot) []spec.Workload_2 {
+	var workloads []spec.Workload_2
+	for _, snapshot := range snapshots {
+		if snapshot == nil {
+			continue
+		}
+		for _, workload := range snapshot.Workloads {
+			if workload.Role == spec.WorkloadRoleTarget {
+				workloads = append(workloads, workload)
+			}
+		}
+	}
+	return workloads
+}
+
+// kvCapacityTokens is the GPU KV cache in tokens from vLLM's cache_config_info
+// (num_gpu_blocks x block_size), from the first snapshot that has both.
+func kvCapacityTokens(snapshots ...*spec.TargetSnapshot) (float64, bool) {
+	for _, workload := range targetWorkloads(snapshots...) {
+		if workload.TargetInfo == nil {
+			continue
+		}
+		blocks, blocksErr := strconv.ParseFloat(workload.TargetInfo.CacheConfig["num_gpu_blocks"], 64)
+		size, sizeErr := strconv.ParseFloat(workload.TargetInfo.CacheConfig["block_size"], 64)
+		if blocksErr == nil && sizeErr == nil && blocks > 0 && size > 0 {
+			return blocks * size, true
+		}
+	}
+	return 0, false
+}
+
+// hasKVConnector reports whether a target container was started with
+// --kv-transfer-config (a KV connector such as LMCache's).
+func hasKVConnector(snapshots ...*spec.TargetSnapshot) bool {
+	for _, workload := range targetWorkloads(snapshots...) {
+		for _, pod := range workload.Pods {
+			for _, container := range pod.Containers {
+				for _, arg := range container.Args {
+					if arg == "--kv-transfer-config" || strings.HasPrefix(arg, "--kv-transfer-config=") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // serverTarget is the target workload as sizing found it or, for a server
