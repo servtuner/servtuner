@@ -87,11 +87,17 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 	result := spec.AnalysisResult{AnalyzerVersion: AnalyzerVersion, Quality: gate.Quality, Stages: make([]spec.StageAggregate, len(stages))}
 	for i, stage := range stages {
 		result.Stages[i] = aggregates[i].Aggregate
-		split, err := responseTimeSplit(series, stage, aggregates[i].MeanE2ESeconds)
-		if err != nil {
-			return spec.AnalysisResult{}, fmt.Errorf("stage %d response time split: %w", stage.Index, err)
+		// Excluded and low-resolution stages get no server statistics, as in the capacity model.
+		if !gate.Quality.Stages[i].IsExcluded && !gate.LowResolution[stage.Index] {
+			split, err := responseTimeSplit(series, splitStage{
+				Window: stage, Interval: interval.Duration, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
+				Successes: aggregates[i].Aggregate.Requests - aggregates[i].Aggregate.Errors,
+			})
+			if err != nil {
+				return spec.AnalysisResult{}, fmt.Errorf("stage %d response time split: %w", stage.Index, err)
+			}
+			result.Stages[i].ResponseTimeSplit = split
 		}
-		result.Stages[i].ResponseTimeSplit = split
 		capacityStages[i] = capacity.Stage{
 			Window: stage, Aggregate: aggregates[i].Aggregate, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
 			IsExcluded: gate.Quality.Stages[i].IsExcluded, IsLowResolution: gate.LowResolution[stage.Index],
