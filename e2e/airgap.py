@@ -398,9 +398,14 @@ def finished_run(client: httpx2.Client, run_id: str) -> dict[str, Any]:
 # What bench logs when its fetch of the price book's datasheet fails and it will try again
 # (bench/internal/pipeline/pricing.go): the sign that a run's fetch met the outage.
 DATASHEET_RETRY_LOG = "token pricing datasheet not fetched yet; trying again"
-# Seconds to wait for each run's fetch to meet the outage: bench keeps trying for two minutes, so
-# the api must come back well inside that.
-RETRY_SEEN_TIMEOUT = 90.0
+# Seconds for both runs' Jobs to start and reach their datasheet fetch.
+JOBS_REACH_FETCH_TIMEOUT = 300.0
+# Seconds the last run's fetch may meet the outage after the first's: bench gives up about 115 s
+# after its first attempt, and the api must come back (EndpointSlice wait, KUBE_PROXY_SYNC) inside
+# that for the first run too.
+RETRY_SPREAD = 60.0
+# Seconds between looks at the Jobs' pods and logs.
+JOB_POLL_SECONDS = 2.0
 API_SERVICE = "svc/servtuner-api"
 # Seconds for kube-proxy to drop the api's endpoints from every node's rules once the Service has
 # none: it syncs within about a second of an EndpointSlice change.
@@ -445,41 +450,52 @@ def create_runs_cut_off_from_the_api(create: Callable[[], list[str]]) -> list[st
     set_api_service_component("api-outage")
     try:
         run_ids = create()
-        for run_id in run_ids:
-            job = f"app.kubernetes.io/component=bench,servtuner.dev/run-id={run_id.lower()}"
-            # Running, or already ended: a pod that failed at start then fails the status check
-            # below, not as a timeout here.
-            wait_for(
-                f"run {run_id}'s Job to start",
-                lambda job=job: bool(
-                    {"Running", "Succeeded", "Failed"}
-                    & set(
-                        kubectl(
-                            "-n",
-                            NAMESPACE,
-                            "get",
-                            "pod",
-                            "-l",
-                            job,
-                            "-o",
-                            "jsonpath={.items[*].status.phase}",
-                            capture=True,
-                        ).split()
-                    )
-                ),
-                300.0,
-            )
-            wait_for(
-                f"run {run_id}'s datasheet fetch to meet the outage",
-                lambda job=job: (
-                    DATASHEET_RETRY_LOG
-                    in kubectl("-n", NAMESPACE, "logs", "-l", job, "--tail=-1", capture=True)
-                ),
-                RETRY_SEEN_TIMEOUT,
-            )
+        wait_until_fetches_meet_the_outage(run_ids)
     finally:
         set_api_service_component("api")
     return run_ids
+
+
+def wait_until_fetches_meet_the_outage(run_ids: list[str]) -> None:
+    """Until every run's bench pod has logged DATASHEET_RETRY_LOG. A pod that ends first fails the
+    test at once, and the runs share one deadline (RETRY_SPREAD after the first retry), so the api
+    comes back inside every run's retries."""
+    deadline = time.monotonic() + JOBS_REACH_FETCH_TIMEOUT
+    first_retry: float | None = None
+    waiting = set(run_ids)
+    while waiting:
+        for run_id in sorted(waiting):
+            job = f"app.kubernetes.io/component=bench,servtuner.dev/run-id={run_id.lower()}"
+            phase = kubectl(
+                "-n",
+                NAMESPACE,
+                "get",
+                "pod",
+                "-l",
+                job,
+                "-o",
+                "jsonpath={.items[*].status.phase}",
+                capture=True,
+            ).strip()
+            if phase not in ("Running", "Succeeded", "Failed"):
+                continue  # not started yet
+            if DATASHEET_RETRY_LOG in kubectl(
+                "-n", NAMESPACE, "logs", "-l", job, "--tail=-1", capture=True
+            ):
+                waiting.discard(run_id)
+                first_retry = first_retry or time.monotonic()
+                continue
+            check(
+                phase == "Running",
+                f"run {run_id}'s Job ended ({phase}) before its datasheet fetch met the outage",
+            )
+        now = time.monotonic()
+        if waiting and first_retry is not None and now > first_retry + RETRY_SPREAD:
+            check(False, f"runs {sorted(waiting)} reached their datasheet fetch too late")
+        if waiting and now > deadline:
+            check(False, f"runs {sorted(waiting)} never reached their datasheet fetch")
+        if waiting:
+            time.sleep(JOB_POLL_SECONDS)
 
 
 def restart_api() -> None:
@@ -582,7 +598,12 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
 
     # The outage met each run's fetch, which then tried again (bench logs each retry), and the
     # bundle's bench.log keeps that.
-    logs = [client.get(f"/runs/{run_id}/files/bench.log").text for run_id in run_ids]
+    answers = [client.get(f"/runs/{run_id}/files/bench.log") for run_id in run_ids]
+    check(
+        all(answer.status_code == 200 for answer in answers),
+        f"each run's bench.log is served ({[answer.status_code for answer in answers]})",
+    )
+    logs = [answer.text for answer in answers]
     check(
         all(DATASHEET_RETRY_LOG in log for log in logs),
         "each run's datasheet fetch met the api outage and tried again",
