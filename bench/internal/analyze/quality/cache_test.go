@@ -1,10 +1,12 @@
 package quality
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -12,14 +14,17 @@ import (
 // prefixStages builds 60s stages back to back whose prefix-cache hit share is
 // shares[i], with 1000 prompt tokens looked up per stage, and their counters
 // sampled every 5s.
-func prefixStages(shares ...float64) (RunInput, []spec.StageQuality) {
+func prefixStages(shares ...float64) (RunInput, spec.RunQuality) {
 	var hits, queries []input.Sample
 	var stages []StageInput
 	var qualities []spec.StageQuality
 	hitTotal, queryTotal := 0.0, 0.0
 	for index, share := range shares {
 		start := testStart.Add(time.Duration(index) * time.Minute)
-		stages = append(stages, StageInput{Stage: input.Stage{Index: index, OfferedRPS: 10, Start: start, End: start.Add(time.Minute)}})
+		stages = append(stages, StageInput{
+			Stage:    input.Stage{Index: index, OfferedRPS: 10, Start: start, End: start.Add(time.Minute)},
+			Interval: aggregate.ScrapeInterval{Duration: 5 * time.Second},
+		})
 		qualities = append(qualities, spec.StageQuality{StageIndex: index, IsValid: true})
 		for second := 0; second < 60; second += 5 {
 			at := start.Add(time.Duration(second) * time.Second)
@@ -35,48 +40,96 @@ func prefixStages(shares ...float64) (RunInput, []spec.StageQuality) {
 	return RunInput{
 		Stages: stages, SharedPrefix: true,
 		Series: input.MapSignals{input.PrefixCacheHits: hits, input.PrefixCacheQueries: queries},
-	}, qualities
+	}, spec.RunQuality{Stages: qualities}
 }
 
-// TestAFillingCacheIsFlagged: a first stage that hits far less than the later
-// ones met a cache that was still filling.
-func TestAFillingCacheIsFlagged(t *testing.T) {
-	in, stages := prefixStages(0.10, 0.55, 0.60, 0.58)
-	issue, filling, err := cacheSteadyIssue(in, stages)
-	if err != nil || !filling || issue.Code != spec.QualityIssueCodeCacheNotSteady {
-		t.Fatalf("issue %+v, filling %v, err %v", issue, filling, err)
+func excludedStages(quality spec.RunQuality) []int {
+	var excluded []int
+	for _, stage := range quality.Stages {
+		if stage.IsExcluded {
+			excluded = append(excluded, stage.StageIndex)
+		}
 	}
-	if !strings.Contains(issue.Message, "stage 0 hit 10%") || !strings.Contains(issue.Message, "later stages 58% (median)") {
-		t.Errorf("message %q", issue.Message)
+	return excluded
+}
+
+// TestFillingStagesAreExcluded: leading stages that hit far less than the later
+// ones are excluded, with the issue on each and on the run; the run stays in
+// comparisons while two steady stages remain.
+func TestFillingStagesAreExcluded(t *testing.T) {
+	in, quality := prefixStages(0.10, 0.30, 0.58, 0.60, 0.59)
+	issues, err := applyCacheSteadiness(&quality, in)
+	if err != nil || len(issues) != 1 || issues[0].Code != spec.QualityIssueCodeCacheNotSteady {
+		t.Fatalf("issues %+v, err %v", issues, err)
+	}
+	if got := excludedStages(quality); !slices.Equal(got, []int{0, 1}) {
+		t.Errorf("excluded stages %v, want 0 and 1", got)
+	}
+	if !strings.Contains(issues[0].Message, "stages 0 (10%), 1 (30%), against 59% (median) later") || quality.IsExcludedFromComparison {
+		t.Errorf("message %q, excluded from comparison %v", issues[0].Message, quality.IsExcludedFromComparison)
+	}
+	if !hasCode(quality.Stages[0].Issues, spec.QualityIssueCodeCacheNotSteady) {
+		t.Error("the filling stage carries no issue")
+	}
+}
+
+// TestTooFewSteadyStagesExcludeTheRun: with one steady stage left, the run has
+// no curve to compare.
+func TestTooFewSteadyStagesExcludeTheRun(t *testing.T) {
+	in, quality := prefixStages(0.10, 0.60)
+	issues, err := applyCacheSteadiness(&quality, in)
+	if err != nil || len(issues) != 1 || !quality.IsExcludedFromComparison || !strings.Contains(issues[0].Message, "only 1 stage at steady state remains") {
+		t.Fatalf("issues %+v, excluded %v, err %v", issues, quality.IsExcludedFromComparison, err)
+	}
+}
+
+// TestAColdStageAfterAnUnusableOneIsNamed: the first counted stage is the one
+// checked, with its own index.
+func TestAColdStageAfterAnUnusableOneIsNamed(t *testing.T) {
+	in, quality := prefixStages(0.05, 0.10, 0.60, 0.60)
+	quality.Stages[0].IsExcluded = true // unusable: the gate already left it out
+	issues, err := applyCacheSteadiness(&quality, in)
+	if err != nil || len(issues) != 1 || !strings.Contains(issues[0].Message, "stages 1 (10%)") {
+		t.Fatalf("issues %+v, err %v", issues, err)
+	}
+}
+
+// TestTheMarginIsInclusive: a stage exactly at the margin is steady, just
+// below it is filling (shares chosen so the arithmetic is exact).
+func TestTheMarginIsInclusive(t *testing.T) {
+	at, atQuality := prefixStages(0.50, 0.75, 0.625, 0.625) // median of later 0.625: trails by 0.125
+	if issues, _ := applyCacheSteadiness(&atQuality, at); issues != nil {
+		t.Errorf("within the margin: %+v", issues)
+	}
+	past, pastQuality := prefixStages(0.25, 0.75, 0.5, 0.5) // median of later 0.5: trails by 0.25
+	if issues, _ := applyCacheSteadiness(&pastQuality, past); issues == nil {
+		t.Error("beyond the margin: not flagged")
 	}
 }
 
 // TestASteadyCacheIsNotFlagged: shares within the margin, a cache that loses
-// hits at higher rates, too few stages, no shared prefix, no counters, or an
-// unusable first stage.
+// hits at higher rates, too few stages, no shared prefix, no counters.
 func TestASteadyCacheIsNotFlagged(t *testing.T) {
-	steady, steadyStages := prefixStages(0.50, 0.55, 0.60)
-	falling, fallingStages := prefixStages(0.60, 0.40, 0.30)
-	single, singleStages := prefixStages(0.10)
-	noPrefix, noPrefixStages := prefixStages(0.10, 0.60, 0.60)
+	steady, steadyQuality := prefixStages(0.50, 0.55, 0.60)
+	falling, fallingQuality := prefixStages(0.60, 0.40, 0.30)
+	single, singleQuality := prefixStages(0.10)
+	noPrefix, noPrefixQuality := prefixStages(0.10, 0.60, 0.60)
 	noPrefix.SharedPrefix = false
-	noCounters, noCountersStages := prefixStages(0.10, 0.60, 0.60)
+	noCounters, noCountersQuality := prefixStages(0.10, 0.60, 0.60)
 	noCounters.Series = input.NoSignals{}
-	cold, coldStages := prefixStages(0.10, 0.60, 0.60)
-	coldStages[0].IsValid = false // the cold stage is unusable anyway, and the usable ones agree
 	for name, testCase := range map[string]struct {
-		in     RunInput
-		stages []spec.StageQuality
+		in      RunInput
+		quality spec.RunQuality
 	}{
-		"within the margin":       {steady, steadyStages},
-		"hits fall with the rate": {falling, fallingStages},
-		"one stage":               {single, singleStages},
-		"no shared prefix":        {noPrefix, noPrefixStages},
-		"no prefix counters":      {noCounters, noCountersStages},
-		"first stage unusable":    {cold, coldStages},
+		"within the margin":       {steady, steadyQuality},
+		"hits fall with the rate": {falling, fallingQuality},
+		"one stage":               {single, singleQuality},
+		"no shared prefix":        {noPrefix, noPrefixQuality},
+		"no prefix counters":      {noCounters, noCountersQuality},
 	} {
-		if issue, filling, err := cacheSteadyIssue(testCase.in, testCase.stages); err != nil || filling {
-			t.Errorf("%s: flagged %+v (err %v)", name, issue, err)
+		quality := testCase.quality
+		if issues, err := applyCacheSteadiness(&quality, testCase.in); err != nil || issues != nil || len(excludedStages(quality)) != 0 {
+			t.Errorf("%s: flagged %+v (err %v)", name, issues, err)
 		}
 	}
 }
