@@ -9527,6 +9527,73 @@ func (j *RequestRecord) UnmarshalJSON(value []byte) error {
 // nvidia.com/gpu.
 type ResourceQuantities map[string]string
 
+// Where a stage's mean end-to-end time went, in seconds: the server's queue,
+// prefill and decode means (vLLM's request-phase histograms, sum over count in the
+// stage) and other, the rest of the client's mean end-to-end time (network,
+// tokenization, a router, the HTTP server). Means, because means add up and
+// percentiles do not, so comparing two runs' splits attributes a change in mean
+// end-to-end time to each part. Present when the target reported the three phases;
+// other can be slightly negative, since client and server see different samples of
+// the stage.
+type ResponseTimeSplit struct {
+	// DecodeMeanSeconds corresponds to the JSON schema field "decode_mean_seconds".
+	DecodeMeanSeconds float64 `json:"decode_mean_seconds"`
+
+	// The client's mean end-to-end time of the stage's successful requests.
+	E2EMeanSeconds float64 `json:"e2e_mean_seconds"`
+
+	// OtherMeanSeconds corresponds to the JSON schema field "other_mean_seconds".
+	OtherMeanSeconds float64 `json:"other_mean_seconds"`
+
+	// PrefillMeanSeconds corresponds to the JSON schema field "prefill_mean_seconds".
+	PrefillMeanSeconds float64 `json:"prefill_mean_seconds"`
+
+	// QueueMeanSeconds corresponds to the JSON schema field "queue_mean_seconds".
+	QueueMeanSeconds float64 `json:"queue_mean_seconds"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ResponseTimeSplit) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["decode_mean_seconds"]; raw != nil && !ok {
+		return fmt.Errorf("field decode_mean_seconds in ResponseTimeSplit: required")
+	}
+	if _, ok := raw["e2e_mean_seconds"]; raw != nil && !ok {
+		return fmt.Errorf("field e2e_mean_seconds in ResponseTimeSplit: required")
+	}
+	if _, ok := raw["other_mean_seconds"]; raw != nil && !ok {
+		return fmt.Errorf("field other_mean_seconds in ResponseTimeSplit: required")
+	}
+	if _, ok := raw["prefill_mean_seconds"]; raw != nil && !ok {
+		return fmt.Errorf("field prefill_mean_seconds in ResponseTimeSplit: required")
+	}
+	if _, ok := raw["queue_mean_seconds"]; raw != nil && !ok {
+		return fmt.Errorf("field queue_mean_seconds in ResponseTimeSplit: required")
+	}
+	type Plain ResponseTimeSplit
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.DecodeMeanSeconds {
+		return fmt.Errorf("field %s: must be >= %v", "decode_mean_seconds", 0)
+	}
+	if 0 > plain.E2EMeanSeconds {
+		return fmt.Errorf("field %s: must be >= %v", "e2e_mean_seconds", 0)
+	}
+	if 0 > plain.PrefillMeanSeconds {
+		return fmt.Errorf("field %s: must be >= %v", "prefill_mean_seconds", 0)
+	}
+	if 0 > plain.QueueMeanSeconds {
+		return fmt.Errorf("field %s: must be >= %v", "queue_mean_seconds", 0)
+	}
+	*j = ResponseTimeSplit(plain)
+	return nil
+}
+
 type RpsHint struct {
 	// A GPU class label such as a100-80gb.
 	GpuClass string `json:"gpu_class"`
@@ -10935,6 +11002,9 @@ type StageAggregate struct {
 
 	// Requests corresponds to the JSON schema field "requests".
 	Requests int `json:"requests"`
+
+	// ResponseTimeSplit corresponds to the JSON schema field "response_time_split".
+	ResponseTimeSplit *ResponseTimeSplit `json:"response_time_split,omitempty,omitzero"`
 
 	// SendLagMaxSeconds corresponds to the JSON schema field "send_lag_max_seconds".
 	SendLagMaxSeconds *float64 `json:"send_lag_max_seconds,omitempty,omitzero"`

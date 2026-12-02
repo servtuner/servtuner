@@ -92,6 +92,23 @@ class ErrorClassCount(BaseModel):
     count: Annotated[int, Field(ge=0)]
 
 
+class ResponseTimeSplit(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    e2e_mean_seconds: Annotated[
+        float,
+        Field(
+            description="The client's mean end-to-end time of the stage's successful requests.",
+            ge=0.0,
+        ),
+    ]
+    queue_mean_seconds: Annotated[float, Field(ge=0.0)]
+    prefill_mean_seconds: Annotated[float, Field(ge=0.0)]
+    decode_mean_seconds: Annotated[float, Field(ge=0.0)]
+    other_mean_seconds: float
+
+
 class KneeReason(Enum):
     latency_slope = "latency_slope"
     queueing = "queueing"
@@ -247,6 +264,7 @@ class StageAggregate(BaseModel):
     output_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
     total_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
     slo_results: list[SloResult] | None = None
+    response_time_split: ResponseTimeSplit | None = None
 
 
 class SloMaxRps(BaseModel):

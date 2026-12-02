@@ -398,7 +398,23 @@
           "items": {
             "$ref": "#/definitions/sloResult"
           }
+        },
+        "response_time_split": {
+          "$ref": "#/definitions/responseTimeSplit"
         }
+      }
+    },
+    "responseTimeSplit": {
+      "description": "Where a stage's mean end-to-end time went, in seconds: the server's queue, prefill and decode means (vLLM's request-phase histograms, sum over count in the stage) and other, the rest of the client's mean end-to-end time (network, tokenization, a router, the HTTP server). Means, because means add up and percentiles do not, so comparing two runs' splits attributes a change in mean end-to-end time to each part. Present when the target reported the three phases; other can be slightly negative, since client and server see different samples of the stage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["e2e_mean_seconds", "queue_mean_seconds", "prefill_mean_seconds", "decode_mean_seconds", "other_mean_seconds"],
+      "properties": {
+        "e2e_mean_seconds": { "description": "The client's mean end-to-end time of the stage's successful requests.", "type": "number", "minimum": 0 },
+        "queue_mean_seconds": { "type": "number", "minimum": 0 },
+        "prefill_mean_seconds": { "type": "number", "minimum": 0 },
+        "decode_mean_seconds": { "type": "number", "minimum": 0 },
+        "other_mean_seconds": { "type": "number" }
       }
     },
     "sloMaxRps": {
