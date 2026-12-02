@@ -433,7 +433,7 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             " (operation_not_enabled): register_kv_cache_engine_driven_context: Operation"
             " 'register_kv_cache_engine_driven_context' is not enabled on this server.",
             "lmcache-transfer-mode-mismatch",
-            "render_bug",
+            "deploy_defect",
         ),
         (
             "  Value error, enable_extensible_kv_cache: a KV connector (e.g. LMCacheMPConnector"
@@ -441,17 +441,21 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             " which needs it, but it sizes the KV cache from measured memory, which"
             " num_gpu_blocks_override overrides.",
             "kv-offload-with-gpu-blocks-override",
-            "render_bug",
+            "deploy_defect",
         ),
-        ("RuntimeError: cudaHostAlloc failed: 2", "lmcache-memory-tier-unpinnable", "infeasible"),
+        (
+            "RuntimeError: cudaHostAlloc failed: 2",
+            "lmcache-memory-tier-unpinnable",
+            "deploy_defect",
+        ),
         (
             "RuntimeError: cudaHostRegister failed: out of memory",
             "lmcache-memory-tier-unpinnable",
-            "infeasible",
+            "deploy_defect",
         ),
         (
             "zmq.error.ZMQError: Address already in use (addr='tcp://127.0.0.1:6555')",
-            "lmcache-port-in-use",
+            "zmq-port-in-use",
             "deploy_defect",
         ),
         (
@@ -543,6 +547,44 @@ def test_an_offline_kernel_download_wins_over_a_missing_toolkit() -> None:
     assert (failure.rule, failure.kind) == ("flashinfer-kernel-missing", "deploy_defect")
 
 
+def test_the_lmcache_servers_own_failure_wins_over_vllm_not_reaching_it() -> None:
+    # A log holding both processes' output: the server failed first, so vLLM could not reach it.
+    for root_line, root_rule in [
+        ("RuntimeError: cudaHostAlloc failed: 2", "lmcache-memory-tier-unpinnable"),
+        (
+            "zmq.error.ZMQError: Address already in use (addr='tcp://127.0.0.1:6555')",
+            "zmq-port-in-use",
+        ),
+    ]:
+        log = "\n".join(
+            [
+                root_line,
+                "ConnectionError: Cannot reach the LMCache MP server at 'tcp://127.0.0.1:6555'"
+                " within 20.0s.",
+            ]
+        )
+        assert classify_boot_failure(log, 1, "Error").rule == root_rule
+
+
+def test_lmcache_lines_match_inside_their_logging_and_tracebacks() -> None:
+    # LMCache's logger colours its prefix; the fd-channel error follows a FileNotFoundError.
+    coloured = (
+        "\x1b[31;20m[2026-12-02 07:44:47,042] LMCache ERROR:\x1b[0m RuntimeError: cudaHostAlloc"
+        " failed: 2 \x1b[3m(memory.py:120)\x1b[0m"
+    )
+    assert classify_boot_failure(coloured, 1, "Error").rule == "lmcache-memory-tier-unpinnable"
+    traceback = "\n".join(
+        [
+            "FileNotFoundError: [Errno 2] No such file or directory",
+            "ConnectionError: Cannot reach the LMCache server's fd channel at"
+            " /dev/shm/lmcache_fd_6555.sock: [Errno 2] No such file or directory.",
+        ]
+    )
+    assert classify_boot_failure(traceback, 1, "Error").rule == "lmcache-fd-channel-missing"
+    other_error = "RuntimeError: cudaHostRegister failed: operation not supported"
+    assert classify_boot_failure(other_error, 1, "Error").rule != "lmcache-memory-tier-unpinnable"
+
+
 def test_every_rule_has_a_test_line() -> None:
     tested = {
         "kv-too-small-for-max-model-len",
@@ -553,7 +595,7 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"more-gpus-than-visible", "unknown-flag", "memory-profiling-race"}
     tested |= {"model-not-in-offline-cache", "hub-unreachable", "flashinfer-kernel-missing"}
     tested |= {"flashinfer-kernel-unbuildable"}
-    tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "lmcache-port-in-use"}
+    tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "zmq-port-in-use"}
     tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
     tested |= {"lmcache-memory-tier-unpinnable"}
     untested = {rule.rule for rule in BOOT_RULES} - tested
