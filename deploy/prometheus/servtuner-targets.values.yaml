@@ -9,17 +9,17 @@ extraScrapeConfigs: |
       - role: pod
     relabel_configs:
       # Only pods labelled servtuner.dev/scrape=true are scraped this fast.
-      - source_labels: [__meta_kubernetes_pod_label_servtuner_io_scrape]
+      - source_labels: [__meta_kubernetes_pod_label_servtuner_dev_scrape]
         regex: "true"
         action: keep
       # Optional per-pod overrides via annotations; defaults are /metrics over http.
-      - source_labels: [__meta_kubernetes_pod_annotation_servtuner_io_metrics_scheme]
+      - source_labels: [__meta_kubernetes_pod_annotation_servtuner_dev_metrics_scheme]
         regex: (https?)
         target_label: __scheme__
-      - source_labels: [__meta_kubernetes_pod_annotation_servtuner_io_metrics_path]
+      - source_labels: [__meta_kubernetes_pod_annotation_servtuner_dev_metrics_path]
         regex: (.+)
         target_label: __metrics_path__
-      - source_labels: [__address__, __meta_kubernetes_pod_annotation_servtuner_io_metrics_port]
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_servtuner_dev_metrics_port]
         regex: ([^:]+)(?::\d+)?;(\d+)
         replacement: $1:$2
         target_label: __address__
@@ -30,10 +30,18 @@ extraScrapeConfigs: |
     # Keep only the metrics servtuner's catalogs use (cardinality).
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: "vllm:.*|sglang:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*|lmcache_mp_.*"
+        regex: "vllm:.*|sglang:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*"
         action: keep
+  # Authenticated targets need one job each, with credentials mounted into Prometheus
+  # from a Secret (add the mount via the chart's server.extraSecretMounts):
+  #  - LiteLLM /metrics requires a key:  authorization: {credentials_file: /etc/servtuner/litellm/key}
+  #  - Bifrost with auth_config:         basic_auth: {username_file: ..., password_file: ...}
+  # Copy the servtuner-targets job as `servtuner-targets-litellm` / `servtuner-targets-bifrost`, narrow the
+  # `keep` rule to that target type's pods, and add the credentials block.
   # An LMCache server beside vLLM in the same pod (a sidecar) serves its metrics on its own port, its HTTP
-  # frontend's (--http-port): a pod annotated servtuner.dev/lmcache-metrics-port is scraped there too. The
+  # frontend's (--http-port): a pod annotated servtuner.dev/lmcache-metrics-port is scraped there too. Its
+  # series are kept by this job only, so the pod needs servtuner.dev/metrics-port as well: without it the
+  # job above scrapes every declared port, the sidecar's included, and drops LMCache's series. The
   # series take the vLLM job's name, namespace and pod, so servtuner's lmcache catalog finds them with the
   # run's selector (the instance label tells the two ports apart). cache_salt is kept: it tells tenants'
   # series apart, and dropping it would make duplicates; the catalog sums it away. A frontend started with
@@ -44,10 +52,10 @@ extraScrapeConfigs: |
     kubernetes_sd_configs:
       - role: pod
     relabel_configs:
-      - source_labels: [__meta_kubernetes_pod_label_servtuner_io_scrape, __meta_kubernetes_pod_annotation_servtuner_io_lmcache_metrics_port]
+      - source_labels: [__meta_kubernetes_pod_label_servtuner_dev_scrape, __meta_kubernetes_pod_annotation_servtuner_dev_lmcache_metrics_port]
         regex: "true;\\d+"
         action: keep
-      - source_labels: [__address__, __meta_kubernetes_pod_annotation_servtuner_io_lmcache_metrics_port]
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_servtuner_dev_lmcache_metrics_port]
         regex: ([^:]+)(?::\d+)?;(\d+)
         replacement: $1:$2
         target_label: __address__
@@ -61,9 +69,3 @@ extraScrapeConfigs: |
       - source_labels: [__name__]
         regex: "lmcache_mp_.*"
         action: keep
-  # Authenticated targets need one job each, with credentials mounted into Prometheus
-  # from a Secret (add the mount via the chart's server.extraSecretMounts):
-  #  - LiteLLM /metrics requires a key:  authorization: {credentials_file: /etc/servtuner/litellm/key}
-  #  - Bifrost with auth_config:         basic_auth: {username_file: ..., password_file: ...}
-  # Copy the job above as `servtuner-targets-litellm` / `servtuner-targets-bifrost`, narrow the
-  # `keep` rule to that target type's pods, and add the credentials block.
