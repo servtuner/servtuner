@@ -8879,6 +8879,12 @@ func (j *ReportedState) UnmarshalJSON(value []byte) error {
 // One row of requests.parquet. Optional fields are absent (null in Parquet) when
 // not measured.
 type RequestRecord struct {
+	// Of input_tokens, how many the server reported as served from its prefix cache
+	// (usage.prompt_tokens_details.cached_tokens). Absent when the server did not
+	// report it: vLLM reports it only when started with
+	// --enable-prompt-tokens-details. inference-perf does not record it.
+	CachedInputTokens *int `json:"cached_input_tokens,omitempty,omitzero"`
+
 	// E2ESeconds corresponds to the JSON schema field "e2e_seconds".
 	E2ESeconds float64 `json:"e2e_seconds"`
 
@@ -8986,6 +8992,9 @@ func (j *RequestRecord) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.CachedInputTokens != nil && 0 > *plain.CachedInputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "cached_input_tokens", 0)
 	}
 	if 0 > plain.E2ESeconds {
 		return fmt.Errorf("field %s: must be >= %v", "e2e_seconds", 0)

@@ -59,6 +59,13 @@ class RequestRecord(BaseModel):
     e2e_seconds: Annotated[float, Field(ge=0.0)]
     input_tokens: Annotated[int | None, Field(ge=0)] = None
     output_tokens: Annotated[int | None, Field(ge=0)] = None
+    cached_input_tokens: Annotated[
+        int | None,
+        Field(
+            description="Of input_tokens, how many the server reported as served from its prefix cache (usage.prompt_tokens_details.cached_tokens). Absent when the server did not report it: vLLM reports it only when started with --enable-prompt-tokens-details. inference-perf does not record it.",
+            ge=0,
+        ),
+    ] = None
     request_bytes: Annotated[
         int | None,
         Field(

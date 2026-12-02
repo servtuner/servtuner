@@ -19,9 +19,12 @@ type RequestRow struct {
 	E2ESeconds          float64    `parquet:"e2e_seconds"`
 	InputTokens         *int64     `parquet:"input_tokens,optional"`
 	OutputTokens        *int64     `parquet:"output_tokens,optional"`
-	RequestBytes        *int64     `parquet:"request_bytes,optional"`
-	Status              int64      `parquet:"status"`
-	Error               *string    `parquet:"error,optional"`
+	// CachedInputTokens is the server's usage.prompt_tokens_details.cached_tokens,
+	// nil when it reported none (and in bundles that predate the column).
+	CachedInputTokens *int64  `parquet:"cached_input_tokens,optional"`
+	RequestBytes      *int64  `parquet:"request_bytes,optional"`
+	Status            int64   `parquet:"status"`
+	Error             *string `parquet:"error,optional"`
 	// Phase is RowPhaseWarmup or RowPhaseStage. Rows read from a bundle that
 	// predates the column have "", which readers treat as a stage row.
 	Phase string `parquet:"phase"`

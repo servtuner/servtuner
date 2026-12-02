@@ -80,6 +80,16 @@ type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	// PromptTokensDetails is OpenAI's breakdown of the prompt. vLLM sends it
+	// (with cached_tokens, its prefix-cache hit) only when started with
+	// --enable-prompt-tokens-details; nil otherwise.
+	PromptTokensDetails *PromptTokensDetails `json:"prompt_tokens_details"`
+}
+
+// PromptTokensDetails holds the prompt's cached share. CachedTokens is nil when
+// the server sent the object without it.
+type PromptTokensDetails struct {
+	CachedTokens *int `json:"cached_tokens"`
 }
 
 // StreamError is an error object the server sent inside the stream, after the
