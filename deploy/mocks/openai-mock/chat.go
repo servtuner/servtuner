@@ -41,7 +41,12 @@ func decodeChatRequest(body io.Reader) (inferenceRequest, error) {
 	}
 	var words []string
 	for _, message := range req.Messages {
-		words = append(words, strings.Fields(messageText(message.Content))...)
+		fields := strings.Fields(messageText(message.Content))
+		if len(fields) > 0 {
+			// Marks where a message starts, so ["a b", "c"] and ["a", "b c"] are different prefixes.
+			fields[0] = messageBoundary + fields[0]
+		}
+		words = append(words, fields...)
 	}
 	return inferenceRequest{
 		promptTokens: len(words), promptWords: words, maxTokens: maxTokens,
@@ -50,6 +55,9 @@ func decodeChatRequest(body io.Reader) (inferenceRequest, error) {
 }
 
 // messageText flattens string content and the array-of-parts form.
+// messageBoundary starts the first token of every chat message (a record separator, never in a word).
+const messageBoundary = "\x1e"
+
 func messageText(raw json.RawMessage) string {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
