@@ -26,4 +26,8 @@ vllm: vllm
 # The Python of SGLang's virtualenv, to run SGLang too (python -m sglang.launch_server); unset runs no
 # SGLang. Its API key comes from the same api_key_file, given in a --config file only this user reads.
 # sglang: /opt/sglang/bin/python
+# The lmcache executable, for an LMCache server beside vLLM (a kv_offload); unset runs none.
+# lmcache: /opt/vllm/bin/lmcache
+# A file holding LMCache's frontend key, passed to it as --api-key-file; unset: no key.
+# lmcache_api_key_file: /etc/servtuner/lmcache-api-key
 log_dir: /var/lib/servtuner-launcher

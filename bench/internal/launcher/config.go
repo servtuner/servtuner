@@ -25,7 +25,11 @@ type Config struct {
 	VLLM            string `yaml:"vllm"`
 	// SGLang is the Python of SGLang's virtualenv; empty means this host runs no SGLang.
 	SGLang string `yaml:"sglang"`
-	LogDir string `yaml:"log_dir"`
+	// LMCache is the lmcache executable, for a KV offload layer beside vLLM; empty runs none.
+	LMCache string `yaml:"lmcache"`
+	// LMCacheAPIKeyFile holds LMCache's frontend key, passed to it as --api-key-file; empty: no key.
+	LMCacheAPIKeyFile string `yaml:"lmcache_api_key_file"`
+	LogDir            string `yaml:"log_dir"`
 }
 
 const (
