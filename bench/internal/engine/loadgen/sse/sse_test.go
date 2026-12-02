@@ -1,6 +1,7 @@
 package sse
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -464,4 +465,38 @@ func TestOnlyChoiceZeroIsFollowed(t *testing.T) {
 	result := mustParse(t, stepsPerEvent(stream, 10*time.Millisecond))
 	assertArrivals(t, result, []time.Time{at(20 * time.Millisecond)})
 	assertFinished(t, result, "stop", nil)
+}
+
+// TestPromptTokensDetailsAreLenient: odd prompt_tokens_details values drop
+// only the cached count; the usage object and its token counts survive.
+func TestPromptTokensDetailsAreLenient(t *testing.T) {
+	for details, want := range map[string]*int{
+		`{"cached_tokens":12}`:   new(12),
+		`{"cached_tokens":0}`:    new(0),
+		`{"cached_tokens":12.0}`: new(12),
+		`null`:                   nil,
+		`{}`:                     nil,
+		`{"cached_tokens":null}`: nil,
+		`{"cached_tokens":"3"}`:  nil,
+		`{"cached_tokens":-1}`:   nil,
+		`{"cached_tokens":2.5}`:  nil,
+		`[]`:                     nil,
+	} {
+		t.Run(details, func(t *testing.T) {
+			var usage Usage
+			if err := json.Unmarshal([]byte(`{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28,"prompt_tokens_details":`+details+`}`), &usage); err != nil {
+				t.Fatalf("usage with details %s: %v", details, err)
+			}
+			if usage.PromptTokens != 20 || usage.CompletionTokens != 8 {
+				t.Errorf("token counts %+v lost", usage)
+			}
+			var got *int
+			if usage.PromptTokensDetails != nil {
+				got = usage.PromptTokensDetails.CachedTokens
+			}
+			if (got == nil) != (want == nil) || got != nil && *got != *want {
+				t.Errorf("cached tokens %v, want %v", got, want)
+			}
+		})
+	}
 }
