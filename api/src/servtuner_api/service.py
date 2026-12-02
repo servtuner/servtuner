@@ -59,7 +59,7 @@ from servtuner_api.models import (
 )
 from servtuner_api.models.generated.bundle.recommendations_schema import Recommendation
 from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
-from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.planner import Planner
 from servtuner_api.price_book import PriceBookService
 from servtuner_api.records.base import (

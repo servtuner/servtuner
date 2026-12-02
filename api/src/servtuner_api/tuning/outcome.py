@@ -9,7 +9,7 @@ from typing import Any
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.models import Recommendations
-from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.recommendation import PARALLEL_KNOBS, recommend, summary_markdown
 from servtuner_api.resources.experiments import ExperimentAnalyze
 from servtuner_api.tuning.ports import ExperimentAnalyzer, ManagedOps, RunOps

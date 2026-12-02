@@ -28,7 +28,9 @@ SERVER_FILES = [
 ]
 # The connector's ExtraConfigDefault enum: each member is a key (lmcache.mp.<name>) and its default.
 CONNECTOR_DEFAULTS = Path("lmcache/integration/vllm/vllm_multi_process_adapter.py")
-CONNECTOR_DIR = Path("lmcache/integration/vllm")
+# Connector keys are named anywhere in the package (the vLLM connector and its lazy-offload policies,
+# the SDK), so the whole package is scanned.
+CONNECTOR_DIR = Path("lmcache")
 CONNECTOR_KEY = re.compile(r"""["'](lmcache\.mp\.[a-z0-9_.]+)["']""")
 SCALAR_KINDS = {"int": "integer", "float": "number", "str": "text"}
 
@@ -47,11 +49,12 @@ def main() -> None:
                         flags.append(entry)
                     else:
                         other.extend([entry["flag"], *entry["aliases"]])
-    connector_keys = {
-        key: None
-        for path in sorted((checkout / CONNECTOR_DIR).rglob("*.py"))
-        for key in CONNECTOR_KEY.findall(path.read_text())
-    }
+    connector_keys: dict[str, Any] = {}
+    for path in sorted((checkout / CONNECTOR_DIR).rglob("*.py")):
+        text = path.read_text()
+        for key in CONNECTOR_KEY.findall(text):
+            connector_keys.setdefault(key, None)
+        connector_keys.update(formatted_keys(ast.parse(text)))
     connector_keys.update(connector_defaults(checkout / CONNECTOR_DEFAULTS))
     commit = subprocess.run(
         ["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -72,6 +75,48 @@ def main() -> None:
     sys.stdout.write("\n")
 
 
+def formatted_keys(tree: ast.Module) -> dict[str, Any]:
+    """Keys a helper builds with an f-string, f"lmcache.mp.<prefix>{name}", from the literal names
+    its enclosing function passes it: number("horizon_steps", 2.5) is lmcache.mp.lazy_offload_horizon_steps."""
+    constants = module_constants(tree)
+    keys: dict[str, Any] = {}
+    for outer in ast.walk(tree):
+        if not isinstance(outer, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        helpers: dict[str, str] = {}
+        for inner in outer.body:
+            if isinstance(inner, ast.FunctionDef) and inner.args.args:
+                parameter = inner.args.args[0].arg
+                for node in ast.walk(inner):
+                    prefix = key_prefix(node, parameter)
+                    if prefix:
+                        helpers[inner.name] = prefix
+        for node in ast.walk(outer):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in helpers and node.args:
+                name = literal(node.args[0], constants)
+                if isinstance(name, str):
+                    default = literal(node.args[1], constants) if len(node.args) > 1 else None
+                    keys[helpers[node.func.id] + name] = default
+    return keys
+
+
+def key_prefix(node: ast.AST, parameter: str) -> str:
+    """The constant prefix of f"lmcache.mp.<prefix>{parameter}", or ""."""
+    if not isinstance(node, ast.JoinedStr) or len(node.values) != 2:
+        return ""
+    head, tail = node.values
+    if (
+        isinstance(head, ast.Constant)
+        and isinstance(head.value, str)
+        and head.value.startswith("lmcache.mp.")
+        and isinstance(tail, ast.FormattedValue)
+        and isinstance(tail.value, ast.Name)
+        and tail.value.id == parameter
+    ):
+        return head.value
+    return ""
+
+
 def connector_defaults(path: Path) -> dict[str, Any]:
     """lmcache.mp.<member> -> default for every member of the ExtraConfigDefault enum."""
     defaults: dict[str, Any] = {}
@@ -87,14 +132,20 @@ def connector_defaults(path: Path) -> dict[str, Any]:
 
 
 def module_constants(tree: ast.Module) -> dict[str, Any]:
-    """Module-level NAME = literal assignments, for defaults and choices given by name."""
+    """Module-level NAME = value assignments and the fields of module classes (Class.field), for
+    defaults and choices given by name."""
     constants: dict[str, Any] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            try:
-                constants[node.targets[0].id] = ast.literal_eval(node.value)
-            except (ValueError, SyntaxError):
-                pass
+            value = literal(node.value, constants)
+            if value is not None:
+                constants[node.targets[0].id] = value
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is not None:
+                    value = literal(item.value, constants)
+                    if value is not None:
+                        constants[node.name + "." + item.target.id] = value
     return constants
 
 
@@ -153,13 +204,19 @@ def entry_of(long_flags: list[str], options: dict[str, Any], group: str) -> dict
         kind, is_knob = "list", False
     elif isinstance(choices, (list, tuple)) and choices:
         kind = "choice"
+    # Choices computed by a call (available_backends(), the registered policies) are not literals,
+    # so those flags stay text: the server checks the value.
     elif type_name in SCALAR_KINDS or (not type_name and not action):
         kind = SCALAR_KINDS.get(type_name, "text")
     else:
         kind, is_knob = "text", False  # a custom parser (JSON and the like): set whole, not tuned
     default = options.get("default")
+    if "default" not in options and action == "store_true":
+        default = False  # argparse's default for store_true
     if not isinstance(default, (str, int, float, bool, type(None))):
         default = None
+    help_text = " ".join(str(options.get("help") or "").split())
+    help_text = help_text.replace("%(default)s", str(default)).replace("%%", "%")
     return {
         "flag": flag,
         "aliases": aliases,
@@ -170,15 +227,25 @@ def entry_of(long_flags: list[str], options: dict[str, Any], group: str) -> dict
         "default": default,
         "choices": [str(choice) for choice in choices] if isinstance(choices, (list, tuple)) else None,
         "suggestions": None,
-        "help": " ".join(str(options.get("help") or "").split()),
+        "help": help_text,
         "limits": None,
         "is_knob": is_knob,
     }
 
 
 def literal(node: ast.AST, constants: dict[str, Any]) -> Any:
-    if isinstance(node, ast.Name) and node.id in constants:
-        return constants[node.id]
+    """A literal, a module constant, Class.field of a class in the module, or constant arithmetic
+    (6 * 3600); None for anything else."""
+    if isinstance(node, ast.Name):
+        return constants.get(node.id)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return constants.get(node.value.id + "." + node.attr)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Add, ast.Sub, ast.FloorDiv)):
+        left, right = literal(node.left, constants), literal(node.right, constants)
+        if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+            operations = {ast.Mult: lambda a, b: a * b, ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.FloorDiv: lambda a, b: a // b}
+            return operations[type(node.op)](left, right)
+        return None
     try:
         return ast.literal_eval(node)
     except (ValueError, SyntaxError):

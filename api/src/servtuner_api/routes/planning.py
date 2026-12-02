@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
 from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, WorkloadPreset
-from servtuner_api.models.generated.knob_catalog_schema import Server as KnobServer
+from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
 from servtuner_api.resources.planning import PlanCreate, ScenarioCreate, ScenarioResource
 from servtuner_api.resources.runs import Capabilities, RunDefaults, SpecValidationResource

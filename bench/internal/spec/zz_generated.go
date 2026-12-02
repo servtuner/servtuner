@@ -3706,9 +3706,7 @@ type KnobCatalog struct {
 	// a typo.
 	OtherFlags []string `json:"other_flags"`
 
-	// The model server the catalog describes. lmcache: the LMCache server's flags
-	// (lmcache.<field>) and the settings vLLM's LMCache connector reads from
-	// kv_connector_extra_config (lmcache.mp.<key>, which have no flag).
+	// Server corresponds to the JSON schema field "server".
 	Server KnobCatalogServer `json:"server"`
 
 	// The server release the catalog was read from.

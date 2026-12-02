@@ -7,13 +7,14 @@
   "additionalProperties": false,
   "required": ["server", "version", "commit", "knobs", "other_flags"],
   "properties": {
-    "server": {"description": "The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag).", "type": "string", "enum": ["vllm", "sglang", "lmcache"]},
+    "server": {"$ref": "#/definitions/knobCatalogServer"},
     "version": {"description": "The server release the catalog was read from.", "type": "string", "minLength": 1},
     "commit": {"description": "The server's source commit at that release.", "type": "string", "pattern": "^[0-9a-f]{40}$"},
     "knobs": {"type": "array", "items": {"$ref": "#/definitions/knobDescription"}},
     "other_flags": {"description": "Every other spelling the server accepts at this version: the flags that are not knobs (JSON and list flags, the ones servtuner sets), with their aliases and off spellings, sorted. With the knobs' flags it is how a base flag is told from a typo.", "type": "array", "items": {"type": "string", "pattern": "^-"}}
   },
   "definitions": {
+    "knobCatalogServer": {"description": "The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag).", "type": "string", "enum": ["vllm", "sglang", "lmcache"]},
     "knobDescription": {
       "title": "KnobDescription",
       "type": "object",
