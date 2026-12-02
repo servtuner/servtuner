@@ -80,7 +80,13 @@ class Phase(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: Annotated[str, Field(description="warmup, stage-<index>, or cooldown.", min_length=1)]
+    name: Annotated[
+        str,
+        Field(
+            description="warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or cooldown.",
+            min_length=1,
+        ),
+    ]
     kind: PhaseKind
     stage_index: Annotated[
         int | None, Field(description="Zero-based; present when kind is stage.", ge=0)

@@ -38,7 +38,15 @@ type Phase struct {
 	StageIndex *int
 	OfferedRPS float64
 	Duration   time.Duration
+	// Prime marks the priming phase (PhaseNamePrime): the engine sends each
+	// shared prefix once instead of the workload's next requests, and the phase
+	// lasts until they have all finished, not only for Duration.
+	Prime bool
 }
+
+// PhaseNamePrime names the priming phase in phases.json. Its kind is warmup,
+// so every summary already leaves it out.
+const PhaseNamePrime = "prime"
 
 // Window is the measured UTC window of one phase.
 type Window struct {
@@ -55,9 +63,14 @@ type Result struct {
 	NativeOutputDir string
 }
 
-// PlanPhases turns the load section of a spec into the ordered phases to run:
-// warmup (when non-zero), then one phase per stage.
-func PlanPhases(load spec.Load) ([]Phase, error) {
+// PlanPhases turns a spec into the ordered phases to run: warmup (when
+// non-zero), priming (PrimeCount), then one phase per stage.
+//
+// Priming comes after warmup because warmup calibrates the chars-per-token
+// ratio: a prefix sent before calibration is cut shorter or longer than the
+// stages' prefix, and the cache would hold only part of what they reuse.
+func PlanPhases(runSpec spec.RunSpec) ([]Phase, error) {
+	load := runSpec.Load
 	var phases []Phase
 	warmup, err := load.Warmup.Std()
 	if err != nil {
@@ -65,6 +78,16 @@ func PlanPhases(load spec.Load) ([]Phase, error) {
 	}
 	if warmup > 0 {
 		phases = append(phases, Phase{Name: "warmup", Kind: spec.PhaseKindWarmup, Duration: warmup})
+	}
+	if count := PrimeCount(runSpec); count > 0 && len(load.Stages) > 0 && load.Stages[0].Rate > 0 {
+		// Every prefix once at the first stage's rate. The engine also waits for
+		// the last of them to finish, so the duration is a floor.
+		phases = append(phases, Phase{
+			Name:     PhaseNamePrime,
+			Kind:     spec.PhaseKindWarmup,
+			Duration: time.Duration(float64(count) / load.Stages[0].Rate * float64(time.Second)),
+			Prime:    true,
+		})
 	}
 	for index, stage := range load.Stages {
 		duration, err := stage.Duration.Std()
@@ -81,6 +104,20 @@ func PlanPhases(load spec.Load) ([]Phase, error) {
 		})
 	}
 	return phases, nil
+}
+
+// PrimeCount is how many priming requests a run sends: one per shared prefix
+// group when load.prime is auto (the default), the engine is loadgen, and the
+// workload has dataset.shared_prefix; otherwise 0. inference-perf builds its
+// own prompts, so it cannot send servtuner's prefixes.
+func PrimeCount(runSpec spec.RunSpec) int {
+	if runSpec.Load.Prime == spec.LoadPrimeOff || runSpec.Engine.Type != spec.EngineTypeLoadgen {
+		return 0
+	}
+	if dataset := runSpec.Workload.Dataset; dataset != nil && dataset.SharedPrefix != nil {
+		return dataset.SharedPrefix.Groups
+	}
+	return 0
 }
 
 // Credentials are the resolved files and token for the hop to the target. The

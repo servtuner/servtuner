@@ -23,11 +23,11 @@ const postSnapshotTimeout = 2 * time.Minute
 // the bundle-write exit code.
 const sinkStuckMessage = "request sink stuck"
 
-// load drives the engine through warmup and each stage, records the exact UTC
+// load drives the engine through warmup, priming and each stage, records the exact UTC
 // window of each phase in phases.json (even when the engine fails part way),
 // takes the post-load snapshot and stores the engine's native output.
 func (r *run) load(ctx context.Context) (string, error) {
-	phases, err := engine.PlanPhases(r.runSpec.Load)
+	phases, err := engine.PlanPhases(r.runSpec)
 	if err != nil {
 		return "", err
 	}

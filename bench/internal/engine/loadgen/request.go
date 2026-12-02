@@ -57,6 +57,13 @@ const (
 // execute sends one due request and records it. The slot is released as soon as
 // the response is read, before the row is queued for the sink.
 func (r *runState) execute(phase engine.Phase, scheduledAt time.Time) {
+	r.executeWith(phase, scheduledAt, r.engine.generator.Next)
+}
+
+// executeWith sends the request next returns once a slot is free. A stage
+// draws the workload's next request only then, so the sequence follows send
+// order; priming hands in a request it built beforehand.
+func (r *runState) executeWith(phase engine.Phase, scheduledAt time.Time, next func() workload.Request) {
 	defer r.pending.Done()
 	switch r.acquireSlot(scheduledAt) {
 	case slotUnsent:
@@ -67,7 +74,7 @@ func (r *runState) execute(phase engine.Phase, scheduledAt time.Time) {
 		r.engine.warnShedOnce()
 		return
 	}
-	request := r.engine.generator.Next()
+	request := next()
 	result := r.send(request, scheduledAt)
 	<-r.slots
 	r.record(phase, request, result)
@@ -252,10 +259,12 @@ func (t *errorTrackingReader) Read(buffer []byte) (int, error) {
 
 // record turns an outcome into a row for the sink. A warmup row is written too
 // (SPEC: warmup stays in raw data) with phase warmup and no stage index, and
-// the warmup request is also counted and fed to the calibrator.
+// the warmup request is also counted and fed to the calibrator. Priming
+// requests are warmup rows too, but never calibrate: the prefixes were cut at
+// the ratio warmup left, and the stages must cut them the same way.
 func (r *runState) record(phase engine.Phase, request workload.Request, result outcome) {
 	if phase.StageIndex == nil {
-		r.noteWarmup(request, result)
+		r.noteWarmup(request, result, !phase.Prime)
 	}
 	r.queueRow(requestRow(phase, request, result))
 }
@@ -263,13 +272,13 @@ func (r *runState) record(phase engine.Phase, request workload.Request, result o
 // noteWarmup counts a warmup request and lets the calibrator learn the
 // chars-per-token ratio from the usage the server reported. Only warmup feeds
 // the calibrator: learning during stages would change prompt lengths mid-run.
-func (r *runState) noteWarmup(request workload.Request, result outcome) {
+func (r *runState) noteWarmup(request workload.Request, result outcome, calibrate bool) {
 	r.engine.counters.warmupRequests.Add(1)
 	if result.errorClass != "" {
 		r.engine.counters.warmupErrors.Add(1)
 		return
 	}
-	if result.usage != nil {
+	if calibrate && result.usage != nil {
 		r.engine.calibrator.Observe(r.engine.runSpec.Target.Model, request.PromptChars, result.usage.PromptTokens)
 	}
 }

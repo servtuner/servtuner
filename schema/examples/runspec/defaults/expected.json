@@ -47,6 +47,7 @@
     ],
     "profile": "stages",
     "warmup": "30s",
+    "prime": "auto",
     "pacing": "constant"
   },
   "prometheus": {
