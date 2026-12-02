@@ -400,10 +400,10 @@ def finished_run(client: httpx2.Client, run_id: str) -> dict[str, Any]:
 DATASHEET_RETRY_LOG = "token pricing datasheet not fetched yet; trying again"
 # Seconds for both runs' Jobs to start and reach their datasheet fetch.
 JOBS_REACH_FETCH_TIMEOUT = 300.0
-# Seconds the last run's fetch may meet the outage after the first's: bench gives up about 115 s
-# after its first attempt, and the api must come back (EndpointSlice wait, KUBE_PROXY_SYNC) inside
-# that for the first run too.
-RETRY_SPREAD = 60.0
+# Seconds the last run's fetch may meet the outage after the first's. bench gives up about 115 s
+# after its first attempt; inside that the first run must also see the selector restored
+# (EndpointSlice wait, KUBE_PROXY_SYNC) and the api restarted and Ready again (restart_api).
+RETRY_SPREAD = 30.0
 # Seconds between looks at the Jobs' pods and logs.
 JOB_POLL_SECONDS = 2.0
 API_SERVICE = "svc/servtuner-api"
