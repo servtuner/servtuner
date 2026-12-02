@@ -30,7 +30,36 @@ extraScrapeConfigs: |
     # Keep only the metrics servtuner's catalogs use (cardinality).
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: "vllm:.*|sglang:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*"
+        regex: "vllm:.*|sglang:.*|bifrost_.*|http_request.*|http_response.*|litellm_.*|openai_mock_.*|lmcache_mp_.*"
+        action: keep
+  # An LMCache server beside vLLM in the same pod (a sidecar) serves its metrics on its own port, its HTTP
+  # frontend's (--http-port): a pod annotated servtuner.dev/lmcache-metrics-port is scraped there too. The
+  # series take the vLLM job's name, namespace and pod, so servtuner's lmcache catalog finds them with the
+  # run's selector (the instance label tells the two ports apart). cache_salt is kept: it tells tenants'
+  # series apart, and dropping it would make duplicates; the catalog sums it away. A frontend started with
+  # --api-key-file needs the key here as well: authorization: {credentials_file: /etc/servtuner/lmcache/key}.
+  - job_name: servtuner-targets-lmcache
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    kubernetes_sd_configs:
+      - role: pod
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_servtuner_io_scrape, __meta_kubernetes_pod_annotation_servtuner_io_lmcache_metrics_port]
+        regex: "true;\\d+"
+        action: keep
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_servtuner_io_lmcache_metrics_port]
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      - target_label: job
+        replacement: servtuner-targets
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "lmcache_mp_.*"
         action: keep
   # Authenticated targets need one job each, with credentials mounted into Prometheus
   # from a Secret (add the mount via the chart's server.extraSecretMounts):

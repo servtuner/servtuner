@@ -20,9 +20,17 @@ extraScrapeConfigs: |
         labels:
           namespace: servtuner-external
           pod: vllm-lan
+      # An LMCache server beside that vLLM: its frontend (--http-port, 8080 by default) with the same labels,
+      # so the lmcache catalog finds its series with the run's selector. A frontend with --api-key-file needs
+      # a job of its own with authorization: {credentials_file: ...}, and target_label job set to
+      # servtuner-external in its relabel_configs.
+      # - targets: ["LMCACHE_HOST:PORT"]
+      #   labels:
+      #     namespace: servtuner-external
+      #     pod: vllm-lan
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: "vllm:.*|sglang:.*"
+        regex: "vllm:.*|sglang:.*|lmcache_mp_.*"
         action: keep
   # The off-cluster host's GPU (dcgm-exporter 4.9+; the dcgm catalog). The
   # job name contains "dcgm", so bench reads it as the dcgm role. hostname is
