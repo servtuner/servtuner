@@ -109,9 +109,15 @@ func PlanPhases(runSpec spec.RunSpec) ([]Phase, error) {
 // PrimeCount is how many priming requests a run sends: one per shared prefix
 // group when load.prime is auto (the default), the engine is loadgen, and the
 // workload has dataset.shared_prefix; otherwise 0. inference-perf builds its
-// own prompts, so it cannot send servtuner's prefixes.
+// own prompts, so it cannot send servtuner's prefixes. A sharded run does not
+// prime yet: each shard would end priming at its own time, and a shard that
+// started its first stage early would send prefixes another shard had not yet
+// primed, so priming needs a common end the shards agree on.
 func PrimeCount(runSpec spec.RunSpec) int {
 	if runSpec.Load.Prime == spec.LoadPrimeOff || runSpec.Engine.Type != spec.EngineTypeLoadgen {
+		return 0
+	}
+	if shards := runSpec.Engine.Shards; shards != nil && *shards > 1 {
 		return 0
 	}
 	if dataset := runSpec.Workload.Dataset; dataset != nil && dataset.SharedPrefix != nil {
@@ -219,6 +225,13 @@ type EnvironmentReporter interface {
 // slow client. Call after Prepare.
 type InFlightCapper interface {
 	MaxInFlight() int
+}
+
+// PrimeReporter is implemented by an engine that primes (Phase.Prime). After
+// Run, PrimeOutcome says how many priming requests the phase had to send and
+// how many were answered without error; ran is false when no priming phase ran.
+type PrimeReporter interface {
+	PrimeOutcome() (groups, primed int, ran bool)
 }
 
 // StatsReporter is implemented by an engine that counts events worth logging

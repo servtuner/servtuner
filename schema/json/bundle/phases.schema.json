@@ -9,6 +9,7 @@
   "properties": {
     "phases": { "type": "array", "items": { "$ref": "#/definitions/phase" } },
     "scrape_warnings": { "description": "Relevant Prometheus scrape roles that have no job, found when the scrape interval was resolved (the structured form of the text warning servtuner validate prints). The run still ran; series of that role may be missing or scraped more slowly than reported.", "type": "array", "items": { "$ref": "#/definitions/scrapeWarning" } },
+    "prime": { "description": "The priming phase's outcome, present when the run primed (load.prime): how many shared prefix groups it had to send and how many were answered without error. A group that failed, was shed or was never sent met the first stage cold.", "type": "object", "additionalProperties": false, "required": ["groups", "primed"], "properties": { "groups": { "type": "integer", "minimum": 1 }, "primed": { "type": "integer", "minimum": 0 } } },
     "warnings": { "description": "Stage-length rule violations found by servtuner validate. The run still ran; the analyzer marks the affected stages.", "type": "array", "items": { "$ref": "#/definitions/stageLengthWarning" } }
   },
   "definitions": {

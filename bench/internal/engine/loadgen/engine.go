@@ -128,7 +128,9 @@ func New(options Options) *Engine {
 	if now == nil {
 		now = time.Now
 	}
-	return &Engine{options: options, now: now}
+	e := &Engine{options: options, now: now}
+	e.counters.primeGroups.Store(-1) // no priming phase has run
+	return e
 }
 
 func (*Engine) Name() string    { return Name }

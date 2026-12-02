@@ -286,7 +286,9 @@ func (g *Generator) PrimeRequests() []Request {
 	var requests []Request
 	for group := g.options.ShardIndex; group < len(g.prefixes.groups); group += shards {
 		rng := rand.New(rand.NewPCG(g.seed^primeSeedSalt, uint64(group)))
-		tail := randomText(rng, max(int(math.Round(primeTailTokens*charsPerToken)), 1))
+		// One word of that length: a word is about a token, and a single word
+		// keeps the prompt's last space as the end of the prefix.
+		tail := strings.Fields(randomText(rng, max(int(math.Round(primeTailTokens*charsPerToken)), 1)) + " x")[0]
 		prompt := g.saltPrefix + g.prefixes.text(group, charsPerToken) + " " + tail
 		requests = append(requests, g.request(-1-group, prompt, g.prefixes.tokens+primeTailTokens, 1))
 	}
