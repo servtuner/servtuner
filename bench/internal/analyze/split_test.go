@@ -41,7 +41,6 @@ func splitStageOf(meanE2E float64, successes int) splitStage {
 	}
 }
 
-
 // TestResponseTimeSplitAddsUpToTheClientsMean: the three server means come from
 // each histogram's increase in the trimmed window, and other is what the client
 // saw beyond them.
