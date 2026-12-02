@@ -267,3 +267,49 @@ func TestV12FlagsCostlyLoggingFromTheKnobsAlone(t *testing.T) {
 		t.Error("V12 needs a costly logging setting that is on")
 	}
 }
+
+// evictingPool is a shared-prefix run whose prefixes (100k tokens) are 2.5 times
+// the GPU KV cache (40k tokens) and hit 10% of prompt tokens against a shared
+// share of 60%.
+func evictingPool() Input {
+	stage := healthy(0)
+	stage.HasPrefix, stage.PrefixHits, stage.PrefixQueries = true, 10_000, 100_000
+	in := input(stage)
+	in.SharedPrefixShare, in.PrefixPoolTokens = 0.6, 100_000
+	in.KVCapacityTokens, in.HasKVCapacity = 40_000, true
+	return in
+}
+
+func TestV13SaysKVOffloadWouldHelpWhenThePoolOverflowsTheKVCache(t *testing.T) {
+	recommendation := byRule(Advise(evictingPool()), RuleKVOffload)
+	if recommendation == nil || recommendation.Subject.Kind != spec.RecommendationSubjectKindAdvice || recommendation.Subject.Name != "kv_offload" {
+		t.Fatalf("V13 = %+v", recommendation)
+	}
+	if !strings.Contains(recommendation.Evidence[0].Text, "100000 tokens, 2.5 times the GPU KV cache of 40000 tokens") ||
+		!strings.Contains(recommendation.Evidence[1].Text, "hit rate 10.0%") || !strings.Contains(recommendation.Evidence[2].Text, "Prefill p95 up to 0.400 s") {
+		t.Errorf("V13 evidence %+v", recommendation.Evidence)
+	}
+	if !strings.Contains(recommendation.Caveats[0], "about 100000 tokens") || !strings.Contains(recommendation.Caveats[1], "recomputing can be faster") {
+		t.Errorf("V13 caveats %q", recommendation.Caveats)
+	}
+}
+
+func TestV13StaysSilent(t *testing.T) {
+	cases := map[string]func(*Input){
+		"vLLM already runs a KV connector": func(in *Input) { in.HasKVConnector = true },
+		"the pool fits the KV cache":       func(in *Input) { in.PrefixPoolTokens = 30_000 },
+		"the KV cache size is unknown":     func(in *Input) { in.HasKVCapacity = false },
+		"no shared prefix":                 func(in *Input) { in.SharedPrefixShare = 0 },
+		"the prefixes hit": func(in *Input) {
+			in.Stages[0].PrefixHits = 50_000 // 50%, above half the 60% share
+		},
+		"no prefix counters": func(in *Input) { in.Stages[0].HasPrefix = false },
+	}
+	for name, change := range cases {
+		in := evictingPool()
+		change(&in)
+		if recommendation := byRule(Advise(in), RuleKVOffload); recommendation != nil {
+			t.Errorf("%s: V13 fired: %+v", name, recommendation.Evidence)
+		}
+	}
+}

@@ -1,5 +1,5 @@
 // Package vllm is the vLLM target advisor: rules V1
-// to V12, read from vLLM's own series and histograms, the GPU's DCGM series,
+// to V13, read from vLLM's own series and histograms, the GPU's DCGM series,
 // the request records and the knobs.
 //
 // Every rule looks at the usable stages at or below the knee: past the knee
@@ -31,6 +31,7 @@ const (
 	RuleHistogramRes   = "V10"
 	RuleLoadShedding   = "V11"
 	RuleLogging        = "V12"
+	RuleKVOffload      = "V13"
 )
 
 // Thresholds of the rules.
@@ -129,15 +130,26 @@ type Input struct {
 	// prefix makes cacheable (shared_prefix.tokens over the input_tokens
 	// mean), or 0 when the workload shares no prefix (V6).
 	SharedPrefixShare float64
+	// PrefixPoolTokens is every shared prefix together (groups x tokens): what
+	// a prefix cache must hold for every reuse to hit (V13).
+	PrefixPoolTokens float64
+	// KVCapacityTokens is the GPU KV cache in tokens (num_gpu_blocks x
+	// block_size from vLLM's cache_config_info), when it was captured (V13).
+	KVCapacityTokens float64
+	HasKVCapacity    bool
+	// HasKVConnector is true when vLLM was started with --kv-transfer-config:
+	// a KV offload layer already sits behind its cache (V13 stays silent).
+	HasKVConnector bool
 }
 
-// Advise applies V1 to V12 and returns their recommendations.
+// Advise applies V1 to V13 and returns their recommendations.
 func Advise(in Input) []spec.Recommendation {
 	stages := atOrBelowKnee(in.Stages, in.KneeIndex)
 	var out []spec.Recommendation
 	fired := map[string]bool{}
 	rules := []func(Input, []StageView) *spec.Recommendation{
 		seqCapBound, kvBound, modelLenSlack, prefillHeavy, decodeHeavy, prefixCacheHits, frontendBound, gpuMemoryHeadroom,
+		kvOffloadWouldHelp,
 	}
 	for _, rule := range rules {
 		recommendation := rule(in, stages)
@@ -547,4 +559,49 @@ func prefixCacheHits(in Input, stages []StageView) *spec.Recommendation {
 	return in.recommendation(RulePrefixCacheHit, target.KnobVLLMEnablePrefixCaching, "", nil, []spec.RecommendationEvidence{observed}, []string{
 		"This workload does not reuse prefixes, so prefix caching cannot explain a TTFT difference here; check it is on for production traffic that does (shared system prompts, multi-turn).",
 	})
+}
+
+// kvOffloadWouldHelp is V13: the workload reuses more prefix than the GPU's KV
+// cache can hold, so the cache evicts prefixes before they come back, and a KV
+// offload layer (LMCache) behind it could serve them from CPU memory instead of
+// recomputing them. It says how far the pool exceeds the cache; whether
+// offload pays depends on how fast the layer loads against how fast the GPU
+// prefills, which only a run with it can show.
+func kvOffloadWouldHelp(in Input, stages []StageView) *spec.Recommendation {
+	if in.HasKVConnector || in.SharedPrefixShare <= 0 || !in.HasKVCapacity || in.KVCapacityTokens <= 0 || in.PrefixPoolTokens <= in.KVCapacityTokens {
+		return nil
+	}
+	var hits, queries, prefillP95 float64
+	for _, stage := range stages {
+		if stage.HasPrefix {
+			hits += stage.PrefixHits
+			queries += stage.PrefixQueries
+		}
+		if stage.HasPrefillP95 {
+			prefillP95 = max(prefillP95, stage.PrefillP95)
+		}
+	}
+	if queries <= 0 {
+		return nil
+	}
+	rate := hits / queries
+	if rate >= PrefixHitShortfall*in.SharedPrefixShare {
+		return nil
+	}
+	evidence := []spec.RecommendationEvidence{
+		{Text: fmt.Sprintf("The workload's shared prefixes total %.0f tokens, %.1f times the GPU KV cache of %.0f tokens",
+			in.PrefixPoolTokens, in.PrefixPoolTokens/in.KVCapacityTokens, in.KVCapacityTokens)},
+		{Text: fmt.Sprintf("Prefix cache hit rate %.1f%% (%.0f of %.0f prompt tokens) against a shared share of %.1f%%: prefixes are evicted before they are reused",
+			100*rate, hits, queries, 100*in.SharedPrefixShare)},
+	}
+	if prefillP95 > 0 {
+		evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("Prefill p95 up to %.3f s: the recomputed prefixes are prefill time", prefillP95)})
+	}
+	recommendation := in.recommendation(RuleKVOffload, "", "", nil, evidence, []string{
+		fmt.Sprintf("A KV offload layer such as LMCache keeps evicted prefixes in CPU memory and loads them back instead of recomputing them; its memory tier needs room for about %.0f tokens to hold the pool.", in.PrefixPoolTokens),
+		"Whether it pays depends on how fast the layer loads against how fast the GPU prefills: on a small model recomputing can be faster. Compare a run with offload against this one.",
+		"A vLLM outside Kubernetes may run a KV connector servtuner cannot see; if this one does, ignore this.",
+	})
+	recommendation.Subject = spec.RecommendationSubject{Kind: spec.RecommendationSubjectKindAdvice, Name: "kv_offload"}
+	return recommendation
 }
