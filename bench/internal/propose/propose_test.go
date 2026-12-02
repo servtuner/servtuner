@@ -911,7 +911,10 @@ func ladderRun(id string, observations ...*bool) compare.Run {
 	for i, met := range observations {
 		result := spec.SloResult{Slo: spec.SloNameTtftP95, Threshold: 0.5, IsMet: false}
 		if met != nil {
-			observed := 0.4
+			observed := 0.6 // over the 0.5 s threshold: a miss
+			if *met {
+				observed = 0.4
+			}
 			result.IsMet, result.Observed = *met, &observed
 		}
 		run.Analysis.Stages = append(run.Analysis.Stages, spec.StageAggregate{StageIndex: i, OfferedRps: float64(i + 1), SloResults: []spec.SloResult{result}})
@@ -932,7 +935,7 @@ func TestNoRankingSaysWhichContenderMissedTheLadder(t *testing.T) {
 	got := belowTheLadder([]*configuration{{id: "c-a", full: []compare.Run{held}}, {id: "c-b", full: []compare.Run{held, tooHigh, unjudged, excluded}}}, factors)
 	if !strings.Contains(got, "c-b (run r2)") || strings.Contains(got, "r1") || strings.Contains(got, "r3") || strings.Contains(got, "r4") ||
 		!strings.Contains(got, "smallest, 0.85") {
-		t.Errorf("hint = %q, want only r2 and the session's first factor", got)
+		t.Errorf("hint = %q, want only r2 and the smallest factor", got)
 	}
 	saturated := ladderRun("r5", &missed, &missed) // the target fell behind on every rung
 	for i := range saturated.Analysis.Quality.Stages {
