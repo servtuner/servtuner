@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -884,5 +885,56 @@ results:
 	proposal := mustPropose(t, space, boots, nil)
 	if len(proposal.Notes) != 0 || !strings.Contains(*proposal.Tiers[0].Reason, "2 of 2") {
 		t.Fatalf("notes %q, tiers %+v", proposal.Notes, proposal.Tiers[0])
+	}
+}
+
+func TestNoRankingNamesTheMissingObjective(t *testing.T) {
+	reason := "run r1: no stage is valid and meets the SLOs, so there is no SLO-max"
+	result := spec.Comparison{Configurations: []spec.KnobConfiguration{{
+		Id: "c2",
+		Objectives: []spec.ObjectiveEstimate{{Objective: spec.ObjectiveNameSloMaxRps,
+			Estimate: spec.ObjectiveInterval{UnavailableReason: &reason}}},
+	}}}
+	got := unrankedReason(result, spec.ObjectiveNameSloMaxRps, map[string]*configuration{"c2": {id: "c-b"}})
+	if !strings.Contains(got, "c-b has no slo_max_rps") || !strings.Contains(got, "run r1") {
+		t.Errorf("reason = %q, want the configuration's own id and why", got)
+	}
+	if got := unrankedReason(spec.Comparison{}, spec.ObjectiveNameSloMaxRps, nil); got != "the objective is unavailable for some configuration" {
+		t.Errorf("with nothing to name, reason = %q", got)
+	}
+}
+
+// ladderRun is a confirmation run with one stage per SLO observation: nil is a
+// stage too short to judge, true a stage that met its SLO, false one that missed.
+func ladderRun(id string, observations ...*bool) compare.Run {
+	run := compare.Run{ID: id}
+	for i, met := range observations {
+		result := spec.SloResult{Slo: spec.SloNameTtftP95, Threshold: 0.5, IsMet: false}
+		if met != nil {
+			observed := 0.4
+			result.IsMet, result.Observed = *met, &observed
+		}
+		run.Analysis.Stages = append(run.Analysis.Stages, spec.StageAggregate{StageIndex: i, OfferedRps: float64(i + 1), SloResults: []spec.SloResult{result}})
+		run.Analysis.Quality.Stages = append(run.Analysis.Quality.Stages, spec.StageQuality{StageIndex: i, IsValid: true})
+	}
+	return run
+}
+
+func TestNoRankingSaysWhichContenderMissedTheLadder(t *testing.T) {
+	met, missed := true, false
+	held := ladderRun("r1", &met, &missed)
+	held.Analysis.Capacity.SloMax = &spec.SloMaxRps{Rps: 1}
+	tooHigh := ladderRun("r2", nil, &missed) // the first judged stage missed: the ladder started too high
+	unjudged := ladderRun("r3", nil, nil)    // nothing judged: a lower rung would not help
+	excluded := ladderRun("r4", &missed)
+	excluded.Analysis.Quality.IsExcludedFromComparison = true
+	factors := []float64{0.85, 1, 1.15}
+	got := belowTheLadder([]*configuration{{id: "c-a", full: []compare.Run{held}}, {id: "c-b", full: []compare.Run{held, tooHigh, unjudged, excluded}}}, factors)
+	if !strings.Contains(got, "c-b (run r2)") || strings.Contains(got, "r1") || strings.Contains(got, "r3") || strings.Contains(got, "r4") ||
+		!strings.Contains(got, "below 0.85") {
+		t.Errorf("hint = %q, want only r2 and the session's first factor", got)
+	}
+	if got := belowTheLadder([]*configuration{{id: "c-b", full: []compare.Run{unjudged, excluded}}}, factors); got != "" {
+		t.Errorf("no run missed a judged stage, hint = %q", got)
 	}
 }
