@@ -16,7 +16,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/stats"
 )
 
-// adviseVLLM runs the vLLM advisor (V1 to V6) when the
+// adviseVLLM runs the vLLM advisor (V1 to V13) when the
 // target is vLLM, adding its recommendations to the sizing's.
 func adviseVLLM(run input.Run, analysis spec.AnalysisResult, stages []input.Stage, interval aggregate.ScrapeInterval, outputs *sizing.Outputs) error {
 	if run.Spec.Target.Type != spec.TargetTypeVllm {
@@ -34,6 +34,7 @@ func adviseVLLM(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 		Target: serverTarget(run, outputs.Usage), Knobs: effectiveKnobs(run), Confidence: spec.RecommendationConfidenceMedium,
 		SharedPrefixShare: sharedPrefixShare(run.Spec.Workload.Dataset),
 		PrefixPoolTokens:  prefixPoolTokens(run.Spec.Workload.Dataset),
+		PrefixGroups:      prefixGroups(run.Spec.Workload.Dataset),
 	}
 	in.KVCapacityTokens, in.HasKVCapacity = kvCapacityTokens(run.PreSnapshot, run.PostSnapshot)
 	in.HasKVConnector = hasKVConnector(run.PreSnapshot, run.PostSnapshot)
@@ -86,6 +87,14 @@ func prefixPoolTokens(dataset *spec.Dataset) float64 {
 	return float64(dataset.SharedPrefix.Groups * dataset.SharedPrefix.Tokens)
 }
 
+// prefixGroups is how many distinct shared prefixes the workload has, or 0.
+func prefixGroups(dataset *spec.Dataset) int {
+	if dataset == nil || dataset.SharedPrefix == nil {
+		return 0
+	}
+	return dataset.SharedPrefix.Groups
+}
+
 // targetWorkloads are the target workloads of the snapshots given, pre first.
 func targetWorkloads(snapshots ...*spec.TargetSnapshot) []spec.Workload_2 {
 	var workloads []spec.Workload_2
@@ -118,15 +127,25 @@ func kvCapacityTokens(snapshots ...*spec.TargetSnapshot) (float64, bool) {
 	return 0, false
 }
 
-// hasKVConnector reports whether a target container was started with
-// --kv-transfer-config (a KV connector such as LMCache's).
+// hasKVConnector reports whether vLLM already offloads its KV cache: a target
+// container started with --kv-transfer-config (a connector such as LMCache's)
+// or --kv-offloading-size (vLLM's own offloading), or a cache_config_info whose
+// kv_offloading_size is set, which also shows for a vLLM outside Kubernetes
+// and for flags given in a config file.
 func hasKVConnector(snapshots ...*spec.TargetSnapshot) bool {
 	for _, workload := range targetWorkloads(snapshots...) {
+		if workload.TargetInfo != nil {
+			if size, ok := workload.TargetInfo.CacheConfig["kv_offloading_size"]; ok && size != "" && size != "None" && size != "0" {
+				return true
+			}
+		}
 		for _, pod := range workload.Pods {
 			for _, container := range pod.Containers {
 				for _, arg := range container.Args {
-					if arg == "--kv-transfer-config" || strings.HasPrefix(arg, "--kv-transfer-config=") {
-						return true
+					for _, flag := range []string{"--kv-transfer-config", "--kv-offloading-size"} {
+						if arg == flag || strings.HasPrefix(arg, flag+"=") {
+							return true
+						}
 					}
 				}
 			}
