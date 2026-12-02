@@ -11,6 +11,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/engine/loadgen/pacer"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/workload"
 )
 
 // Stats are the counts the harness may want to report next to the records.
@@ -187,6 +188,9 @@ func (r *runState) runPhases(ctx context.Context, phases []engine.Phase) (engine
 // send lag stay immune to clock steps in every phase (doc.go). On an early stop
 // the window ends now, so a cut-short phase is still recorded.
 func (r *runState) runPhase(phase engine.Phase, start time.Time) (window engine.Window, end time.Time, err error) {
+	if phase.Prime {
+		return r.runPrime(phase, start)
+	}
 	stagePacer, err := r.engine.pacerFor(phase)
 	if err != nil {
 		return engine.Window{Phase: phase, Start: start.UTC(), End: start.UTC()}, start, err
@@ -213,6 +217,68 @@ func (r *runState) runPhase(phase engine.Phase, start time.Time) (window engine.
 		return cutShort(err)
 	}
 	return engine.Window{Phase: phase, Start: start.UTC(), End: end.UTC()}, end, nil
+}
+
+// runPrime sends each shared prefix once (workload.PrimeRequests), evenly
+// spaced at the first stage's rate (this shard's share of it), and ends when
+// the last of them has finished, or at start + phase.Duration if that is
+// later: the first stage then meets a cache that holds the whole prefix pool.
+//
+// It first waits for warmup's requests to finish. Their usage still calibrates
+// the chars-per-token ratio, and the prefixes must be cut at the ratio the
+// stages will use, or the cache holds a prefix of a different length.
+func (r *runState) runPrime(phase engine.Phase, start time.Time) (engine.Window, time.Time, error) {
+	r.currentStage.Store(noStage)
+	cutShort := func(cause error) (engine.Window, time.Time, error) {
+		stoppedAt := r.engine.now()
+		return engine.Window{Phase: phase, Start: start.UTC(), End: stoppedAt.UTC()}, stoppedAt, cause
+	}
+	if err := r.waitFor(r.pending.Wait); err != nil {
+		return cutShort(err)
+	}
+	requests := r.engine.generator.PrimeRequests()
+	rate := r.engine.runSpec.Load.Stages[0].Rate
+	sendStart := r.engine.now()
+	var primed sync.WaitGroup
+	for k, request := range requests {
+		scheduledAt := sendStart.Add(time.Duration(float64(k) / rate * float64(time.Second)))
+		if err := sleepUntil(r.pacingCtx, r.engine.now, scheduledAt); err != nil {
+			return cutShort(err)
+		}
+		r.pending.Add(1)
+		primed.Add(1)
+		go func() {
+			defer primed.Done()
+			r.executeWith(phase, scheduledAt, func() workload.Request { return request })
+		}()
+	}
+	if err := r.waitFor(primed.Wait); err != nil {
+		return cutShort(err)
+	}
+	end := start.Add(phase.Duration)
+	if err := sleepUntil(r.pacingCtx, r.engine.now, end); err != nil {
+		return cutShort(err)
+	}
+	if now := r.engine.now(); now.After(end) {
+		end = now
+	}
+	return engine.Window{Phase: phase, Start: start.UTC(), End: end.UTC()}, end, nil
+}
+
+// waitFor runs wait (a WaitGroup's Wait) until it returns or pacing stops.
+// Every request has a timeout, so it cannot wait forever on a dead target.
+func (r *runState) waitFor(wait func()) error {
+	done := make(chan struct{})
+	go func() {
+		wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-r.pacingCtx.Done():
+		return context.Cause(r.pacingCtx)
+	}
 }
 
 // pacerFor returns the pacer of a phase. A stage uses its own pacer. Warmup has

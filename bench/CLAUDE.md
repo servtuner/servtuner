@@ -104,7 +104,9 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
    configured config sources. Skip cleanly when no cluster is reachable
    (subprocess mode). Probe optional catalogs such as `dcgm` for their marker
    series, and read effective scrape intervals from `/api/v1/targets`.
-3. **Load.** Drive the `Engine` through warmup and then each stage, recording
+3. **Load.** Drive the `Engine` through warmup, priming (loadgen with a shared
+   prefix and `load.prime: auto`: each prefix once, after warmup has calibrated the
+   prompt length) and then each stage, recording
    the exact UTC window of every phase in `phases.json`. Engine-native output
    goes to `engine/` untouched.
 4. **Collect.** After the load ends, wait a settle delay of at least 2× the

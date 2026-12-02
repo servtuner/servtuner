@@ -3710,6 +3710,11 @@ export interface components {
              * @default constant
              */
             pacing: components["schemas"]["Pacing"];
+            /**
+             * @description Priming, for a workload whose prompts share prefixes (dataset.shared_prefix), so a cache is measured at steady state instead of while it fills. auto: after warmup, send each prefix group once, with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes; a workload without shared_prefix has nothing to prime.
+             * @default auto
+             */
+            prime: components["schemas"]["Prime"];
             /** @default stages */
             profile: components["schemas"]["LoadProfile"];
             /**
@@ -4807,6 +4812,11 @@ export interface components {
             /** Updated By */
             updated_by?: string | null;
         };
+        /**
+         * Prime
+         * @enum {string}
+         */
+        Prime: "auto" | "off";
         /** ProbeRp */
         ProbeRp: number;
         /** Prometheus */

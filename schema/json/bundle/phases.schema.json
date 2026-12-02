@@ -52,7 +52,7 @@
       "additionalProperties": false,
       "required": ["name", "kind", "start", "end"],
       "properties": {
-        "name": { "description": "warmup, stage-<index>, or cooldown.", "type": "string", "minLength": 1 },
+        "name": { "description": "warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or cooldown.", "type": "string", "minLength": 1 },
         "kind": { "$ref": "#/definitions/phaseKind" },
         "stage_index": { "description": "Zero-based; present when kind is stage.", "type": "integer", "minimum": 0 },
         "offered_rps": { "type": "number", "exclusiveMinimum": 0 },

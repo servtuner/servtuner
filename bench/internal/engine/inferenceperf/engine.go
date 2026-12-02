@@ -99,7 +99,7 @@ func (e *Engine) Prepare(_ context.Context, runSpec spec.RunSpec) error {
 	if err := checkSpec(runSpec); err != nil {
 		return err
 	}
-	phases, err := engine.PlanPhases(runSpec.Load)
+	phases, err := engine.PlanPhases(runSpec)
 	if err != nil {
 		return err
 	}

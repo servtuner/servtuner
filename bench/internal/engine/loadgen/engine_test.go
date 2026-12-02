@@ -403,7 +403,7 @@ func TestSelfMonitoringSamplesEachInterval(t *testing.T) {
 func TestCancelStopsPacingAndKeepsRows(t *testing.T) {
 	runSpec := specFor(platformServer(t, usageHandler(0)), plainTLS, false, 100, time.Minute)
 	e := prepare(t, Options{}, runSpec)
-	phases, err := engine.PlanPhases(runSpec.Load)
+	phases, err := engine.PlanPhases(runSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func TestSecondPhaseKeepsTheMonotonicClock(t *testing.T) {
 	e := prepare(t, Options{}, runSpec)
 	run, stop := newRunState(context.Background(), e, &collectingSink{})
 	defer stop()
-	phases, err := engine.PlanPhases(runSpec.Load)
+	phases, err := engine.PlanPhases(runSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestBlockingSinkDoesNotHangTheRun(t *testing.T) {
 	e := prepare(t, Options{}, runSpec)
 	release := make(chan struct{})
 	defer close(release)
-	phases, _ := engine.PlanPhases(runSpec.Load)
+	phases, _ := engine.PlanPhases(runSpec)
 	began := time.Now()
 	_, err := e.Run(context.Background(), phases, blockingSink{release: release})
 	if err == nil || !strings.Contains(err.Error(), "sink stuck") {
@@ -634,7 +634,7 @@ func TestCancelMidStreamAbandonsAfterDrain(t *testing.T) {
 	runSpec := specFor(platformServer(t, stallingStream), plainTLS, true, 20, time.Minute)
 	runSpec.Engine.Options = spec.EngineOptions{OptionDrainTimeoutSeconds: 0.3}
 	e := prepare(t, Options{}, runSpec)
-	phases, _ := engine.PlanPhases(runSpec.Load)
+	phases, _ := engine.PlanPhases(runSpec)
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(400*time.Millisecond, cancel)
 	sink := &collectingSink{}

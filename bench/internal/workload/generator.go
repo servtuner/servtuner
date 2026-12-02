@@ -38,7 +38,8 @@ const (
 
 // Request is one generated request, ready for the engine to send.
 type Request struct {
-	// Index is the position in the deterministic sequence, from 0.
+	// Index is the position in the deterministic sequence, from 0. A priming
+	// request (PrimeRequests) is outside the sequence: -1 - its prefix group.
 	Index int
 	Path  string
 	// Body is the JSON request body.
@@ -259,6 +260,41 @@ func (g *Generator) Next() Request {
 		prompt += " " + randomText(rng, g.padding-1)
 	}
 
+	return g.request(index, prompt, inputTokens, outputTokens)
+}
+
+// primeSeedSalt keeps the priming requests' tails apart from the request and
+// prefix streams.
+const primeSeedSalt = 0x5052494d45000000 // "PRIME" in ASCII, then zeros
+
+// primeTailTokens is the length of a priming request's own text after its
+// prefix: one token, so the server prefills the prefix and almost nothing else.
+const primeTailTokens = 1
+
+// PrimeRequests returns one request per shared prefix group (this shard's
+// share of them, Options.ShardIndex), for the priming phase: the run's salt,
+// the group's prefix exactly as stage requests send it, one token of text and
+// max_tokens 1, so a prefix cache holds every group before the first stage.
+// They sit outside the request sequence (negative Index) and leave Next's
+// sequence unchanged. Nil without dataset.shared_prefix.
+func (g *Generator) PrimeRequests() []Request {
+	if g.prefixes == nil {
+		return nil
+	}
+	shards := max(g.options.ShardCount, 1)
+	charsPerToken := g.calibrator.CharsPerToken(g.model)
+	var requests []Request
+	for group := g.options.ShardIndex; group < len(g.prefixes.groups); group += shards {
+		rng := rand.New(rand.NewPCG(g.seed^primeSeedSalt, uint64(group)))
+		tail := randomText(rng, max(int(math.Round(primeTailTokens*charsPerToken)), 1))
+		prompt := g.saltPrefix + g.prefixes.text(group, charsPerToken) + " " + tail
+		requests = append(requests, g.request(-1-group, prompt, g.prefixes.tokens+primeTailTokens, 1))
+	}
+	return requests
+}
+
+// request wraps a prompt in the body for the workload's api.
+func (g *Generator) request(index int, prompt string, inputTokens, outputTokens int) Request {
 	request := Request{
 		Index:                index,
 		Streaming:            g.streaming,

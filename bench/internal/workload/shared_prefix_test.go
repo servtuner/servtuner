@@ -182,3 +182,74 @@ func TestEveryPresetBuildsAGenerator(t *testing.T) {
 		})
 	}
 }
+
+// TestPrimeRequestsSendEachPrefixOnce: priming sends every group's prefix
+// exactly as the stage requests send it (after the run's salt, followed by the
+// separator), with max_tokens 1, and leaves the request sequence unchanged.
+func TestPrimeRequestsSendEachPrefixOnce(t *testing.T) {
+	workload := sharedPrefixWorkload(512, 6)
+	generator := newTestGenerator(t, workload, nil, Options{CacheSalt: "run-a"})
+	untouched := newTestGenerator(t, workload, nil, Options{CacheSalt: "run-a"})
+
+	primes := generator.PrimeRequests()
+	if len(primes) != 6 {
+		t.Fatalf("%d priming requests, want one per group (6)", len(primes))
+	}
+	primed := map[string]bool{}
+	for i, request := range primes {
+		body := decodeBody(t, request)
+		if body["max_tokens"].(float64) != 1 {
+			t.Errorf("priming request %d: max_tokens %v, want 1", i, body["max_tokens"])
+		}
+		if request.Index >= 0 {
+			t.Errorf("priming request %d has index %d, inside the request sequence", i, request.Index)
+		}
+		prompt := body["prompt"].(string)
+		if len(prompt) != request.PromptChars {
+			t.Errorf("priming request %d: PromptChars %d, prompt %d", i, request.PromptChars, len(prompt))
+		}
+		primed[prefixOf(t, generator, prompt)] = true
+	}
+	if len(primed) != 6 {
+		t.Fatalf("priming covered %d distinct prefixes, want 6", len(primed))
+	}
+	for i := 0; i < 100; i++ {
+		request := generator.Next()
+		prompt := decodeBody(t, request)["prompt"].(string)
+		if !primed[prefixOf(t, generator, prompt)] {
+			t.Fatalf("request %d uses a prefix priming did not send", i)
+		}
+		if want := untouched.Next(); string(request.Body) != string(want.Body) {
+			t.Fatalf("request %d differs from a generator that never primed", i)
+		}
+	}
+}
+
+// TestPrimeRequestsSplitAcrossShards: the shards of a sharded run together
+// prime every group exactly once.
+func TestPrimeRequestsSplitAcrossShards(t *testing.T) {
+	workload := sharedPrefixWorkload(64, 7)
+	seen := map[int]int{}
+	for shard := range 3 {
+		generator := newTestGenerator(t, workload, nil, Options{CacheSalt: "run-a", ShardIndex: shard, ShardCount: 3})
+		for _, request := range generator.PrimeRequests() {
+			seen[-1-request.Index]++
+		}
+	}
+	for group := range 7 {
+		if seen[group] != 1 {
+			t.Errorf("group %d primed %d times across shards, want once", group, seen[group])
+		}
+	}
+	if len(seen) != 7 {
+		t.Errorf("primed groups %v, want 0 to 6", seen)
+	}
+}
+
+// TestPrimeRequestsWithoutSharedPrefix: nothing to prime.
+func TestPrimeRequestsWithoutSharedPrefix(t *testing.T) {
+	generator := newTestGenerator(t, testWorkload(spec.WorkloadApiCompletion, false), nil, Options{})
+	if primes := generator.PrimeRequests(); primes != nil {
+		t.Errorf("%d priming requests without a shared prefix, want none", len(primes))
+	}
+}

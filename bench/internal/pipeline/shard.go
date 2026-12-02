@@ -349,7 +349,7 @@ func (r *run) followShard(ctx context.Context, workDir string, done *shardDone) 
 	if err := r.opts.Sleep(ctx, start.Sub(r.opts.Now())); err != nil {
 		return err
 	}
-	phases, err := engine.PlanPhases(r.runSpec.Load)
+	phases, err := engine.PlanPhases(r.runSpec)
 	if err != nil {
 		return err
 	}

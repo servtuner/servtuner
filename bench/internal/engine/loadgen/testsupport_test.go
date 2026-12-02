@@ -105,7 +105,7 @@ func prepare(t *testing.T, options Options, runSpec spec.RunSpec) *Engine {
 
 func runAll(t *testing.T, e *Engine, runSpec spec.RunSpec, sink engine.Sink) (engine.Result, error) {
 	t.Helper()
-	phases, err := engine.PlanPhases(runSpec.Load)
+	phases, err := engine.PlanPhases(runSpec)
 	if err != nil {
 		t.Fatal(err)
 	}

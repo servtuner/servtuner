@@ -4408,6 +4408,17 @@ type Load struct {
 	// around the stage rate; requires sine.
 	Pacing Pacing `json:"pacing,omitempty,omitzero"`
 
+	// Priming, for a workload whose prompts share prefixes (dataset.shared_prefix),
+	// so a cache is measured at steady state instead of while it fills. auto: after
+	// warmup, send each prefix group once, with max_tokens 1, at the first stage's
+	// rate, and start the first stage when they have all finished; they are warmup
+	// rows and the phase is named prime. off: no priming, for measuring a cold start
+	// (set warmup to 0s as well for an empty cache). Runs never share a prefix (their
+	// prompts are salted per run), so priming is what fills a cache, never an earlier
+	// run. Only the loadgen engine primes; a workload without shared_prefix has
+	// nothing to prime.
+	Prime LoadPrime `json:"prime,omitempty,omitzero"`
+
 	// Profile corresponds to the JSON schema field "profile".
 	Profile LoadProfile `json:"profile,omitempty,omitzero"`
 
@@ -4419,6 +4430,36 @@ type Load struct {
 
 	// Excluded from summaries, kept in raw data.
 	Warmup Duration `json:"warmup,omitempty,omitzero"`
+}
+
+type LoadPrime string
+
+const LoadPrimeAuto LoadPrime = "auto"
+const LoadPrimeOff LoadPrime = "off"
+
+var enumValues_LoadPrime = []interface{}{
+	"auto",
+	"off",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *LoadPrime) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_LoadPrime {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_LoadPrime, v)
+	}
+	*j = LoadPrime(v)
+	return nil
 }
 
 type LoadProfile string
@@ -4465,6 +4506,9 @@ func (j *Load) UnmarshalJSON(value []byte) error {
 	}
 	if v, ok := raw["pacing"]; !ok || v == nil {
 		plain.Pacing = "constant"
+	}
+	if v, ok := raw["prime"]; !ok || v == nil {
+		plain.Prime = "auto"
 	}
 	if v, ok := raw["profile"]; !ok || v == nil {
 		plain.Profile = "stages"
@@ -6192,7 +6236,8 @@ type Phase struct {
 	// Kind corresponds to the JSON schema field "kind".
 	Kind PhaseKind `json:"kind"`
 
-	// warmup, stage-<index>, or cooldown.
+	// warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or
+	// cooldown.
 	Name string `json:"name"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".

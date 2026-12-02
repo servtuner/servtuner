@@ -5936,6 +5936,11 @@
             "default": "constant",
             "description": "How requests are spaced inside a stage. profile says how stages are generated; pacing says how arrivals are scheduled. constant: evenly spaced at the stage rate. poisson: exponential gaps with the stage rate as mean. linear: the rate ramps from the previous stage's rate to this stage's rate across the stage; stage 0 has no previous stage and holds its rate. sine: the rate oscillates around the stage rate; requires sine."
           },
+          "prime": {
+            "$ref": "#/components/schemas/Prime",
+            "default": "auto",
+            "description": "Priming, for a workload whose prompts share prefixes (dataset.shared_prefix), so a cache is measured at steady state instead of while it fills. auto: after warmup, send each prefix group once, with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes; a workload without shared_prefix has nothing to prime."
+          },
           "profile": {
             "$ref": "#/components/schemas/LoadProfile",
             "default": "stages"
@@ -8792,6 +8797,14 @@
         },
         "title": "PriceBookResource",
         "type": "object"
+      },
+      "Prime": {
+        "enum": [
+          "auto",
+          "off"
+        ],
+        "title": "Prime",
+        "type": "string"
       },
       "ProbeRp": {
         "exclusiveMinimum": 0.0,
