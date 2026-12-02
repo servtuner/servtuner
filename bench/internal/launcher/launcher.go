@@ -2,10 +2,13 @@
 // Kubernetes. `servtuner launcher` serves a small HTTP API on the host; servtuner's deployer calls it the way it
 // calls Kubernetes on a cluster:
 //
-//	PUT    /server      {"server": "vllm"|"sglang", "args": [...], "env": {...}}  stop any server it started,
-//	                    then start `vllm serve <args>` or `<sglang python> -m sglang.launch_server <args>`
-//	GET    /server      the process: server, state, pid, exit code, and its args as /proc/<pid>/cmdline has them
-//	GET    /server/log  the last lines of its output (?tail=N, at most MaxLogTail)
+//	PUT    /server      {"server": "vllm"|"sglang", "args": [...], "env": {...}, "kv_offload": {"args", "env"}}
+//	                    stop any server it started, then start `vllm serve <args>` or
+//	                    `<sglang python> -m sglang.launch_server <args>`; with kv_offload, `lmcache server`
+//	                    first, beside vLLM (kvoffload.go)
+//	GET    /server      the process: server, state, pid, exit code, and its args as /proc/<pid>/cmdline has
+//	                    them; kv_offload, the LMCache process, when one was started
+//	GET    /server/log  the last lines of its output (?tail=N, at most MaxLogTail; ?process=kv_offload for LMCache's)
 //	GET    /server/version?server=vllm|sglang  the installed server's version, known before it boots
 //	GET    /machine     the host's GPUs, CPU and memory (HostMachine), for its host record
 //	DELETE /server      stop it
@@ -98,6 +101,13 @@ type Options struct {
 	// nvidia-smi on PATH (else WSL2's) and /proc.
 	NvidiaSMI string
 	ProcDir   string
+	// LMCache is the lmcache executable, for a kv_offload beside vLLM; empty means this host runs none.
+	LMCache string
+	// LMCacheKeyFile is the file of LMCache's frontend key, passed as --api-key-file; LMCacheKey is its
+	// value, sent while waiting for the frontend. Both empty: the frontend has no key.
+	LMCacheKeyFile, LMCacheKey string
+	// KVOffloadBootTimeout replaces kvOffloadBootTimeout when set (tests).
+	KVOffloadBootTimeout time.Duration
 }
 
 // Status is GET /server's body.
@@ -108,6 +118,8 @@ type Status struct {
 	Args      []string   `json:"args,omitempty"` // what the server was given, as /proc/<pid>/cmdline has it
 	ExitCode  *int       `json:"exit_code,omitempty"`
 	StartedAt *time.Time `json:"started_at,omitempty"`
+	// KVOffload is the LMCache process beside vLLM, when one was started.
+	KVOffload *ProcessStatus `json:"kv_offload,omitempty"`
 }
 
 // Request is PUT /server's body. Server is required: the launcher never guesses which one to run.
@@ -115,6 +127,8 @@ type Request struct {
 	Server string            `json:"server"`
 	Args   []string          `json:"args"`
 	Env    map[string]string `json:"env"`
+	// KVOffload starts an LMCache server beside vLLM first (kvoffload.go).
+	KVOffload *KVOffloadRequest `json:"kv_offload,omitempty"`
 }
 
 // Launcher supervises at most one server process.
@@ -126,6 +140,8 @@ type Launcher struct {
 	status  Status
 	// prefix is how many args come before the server's own (serve, or -m sglang.launch_server).
 	prefix int
+	// kvOffload is the LMCache process, nil until one is started.
+	kvOffload *kvOffloadProcessState
 }
 
 func New(options Options) *Launcher {
@@ -182,7 +198,17 @@ func (l *Launcher) start(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := l.Start(request.Server, request.Args, env); err != nil {
+	kvEnv, err := l.checkKVOffload(request.Server, request.KVOffload)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if request.KVOffload != nil {
+		err = l.StartWithKVOffload(request.Server, request.Args, env, request.KVOffload.Args, kvEnv)
+	} else {
+		err = l.Start(request.Server, request.Args, env)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -243,6 +269,20 @@ func checkedEnv(env map[string]string) ([]string, error) {
 	return result, nil
 }
 
+// StartWithKVOffload stops whatever the launcher started, starts LMCache with kvArgs and waits for its
+// frontend, then starts vLLM; a vLLM that fails to start stops LMCache again.
+func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []string) error {
+	l.Stop()
+	if err := l.startKVOffload(kvArgs, kvEnv); err != nil {
+		return err
+	}
+	if err := l.startServer(server, args, env); err != nil {
+		l.stopKVOffload()
+		return err
+	}
+	return nil
+}
+
 // Start stops any server the launcher started and starts `vllm serve <args>` or
 // `<sglang python> -m sglang.launch_server <args>` in a process group of its own, its output in
 // LogDir/server.log (truncated per start).
@@ -251,6 +291,14 @@ func (l *Launcher) Start(server string, args, env []string) error {
 		return err
 	}
 	l.Stop()
+	return l.startServer(server, args, env)
+}
+
+// startServer starts the model server; the caller has stopped the previous one.
+func (l *Launcher) startServer(server string, args, env []string) error {
+	if err := l.checkServer(server); err != nil {
+		return err
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	logFile, err := os.OpenFile(filepath.Join(l.options.LogDir, logFileName), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -320,8 +368,14 @@ func (l *Launcher) writeSGLangKeyFile() (string, error) {
 	return path, nil
 }
 
-// Stop ends the server's process group: SIGTERM, then SIGKILL after StopGrace.
+// Stop ends the server's process group, then LMCache's when one runs beside it: SIGTERM, then SIGKILL
+// after StopGrace.
 func (l *Launcher) Stop() {
+	l.stopServer()
+	l.stopKVOffload()
+}
+
+func (l *Launcher) stopServer() {
 	l.mu.Lock()
 	cmd, done := l.cmd, l.done
 	if cmd == nil || l.status.State != StateRunning {
@@ -356,6 +410,7 @@ func (l *Launcher) Status() Status {
 		}
 	}
 	status.Args = withoutKeyConfig(status.Args)
+	status.KVOffload = l.kvOffloadStatus()
 	return status
 }
 
@@ -394,7 +449,16 @@ func (l *Launcher) log(w http.ResponseWriter, r *http.Request) {
 	if value, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil && value > 0 {
 		tail = min(value, MaxLogTail)
 	}
-	content, err := os.ReadFile(filepath.Join(l.options.LogDir, logFileName))
+	name := logFileName
+	switch process := r.URL.Query().Get("process"); process {
+	case "", "server":
+	case kvOffloadProcess:
+		name = kvOffloadLogFileName
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("process %q: server or %s", process, kvOffloadProcess)})
+		return
+	}
+	content, err := os.ReadFile(filepath.Join(l.options.LogDir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		content, err = nil, nil
 	}

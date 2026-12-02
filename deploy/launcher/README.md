@@ -9,6 +9,17 @@ It runs SGLang too when `sglang` (`--sglang`) names the Python of SGLang's virtu
 its environment, so the launcher writes the key to `sglang-api-key.yaml` (0600) in `log_dir` and passes
 it as `--config`: the key is never in the process's argv.
 
+It runs an LMCache server beside vLLM when `lmcache` (`--lmcache`) names the `lmcache` executable (installed
+in vLLM's environment: vLLM first, then LMCache). A `kv_offload` in `PUT /server`
+(`{"server": "vllm", "args", "env", "kv_offload": {"args", "env"}}`) starts `lmcache server <args>` first, waits
+until its frontend answers `/healthcheck` (from its `--http-host` and `--http-port`), then starts vLLM. The pair
+starts and stops together: a new `PUT`, a `DELETE`, or a vLLM that fails to start stops both. `GET /server`
+shows LMCache under `kv_offload`, and `GET /server/log?process=kv_offload` reads its log (`lmcache.log` in
+`log_dir`). LMCache's anonymous usage statistics are always off (`DO_NOT_TRACK=1`). A request may set only
+`LMCACHE_` variables and no flag that carries a key or loads code; a memory tier (`--l1-size-gb`) larger than
+the host's available memory is refused. `lmcache_api_key_file` (`--lmcache-api-key-file`) gives its frontend a
+key, passed as `--api-key-file`.
+
 Two systemd units keep it running: it starts at boot, restarts if it fails,
 and logs to the journal. A stop (or a reboot) stops vLLM first, so the GPU is
 freed.
@@ -32,7 +43,7 @@ internet access, see INSTALL.md, "GPU kernels (FlashInfer)".
 
 `launcher.yaml` here is a commented example. Every key matches a flag
 (`listen`, `tls`, `client_auth`, `tls_cert_file`, `tls_key_file`, `tls_client_ca_file`, `token_file`,
-`api_key_file`, `vllm`, `sglang`, `log_dir`), and a flag on the command line wins.
+`api_key_file`, `vllm`, `sglang`, `lmcache`, `lmcache_api_key_file`, `log_dir`), and a flag on the command line wins.
 Unknown keys are refused. The launcher reads the first of:
 
 1. `--config <file>`,
