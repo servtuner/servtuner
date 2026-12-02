@@ -97,6 +97,9 @@ func serve(ctx context.Context, cfg Config, listener, metricsListener net.Listen
 		address := cfg.VLLM.Offload.ListenAddress
 		offloadListener, err := net.Listen("tcp", address)
 		if err != nil {
+			for _, open := range listeners {
+				_ = open.Close()
+			}
 			return fmt.Errorf("listen for the LMCache frontend on %s: %w", address, err)
 		}
 		servers = append(servers, &http.Server{Handler: m.lmcache, ReadHeaderTimeout: 10 * time.Second})

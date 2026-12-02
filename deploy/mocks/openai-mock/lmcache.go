@@ -90,6 +90,9 @@ func offloadFromKVTransferConfig(raw string, environment func(string) string) (*
 			return nil, fmt.Errorf("LMCACHE_MOCK_API_KEY_FILE: %w", err)
 		}
 		offload.APIKey = strings.TrimSpace(string(key))
+		if offload.APIKey == "" {
+			return nil, fmt.Errorf("LMCACHE_MOCK_API_KEY_FILE %s is empty: refusing to serve the frontend without a key", path)
+		}
 	}
 	return offload, nil
 }

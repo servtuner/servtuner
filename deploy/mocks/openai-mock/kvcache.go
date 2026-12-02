@@ -3,8 +3,9 @@ package main
 // The mock's prefix caches, so a shared-prefix workload sees hits that follow the workload: vLLM's own
 // prefix cache on the GPU and, with --kv-transfer-config naming LMCache, LMCache's memory tier behind it.
 // Both are deterministic LRUs over hashed blocks of prompt tokens; a token is a word (whitespace-separated),
-// as everywhere in the mock. What the mock leaves out on purpose: the KV of requests still running (the GPU
-// cache holds only finished prefixes), storage tiers, and partial blocks.
+// as everywhere in the mock. What the mock leaves out on purpose: the KV of requests still running (a prompt
+// counts as cached as soon as its request is admitted, so concurrent identical cold requests hit each other),
+// storage tiers, and partial blocks.
 //
 // A request first takes the longest run of its blocks the GPU cache holds, then the longest run of whole
 // LMCache chunks the memory tier holds beyond that; every other token is computed. Afterwards every whole
@@ -137,10 +138,15 @@ func newKVCacheModel(gpuBlocks, blockSize int, prefillPerToken time.Duration, of
 
 // serve looks a prompt up, records the lookup, then caches its blocks and stores its chunks.
 func (k *kvCacheModel) serve(tokens []string) cacheLookup {
+	// Hash before taking the lock, so long prompts at a high rate do not queue on it.
+	blocks := blockHashes(tokens, k.blockSize)
+	var chunks []uint64
+	if k.offload != nil {
+		chunks = blockHashes(tokens, k.emulation.ChunkTokens)
+	}
 	k.mutex.Lock()
 	defer k.mutex.Unlock()
 	lookup := cacheLookup{promptTokens: len(tokens)}
-	blocks := blockHashes(tokens, k.blockSize)
 	for _, hash := range blocks {
 		if !k.gpu.has(hash) {
 			break
@@ -150,10 +156,8 @@ func (k *kvCacheModel) serve(tokens []string) cacheLookup {
 	k.counters.queries += len(tokens)
 	k.counters.gpuHits += lookup.gpuHitTokens
 
-	var chunks []uint64
 	if k.offload != nil {
 		chunkTokens := k.emulation.ChunkTokens
-		chunks = blockHashes(tokens, chunkTokens)
 		heldTokens := 0
 		for _, hash := range chunks {
 			if !k.offload.has(hash) {
@@ -179,13 +183,15 @@ func (k *kvCacheModel) serve(tokens []string) cacheLookup {
 		}
 	}
 
-	for _, hash := range blocks {
-		k.gpu.touch(hash)
+	// Tail first, so a prompt's head is its most recently used part and the last to go: lookups stop at the
+	// first miss, so a cache that kept a tail without its head could never hit it (vLLM frees blocks this way).
+	for i := len(blocks) - 1; i >= 0; i-- {
+		k.gpu.touch(blocks[i])
 	}
 	if k.offload != nil {
 		written := 0
-		for _, hash := range chunks {
-			if k.offload.touch(hash) {
+		for i := len(chunks) - 1; i >= 0; i-- {
+			if k.offload.touch(chunks[i]) {
 				written++
 			}
 		}

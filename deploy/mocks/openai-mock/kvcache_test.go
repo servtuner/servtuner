@@ -259,3 +259,49 @@ var lmcacheCatalogSeries = []string{
 	"lmcache_mp_num_finished_retrieves_total", "lmcache_mp_num_chunks_loaded_total",
 	"lmcache_mp_l0_l1_store_throughput_GB_per_second_bucket", "lmcache_mp_l0_l1_load_throughput_GB_per_second_bucket",
 }
+
+// TestPromptHeadsOutliveTheirTails: blocks go in tail first, so when a cache evicts part of a prompt it is the
+// tail, and the head that lookups start from still hits; a prompt longer than the cache keeps its head.
+func TestPromptHeadsOutliveTheirTails(t *testing.T) {
+	kv := newKVCacheModel(8, 16, 0, nil)
+	kv.serve(words("a", 96)) // 6 blocks
+	kv.serve(words("b", 96)) // 6 more: 4 of a's go
+	if hit := kv.serve(words("a", 96)).gpuHitTokens; hit != 32 {
+		t.Errorf("a's head after b: %d tokens hit, want its 2 surviving head blocks (32)", hit)
+	}
+	long := newKVCacheModel(8, 16, 0, nil)
+	long.serve(words("c", 160)) // 10 blocks into 8
+	if hit := long.serve(words("c", 160)).gpuHitTokens; hit != 128 {
+		t.Errorf("a prompt longer than the cache: %d tokens hit, want its first 8 blocks (128)", hit)
+	}
+}
+
+// TestChatMessageBoundariesAreKept: the same words split into messages differently are different prefixes.
+func TestChatMessageBoundariesAreKept(t *testing.T) {
+	decode := func(body string) []string {
+		request, err := decodeChatRequest(strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request.promptWords
+	}
+	first := decode(`{"model":"m","messages":[{"role":"user","content":"a b"},{"role":"user","content":"c"}]}`)
+	second := decode(`{"model":"m","messages":[{"role":"user","content":"a"},{"role":"user","content":"b c"}]}`)
+	if len(first) != 3 || len(second) != 3 {
+		t.Fatalf("token counts %d and %d, want 3: the boundary must not add tokens", len(first), len(second))
+	}
+	if blockHashes(first, 3)[0] == blockHashes(second, 3)[0] {
+		t.Error("two different message splits hash the same")
+	}
+}
+
+// TestEmptyLMCacheKeyFileIsRefused: a key file that holds no key must not leave the frontend open.
+func TestEmptyLMCacheKeyFileIsRefused(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(keyFile, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile})); err == nil {
+		t.Error("an empty key file was accepted")
+	}
+}
