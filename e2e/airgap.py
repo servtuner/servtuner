@@ -395,9 +395,12 @@ def finished_run(client: httpx2.Client, run_id: str) -> dict[str, Any]:
     return found
 
 
-# Seconds bench is cut off from the api once both runs' Jobs run: longer than a Job takes from
-# starting to fetching the price book's datasheet, so the fetch meets the outage.
-OUTAGE_AFTER_JOBS_START = 20
+# What bench logs when its fetch of the price book's datasheet fails and it will try again
+# (bench/internal/pipeline/pricing.go): the sign that a run's fetch met the outage.
+DATASHEET_RETRY_LOG = "token pricing datasheet not fetched yet; trying again"
+# Seconds to wait for each run's fetch to meet the outage: bench keeps trying for two minutes, so
+# the api must come back well inside that.
+RETRY_SEEN_TIMEOUT = 90.0
 API_SERVICE = "svc/servtuner-api"
 # Seconds for kube-proxy to drop the api's endpoints from every node's rules once the Service has
 # none: it syncs within about a second of an EndpointSlice change.
@@ -434,9 +437,11 @@ def set_api_service_component(component: str) -> None:
 
 
 def create_runs_cut_off_from_the_api(create: Callable[[], list[str]]) -> list[str]:
-    """Create the runs with bench cut off from the api until both Jobs have fetched the price
-    book's datasheet, then reconnect it: each run's fetch must outlast the outage. The port-forward
-    is already on the api pod, so the test itself still reaches it."""
+    """Create the runs with bench cut off from the api until each run's fetch of the price book's
+    datasheet has failed and bench says it will try again, then reconnect it: each fetch must
+    outlast the outage. Waiting for that log line, not a fixed time, makes sure the outage met the
+    fetch however long a Job takes to reach it. The port-forward is already on the api pod, so the
+    test itself still reaches it."""
     set_api_service_component("api-outage")
     try:
         run_ids = create()
@@ -464,7 +469,14 @@ def create_runs_cut_off_from_the_api(create: Callable[[], list[str]]) -> list[st
                 ),
                 300.0,
             )
-        time.sleep(OUTAGE_AFTER_JOBS_START)
+            wait_for(
+                f"run {run_id}'s datasheet fetch to meet the outage",
+                lambda job=job: (
+                    DATASHEET_RETRY_LOG
+                    in kubectl("-n", NAMESPACE, "logs", "-l", job, "--tail=-1", capture=True)
+                ),
+                RETRY_SEEN_TIMEOUT,
+            )
     finally:
         set_api_service_component("api")
     return run_ids
@@ -568,11 +580,12 @@ def use_servtuner(client: httpx2.Client, reconnect: Callable[[], str]) -> None:
             f"{found['name']} records that it ran offline",
         )
 
-    # The outage met at least one run's fetch, which then tried again (bench logs each retry).
+    # The outage met each run's fetch, which then tried again (bench logs each retry), and the
+    # bundle's bench.log keeps that.
     logs = [client.get(f"/runs/{run_id}/files/bench.log").text for run_id in run_ids]
     check(
-        any("token pricing datasheet not fetched yet; trying again" in log for log in logs),
-        "a run's datasheet fetch met the api outage and tried again",
+        all(DATASHEET_RETRY_LOG in log for log in logs),
+        "each run's datasheet fetch met the api outage and tried again",
     )
 
     compared = client.get("/compare", params={"runs": ",".join(run_ids)})
