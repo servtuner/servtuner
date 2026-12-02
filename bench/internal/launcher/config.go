@@ -42,6 +42,8 @@ const (
 	// The credential names a unit's LoadCredential= gives (deploy/launcher/servtuner-launcher-system.service).
 	TokenCredential  = "launcher-token"
 	APIKeyCredential = "vllm-api-key"
+	// LMCacheAPIKeyCredential is LMCache's frontend key, optional like the API key.
+	LMCacheAPIKeyCredential = "lmcache-api-key"
 )
 
 // ConfigPath finds the config file: --config, then $SERVTUNER_LAUNCHER_CONFIG, then the user's
@@ -120,6 +122,9 @@ func (c Config) WithCredentialDefaults(getenv func(string) string, exists func(s
 	}
 	if apiKey := filepath.Join(directory, APIKeyCredential); c.APIKeyFile == "" && exists(apiKey) {
 		c.APIKeyFile = apiKey
+	}
+	if lmcacheKey := filepath.Join(directory, LMCacheAPIKeyCredential); c.LMCacheAPIKeyFile == "" && exists(lmcacheKey) {
+		c.LMCacheAPIKeyFile = lmcacheKey
 	}
 	return c
 }

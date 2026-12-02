@@ -5,13 +5,16 @@ package launcher
 // timeout), then starts vLLM. One call starts or stops the pair, so they never drift apart: stopping or
 // restarting the server stops both, and a failed vLLM start stops LMCache again.
 //
-// The same rules as for vLLM hold: no flag that carries a key or loads code, only LMCACHE_ variables, and
-// the frontend's key is read on the host. LMCache's anonymous usage statistics are always off.
+// Unlike vLLM's, LMCache's flags are allowlisted (kvOffloadFlags): argparse accepts any unambiguous prefix
+// of a flag, and several LMCache flags take a path to write, a key, or a module to import, so a denylist
+// cannot hold. The frontend listens on loopback only, the environment is limited to the log level, the
+// frontend's key is read on the host, and LMCache's anonymous usage statistics are always off.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -39,20 +42,37 @@ const (
 	gibibyte = 1 << 30
 )
 
-// kvOffloadRefusedFlags are LMCache flags a request may not pass: keys stay on the host, and nothing may
-// make the server load or run code named by a value.
-var kvOffloadRefusedFlags = []string{
-	"--api-key-file", "--http-api-key-file", "--run-script-api-enabled", "--script-allowed-imports",
-	"--runtime-plugin-locations", "--runtime-plugin-config", "--kv-load-policy", "--server-module",
+// kvOffloadFlags are the LMCache server flags a request may pass, spelled in full, and whether each takes a
+// value: where it listens (its frontend on loopback only, kvOffloadLoopback), the memory tier, eviction,
+// chunking, transfer and worker settings, and the observability that writes no file. Anything else, an
+// abbreviation included, is refused: storage adapters (--l2-adapter can import a module), paths
+// (--lookup-hash-log-dir, --trace-output, GDS and Device-DAX), keys, plugins, scripts, load policies,
+// tracing and the multi-server features.
+var kvOffloadFlags = map[string]bool{
+	"--host": true, "--port": true, "--transport": true, "--http-host": true, "--http-port": true,
+	"--chunk-size": true, "--hash-algorithm": true, "--engine-type": true, "--supported-transfer-mode": true,
+	"--isolated-ipc": false, "--no-isolated-ipc": false, "--shm-name": true,
+	"--max-workers": true, "--max-gpu-workers": true, "--max-cpu-workers": true,
+	"--l1-size-gb": true, "--l1-use-lazy": false, "--no-l1-use-lazy": false, "--l1-init-size-gb": true,
+	"--l1-align-bytes": true, "--l1-use-hugepages": false, "--no-l1-use-hugepages": false,
+	"--l1-write-ttl-seconds": true, "--l1-read-ttl-seconds": true,
+	"--eviction-policy": true, "--eviction-trigger-watermark": true, "--eviction-ratio": true,
+	"--l2-store-policy": true, "--l2-prefetch-policy": true, "--l2-prefetch-inflight-watermark": true,
+	"--periodic-notifier-interval-ms": true, "--null-block-id": true,
+	"--separate-object-groups": false, "--no-separate-object-groups": false,
+	"--session-ttl-seconds": true, "--worker-reap-timeout-seconds": true, "--worker-registration-grace-seconds": true,
+	"--kv-event-log-size": true, "--metrics-sample-rate": true, "--event-bus-queue-size": true,
+	"--enable-extra-logging": false, "--extra-logging-interval": true,
 }
 
-// kvOffloadEnvPrefix is the one prefix a request may set in LMCache's environment, less what is refused.
-const kvOffloadEnvPrefix = "LMCACHE_"
+// kvOffloadLoopback are the --http-host values allowed: the launcher polls the frontend there, and nothing
+// beyond the host needs it (servtuner reads it through Prometheus and the snapshot from the same host).
+var kvOffloadLoopback = map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true}
 
-var kvOffloadRefusedEnv = map[string]bool{
-	"LMCACHE_API_KEY": true, "LMCACHE_API_KEY_FILE": true, // keys stay on the host
-	"LMCACHE_TRACK_USAGE": true, "LMCACHE_USAGE_TRACK_INTERVAL": true, // usage statistics stay off
-}
+// kvOffloadEnv are the variables a request may set in LMCache's environment. LMCache reads keys
+// (LMCACHE_API_KEY, the legacy LMCACHE_HTTP_API_KEY) and its usage statistics' destination from the
+// environment too, so only the log level is a request's to choose.
+var kvOffloadEnv = map[string]bool{"LMCACHE_LOG_LEVEL": true}
 
 // kvOffloadPrivacyEnv turns LMCache's anonymous usage statistics off.
 var kvOffloadPrivacyEnv = []string{"DO_NOT_TRACK=1", "LMCACHE_TRACK_USAGE=false"}
@@ -90,12 +110,8 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	if l.options.LMCache == "" {
 		return nil, errors.New("this launcher runs no LMCache: start it with --lmcache <the lmcache executable>")
 	}
-	for _, argument := range request.Args {
-		for _, flag := range kvOffloadRefusedFlags {
-			if argument == flag || strings.HasPrefix(argument, flag+"=") {
-				return nil, fmt.Errorf("kv_offload: %s is refused: keys are read on the host, and no value may load code", flag)
-			}
-		}
+	if err := checkedKVOffloadArgs(request.Args); err != nil {
+		return nil, err
 	}
 	if err := l.checkKVOffloadMemory(request.Args); err != nil {
 		return nil, err
@@ -103,21 +119,42 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	var problems []string
 	env := make([]string, 0, len(request.Env))
 	for name, value := range request.Env {
-		switch {
-		case !envNamePattern.MatchString(name):
-			problems = append(problems, name+" is not an environment variable name")
-		case !strings.HasPrefix(name, kvOffloadEnvPrefix):
-			problems = append(problems, name+" has not the prefix "+kvOffloadEnvPrefix)
-		case kvOffloadRefusedEnv[name]:
-			problems = append(problems, name+" is the launcher's to set")
-		default:
-			env = append(env, name+"="+value)
+		if !kvOffloadEnv[name] {
+			problems = append(problems, name+" is not one a request may set (LMCACHE_LOG_LEVEL)")
+			continue
 		}
+		env = append(env, name+"="+value)
 	}
 	if len(problems) > 0 {
 		return nil, errors.New("kv_offload env: " + strings.Join(problems, "; "))
 	}
 	return env, nil
+}
+
+// checkedKVOffloadArgs accepts only kvOffloadFlags, spelled in full as --flag value or --flag=value, and
+// an --http-host on loopback.
+func checkedKVOffloadArgs(args []string) error {
+	for i := 0; i < len(args); i++ {
+		argument := args[i]
+		flag, value, inline := strings.Cut(argument, "=")
+		takesValue, allowed := kvOffloadFlags[flag]
+		switch {
+		case !allowed:
+			return fmt.Errorf("kv_offload: %s is not a flag the launcher passes to LMCache (spelled in full; no paths, keys, plugins or storage adapters)", flag)
+		case inline && !takesValue:
+			return fmt.Errorf("kv_offload: %s takes no value", flag)
+		case !inline && takesValue:
+			if i+1 >= len(args) {
+				return fmt.Errorf("kv_offload: %s needs a value", flag)
+			}
+			i++
+			value = args[i]
+		}
+		if flag == "--http-host" && !kvOffloadLoopback[value] {
+			return fmt.Errorf("kv_offload: --http-host %q: LMCache's frontend listens on loopback only (127.0.0.1, localhost, ::1)", value)
+		}
+	}
+	return nil
 }
 
 // checkKVOffloadMemory refuses a memory tier (--l1-size-gb) larger than the memory the host has available:
@@ -128,7 +165,7 @@ func (l *Launcher) checkKVOffloadMemory(args []string) error {
 		return nil
 	}
 	gigabytes, err := strconv.ParseFloat(value, 64)
-	if err != nil || gigabytes <= 0 {
+	if err != nil || math.IsNaN(gigabytes) || math.IsInf(gigabytes, 0) || gigabytes <= 0 {
 		return fmt.Errorf("kv_offload: --l1-size-gb %q is not a positive number", value)
 	}
 	available, err := readAvailableMemory(filepath.Join(l.procDir(), "meminfo"))
@@ -189,18 +226,21 @@ func frontendURL(args []string) string {
 	if value, found := flagValue(args, "--http-port"); found {
 		port = value
 	}
-	if host == "0.0.0.0" || host == "" {
-		host = lmcacheDefaultHTTPHost // a wildcard bind answers on loopback
-	}
 	return "http://" + net.JoinHostPort(host, port)
 }
 
 // startKVOffload starts `lmcache server <args>` and waits until its frontend answers /healthcheck, the
-// process exits, or kvOffloadBootTimeout passes. The caller holds no lock.
-func (l *Launcher) startKVOffload(args, env []string) error {
+// process exits, or ctx (the start's, which a DELETE cancels) or kvOffloadBootTimeout ends. A frontend that
+// already answers before the start belongs to another process, so it is refused rather than mistaken for
+// this one. The caller holds startMu, not mu.
+func (l *Launcher) startKVOffload(ctx context.Context, args, env []string) (*kvOffloadProcessState, error) {
+	frontend := frontendURL(args)
+	if answers(ctx, frontend) {
+		return nil, fmt.Errorf("another process already answers at %s: stop it, or give LMCache another --http-port", frontend)
+	}
 	logFile, err := os.OpenFile(filepath.Join(l.options.LogDir, kvOffloadLogFileName), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("open LMCache's log: %w", err)
+		return nil, fmt.Errorf("open LMCache's log: %w", err)
 	}
 	commandArgs := append([]string{"server"}, args...)
 	if l.options.LMCacheKeyFile != "" {
@@ -212,7 +252,7 @@ func (l *Launcher) startKVOffload(args, env []string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return fmt.Errorf("start %s: %w", l.options.LMCache, err)
+		return nil, fmt.Errorf("start %s: %w", l.options.LMCache, err)
 	}
 	started := l.options.Now().UTC()
 	process := &kvOffloadProcessState{cmd: cmd, done: make(chan struct{}),
@@ -234,13 +274,13 @@ func (l *Launcher) startKVOffload(args, env []string) error {
 		l.mu.Unlock()
 		close(process.done)
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), l.kvOffloadBootTimeout())
+	waitCtx, cancel := context.WithTimeout(ctx, l.kvOffloadBootTimeout())
 	defer cancel()
-	if err := waitHealthy(ctx, frontendURL(args), process.done, l.options.LMCacheKey); err != nil {
-		l.stopKVOffload()
-		return fmt.Errorf("LMCache did not come up (its log: GET /server/log?process=%s): %w", kvOffloadProcess, err)
+	if err := waitHealthy(waitCtx, frontend, process.done); err != nil {
+		l.stopKVOffloadProcess(process)
+		return nil, fmt.Errorf("LMCache did not come up (its log: GET /server/log?process=%s): %w", kvOffloadProcess, err)
 	}
-	return nil
+	return process, nil
 }
 
 func (l *Launcher) kvOffloadBootTimeout() time.Duration {
@@ -250,23 +290,35 @@ func (l *Launcher) kvOffloadBootTimeout() time.Duration {
 	return kvOffloadBootTimeout
 }
 
-// waitHealthy polls the frontend's /healthcheck until it answers 200, the process exits (exited closes),
-// or ctx ends. /healthcheck needs no key; key is sent anyway when set, in case a version guards it.
-func waitHealthy(ctx context.Context, frontend string, exited <-chan struct{}, key string) error {
-	client := &http.Client{Timeout: kvOffloadPollInterval * 4}
+// healthClient polls LMCache's frontend; each poll is short so a hung frontend cannot stall the wait.
+var healthClient = &http.Client{Timeout: kvOffloadPollInterval * 4}
+
+// answers reports whether something answers 200 at the frontend's /healthcheck now. /healthcheck is open
+// in LMCache, so no key is sent.
+func answers(ctx context.Context, frontend string) bool {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, frontend+"/healthcheck", nil)
+	if err != nil {
+		return false
+	}
+	response, err := healthClient.Do(request)
+	if err != nil {
+		return false
+	}
+	_ = response.Body.Close()
+	return response.StatusCode == http.StatusOK
+}
+
+// waitHealthy polls the frontend's /healthcheck until it answers 200 while the process still runs, the
+// process exits (exited closes), or ctx ends.
+func waitHealthy(ctx context.Context, frontend string, exited <-chan struct{}) error {
 	ticker := time.NewTicker(kvOffloadPollInterval)
 	defer ticker.Stop()
 	for {
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, frontend+"/healthcheck", nil)
-		if err != nil {
-			return err
-		}
-		if key != "" {
-			request.Header.Set("Authorization", "Bearer "+key)
-		}
-		if response, err := client.Do(request); err == nil {
-			_ = response.Body.Close()
-			if response.StatusCode == http.StatusOK {
+		if answers(ctx, frontend) {
+			select {
+			case <-exited:
+				return errors.New("the LMCache server exited while booting, and something else answers its port")
+			default:
 				return nil
 			}
 		}
@@ -274,16 +326,26 @@ func waitHealthy(ctx context.Context, frontend string, exited <-chan struct{}, k
 		case <-exited:
 			return errors.New("the LMCache server exited while booting")
 		case <-ctx.Done():
+			if errors.Is(context.Cause(ctx), errStartCancelled) {
+				return errStartCancelled
+			}
 			return fmt.Errorf("its frontend at %s did not answer in time", frontend)
 		case <-ticker.C:
 		}
 	}
 }
 
-// stopKVOffload ends LMCache's process group: SIGTERM, then SIGKILL after StopGrace.
+// stopKVOffload ends the current LMCache process.
 func (l *Launcher) stopKVOffload() {
 	l.mu.Lock()
 	process := l.kvOffload
+	l.mu.Unlock()
+	l.stopKVOffloadProcess(process)
+}
+
+// stopKVOffloadProcess ends one LMCache process group: SIGTERM, then SIGKILL after StopGrace.
+func (l *Launcher) stopKVOffloadProcess(process *kvOffloadProcessState) {
+	l.mu.Lock()
 	if process == nil || process.status.State != StateRunning {
 		l.mu.Unlock()
 		return

@@ -54,9 +54,9 @@ func newLauncherCommand(streams streams) *cobra.Command {
 					return usageError(err)
 				}
 			}
-			lmcacheKey := ""
 			if config.LMCacheAPIKeyFile != "" {
-				if lmcacheKey, err = readSecretFile(config.LMCacheAPIKeyFile, "LMCache API key file"); err != nil {
+				// Read once to fail at start; LMCache reads the file itself (--api-key-file).
+				if _, err := readSecretFile(config.LMCacheAPIKeyFile, "LMCache API key file"); err != nil {
 					return usageError(err)
 				}
 			}
@@ -69,7 +69,7 @@ func newLauncherCommand(streams streams) *cobra.Command {
 			}
 			supervisor := launcher.New(launcher.Options{
 				VLLM: config.VLLM, SGLangPython: config.SGLang, LogDir: config.LogDir, Token: token, APIKey: apiKey,
-				LMCache: config.LMCache, LMCacheKeyFile: config.LMCacheAPIKeyFile, LMCacheKey: lmcacheKey,
+				LMCache: config.LMCache, LMCacheKeyFile: config.LMCacheAPIKeyFile,
 				BaseEnv: os.Environ(),
 			})
 			return serveLauncher(streams, config.Listen, tlsConfig, supervisor)
