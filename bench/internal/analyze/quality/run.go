@@ -72,12 +72,6 @@ func Check(in RunInput) (RunResult, error) {
 		}
 	}
 	quality.Issues = append(quality.Issues, warmupIssues(in.Warnings)...)
-	if issue, filling, err := cacheSteadyIssue(in, quality.Stages); err != nil {
-		return RunResult{}, err
-	} else if filling {
-		quality.IsExcludedFromComparison = true
-		quality.Issues = append(quality.Issues, issue)
-	}
 	markBurstStages(&quality, in.BurstStages)
 
 	driftIssues, err := applyDrift(&quality, in)
@@ -85,6 +79,14 @@ func Check(in RunInput) (RunResult, error) {
 		return RunResult{}, err
 	}
 	quality.Issues = append(quality.Issues, driftIssues...)
+
+	// After drift and burst marking, so only the stages the gate still counts
+	// are compared.
+	cacheIssues, err := applyCacheSteadiness(&quality, in)
+	if err != nil {
+		return RunResult{}, err
+	}
+	quality.Issues = append(quality.Issues, cacheIssues...)
 
 	quality.Knobs = CheckKnobs(in.Declared, in.Captured)
 	for _, knob := range quality.Knobs {
