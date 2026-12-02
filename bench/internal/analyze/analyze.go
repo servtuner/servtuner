@@ -76,7 +76,8 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 		Stages: stageInputs, Warnings: run.Phases.Warnings,
 		Declared: run.Spec.Knobs, Captured: run.CapturedKnobs,
 		Pre: run.PreSnapshot, Post: run.PostSnapshot, Series: series, Matrix: matrix, Queries: run.Queries,
-		BurstStages: burstStages(run.Spec.Load),
+		BurstStages:  burstStages(run.Spec.Load),
+		SharedPrefix: run.Spec.Workload.Dataset != nil && run.Spec.Workload.Dataset.SharedPrefix != nil,
 	})
 	if err != nil {
 		return spec.AnalysisResult{}, fmt.Errorf("quality gate: %w", err)

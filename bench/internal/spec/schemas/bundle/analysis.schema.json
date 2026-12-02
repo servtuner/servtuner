@@ -53,7 +53,7 @@
       ]
     },
     "qualityIssueCode": {
-      "description": "The data quality checks.",
+      "description": "The data quality checks. cache_not_steady: a shared-prefix run whose first usable stage hit the prefix cache far less than the later ones, so the cache was still filling and the stages measured different caches; the run is excluded from comparisons.",
       "type": "string",
       "enum": [
         "achieved_rps_low",
@@ -70,7 +70,8 @@
         "knob_unverified",
         "oom_restart",
         "burst_stage",
-        "stream_batched"
+        "stream_batched",
+        "cache_not_steady"
       ]
     },
     "qualityIssue": {

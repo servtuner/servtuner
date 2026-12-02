@@ -26,6 +26,9 @@ type RunInput struct {
 	Queries *spec.PrometheusQueries
 	// BurstStages are the indexes of the RunSpec's is_burst stages.
 	BurstStages map[int]bool
+	// SharedPrefix is true when the workload shares prefixes
+	// (dataset.shared_prefix): the prefix cache must then be at steady state.
+	SharedPrefix bool
 }
 
 // RunResult is the run quality plus the facts the capacity model reuses.
@@ -69,6 +72,12 @@ func Check(in RunInput) (RunResult, error) {
 		}
 	}
 	quality.Issues = append(quality.Issues, warmupIssues(in.Warnings)...)
+	if issue, filling, err := cacheSteadyIssue(in, quality.Stages); err != nil {
+		return RunResult{}, err
+	} else if filling {
+		quality.IsExcludedFromComparison = true
+		quality.Issues = append(quality.Issues, issue)
+	}
 	markBurstStages(&quality, in.BurstStages)
 
 	driftIssues, err := applyDrift(&quality, in)
