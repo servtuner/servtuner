@@ -151,6 +151,22 @@ func (s secrets) authorization(target spec.Target) (string, error) {
 	return "Bearer " + token, nil
 }
 
+// kvOffloadAuthorization is the bearer header for the KV offload frontend
+// (target.kv_offload.auth), or "" when it has no key. The value is never logged.
+func (s secrets) kvOffloadAuthorization(offload *spec.KvOffload) (string, error) {
+	if offload.Auth == nil {
+		return "", nil
+	}
+	token, err := s.read(offload.Auth.SecretRef.Name, offload.Auth.SecretRef.Key)
+	if err != nil {
+		return "", fmt.Errorf("target.kv_offload.auth: %w", err)
+	}
+	if strings.IndexFunc(token, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 {
+		return "", fmt.Errorf("target.kv_offload.auth: secret %s key %s contains control characters", offload.Auth.SecretRef.Name, offload.Auth.SecretRef.Key)
+	}
+	return "Bearer " + token, nil
+}
+
 // adminAuthorization is a bearer token (tokenKey) or HTTP basic credentials
 // (usernameKey and passwordKey).
 func (s secrets) adminAuthorization(ref spec.AdminSecretRef) (string, error) {

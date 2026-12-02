@@ -55,6 +55,9 @@ type TargetRef struct {
 	// Endpoint is where Info reaches the server; nil skips Info (for example an
 	// upstream, which the router reaches and bench may not).
 	Endpoint *Endpoint
+	// KVOffload is the KV offload layer's frontend (target.kv_offload), read
+	// into target_info.kv_offload.server; nil when the RunSpec names none.
+	KVOffload *Endpoint
 }
 
 // Request describes one snapshot.
@@ -157,7 +160,25 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 		}
 	}
 	if ref.Adapter.Type() == spec.TargetTypeVllm {
-		if offload := kvOffloadFromWorkload(workload); offload != nil {
+		offload := kvOffloadFromWorkload(workload)
+		if ref.KVOffload != nil {
+			if offload == nil {
+				// No container args to read (a server outside Kubernetes): the
+				// RunSpec still says an LMCache server is there.
+				offload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}
+			}
+			server, err := FetchKVOffloadServer(ctx, *ref.KVOffload)
+			if err != nil {
+				result.Problems = append(result.Problems, fmt.Sprintf("%s kv_offload: %v", label, err))
+			}
+			if server != nil {
+				offload.Server, offload.ServerAbsentReason = server, nil
+			} else {
+				reason := kvOffloadServerProblem(err)
+				offload.ServerAbsentReason = &reason
+			}
+		}
+		if offload != nil {
 			if workload.TargetInfo == nil {
 				workload.TargetInfo = &spec.TargetInfo{}
 			}
