@@ -277,24 +277,24 @@ func unrankedReason(result spec.Comparison, objective spec.ObjectiveName, byComp
 }
 
 // belowTheLadder says which contenders held no stage of the confirmation ladder:
-// a run, not excluded from comparison, whose first judged stage missed an SLO.
-// Its lowest rung, a multiple of the leader's SLO-max, was above what it could
-// hold, so a lower first rung would measure it. Runs with no SLO-max for other
+// a run, not excluded from comparison, whose first ladder stage that says
+// anything missed. The ladder's lowest rung was above what it could hold, so a
+// smaller full factor would measure it. Runs with no SLO-max for other
 // reasons (excluded, no stage with enough requests to judge) get no such hint.
 func belowTheLadder(contenders []*configuration, fullFactors []float64) string {
-	var held []string
+	var missed []string
 	for _, config := range contenders {
 		for _, run := range config.full {
 			if run.Analysis.Capacity.SloMax == nil && !run.Analysis.Quality.IsExcludedFromComparison && missedFirstJudgedStage(run) {
-				held = append(held, fmt.Sprintf("%s (run %s)", config.id, run.ID))
+				missed = append(missed, fmt.Sprintf("%s (run %s)", config.id, run.ID))
 			}
 		}
 	}
-	if len(held) == 0 || len(fullFactors) == 0 {
+	if len(missed) == 0 || len(fullFactors) == 0 {
 		return ""
 	}
 	return fmt.Sprintf(". No stage of the confirmation ladder held its SLOs for %s: give ladder.full_factors a factor below its smallest, %g",
-		strings.Join(held, ", "), slices.Min(fullFactors))
+		strings.Join(missed, ", "), slices.Min(fullFactors))
 }
 
 // missedFirstJudgedStage reports whether the run's first ladder stage that says
