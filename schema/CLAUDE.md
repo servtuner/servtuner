@@ -269,3 +269,9 @@ Validators (santhosh-tekuri/jsonschema v6, Python `jsonschema` 4.26):
 - **Definitions are prefixed** (`tuning*`, `proposal*`) so no existing generated type is renamed; the generators renumber unrelated enum names (`Source5` to `Source6` in the Python runspec model) when a new `source` enum appears.
 - **`config_id`** is `c-` plus the first 8 hex digits of the sha256 of the knobs as JSON with sorted keys and no spaces. The tuning session stores it.
 - **RunSpec labels** `servtuner.dev/tuning-ladder` (`probe`, `screen`, `full`) and `servtuner.dev/tuning-config` are how `servtuner propose` tells the session's runs apart; the proposal lists them.
+
+## KV offload
+
+- **`target.kv_offload`** (RunSpec) names a KV cache offload layer's HTTP frontend (LMCache): type, endpoint, `auth`, its own required `tls`. Only on a `vllm` target, by an `if`/`then` on the target (validator-only, so its fixture is in `VALIDATOR_ONLY_INVALID_RUNSPECS`); `servtuner validate` checks its scheme against its `tls`.
+- **`target_info.kv_offload`** (snapshot) holds the parsed `--kv-transfer-config` (`connector`) and what the layer reports (`server`), or `server_absent_reason`; exactly one of the two for `lmcache` (validator-only `if`/`then`). `connector.options` and `server.config` are open maps, so the writer copies only allowlisted keys: hosts, paths, key files and storage adapter settings never reach a bundle.
+- Every new shape has its own named definition (`kvOffloadEngine`, `kvOffloadMemoryTier`, …): an inline `engines` item generated a model named `Engine`, which collided with the RunSpec's `Engine` in the api's OpenAPI document.

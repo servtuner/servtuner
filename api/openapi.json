@@ -5740,7 +5740,7 @@
                 "type": "null"
               }
             ],
-            "description": "kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.",
+            "description": "kv_connector_module_path, when set: the connector LMCache ships. Absent means vLLM loads the copy it vendors, which can lag LMCache's server protocol.",
             "title": "Module Path"
           },
           "name": {
@@ -5761,7 +5761,7 @@
                 "type": "null"
               }
             ],
-            "description": "The other lmcache.mp.* keys of kv_connector_extra_config, as given.",
+            "description": "The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an allowlist the snapshot writer holds: transfer mode, lazy offload and its policy, unfull chunks, decode cache, eager prefetch, timeouts), never hosts or credentials. Null values are left out; a list is joined with commas.",
             "title": "Options"
           },
           "role": {
@@ -5776,18 +5776,6 @@
             ],
             "description": "kv_role, for example kv_both.",
             "title": "Role"
-          },
-          "vendored": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol.",
-            "title": "Vendored"
           }
         },
         "required": [
@@ -5906,7 +5894,7 @@
               }
             ]
           },
-          "server_error": {
+          "server_absent_reason": {
             "anyOf": [
               {
                 "minLength": 1,
@@ -5917,7 +5905,7 @@
               }
             ],
             "description": "Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
-            "title": "Server Error"
+            "title": "Server Absent Reason"
           },
           "type": {
             "$ref": "#/components/schemas/KvOffloadKind"
@@ -5932,7 +5920,8 @@
       "KvOffloadKind": {
         "enum": [
           "lmcache",
-          "in_process"
+          "in_process",
+          "other"
         ],
         "title": "KvOffloadKind",
         "type": "string"
@@ -6006,7 +5995,7 @@
                 "type": "null"
               }
             ],
-            "description": "The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out.",
+            "description": "The server's tunable flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes). Only keys on an allowlist the snapshot writer holds are copied, so paths, hosts, key files and storage adapter settings, which can hold credentials, never are. Null values are left out; a list is joined with commas.",
             "title": "Config"
           },
           "engines": {

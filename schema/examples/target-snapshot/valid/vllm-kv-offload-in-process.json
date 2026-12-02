@@ -13,7 +13,7 @@
         ],
         "kv_offload": {
           "type": "in_process",
-          "server_error": "the RunSpec names no LMCache frontend (target.kv_offload)"
+          "server_absent_reason": "the RunSpec names no LMCache frontend (target.kv_offload)"
         }
       }
     }

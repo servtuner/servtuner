@@ -16,7 +16,6 @@
           "connector": {
             "name": "LMCacheMPConnector",
             "module_path": "lmcache.integration.vllm.lmcache_mp_connector",
-            "vendored": false,
             "role": "kv_both",
             "endpoint": "tcp://127.0.0.1:6555",
             "options": {
@@ -33,7 +32,6 @@
               "capacity_bytes": 1073741824,
               "used_bytes": 22020096
             },
-            "storage_tiers": [],
             "engines": [
               {
                 "model": "Qwen/Qwen2.5-0.5B-Instruct",

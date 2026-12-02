@@ -129,6 +129,7 @@ class Model(RootModel[str]):
 class KvOffloadKind(Enum):
     lmcache = "lmcache"
     in_process = "in_process"
+    other = "other"
 
 
 class KvOffloadMemoryTier(BaseModel):
@@ -163,14 +164,8 @@ class KvConnector(BaseModel):
     module_path: Annotated[
         str | None,
         Field(
-            description="kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.",
+            description="kv_connector_module_path, when set: the connector LMCache ships. Absent means vLLM loads the copy it vendors, which can lag LMCache's server protocol.",
             min_length=1,
-        ),
-    ] = None
-    vendored: Annotated[
-        bool | None,
-        Field(
-            description="True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol."
         ),
     ] = None
     role: Annotated[
@@ -185,7 +180,9 @@ class KvConnector(BaseModel):
     ] = None
     options: Annotated[
         dict[str, runspec_schema.KnobValue] | None,
-        Field(description="The other lmcache.mp.* keys of kv_connector_extra_config, as given."),
+        Field(
+            description="The known lmcache.mp.* keys of kv_connector_extra_config that are settings (an allowlist the snapshot writer holds: transfer mode, lazy offload and its policy, unfull chunks, decode cache, eager prefetch, timeouts), never hosts or credentials. Null values are left out; a list is joined with commas."
+        ),
     ] = None
 
 
@@ -226,7 +223,7 @@ class KvOffloadServer(BaseModel):
     config: Annotated[
         dict[str, runspec_schema.KnobValue] | None,
         Field(
-            description="The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out."
+            description="The server's tunable flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes). Only keys on an allowlist the snapshot writer holds are copied, so paths, hosts, key files and storage adapter settings, which can hold credentials, never are. Null values are left out; a list is joined with commas."
         ),
     ] = None
 
@@ -298,7 +295,7 @@ class KvOffloadInfo(BaseModel):
     type: KvOffloadKind
     connector: KvConnector | None = None
     server: KvOffloadServer | None = None
-    server_error: Annotated[
+    server_absent_reason: Annotated[
         str | None,
         Field(
             description="Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",

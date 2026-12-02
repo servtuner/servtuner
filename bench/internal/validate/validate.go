@@ -79,6 +79,9 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 	}
 	if offload := runSpec.Target.KvOffload; offload != nil {
 		report.Errors = append(report.Errors, transportProblems("target.kv_offload", offload.Tls, offload.Endpoint)...)
+		// Until the snapshot reads the layer, say so rather than accept the
+		// block silently: nothing is read from the frontend yet.
+		report.Warnings = append(report.Warnings, "target.kv_offload is accepted but not read yet: this servtuner records nothing from the KV offload frontend")
 	}
 	if runSpec.Prometheus != nil {
 		report.Errors = append(report.Errors, transportProblems("prometheus", runSpec.Prometheus.Tls, runSpec.Prometheus.Url)...)
