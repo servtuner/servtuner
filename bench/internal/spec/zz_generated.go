@@ -9036,9 +9036,14 @@ type ResourceQuantities map[string]string
 // stage) and other, the rest of the client's mean end-to-end time (network,
 // tokenization, a router, the HTTP server). Means, because means add up and
 // percentiles do not, so comparing two runs' splits attributes a change in mean
-// end-to-end time to each part. Present when the target reported the three phases;
-// other can be slightly negative, since client and server see different samples of
-// the stage.
+// end-to-end time to each part. The client groups requests by when they were
+// scheduled and the server's counters by when they finished, so the server means
+// are read over the stage trimmed by one mean end-to-end time at each end; a stage
+// whose queue keeps growing still leans its queue share into other. Present for a
+// usable, not low-resolution stage whose server reported the three phases for
+// about as many requests as the client saw succeed (aborted requests, a router
+// answering itself or other traffic would break that); other can be slightly
+// negative.
 type ResponseTimeSplit struct {
 	// DecodeMeanSeconds corresponds to the JSON schema field "decode_mean_seconds".
 	DecodeMeanSeconds float64 `json:"decode_mean_seconds"`

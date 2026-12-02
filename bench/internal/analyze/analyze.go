@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.25.0" // 1.25.0: the hardware profile itself, captured or declared (hardware_profile, hardware_source)
+const AnalyzerVersion = "1.26.0" // 1.26.0: prefix caches measured at steady state (cache_not_steady) and each stage's response time split
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
@@ -86,11 +86,17 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 	result := spec.AnalysisResult{AnalyzerVersion: AnalyzerVersion, Quality: gate.Quality, Stages: make([]spec.StageAggregate, len(stages))}
 	for i, stage := range stages {
 		result.Stages[i] = aggregates[i].Aggregate
-		split, err := responseTimeSplit(series, stage, aggregates[i].MeanE2ESeconds)
-		if err != nil {
-			return spec.AnalysisResult{}, fmt.Errorf("stage %d response time split: %w", stage.Index, err)
+		// Excluded and low-resolution stages get no server statistics, as in the capacity model.
+		if !gate.Quality.Stages[i].IsExcluded && !gate.LowResolution[stage.Index] {
+			split, err := responseTimeSplit(series, splitStage{
+				Window: stage, Interval: interval.Duration, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
+				Successes: aggregates[i].Aggregate.Requests - aggregates[i].Aggregate.Errors,
+			})
+			if err != nil {
+				return spec.AnalysisResult{}, fmt.Errorf("stage %d response time split: %w", stage.Index, err)
+			}
+			result.Stages[i].ResponseTimeSplit = split
 		}
-		result.Stages[i].ResponseTimeSplit = split
 		capacityStages[i] = capacity.Stage{
 			Window: stage, Aggregate: aggregates[i].Aggregate, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
 			IsExcluded: gate.Quality.Stages[i].IsExcluded, IsLowResolution: gate.LowResolution[stage.Index],
