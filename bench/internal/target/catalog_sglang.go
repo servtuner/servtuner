@@ -128,30 +128,39 @@ func SGLangKnobCatalog() (spec.KnobCatalog, error) {
 		if !builtIn {
 			label = humanizeField(flag.Dest)
 		}
-		description := spec.KnobDescription{
-			Name: name, Label: label, Flag: flag.Flag, Aliases: flag.Aliases, NegativeFlags: flag.NegativeFlags,
-			Group: flag.Group, Kind: flag.Kind, Default: flag.Default, Help: flag.Help, Limits: flag.Limits,
-			BuiltIn: builtIn,
-		}
-		if flag.Choices != nil {
-			choices := spec.KnobDescriptionChoices(flag.Choices)
-			description.Choices = &choices
-		}
-		knobs = append(knobs, description)
+		knobs = append(knobs, describeCatalogFlag(name, label, builtIn, flag))
 	}
 	sort.Strings(other)
 	return spec.KnobCatalog{Server: spec.KnobCatalogServerSglang, Version: file.SGLangVersion, Commit: file.SGLangCommit, Knobs: knobs, OtherFlags: other}, nil
 }
 
-// KnobCatalogFor is the knob catalog of a model server: vllm or sglang.
+// describeCatalogFlag is the knob description of a flag read from a server's
+// generated catalog (SGLang's, LMCache's).
+func describeCatalogFlag(name, label string, builtIn bool, flag vllmCatalogFlag) spec.KnobDescription {
+	description := spec.KnobDescription{
+		Name: name, Label: label, Flag: flag.Flag, Aliases: flag.Aliases, NegativeFlags: flag.NegativeFlags,
+		Group: flag.Group, Kind: flag.Kind, Default: flag.Default, Help: flag.Help, Limits: flag.Limits,
+		BuiltIn: builtIn,
+	}
+	if flag.Choices != nil {
+		choices := spec.KnobDescriptionChoices(flag.Choices)
+		description.Choices = &choices
+	}
+	return description
+}
+
+// KnobCatalogFor is the knob catalog of a server: vllm, sglang, or lmcache
+// (the KV offload layer vLLM attaches to).
 func KnobCatalogFor(server spec.KnobCatalogServer) (spec.KnobCatalog, error) {
 	switch server {
 	case spec.KnobCatalogServerVllm:
 		return KnobCatalog()
 	case spec.KnobCatalogServerSglang:
 		return SGLangKnobCatalog()
+	case spec.KnobCatalogServerLmcache:
+		return LMCacheKnobCatalog()
 	default:
-		return spec.KnobCatalog{}, fmt.Errorf("no knob catalog for server %q (vllm or sglang)", server)
+		return spec.KnobCatalog{}, fmt.Errorf("no knob catalog for server %q (vllm, sglang or lmcache)", server)
 	}
 }
 

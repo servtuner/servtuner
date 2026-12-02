@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["server", "version", "commit", "knobs", "other_flags"],
   "properties": {
-    "server": {"description": "The model server the catalog describes.", "type": "string", "enum": ["vllm", "sglang"]},
+    "server": {"description": "The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag).", "type": "string", "enum": ["vllm", "sglang", "lmcache"]},
     "version": {"description": "The server release the catalog was read from.", "type": "string", "minLength": 1},
     "commit": {"description": "The server's source commit at that release.", "type": "string", "pattern": "^[0-9a-f]{40}$"},
     "knobs": {"type": "array", "items": {"$ref": "#/definitions/knobDescription"}},
@@ -20,9 +20,9 @@
       "additionalProperties": false,
       "required": ["name", "label", "flag", "group", "kind", "help", "built_in", "tuned_as_range"],
       "properties": {
-        "name": {"description": "The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.", "type": "string", "pattern": "^(vllm|sglang)\\.[a-z0-9_]+$"},
+        "name": {"description": "The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.", "type": "string", "pattern": "^((vllm|sglang)\\.[a-z0-9_]+|lmcache\\.(mp\\.)?[a-z0-9_]+)$"},
         "label": {"description": "A short name for people (\"Max sequences\"), never the flag.", "type": "string", "minLength": 1},
-        "flag": {"description": "vLLM's long flag; empty for a field set through --compilation-config.", "type": "string"},
+        "flag": {"description": "The server's long flag; empty for a field set through vLLM's --compilation-config or LMCache's connector settings (kv_connector_extra_config).", "type": "string"},
         "aliases": {"type": "array", "items": {"type": "string"}, "default": []},
         "negative_flags": {"description": "The spellings that turn a boolean off (--no-x, --disable-x).", "type": "array", "items": {"type": "string"}, "default": []},
         "group": {"description": "vLLM's argument group, the config class the field belongs to.", "type": "string"},

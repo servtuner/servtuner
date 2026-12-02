@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 class Server(Enum):
     vllm = "vllm"
     sglang = "sglang"
+    lmcache = "lmcache"
 
 
 class OtherFlag(RootModel[str]):
@@ -46,7 +47,7 @@ class KnobDescription(BaseModel):
         str,
         Field(
             description="The knob's name: <server>.<the server's field name>, as vllm.max_num_seqs or sglang.mem_fraction_static.",
-            pattern="^(vllm|sglang)\\.[a-z0-9_]+$",
+            pattern="^((vllm|sglang)\\.[a-z0-9_]+|lmcache\\.(mp\\.)?[a-z0-9_]+)$",
         ),
     ]
     label: Annotated[
@@ -57,7 +58,9 @@ class KnobDescription(BaseModel):
     ]
     flag: Annotated[
         str,
-        Field(description="vLLM's long flag; empty for a field set through --compilation-config."),
+        Field(
+            description="The server's long flag; empty for a field set through vLLM's --compilation-config or LMCache's connector settings (kv_connector_extra_config)."
+        ),
     ]
     aliases: list[str] = []
     negative_flags: Annotated[
@@ -100,7 +103,12 @@ class KnobCatalog(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    server: Annotated[Server, Field(description="The model server the catalog describes.")]
+    server: Annotated[
+        Server,
+        Field(
+            description="The model server the catalog describes. lmcache: the LMCache server's flags (lmcache.<field>) and the settings vLLM's LMCache connector reads from kv_connector_extra_config (lmcache.mp.<key>, which have no flag)."
+        ),
+    ]
     version: Annotated[
         str, Field(description="The server release the catalog was read from.", min_length=1)
     ]

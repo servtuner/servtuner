@@ -107,7 +107,8 @@ async def validate_spec(request: Request, service: Service) -> SpecValidationRes
 
 @router.get("/knobs", response_model_exclude_none=True)
 def knob_catalog(service: Service, server: KnobServer = KnobServer.vllm) -> KnobCatalog:
-    """Every flag of a model server (vllm, the default, or sglang) as a knob: label, kind,
+    """Every flag of a server (vllm, the default, sglang, or lmcache: the KV offload layer vLLM
+    attaches to, with its connector's settings) as a knob: label, kind,
     default, limits and the server's own description, read from its source at the pinned
     version. Built-in knobs are the ones servtuner captures from a running target."""
     try:

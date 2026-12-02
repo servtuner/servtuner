@@ -3706,7 +3706,9 @@ type KnobCatalog struct {
 	// a typo.
 	OtherFlags []string `json:"other_flags"`
 
-	// The model server the catalog describes.
+	// The model server the catalog describes. lmcache: the LMCache server's flags
+	// (lmcache.<field>) and the settings vLLM's LMCache connector reads from
+	// kv_connector_extra_config (lmcache.mp.<key>, which have no flag).
 	Server KnobCatalogServer `json:"server"`
 
 	// The server release the catalog was read from.
@@ -3715,12 +3717,14 @@ type KnobCatalog struct {
 
 type KnobCatalogServer string
 
+const KnobCatalogServerLmcache KnobCatalogServer = "lmcache"
 const KnobCatalogServerSglang KnobCatalogServer = "sglang"
 const KnobCatalogServerVllm KnobCatalogServer = "vllm"
 
 var enumValues_KnobCatalogServer = []interface{}{
 	"vllm",
 	"sglang",
+	"lmcache",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -3894,7 +3898,9 @@ type KnobDescription struct {
 	// vLLM's argparse default; null when vLLM decides at start-up.
 	Default interface{} `json:"default,omitempty,omitzero"`
 
-	// vLLM's long flag; empty for a field set through --compilation-config.
+	// The server's long flag; empty for a field set through vLLM's
+	// --compilation-config or LMCache's connector settings
+	// (kv_connector_extra_config).
 	Flag string `json:"flag"`
 
 	// vLLM's argument group, the config class the field belongs to.
@@ -3974,8 +3980,8 @@ func (j *KnobDescription) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.Label)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "label", 1)
 	}
-	if matched, _ := regexp.MatchString(`^(vllm|sglang)\.[a-z0-9_]+$`, string(plain.Name)); !matched {
-		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^(vllm|sglang)\.[a-z0-9_]+$`)
+	if matched, _ := regexp.MatchString(`^((vllm|sglang)\.[a-z0-9_]+|lmcache\.(mp\.)?[a-z0-9_]+)$`, string(plain.Name)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^((vllm|sglang)\.[a-z0-9_]+|lmcache\.(mp\.)?[a-z0-9_]+)$`)
 	}
 	if v, ok := raw["negative_flags"]; !ok || v == nil {
 		plain.NegativeFlags = []string{}
