@@ -1176,6 +1176,7 @@
           "litellm",
           "sglang",
           "dcgm",
+          "lmcache",
           "extra"
         ],
         "title": "CatalogName",

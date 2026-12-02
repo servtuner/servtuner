@@ -1,0 +1,118 @@
+# LMCache multiprocess server series (lmcache server), checked 2026-12-02 against
+# a live LMCache v0.5.8 /metrics beside vLLM v0.34.0. The server exports them on its
+# HTTP frontend port (--http-port, default 8080), not on --prometheus-port, which
+# lmcache server ignores. With --api-key-file set, /metrics needs the bearer key
+# like the other frontend routes, so the scrape needs it too.
+#
+# OPTIONAL: probed for every vllm target. LMCache is a separate server vLLM
+# attaches to (--kv-transfer-config), so whether a vLLM uses it is known only from
+# its series; a run without it records the catalog as absent.
+#
+# Most series appear only after the first store or retrieve: an idle server exports
+# the eviction-loop tick, memory and event-bus gauges, nothing else. So the marker
+# is the tick, and every other entry may be empty.
+#
+# Token and lookup counters carry model_name and cache_salt. cache_salt is one
+# value per tenant and can be high-cardinality, so it is summed away here; nothing
+# servtuner computes needs it. Lookup counters count tokens the engine asked
+# LMCache for: lookup_prompt is every prompt token (the denominator of the hit
+# share), lookup_requested only the chunk-aligned tokens past what vLLM's own
+# prefix cache already held, lookup_hit what LMCache served (lookup_hit_l1 from
+# memory, lookup_hit_l2 from storage), and lookup_request_hit what the engine's
+# cache and LMCache served together.
+#
+# The GPU<->CPU throughput histograms are per request, in GB/s, with buckets 5 GB/s
+# apart (0, 5, 10, ...), so quantiles from them are meaningless below 5 GB/s: use
+# sum / count for the mean.
+name: lmcache
+version: 1
+job_role: target
+description: LMCache lookup and hit tokens by tier, memory tier use and evictions, stores and retrieves, GPU-CPU transfer speed.
+marker:
+  query: count(lmcache_mp_l1_eviction_loop_ticks_total{<<.Selector>>})
+queries:
+  # Lookups, in tokens (cache_salt summed away).
+  - name: lookup_prompt_tokens_total
+    description: Every prompt token of every lookup, sub-chunk tail included.
+    query: sum without (cache_salt) (lmcache_mp_lookup_prompt_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookup_requested_tokens_total
+    description: Chunk-aligned tokens LMCache was asked for, past what vLLM's own prefix cache held.
+    query: sum without (cache_salt) (lmcache_mp_lookup_requested_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookup_hit_tokens_total
+    description: Tokens LMCache served (memory or storage), the contiguous prefix hit only.
+    query: sum without (cache_salt) (lmcache_mp_lookup_hit_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookup_hit_l1_tokens_total
+    description: Of lookup_hit, the tokens the memory tier could serve on its own.
+    query: sum without (cache_salt) (lmcache_mp_lookup_hit_l1_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookup_hit_l2_tokens_total
+    description: Of lookup_hit, the tokens storage added beyond the memory tier's prefix.
+    query: sum without (cache_salt) (lmcache_mp_lookup_hit_l2_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookup_request_hit_tokens_total
+    description: Prompt tokens served by vLLM's prefix cache or LMCache together.
+    query: sum without (cache_salt) (lmcache_mp_lookup_request_hit_tokens_total{<<.Selector>>})
+    may_be_empty: true
+  - name: lookups_requests_total
+    query: sum without (cache_salt) (lmcache_mp_lookups_requests_total{<<.Selector>>})
+    may_be_empty: true
+
+  # Memory tier (L1): chunk counters and the eviction loop.
+  - name: l1_write_chunks_total
+    query: lmcache_mp_l1_write_chunks_total{<<.Selector>>}
+    may_be_empty: true
+  - name: l1_read_chunks_total
+    query: lmcache_mp_l1_read_chunks_total{<<.Selector>>}
+    may_be_empty: true
+  - name: l1_evicted_chunks_total
+    query: lmcache_mp_l1_evicted_chunks_total{<<.Selector>>}
+    may_be_empty: true
+  - name: l1_eviction_loop_triggered_total
+    description: Eviction-loop passes where use was over the watermark and the policy ran.
+    query: lmcache_mp_l1_eviction_loop_triggered_total{<<.Selector>>}
+    may_be_empty: true
+
+  # Memory tier gauges: raw, then the peak over a rolling stage window.
+  - name: l1_memory_usage_bytes
+    query: lmcache_mp_l1_memory_usage_bytes{<<.Selector>>}
+  - name: l1_memory_usage_bytes_max
+    query: max_over_time(lmcache_mp_l1_memory_usage_bytes{<<.Selector>>}[<<.Window>>])
+  - name: l1_usage_ratio
+    description: Used over total; eviction starts at the watermark (--eviction-trigger-watermark, default 0.8).
+    query: lmcache_mp_l1_usage_ratio{<<.Selector>>}
+  - name: l1_usage_ratio_max
+    query: max_over_time(lmcache_mp_l1_usage_ratio{<<.Selector>>}[<<.Window>>])
+  - name: active_prefetch_jobs
+    description: Storage-to-memory prefetches in flight; high and sustained means slow storage.
+    query: lmcache_mp_active_prefetch_jobs{<<.Selector>>}
+
+  # Stores and retrieves between the GPU and the memory tier, per device.
+  - name: num_submitted_stores_total
+    query: lmcache_mp_num_submitted_stores_total{<<.Selector>>}
+    may_be_empty: true
+  - name: num_finished_stores_total
+    query: lmcache_mp_num_finished_stores_total{<<.Selector>>}
+    may_be_empty: true
+  - name: num_submitted_retrieves_total
+    query: lmcache_mp_num_submitted_retrieves_total{<<.Selector>>}
+    may_be_empty: true
+  - name: num_finished_retrieves_total
+    query: lmcache_mp_num_finished_retrieves_total{<<.Selector>>}
+    may_be_empty: true
+  - name: num_chunks_loaded_total
+    description: Chunks retrieve() delivered to the engine, per vLLM worker.
+    query: sum without (cache_salt) (lmcache_mp_num_chunks_loaded_total{<<.Selector>>})
+    may_be_empty: true
+
+  # GPU<->CPU transfer speed per request (GB/s), raw buckets.
+  - name: l0_l1_store_throughput
+    description: GPU to memory tier, GB/s per store.
+    query: '{__name__=~"lmcache_mp_l0_l1_store_throughput_GB_per_second_(bucket|sum|count)",<<.Selector>>}'
+    may_be_empty: true
+  - name: l0_l1_load_throughput
+    description: Memory tier to GPU, GB/s per load.
+    query: '{__name__=~"lmcache_mp_l0_l1_load_throughput_GB_per_second_(bucket|sum|count)",<<.Selector>>}'
+    may_be_empty: true

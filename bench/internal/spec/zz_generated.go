@@ -920,6 +920,7 @@ const CatalogNameDcgm CatalogName = "dcgm"
 const CatalogNameExtra CatalogName = "extra"
 const CatalogNameKubernetes CatalogName = "kubernetes"
 const CatalogNameLitellm CatalogName = "litellm"
+const CatalogNameLmcache CatalogName = "lmcache"
 const CatalogNameSglang CatalogName = "sglang"
 const CatalogNameVllm CatalogName = "vllm"
 
@@ -930,6 +931,7 @@ var enumValues_CatalogName = []interface{}{
 	"litellm",
 	"sglang",
 	"dcgm",
+	"lmcache",
 	"extra",
 }
 

@@ -116,6 +116,7 @@ class CatalogName(Enum):
     litellm = "litellm"
     sglang = "sglang"
     dcgm = "dcgm"
+    lmcache = "lmcache"
     extra = "extra"
 
 

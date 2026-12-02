@@ -12,6 +12,7 @@ import (
 
 var catalogNames = []spec.CatalogName{
 	spec.CatalogNameKubernetes, spec.CatalogNameBifrost, spec.CatalogNameVllm, spec.CatalogNameLitellm, spec.CatalogNameSglang, spec.CatalogNameDcgm,
+	spec.CatalogNameLmcache,
 }
 
 // targetCatalogs are the catalogs whose series come from the servtuner-targets job,
@@ -50,6 +51,7 @@ func TestCatalogRolesAndOptionality(t *testing.T) {
 		spec.CatalogNameLitellm:    spec.JobRoleTarget,
 		spec.CatalogNameSglang:     spec.JobRoleTarget,
 		spec.CatalogNameDcgm:       spec.JobRoleDcgm,
+		spec.CatalogNameLmcache:    spec.JobRoleTarget,
 	}
 	for name, role := range wantRole {
 		catalog, err := CatalogFor(name)
