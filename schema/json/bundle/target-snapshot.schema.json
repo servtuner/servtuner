@@ -289,6 +289,99 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "kv_offload": {
+          "$ref": "#/definitions/kvOffloadInfo"
+        }
+      }
+    },
+    "kvOffloadInfo": {
+      "description": "The KV cache offload layer the target uses. connector is what vLLM was started with (--kv-transfer-config); server is what the layer reports about itself, when the RunSpec names its frontend (target.kv_offload) and it answered; server_error says why it is absent otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "$ref": "#/definitions/kvOffloadKind" },
+        "connector": { "$ref": "#/definitions/kvConnector" },
+        "server": { "$ref": "#/definitions/kvOffloadServer" },
+        "server_error": {
+          "description": "Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "kvOffloadKind": {
+      "description": "lmcache: LMCache's connector (LMCacheMPConnector) and server. in_process: the legacy in-process LMCache connector, recorded but not analysed.",
+      "type": "string",
+      "enum": ["lmcache", "in_process"]
+    },
+    "kvOffloadMemoryTier": {
+      "description": "An offload server's memory tier (L1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capacity_bytes"],
+      "properties": {
+        "backend": { "description": "dram, devdax or gds.", "type": "string", "minLength": 1 },
+        "capacity_bytes": { "type": "integer", "minimum": 0 },
+        "used_bytes": { "description": "At capture time.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "kvOffloadEngine": {
+      "description": "An engine registered with an offload server.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1 },
+        "kv_bytes_per_token": { "description": "cache_size_per_token: turns the memory tier's bytes into tokens.", "type": "integer", "minimum": 1 },
+        "gpu_blocks": { "type": "integer", "minimum": 0 },
+        "tokens_per_block": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "kvConnector": {
+      "description": "vLLM's --kv-transfer-config, parsed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "description": "kv_connector, for example LMCacheMPConnector.", "type": "string", "minLength": 1 },
+        "module_path": { "description": "kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.", "type": "string", "minLength": 1 },
+        "vendored": { "description": "True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol.", "type": "boolean" },
+        "role": { "description": "kv_role, for example kv_both.", "type": "string", "minLength": 1 },
+        "endpoint": { "description": "The LMCache request port the connector reaches (lmcache.mp.host and lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.", "type": "string", "minLength": 1 },
+        "options": {
+          "description": "The other lmcache.mp.* keys of kv_connector_extra_config, as given.",
+          "type": "object",
+          "additionalProperties": { "$ref": "../runspec.schema.json#/definitions/knobValue" }
+        }
+      }
+    },
+    "kvOffloadServer": {
+      "description": "What an LMCache server reports from its HTTP frontend (/version, /config, /config/adapters, /status).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "description": "/version, for example 0.5.8-g651617ef.", "type": "string", "minLength": 1 },
+        "chunk_size_tokens": { "description": "The chunk size after the connector negotiated it (/status).", "type": "integer", "minimum": 1 },
+        "transfer_mode": { "description": "The transfer paths the server accepts (--supported-transfer-mode): lmcache_driven, engine_driven or auto.", "type": "string", "minLength": 1 },
+        "eviction_policy": { "type": "string", "minLength": 1 },
+        "memory_tier": { "$ref": "#/definitions/kvOffloadMemoryTier" },
+        "storage_tiers": {
+          "description": "The storage adapters (L2), in cascade order: their types only, never their settings, which can hold credentials.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "engines": {
+          "description": "The engines registered with the server (/status cache_context_meta).",
+          "type": "array",
+          "items": { "$ref": "#/definitions/kvOffloadEngine" }
+        },
+        "config": {
+          "description": "The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out.",
+          "type": "object",
+          "additionalProperties": { "$ref": "../runspec.schema.json#/definitions/knobValue" }
         }
       }
     },

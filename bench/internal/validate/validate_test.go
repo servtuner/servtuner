@@ -314,3 +314,33 @@ func TestMetricsAndWorkloadAreExclusive(t *testing.T) {
 		t.Errorf("metrics with a workload is one error naming target.metrics: %q", errs)
 	}
 }
+
+// TestKVOffloadEndpointMatchesItsTLS: the KV offload frontend is a connection
+// of its own, so its scheme must agree with its own tls setting.
+func TestKVOffloadEndpointMatchesItsTLS(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		endpoint  string
+		tls       spec.Tls
+		wantError bool
+	}{
+		"plain over http":  {"http://lmcache.example:8090", spec.TlsDisabled{}, false},
+		"tls over https":   {"https://lmcache.example:8090", spec.TlsEnabled{Enabled: true}, false},
+		"tls over http":    {"http://lmcache.example:8090", spec.TlsEnabled{Enabled: true}, true},
+		"plain over https": {"https://lmcache.example:8090", spec.TlsDisabled{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runSpec := runSpecWithStages("60s")
+			runSpec.Target = spec.Target{Endpoint: "http://vllm.example/v1", Tls: spec.TlsDisabled{},
+				KvOffload: &spec.KvOffload{Type: spec.KvOffloadTypeLmcache, Endpoint: testCase.endpoint, Tls: testCase.tls}}
+			var offloadErrors []string
+			for _, problem := range Check(runSpec).Errors {
+				if strings.Contains(problem, "kv_offload") {
+					offloadErrors = append(offloadErrors, problem)
+				}
+			}
+			if (len(offloadErrors) > 0) != testCase.wantError {
+				t.Errorf("kv_offload errors %q, want an error: %v", offloadErrors, testCase.wantError)
+			}
+		})
+	}
+}

@@ -4,8 +4,8 @@
 from __future__ import annotations
 from typing import Annotated, Any, Literal
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, RootModel
-from . import common_schema
 from enum import Enum
+from . import common_schema
 
 
 class KnobValue(RootModel[str | float | bool]):
@@ -77,6 +77,31 @@ class Auth(BaseModel):
         extra="forbid",
     )
     secretRef: SecretKeyRef
+
+
+class KvOffloadType(Enum):
+    lmcache = "lmcache"
+
+
+class KvOffload(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: KvOffloadType
+    endpoint: Annotated[
+        str,
+        Field(
+            description="The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.",
+            pattern="^https?://",
+        ),
+    ]
+    auth: Annotated[
+        Auth | None,
+        Field(
+            description="The frontend's bearer key (lmcache server --api-key-file), when it has one. A reference by name; the value is never in the RunSpec."
+        ),
+    ] = None
+    tls: Tls
 
 
 class SharedPrefix(BaseModel):
@@ -436,6 +461,7 @@ class Target(BaseModel):
     hardware: DeclaredHardware | None = None
     metrics: TargetMetrics | None = None
     upstreams: Annotated[list[Upstream], Field(validate_default=True)] = []
+    kv_offload: KvOffload | None = None
     tls: Tls
 
 

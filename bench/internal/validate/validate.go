@@ -77,6 +77,9 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 			report.Errors = append(report.Errors, transportProblems("upstream "+upstream.Name, upstream.Tls, *upstream.Endpoint)...)
 		}
 	}
+	if offload := runSpec.Target.KvOffload; offload != nil {
+		report.Errors = append(report.Errors, transportProblems("target.kv_offload", offload.Tls, offload.Endpoint)...)
+	}
 	if runSpec.Prometheus != nil {
 		report.Errors = append(report.Errors, transportProblems("prometheus", runSpec.Prometheus.Tls, runSpec.Prometheus.Url)...)
 	}

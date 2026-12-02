@@ -126,19 +126,107 @@ class Model(RootModel[str]):
     root: Annotated[str, Field(min_length=1)]
 
 
-class TargetInfo(BaseModel):
+class KvOffloadKind(Enum):
+    lmcache = "lmcache"
+    in_process = "in_process"
+
+
+class KvOffloadMemoryTier(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    backend: Annotated[str | None, Field(description="dram, devdax or gds.", min_length=1)] = None
+    capacity_bytes: Annotated[int, Field(ge=0)]
+    used_bytes: Annotated[int | None, Field(description="At capture time.", ge=0)] = None
+
+
+class KvOffloadEngine(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    model: Annotated[str, Field(min_length=1)]
+    kv_bytes_per_token: Annotated[
+        int | None,
+        Field(description="cache_size_per_token: turns the memory tier's bytes into tokens.", ge=1),
+    ] = None
+    gpu_blocks: Annotated[int | None, Field(ge=0)] = None
+    tokens_per_block: Annotated[int | None, Field(ge=1)] = None
+
+
+class KvConnector(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[
+        str, Field(description="kv_connector, for example LMCacheMPConnector.", min_length=1)
+    ]
+    module_path: Annotated[
+        str | None,
+        Field(
+            description="kv_connector_module_path, when set: the connector LMCache ships instead of the one vLLM vendors.",
+            min_length=1,
+        ),
+    ] = None
+    vendored: Annotated[
+        bool | None,
+        Field(
+            description="True when vLLM loads the connector it vendors (no module_path). That copy can lag LMCache's server protocol."
+        ),
+    ] = None
+    role: Annotated[
+        str | None, Field(description="kv_role, for example kv_both.", min_length=1)
+    ] = None
+    endpoint: Annotated[
+        str | None,
+        Field(
+            description="The LMCache request port the connector reaches (lmcache.mp.host and lmcache.mp.port, or lmcache.mp.server_urls), as host:port with its scheme.",
+            min_length=1,
+        ),
+    ] = None
+    options: Annotated[
+        dict[str, runspec_schema.KnobValue] | None,
+        Field(description="The other lmcache.mp.* keys of kv_connector_extra_config, as given."),
+    ] = None
+
+
+class StorageTier(RootModel[str]):
+    root: Annotated[str, Field(min_length=1)]
+
+
+class KvOffloadServer(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     version: Annotated[
-        str | None,
-        Field(description="As the workload reports it, for example vLLM /version.", min_length=1),
+        str, Field(description="/version, for example 0.5.8-g651617ef.", min_length=1)
+    ]
+    chunk_size_tokens: Annotated[
+        int | None,
+        Field(description="The chunk size after the connector negotiated it (/status).", ge=1),
     ] = None
-    models: Annotated[list[Model] | None, Field(description="Model ids from /v1/models.")] = None
-    cache_config: Annotated[
-        dict[str, str] | None,
+    transfer_mode: Annotated[
+        str | None,
         Field(
-            description="vLLM cache_config_info labels, or SGLang's KV pool from /server_info (max_total_num_tokens, page_size)."
+            description="The transfer paths the server accepts (--supported-transfer-mode): lmcache_driven, engine_driven or auto.",
+            min_length=1,
+        ),
+    ] = None
+    eviction_policy: Annotated[str | None, Field(min_length=1)] = None
+    memory_tier: KvOffloadMemoryTier | None = None
+    storage_tiers: Annotated[
+        list[StorageTier] | None,
+        Field(
+            description="The storage adapters (L2), in cascade order: their types only, never their settings, which can hold credentials."
+        ),
+    ] = None
+    engines: Annotated[
+        list[KvOffloadEngine] | None,
+        Field(description="The engines registered with the server (/status cache_context_meta)."),
+    ] = None
+    config: Annotated[
+        dict[str, runspec_schema.KnobValue] | None,
+        Field(
+            description="The server's flags as /config reports them, flattened to dotted names (mp.chunk_size, storage_manager.l1_manager_config.memory_config.size_in_bytes), with secrets and storage adapter settings left out."
         ),
     ] = None
 
@@ -201,6 +289,40 @@ class HardwareProfile(RootModel[HardwareProfile1 | HardwareProfile2]):
             description="Hardware the results are scoped to. Requires the accelerator (or none) and the node instance type or the CPU model; fields that cannot be read are omitted."
         ),
     ]
+
+
+class KvOffloadInfo(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: KvOffloadKind
+    connector: KvConnector | None = None
+    server: KvOffloadServer | None = None
+    server_error: Annotated[
+        str | None,
+        Field(
+            description="Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
+            min_length=1,
+        ),
+    ] = None
+
+
+class TargetInfo(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    version: Annotated[
+        str | None,
+        Field(description="As the workload reports it, for example vLLM /version.", min_length=1),
+    ] = None
+    models: Annotated[list[Model] | None, Field(description="Model ids from /v1/models.")] = None
+    cache_config: Annotated[
+        dict[str, str] | None,
+        Field(
+            description="vLLM cache_config_info labels, or SGLang's KV pool from /server_info (max_total_num_tokens, page_size)."
+        ),
+    ] = None
+    kv_offload: KvOffloadInfo | None = None
 
 
 class Workload(BaseModel):

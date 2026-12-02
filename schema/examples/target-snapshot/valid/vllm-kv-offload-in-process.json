@@ -1,0 +1,21 @@
+{
+  "phase": "pre",
+  "captured_at": "2026-12-02T07:25:30Z",
+  "workloads": [
+    {
+      "role": "target",
+      "target_type": "vllm",
+      "pods": [],
+      "target_info": {
+        "version": "0.34.0",
+        "models": [
+          "Qwen/Qwen2.5-0.5B-Instruct"
+        ],
+        "kv_offload": {
+          "type": "in_process",
+          "server_error": "the RunSpec names no LMCache frontend (target.kv_offload)"
+        }
+      }
+    }
+  ]
+}
