@@ -4,9 +4,11 @@
 # lmcache server ignores. With --api-key-file set, /metrics needs the bearer key
 # like the other frontend routes, so the scrape needs it too.
 #
-# OPTIONAL: probed for every vllm target. LMCache is a separate server vLLM
-# attaches to (--kv-transfer-config), so whether a vLLM uses it is known only from
-# its series; a run without it records the catalog as absent.
+# Asked for by name (prometheus.catalogs, or optional_catalogs to probe it). Its
+# series must carry the run's selector: the scrape has to give LMCache's server
+# the target's job, namespace and pod labels, as a sidecar in the vLLM pod gets
+# them. It is not probed for every vLLM run: an absent optional catalog lowers a
+# run's grade.
 #
 # Most series appear only after the first store or retrieve: an idle server exports
 # the eviction-loop tick, memory and event-bus gauges, nothing else. So the marker

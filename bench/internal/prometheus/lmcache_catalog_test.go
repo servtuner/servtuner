@@ -67,10 +67,33 @@ func TestLMCacheQueriesReadSeriesTheServerExports(t *testing.T) {
 	}
 }
 
+// exportedSeries reads a /metrics capture: every series name, and whether any
+// of its samples carries a cache_salt label.
+func exportedSeries(t *testing.T, path string) map[string]bool {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	salted := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name := line
+		if cut := strings.IndexAny(line, "{ "); cut >= 0 {
+			name = line[:cut]
+		}
+		salted[name] = salted[name] || strings.Contains(line, `cache_salt="`)
+	}
+	return salted
+}
+
 // TestLMCacheSeriesSelectTheTargetAndDropCacheSalt: every query keeps the
-// run's selector (job included), and every counter labelled cache_salt sums
-// it away.
+// run's selector (job included), and every query on a series the capture shows
+// with a cache_salt label sums it away.
 func TestLMCacheSeriesSelectTheTargetAndDropCacheSalt(t *testing.T) {
+	salted := exportedSeries(t, lmcacheCapture)
 	catalog, err := CatalogFor(spec.CatalogNameLmcache)
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +112,33 @@ func TestLMCacheSeriesSelectTheTargetAndDropCacheSalt(t *testing.T) {
 				t.Errorf("%s: selector {%s} lacks the target job", query.Entry.Name, block[1])
 			}
 		}
-		if strings.Contains(query.Query, "lookup") || strings.Contains(query.Query, "chunks_loaded") {
-			if !strings.Contains(query.Query, "sum without (cache_salt)") {
-				t.Errorf("%s keeps the cache_salt label: %s", query.Entry.Name, query.Query)
+		for _, match := range bareMetricPattern.FindAllStringSubmatch(query.Query, -1) {
+			if salted[match[1]] && !strings.Contains(query.Query, "sum without (cache_salt)") {
+				t.Errorf("%s keeps the cache_salt label of %s: %s", query.Entry.Name, match[1], query.Query)
+			}
+		}
+	}
+}
+
+// TestLMCacheEntriesThatMustExistAreExportedIdle: an idle server, before any
+// store, exports the marker and every entry not marked may_be_empty, so a run
+// against an idle LMCache does not count them as gaps.
+func TestLMCacheEntriesThatMustExistAreExportedIdle(t *testing.T) {
+	idle := exportedSeries(t, "testdata/lmcache-0.5.8-metrics-idle.txt")
+	catalog, err := CatalogFor(spec.CatalogNameLmcache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := []string{catalog.Marker.Query}
+	for _, entry := range catalog.Queries {
+		if !entry.MayBeEmpty {
+			queries = append(queries, entry.Query)
+		}
+	}
+	for _, query := range queries {
+		for _, match := range bareMetricPattern.FindAllStringSubmatch(query, -1) {
+			if _, ok := idle[match[1]]; !ok {
+				t.Errorf("%s is not exported by an idle server; mark its entry may_be_empty (query %s)", match[1], query)
 			}
 		}
 	}
