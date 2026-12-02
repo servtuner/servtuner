@@ -116,7 +116,26 @@ func (r *run) targetRefs() (target.TargetRef, []target.TargetRef, error) {
 	upstreamClient := func(upstream spec.Upstream) (*http.Client, error) {
 		return r.hopClient("upstream "+upstream.Name, upstream.Tls, *upstream.Endpoint)
 	}
-	return target.RefsFromRunSpec(runTarget, client, authorization, upstreamClient)
+	targetRef, upstreams, err := target.RefsFromRunSpec(runTarget, client, authorization, upstreamClient)
+	if err != nil || runTarget.KvOffload == nil {
+		return targetRef, upstreams, err
+	}
+	// The KV offload frontend is a hop of its own: its own tls and its own key.
+	offload := runTarget.KvOffload
+	offloadClient, err := r.hopClient("target.kv_offload", offload.Tls, offload.Endpoint)
+	if err != nil {
+		return target.TargetRef{}, nil, err
+	}
+	offloadAuthorization, err := r.secrets.kvOffloadAuthorization(offload)
+	if err != nil {
+		if !errors.Is(err, errSecretUnavailable) {
+			return target.TargetRef{}, nil, err
+		}
+		r.logger.Warn("KV offload frontend credentials unavailable; the snapshot asks it without them", "reason", err)
+		offloadAuthorization = ""
+	}
+	targetRef.KVOffload = &target.Endpoint{Client: offloadClient, BaseURL: offload.Endpoint, Authorization: offloadAuthorization}
+	return targetRef, upstreams, nil
 }
 
 // hopClient builds the HTTP client of one hop from its declared tls block.
