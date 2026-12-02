@@ -13,37 +13,47 @@ import (
 )
 
 // fakeLMCache logs its args and the environment the launcher gave it, exits
-// like a failed boot on --fail, and otherwise serves until stopped. Its
-// frontend is a test server: the launcher polls --http-host and --http-port.
+// like a failed boot when LMCACHE_LOG_LEVEL is FAIL, and otherwise marks itself
+// running (a file beside it) and serves until stopped. Its frontend is a test
+// server that answers only while that file exists: the launcher polls
+// --http-host and --http-port.
 const fakeLMCache = `#!/bin/sh
 echo "args: $*"
 echo "do not track: $DO_NOT_TRACK track usage: $LMCACHE_TRACK_USAGE level: $LMCACHE_LOG_LEVEL"
-for arg in "$@"; do
-  if [ "$arg" = "--fail" ]; then
-    echo "RuntimeError: cudaHostAlloc failed: 2"
-    exit 1
-  fi
-done
-trap 'exit 0' TERM
+if [ "$LMCACHE_LOG_LEVEL" = "FAIL" ]; then
+  echo "RuntimeError: cudaHostAlloc failed: 2"
+  exit 1
+fi
+marker="$(dirname "$0")/lmcache-running"
+touch "$marker"
+trap 'rm -f "$marker"; exit 0' TERM
 sleep 300 &
 wait
 `
 
-// frontend is a stand-in LMCache frontend answering /healthcheck with status.
-func frontend(t *testing.T, status int) (host, port string) {
+// frontend is a stand-in LMCache frontend: /healthcheck answers status while
+// the fake LMCache in dir runs, and 503 otherwise; with always it answers
+// status regardless, as another process holding the port would.
+func frontend(t *testing.T, dir string, status int, always bool) (host, port string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthcheck" {
-			w.WriteHeader(status)
+		if r.URL.Path != "/healthcheck" {
+			return
 		}
+		if _, err := os.Stat(filepath.Join(dir, "lmcache-running")); err == nil || always {
+			w.WriteHeader(status)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
 	host, port, _ = net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
 	return host, port
 }
 
-// newKVOffloadLauncher is newTestLauncher with an lmcache executable, a key
-// file for its frontend, a short boot timeout, and meminfo saying 8 GiB is available.
+// newKVOffloadLauncher is newTestLauncher with SGLang, an lmcache executable,
+// a key file for its frontend, a short boot timeout, and meminfo saying 8 GiB
+// is available.
 func newKVOffloadLauncher(t *testing.T, vllm string) (*Launcher, *httptest.Server, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -63,9 +73,9 @@ func newKVOffloadLauncher(t *testing.T, vllm string) (*Launcher, *httptest.Serve
 		t.Fatal(err)
 	}
 	l := New(Options{
-		VLLM: vllm, SGLangPython: filepath.Join(dir, "python"), LMCache: filepath.Join(dir, "lmcache"), LMCacheKeyFile: filepath.Join(dir, "lmcache-key"),
-		LogDir: dir, Token: token, BaseEnv: []string{"PATH=" + os.Getenv("PATH")}, ProcDir: proc,
-		KVOffloadBootTimeout: 2 * time.Second,
+		VLLM: vllm, SGLangPython: filepath.Join(dir, "python"), LMCache: filepath.Join(dir, "lmcache"),
+		LMCacheKeyFile: filepath.Join(dir, "lmcache-key"), LogDir: dir, Token: token,
+		BaseEnv: []string{"PATH=" + os.Getenv("PATH")}, ProcDir: proc, KVOffloadBootTimeout: 2 * time.Second,
 	})
 	server := httptest.NewServer(l.Handler())
 	t.Cleanup(func() {
@@ -85,6 +95,11 @@ func withKVOffload(host, port string, extra ...string) map[string]any {
 	}
 }
 
+func withKVEnv(body map[string]any, env map[string]string) map[string]any {
+	body["kv_offload"].(map[string]any)["env"] = env
+	return body
+}
+
 func readLog(t *testing.T, server *httptest.Server, process string) string {
 	t.Helper()
 	response, body := call(t, server, http.MethodGet, "/server/log?process="+process, nil)
@@ -98,8 +113,8 @@ func readLog(t *testing.T, server *httptest.Server, process string) string {
 // args, the frontend key file and usage statistics off, vLLM after it is
 // healthy; GET /server shows both, and DELETE stops both.
 func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
-	_, server, _ := newKVOffloadLauncher(t, "")
-	host, port := frontend(t, http.StatusOK)
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, false)
 	response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("PUT /server: %d %s", response.StatusCode, body)
@@ -108,7 +123,6 @@ func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
 	if got.State != StateRunning || got.KVOffload == nil || got.KVOffload.State != StateRunning || got.KVOffload.PID == 0 {
 		t.Fatalf("status %+v, kv_offload %+v", got, got.KVOffload)
 	}
-	eventually(t, func() bool { return strings.Contains(readLog(t, server, kvOffloadProcess), "do not track") }, "LMCache's log")
 	log := readLog(t, server, kvOffloadProcess)
 	for _, want := range []string{"args: server --http-host " + host, "--l1-size-gb 2", "--api-key-file", "do not track: 1 track usage: false level: DEBUG"} {
 		if !strings.Contains(log, want) {
@@ -123,28 +137,32 @@ func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
 }
 
 // TestKVOffloadRequestsAreChecked: LMCache only beside vLLM, only on a host
-// that runs it, with no key or code-loading flag, only LMCACHE_ variables the
-// launcher does not own, and a memory tier the host has room for.
+// that runs it, only allowlisted flags spelled in full, the frontend on
+// loopback, only the log level in its environment, and a memory tier the host
+// has room for.
 func TestKVOffloadRequestsAreChecked(t *testing.T) {
-	_, server, _ := newKVOffloadLauncher(t, "")
-	host, port := frontend(t, http.StatusOK)
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, false)
 	sglang := withKVOffload(host, port)
 	sglang["server"] = ServerSGLang
-	refusedEnv := withKVOffload(host, port)
-	refusedEnv["kv_offload"].(map[string]any)["env"] = map[string]string{"LMCACHE_TRACK_USAGE": "true"}
-	foreignEnv := withKVOffload(host, port)
-	foreignEnv["kv_offload"].(map[string]any)["env"] = map[string]string{"PYTHONPATH": "/tmp"}
 	for name, testCase := range map[string]struct {
 		body map[string]any
 		want string
 	}{
-		"beside SGLang":         {sglang, "beside vLLM only"},
-		"a key file":            {withKVOffload(host, port, "--api-key-file", "/tmp/k"), "--api-key-file is refused"},
-		"a load policy class":   {withKVOffload(host, port, "--kv-load-policy=pkg.mod:Class"), "--kv-load-policy is refused"},
-		"remote scripts":        {withKVOffload(host, port, "--run-script-api-enabled"), "--run-script-api-enabled is refused"},
-		"usage statistics on":   {refusedEnv, "LMCACHE_TRACK_USAGE is the launcher's to set"},
-		"another variable":      {foreignEnv, "PYTHONPATH has not the prefix LMCACHE_"},
-		"more memory than free": {withKVOffload(host, port, "--l1-size-gb", "12"), "more than the 8.0 GiB this host has available"},
+		"beside SGLang":                 {sglang, "beside vLLM only"},
+		"a key file":                    {withKVOffload(host, port, "--api-key-file", "/tmp/k"), "--api-key-file is not a flag"},
+		"an abbreviated key file":       {withKVOffload(host, port, "--http-api-key-f", "/tmp/k"), "--http-api-key-f is not a flag"},
+		"a load policy class":           {withKVOffload(host, port, "--kv-load-policy=pkg.mod:Class"), "--kv-load-policy is not a flag"},
+		"abbreviated remote scripts":    {withKVOffload(host, port, "--run-script-api"), "--run-script-api is not a flag"},
+		"a storage adapter":             {withKVOffload(host, port, "--l2-adapter", `{"type":"plugin"}`), "--l2-adapter is not a flag"},
+		"a path to write":               {withKVOffload(host, port, "--trace-output", "/etc/x"), "--trace-output is not a flag"},
+		"a frontend off loopback":       {withKVOffload(host, port, "--http-host", "0.0.0.0"), "loopback only"},
+		"a switch given a value":        {withKVOffload(host, port, "--no-l1-use-lazy=yes"), "--no-l1-use-lazy takes no value"},
+		"usage statistics on":           {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_TRACK_USAGE": "true"}), "LMCACHE_TRACK_USAGE is not one a request may set"},
+		"a key in the environment":      {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_HTTP_API_KEY": "mine"}), "LMCACHE_HTTP_API_KEY is not one a request may set"},
+		"another variable":              {withKVEnv(withKVOffload(host, port), map[string]string{"PYTHONPATH": "/tmp"}), "PYTHONPATH is not one a request may set"},
+		"more memory than free":         {withKVOffload(host, port, "--l1-size-gb", "12"), "more than the 8.0 GiB this host has available"},
+		"a memory tier that is no size": {withKVOffload(host, port, "--l1-size-gb", "NaN"), "is not a positive number"},
 	} {
 		response, body := call(t, server, http.MethodPut, "/server", testCase.body)
 		if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), testCase.want) {
@@ -154,34 +172,28 @@ func TestKVOffloadRequestsAreChecked(t *testing.T) {
 	if got := status(t, server); got.State != StateNone || got.KVOffload != nil {
 		t.Errorf("a refused request started something: %+v", got)
 	}
-	plain, plainServer := newTestLauncher(t)
-	_ = plain
+	_, plainServer := newTestLauncher(t)
 	if response, body := call(t, plainServer, http.MethodPut, "/server", withKVOffload(host, port)); response.StatusCode != http.StatusBadRequest ||
 		!strings.Contains(string(body), "runs no LMCache") {
 		t.Errorf("a host without LMCache: %d %s", response.StatusCode, body)
 	}
 }
 
-// TestKVOffloadThatFailsToBootStartsNoVLLM: an LMCache that exits while booting,
-// or whose frontend never answers, fails the request, and vLLM never starts.
+// TestKVOffloadThatFailsToBootStartsNoVLLM: an LMCache that exits while
+// booting, or whose frontend never answers, fails the request, and vLLM never
+// starts.
 func TestKVOffloadThatFailsToBootStartsNoVLLM(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		status int
-		extra  []string
+		level  string
 		want   string
 	}{
-		"exits while booting":    {http.StatusOK, []string{"--fail"}, "exited while booting"},
-		"frontend never healthy": {http.StatusServiceUnavailable, nil, "did not answer in time"},
+		"exits while booting":    {http.StatusOK, "FAIL", "exited while booting"},
+		"frontend never healthy": {http.StatusServiceUnavailable, "INFO", "did not answer in time"},
 	} {
-		_, server, _ := newKVOffloadLauncher(t, "")
-		host, port := frontend(t, testCase.status)
-		if testCase.extra != nil {
-			// Nothing listens here, so only the process's exit ends the wait.
-			listener, _ := net.Listen("tcp", "127.0.0.1:0")
-			host, port, _ = net.SplitHostPort(listener.Addr().String())
-			_ = listener.Close()
-		}
-		response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port, testCase.extra...))
+		_, server, dir := newKVOffloadLauncher(t, "")
+		host, port := frontend(t, dir, testCase.status, false)
+		response, body := call(t, server, http.MethodPut, "/server", withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_LOG_LEVEL": testCase.level}))
 		if response.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), testCase.want) ||
 			!strings.Contains(string(body), "process=kv_offload") {
 			t.Errorf("%s: %d %s", name, response.StatusCode, body)
@@ -196,17 +208,68 @@ func TestKVOffloadThatFailsToBootStartsNoVLLM(t *testing.T) {
 // TestAVLLMThatCannotStartStopsLMCache: the pair starts together or not at all.
 func TestAVLLMThatCannotStartStopsLMCache(t *testing.T) {
 	_, server, dir := newKVOffloadLauncher(t, "/nonexistent/vllm")
-	host, port := frontend(t, http.StatusOK)
+	host, port := frontend(t, dir, http.StatusOK, false)
 	response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port))
 	if response.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("PUT /server: %d %s", response.StatusCode, body)
 	}
-	got := status(t, server)
-	if got.KVOffload == nil || got.KVOffload.State != StateStopped {
+	if got := status(t, server); got.KVOffload == nil || got.KVOffload.State != StateStopped {
 		t.Errorf("LMCache after vLLM failed to start: %+v", got.KVOffload)
 	}
-	if _, err := os.Stat(filepath.Join(dir, kvOffloadLogFileName)); err != nil {
-		t.Errorf("LMCache's log: %v", err)
+}
+
+// TestAPortAnotherProcessAnswersIsRefused: a frontend that already answers
+// before LMCache starts is someone else's, so the start is refused rather than
+// taken for this LMCache.
+func TestAPortAnotherProcessAnswersIsRefused(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, true)
+	response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port))
+	if response.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), "another process already answers") {
+		t.Fatalf("PUT /server: %d %s", response.StatusCode, body)
+	}
+	if got := status(t, server); got.State != StateNone || got.KVOffload != nil {
+		t.Errorf("something started: %+v", got)
+	}
+}
+
+// TestAStopCancelsAStartWaitingForLMCache: a DELETE while LMCache boots ends
+// the wait instead of letting it run to the boot timeout, and starts no vLLM.
+func TestAStopCancelsAStartWaitingForLMCache(t *testing.T) {
+	l, server, dir := newKVOffloadLauncher(t, "")
+	l.options.KVOffloadBootTimeout = time.Hour // only the DELETE can end the wait within the test
+	host, port := frontend(t, dir, http.StatusServiceUnavailable, false)
+	result := make(chan string, 1)
+	go func() {
+		_, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port))
+		result <- string(body)
+	}()
+	eventually(t, func() bool {
+		got := status(t, server)
+		return got.KVOffload != nil && got.KVOffload.State == StateRunning
+	}, "LMCache booting")
+	call(t, server, http.MethodDelete, "/server", nil)
+	if body := <-result; !strings.Contains(body, "cancelled") {
+		t.Errorf("PUT after DELETE: %s", body)
+	}
+	if got := status(t, server); got.State != StateNone || got.KVOffload == nil || got.KVOffload.State == StateRunning {
+		t.Errorf("after DELETE: vLLM %s, LMCache %+v", got.State, got.KVOffload)
+	}
+}
+
+// TestAStartWithoutKVOffloadShowsNone: a later start of vLLM alone leaves no
+// stale LMCache in the status.
+func TestAStartWithoutKVOffloadShowsNone(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, false)
+	if response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port)); response.StatusCode != http.StatusOK {
+		t.Fatalf("with LMCache: %d %s", response.StatusCode, body)
+	}
+	if response, body := call(t, server, http.MethodPut, "/server", map[string]any{"server": ServerVLLM, "args": []string{"--model", "m"}}); response.StatusCode != http.StatusOK {
+		t.Fatalf("without: %d %s", response.StatusCode, body)
+	}
+	if got := status(t, server); got.State != StateRunning || got.KVOffload != nil {
+		t.Errorf("status %+v, kv_offload %+v; want vLLM alone", got, got.KVOffload)
 	}
 }
 

@@ -103,9 +103,8 @@ type Options struct {
 	ProcDir   string
 	// LMCache is the lmcache executable, for a kv_offload beside vLLM; empty means this host runs none.
 	LMCache string
-	// LMCacheKeyFile is the file of LMCache's frontend key, passed as --api-key-file; LMCacheKey is its
-	// value, sent while waiting for the frontend. Both empty: the frontend has no key.
-	LMCacheKeyFile, LMCacheKey string
+	// LMCacheKeyFile is the file of LMCache's frontend key, passed as --api-key-file; empty: no key.
+	LMCacheKeyFile string
 	// KVOffloadBootTimeout replaces kvOffloadBootTimeout when set (tests).
 	KVOffloadBootTimeout time.Duration
 }
@@ -140,8 +139,41 @@ type Launcher struct {
 	status  Status
 	// prefix is how many args come before the server's own (serve, or -m sglang.launch_server).
 	prefix int
-	// kvOffload is the LMCache process, nil until one is started.
+	// kvOffload is the LMCache process, nil until one is started and after a start without one.
 	kvOffload *kvOffloadProcessState
+	// startMu serialises starts and stops, so two requests can never leave a process untracked;
+	// cancelStart (under mu) ends a start that is waiting for LMCache, so a DELETE need not wait for it.
+	startMu     sync.Mutex
+	cancelStart context.CancelCauseFunc
+}
+
+// errStartCancelled is why a start waiting for LMCache stopped: a DELETE or another start.
+var errStartCancelled = errors.New("the start was cancelled by a stop or another start")
+
+// beginStart takes startMu after cancelling a start in progress; done releases it.
+func (l *Launcher) beginStart() (ctx context.Context, done func()) {
+	l.cancelInFlight()
+	l.startMu.Lock()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	l.mu.Lock()
+	l.cancelStart = cancel
+	l.mu.Unlock()
+	return ctx, func() {
+		l.mu.Lock()
+		l.cancelStart = nil
+		l.mu.Unlock()
+		cancel(nil)
+		l.startMu.Unlock()
+	}
+}
+
+func (l *Launcher) cancelInFlight() {
+	l.mu.Lock()
+	cancel := l.cancelStart
+	l.mu.Unlock()
+	if cancel != nil {
+		cancel(errStartCancelled)
+	}
 }
 
 func New(options Options) *Launcher {
@@ -272,12 +304,15 @@ func checkedEnv(env map[string]string) ([]string, error) {
 // StartWithKVOffload stops whatever the launcher started, starts LMCache with kvArgs and waits for its
 // frontend, then starts vLLM; a vLLM that fails to start stops LMCache again.
 func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []string) error {
-	l.Stop()
-	if err := l.startKVOffload(kvArgs, kvEnv); err != nil {
+	ctx, done := l.beginStart()
+	defer done()
+	l.stopAll()
+	process, err := l.startKVOffload(ctx, kvArgs, kvEnv)
+	if err != nil {
 		return err
 	}
 	if err := l.startServer(server, args, env); err != nil {
-		l.stopKVOffload()
+		l.stopKVOffloadProcess(process)
 		return err
 	}
 	return nil
@@ -290,7 +325,12 @@ func (l *Launcher) Start(server string, args, env []string) error {
 	if err := l.checkServer(server); err != nil {
 		return err
 	}
-	l.Stop()
+	_, done := l.beginStart()
+	defer done()
+	l.stopAll()
+	l.mu.Lock()
+	l.kvOffload = nil // a start without LMCache shows none
+	l.mu.Unlock()
 	return l.startServer(server, args, env)
 }
 
@@ -369,8 +409,16 @@ func (l *Launcher) writeSGLangKeyFile() (string, error) {
 }
 
 // Stop ends the server's process group, then LMCache's when one runs beside it: SIGTERM, then SIGKILL
-// after StopGrace.
+// after StopGrace. A start still waiting for LMCache is cancelled first.
 func (l *Launcher) Stop() {
+	l.cancelInFlight()
+	l.startMu.Lock()
+	defer l.startMu.Unlock()
+	l.stopAll()
+}
+
+// stopAll stops both processes; the caller holds startMu.
+func (l *Launcher) stopAll() {
 	l.stopServer()
 	l.stopKVOffload()
 }
