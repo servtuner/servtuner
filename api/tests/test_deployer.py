@@ -414,6 +414,46 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "infeasible",
         ),
         ("ValueError: No available memory for the cache blocks.", "no-kv-blocks", "infeasible"),
+        # vLLM 0.34 with LMCache 0.5.8, recorded live (#295).
+        (
+            "ConnectionError: Cannot reach the LMCache MP server at 'tcp://127.0.0.1:6555'"
+            " within 20.0s.",
+            "lmcache-server-unreachable",
+            "deploy_defect",
+        ),
+        (
+            "ConnectionError: Cannot reach the LMCache server's fd channel at"
+            " /dev/shm/lmcache_fd_6555.sock: [Errno 2] No such file or directory. The server"
+            " must run on this host, and both processes must share /dev/shm (--ipc host).",
+            "lmcache-fd-channel-missing",
+            "deploy_defect",
+        ),
+        (
+            "lmcache.v1.client.transport.errors.MPRequestError: LMCache request failed"
+            " (operation_not_enabled): register_kv_cache_engine_driven_context: Operation"
+            " 'register_kv_cache_engine_driven_context' is not enabled on this server.",
+            "lmcache-transfer-mode-mismatch",
+            "render_bug",
+        ),
+        (
+            "  Value error, enable_extensible_kv_cache: a KV connector (e.g. LMCacheMPConnector"
+            " with lmcache.mp.use_vmm_api) imports the KV cache through POSIX file descriptors,"
+            " which needs it, but it sizes the KV cache from measured memory, which"
+            " num_gpu_blocks_override overrides.",
+            "kv-offload-with-gpu-blocks-override",
+            "render_bug",
+        ),
+        ("RuntimeError: cudaHostAlloc failed: 2", "lmcache-memory-tier-unpinnable", "infeasible"),
+        (
+            "RuntimeError: cudaHostRegister failed: out of memory",
+            "lmcache-memory-tier-unpinnable",
+            "infeasible",
+        ),
+        (
+            "zmq.error.ZMQError: Address already in use (addr='tcp://127.0.0.1:6555')",
+            "lmcache-port-in-use",
+            "deploy_defect",
+        ),
         (
             "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB. "
             "GPU 0 has a total capacity of",
@@ -513,6 +553,9 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"more-gpus-than-visible", "unknown-flag", "memory-profiling-race"}
     tested |= {"model-not-in-offline-cache", "hub-unreachable", "flashinfer-kernel-missing"}
     tested |= {"flashinfer-kernel-unbuildable"}
+    tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "lmcache-port-in-use"}
+    tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
+    tested |= {"lmcache-memory-tier-unpinnable"}
     untested = {rule.rule for rule in BOOT_RULES} - tested
     assert untested <= {
         "bad-flag-value",

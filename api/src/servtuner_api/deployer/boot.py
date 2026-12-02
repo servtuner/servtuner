@@ -169,6 +169,51 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " fix the CUDA toolkit; then start a new session without reusing this one, which keeps"
         " the configuration infeasible",
     ),
+    # vLLM 0.34 with LMCache 0.5.8 (LMCacheMPConnector), recorded live on a GPU (#295). They come
+    # before certificate-files: the fd-channel failure follows a FileNotFoundError in the same
+    # traceback. The memory-tier and port lines are the LMCache server's own, for a log that holds
+    # both processes' output.
+    BootRule(
+        "lmcache-server-unreachable",
+        "deploy_defect",
+        re.compile(r"Cannot reach the LMCache MP server at '([^']+)'"),
+        "vLLM's KV connector could not reach the LMCache server: it is not running, or listens on"
+        " another host or port than lmcache.mp.host and lmcache.mp.port name",
+    ),
+    BootRule(
+        "lmcache-fd-channel-missing",
+        "deploy_defect",
+        re.compile(r"Cannot reach the LMCache server's fd channel at (\S+?):"),
+        "vLLM could not hand its KV cache to the LMCache server: lmcache_driven transfer needs the"
+        " server on the same host, sharing /dev/shm with vLLM",
+    ),
+    BootRule(
+        "lmcache-transfer-mode-mismatch",
+        "render_bug",
+        re.compile(r"\(operation_not_enabled\): register_kv_cache_\w+"),
+        "vLLM asked for a transfer mode the LMCache server was not started for:"
+        " lmcache.mp.mp_transfer_mode and the server's --supported-transfer-mode disagree",
+    ),
+    BootRule(
+        "kv-offload-with-gpu-blocks-override",
+        "render_bug",
+        re.compile(r"enable_extensible_kv_cache: a KV connector .*num_gpu_blocks_override"),
+        "a KV connector needs vLLM to size its KV cache from measured memory, which"
+        " num_gpu_blocks_override overrides: size the cache with gpu_memory_utilization instead",
+    ),
+    BootRule(
+        "lmcache-memory-tier-unpinnable",
+        "infeasible",
+        re.compile(r"cudaHost(Alloc|Register) failed"),
+        "the LMCache server could not pin its memory tier: --l1-size-gb is more than this host"
+        " can pin",
+    ),
+    BootRule(
+        "lmcache-port-in-use",
+        "deploy_defect",
+        re.compile(r"ZMQError: Address already in use \(addr='tcp://"),
+        "another process already listens on the LMCache server's request port",
+    ),
     BootRule(
         "certificate-files",
         "deploy_defect",
