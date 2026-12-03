@@ -43,6 +43,10 @@
       "description": "Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources.",
       "$ref": "#/definitions/promptTokenSources"
     },
+    "kv_cache_fit": {
+      "description": "For a workload that reuses KV cache (shared prefixes or conversations).",
+      "$ref": "#/definitions/kvCacheFit"
+    },
     "capacity": {
       "$ref": "#/definitions/capacityModel"
     }
@@ -408,6 +412,9 @@
         },
         "prompt_token_sources": {
           "$ref": "#/definitions/promptTokenSources"
+        },
+        "kv_offload_transfer": {
+          "$ref": "#/definitions/kvOffloadTransfer"
         }
       }
     },
@@ -422,6 +429,27 @@
         "prefill_mean_seconds": { "type": "number", "minimum": 0 },
         "decode_mean_seconds": { "type": "number", "minimum": 0 },
         "other_mean_seconds": { "type": "number" }
+      }
+    },
+    "kvOffloadTransfer": {
+      "description": "How fast LMCache moved KV cache between the GPU and its memory tier in a stage: its l0_l1 store and load throughput histograms (GB/s per transfer, as LMCache reports it), sum over count over the stage trimmed by one mean end-to-end time at each end. Means, because the histograms' buckets are 5 GB/s wide. Each is present when LMCache made such a transfer in the window; the object is present for a usable, not low-resolution stage with either.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "store_mean_gb_per_second": { "description": "GPU to memory tier.", "type": "number", "minimum": 0 },
+        "load_mean_gb_per_second": { "description": "Memory tier to GPU.", "type": "number", "minimum": 0 }
+      }
+    },
+    "kvCacheFit": {
+      "description": "The KV cache a workload reuses against the caches that could hold it, in tokens. reused_pool_tokens is what a cache must hold for every reuse to hit: the shared prefixes together (dataset.shared_prefix groups x tokens), or the history of every conversation in progress at its last turn (conversation.concurrent x (turns - 1) x (mean input + mean output tokens)). gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x block_size in cache_config_info) and memory_tier_capacity_tokens LMCache's memory tier (its capacity in bytes over the KV bytes per token of the first engine it reports), each when the snapshot holds it. A pool above the GPU's capacity is evicted before it is reused; a memory tier holding it can serve it instead.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reuse", "reused_pool_tokens"],
+      "properties": {
+        "reuse": { "type": "string", "enum": ["shared_prefix", "conversation"] },
+        "reused_pool_tokens": { "type": "number", "exclusiveMinimum": 0 },
+        "gpu_kv_capacity_tokens": { "type": "number", "exclusiveMinimum": 0 },
+        "memory_tier_capacity_tokens": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "promptTokenSources": {

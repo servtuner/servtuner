@@ -49,6 +49,14 @@ const (
 	// corrected for resets.
 	LMCacheMemoryHitTokens  Signal = "lmcache_memory_hit_tokens"
 	LMCacheStorageHitTokens Signal = "lmcache_storage_hit_tokens"
+	// LMCacheMemoryUsage is the fullest LMCache memory tier's use over its capacity, 0 to 1.
+	LMCacheMemoryUsage Signal = "lmcache_memory_usage"
+	// LMCacheStoreGBpsSum and LMCacheStoreCount are LMCache's cumulative GPU to memory tier
+	// throughput histogram sum (GB/s per store) and count; LMCacheLoad* the same from memory to GPU.
+	LMCacheStoreGBpsSum Signal = "lmcache_store_gbps_sum"
+	LMCacheStoreCount   Signal = "lmcache_store_count"
+	LMCacheLoadGBpsSum  Signal = "lmcache_load_gbps_sum"
+	LMCacheLoadCount    Signal = "lmcache_load_count"
 	// VLLMQueueSecondsSum and VLLMQueueCount are vLLM's cumulative request queue-time histogram sum and count, summed across replicas.
 	VLLMQueueSecondsSum Signal = "vllm_queue_seconds_sum"
 	VLLMQueueCount      Signal = "vllm_queue_count"
