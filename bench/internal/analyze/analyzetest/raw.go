@@ -178,6 +178,9 @@ func (s Scenario) Entries() map[input.SeriesRef][]input.Series {
 		entry(ref(spec.CatalogNameDcgm, "gpu_util_ratio")).add(map[string]string{"pod": strangerPod, "gpu": "0"}, s.sampled(constant(1)))
 	}
 
+	if s.PromptTokens != nil {
+		s.promptTokenEntries(entry)
+	}
 	if s.Bifrost != nil {
 		s.bifrostEntries(entry)
 	}
@@ -192,6 +195,11 @@ func (s Scenario) Entries() map[input.SeriesRef][]input.Series {
 // queueSum is the cumulative queue seconds at a time: the integral of the
 // per-stage mean times the request rate of 10 per second.
 func (s Scenario) queueSum(at time.Time) float64 {
+	return s.integral(at, func(i int) float64 { return s.QueueMeanSeconds[min(i, len(s.QueueMeanSeconds)-1)] * 10 })
+}
+
+// integral is the cumulative total at a time of a per-stage rate per second.
+func (s Scenario) integral(at time.Time, rate func(stage int) float64) float64 {
 	var total float64
 	for i := range s.Stages {
 		window := s.stageWindow(i)
@@ -199,9 +207,39 @@ func (s Scenario) queueSum(at time.Time) float64 {
 			break
 		}
 		overlap := math.Min(at.Sub(window.Start).Seconds(), window.Duration().Seconds())
-		total += s.QueueMeanSeconds[min(i, len(s.QueueMeanSeconds)-1)] * overlap * 10
+		total += rate(i) * overlap
 	}
 	return total
+}
+
+// promptTokenEntries renders PromptTokens: vLLM's counter by source on each
+// target pod, and LMCache's tier hit counters, each pod carrying its share.
+func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
+	rates := func(i int) PromptTokenRates { return s.PromptTokens[min(i, len(s.PromptTokens)-1)] }
+	withLMCache := false
+	for _, stage := range s.PromptTokens {
+		withLMCache = withLMCache || stage.WithLMCache
+	}
+	for i, pod := range TargetPods {
+		share := 0.25 + 0.5*float64(i)
+		counter := func(rate func(PromptTokenRates) float64) []input.Sample {
+			return s.sampled(func(at time.Time) float64 {
+				return s.integral(at, func(stage int) float64 { return rate(rates(stage)) }) * share
+			})
+		}
+		bySource := ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")
+		for source, rate := range map[string]func(PromptTokenRates) float64{
+			"local_compute":        func(r PromptTokenRates) float64 { return r.Computed },
+			"local_cache_hit":      func(r PromptTokenRates) float64 { return r.GPUCache },
+			"external_kv_transfer": func(r PromptTokenRates) float64 { return r.KVOffload },
+		} {
+			entry(bySource).add(map[string]string{"pod": pod, "source": source}, counter(rate))
+		}
+		if withLMCache {
+			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Memory }))
+			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Storage }))
+		}
+	}
 }
 
 // Matrix returns the scenario's raw entries as a MatrixSource, with the gaps applied.

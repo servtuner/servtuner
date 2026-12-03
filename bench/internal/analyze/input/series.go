@@ -37,6 +37,18 @@ const (
 	KVCacheUsage Signal = "kv_cache_usage"
 	// PromptTokens is vLLM's cumulative input-token counter summed across replicas, corrected for resets.
 	PromptTokens Signal = "prompt_tokens"
+	// PromptTokensComputed, PromptTokensGPUCache and PromptTokensKVOffload are
+	// vLLM's cumulative prompt tokens by source (prefilled on the GPU, from its
+	// own prefix cache, loaded through a KV connector), summed across replicas,
+	// corrected for resets. The three add up to PromptTokens.
+	PromptTokensComputed  Signal = "prompt_tokens_computed"
+	PromptTokensGPUCache  Signal = "prompt_tokens_gpu_cache"
+	PromptTokensKVOffload Signal = "prompt_tokens_kv_offload"
+	// LMCacheMemoryHitTokens and LMCacheStorageHitTokens are LMCache's cumulative
+	// hit tokens served from its memory tier and added by its storage tiers,
+	// corrected for resets.
+	LMCacheMemoryHitTokens  Signal = "lmcache_memory_hit_tokens"
+	LMCacheStorageHitTokens Signal = "lmcache_storage_hit_tokens"
 	// VLLMQueueSecondsSum and VLLMQueueCount are vLLM's cumulative request queue-time histogram sum and count, summed across replicas.
 	VLLMQueueSecondsSum Signal = "vllm_queue_seconds_sum"
 	VLLMQueueCount      Signal = "vllm_queue_count"

@@ -159,6 +159,10 @@ func TestGoldenBundles(t *testing.T) {
 			grade:  spec.QualityGradeGood,
 			sloMax: &sloExpectation{validStage: 0, failedStage: 1, isInterpolated: true, limiting: spec.SloNameMaxErrorRate},
 		},
+		// Where prompt tokens came from is checked by the golden analysis itself.
+		"kv-offload-token-sources": {
+			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
+		},
 		// The Bifrost pathologies. Each run passes its SLOs
 		// throughout, so its top stage is the operating point. B2 is urgent
 		// wherever Bifrost's default queue of 5000 is past B_max.

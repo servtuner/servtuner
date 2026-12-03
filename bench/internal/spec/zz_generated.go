@@ -249,6 +249,10 @@ type AnalysisResult struct {
 	// runs on, or declared in the RunSpec.
 	HardwareSource *AnalysisResultHardwareSource `json:"hardware_source,omitempty,omitzero"`
 
+	// Where the run's prompt tokens came from, over every stage that has its own
+	// prompt_token_sources.
+	PromptTokenSources *PromptTokenSources `json:"prompt_token_sources,omitempty,omitzero"`
+
 	// Quality corresponds to the JSON schema field "quality".
 	Quality RunQuality `json:"quality"`
 
@@ -7848,6 +7852,100 @@ func (j *Prometheus) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// Where prompt tokens came from, from vLLM's prompt_tokens_by_source counter
+// (absent on a vLLM that does not export it, and on other servers):
+// gpu_cache_share from vLLM's own prefix cache in GPU memory, kv_offload_share
+// loaded through a KV connector (LMCache), recomputed_share prefilled on the GPU.
+// The three add up to 1. When the run collected the lmcache catalog and LMCache
+// served tokens in the window, kv_offload_share is split by LMCache's own hit
+// counters into kv_offload_memory_share (its memory tier) and
+// kv_offload_storage_share (its storage tiers), which add up to kv_offload_share.
+// On a stage, the counters are read over the stage trimmed by one mean end-to-end
+// time at each end, as the response time split is; present for a usable, not
+// low-resolution stage whose server counted prompt tokens. On the run, it covers
+// the same windows of every such stage.
+type PromptTokenSources struct {
+	// GpuCacheShare corresponds to the JSON schema field "gpu_cache_share".
+	GpuCacheShare float64 `json:"gpu_cache_share"`
+
+	// KvOffloadMemoryShare corresponds to the JSON schema field
+	// "kv_offload_memory_share".
+	KvOffloadMemoryShare *float64 `json:"kv_offload_memory_share,omitempty,omitzero"`
+
+	// KvOffloadShare corresponds to the JSON schema field "kv_offload_share".
+	KvOffloadShare float64 `json:"kv_offload_share"`
+
+	// KvOffloadStorageShare corresponds to the JSON schema field
+	// "kv_offload_storage_share".
+	KvOffloadStorageShare *float64 `json:"kv_offload_storage_share,omitempty,omitzero"`
+
+	// Prompt tokens the server counted in the windows read.
+	PromptTokens float64 `json:"prompt_tokens"`
+
+	// RecomputedShare corresponds to the JSON schema field "recomputed_share".
+	RecomputedShare float64 `json:"recomputed_share"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PromptTokenSources) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["gpu_cache_share"]; raw != nil && !ok {
+		return fmt.Errorf("field gpu_cache_share in PromptTokenSources: required")
+	}
+	if _, ok := raw["kv_offload_share"]; raw != nil && !ok {
+		return fmt.Errorf("field kv_offload_share in PromptTokenSources: required")
+	}
+	if _, ok := raw["prompt_tokens"]; raw != nil && !ok {
+		return fmt.Errorf("field prompt_tokens in PromptTokenSources: required")
+	}
+	if _, ok := raw["recomputed_share"]; raw != nil && !ok {
+		return fmt.Errorf("field recomputed_share in PromptTokenSources: required")
+	}
+	type Plain PromptTokenSources
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 < plain.GpuCacheShare {
+		return fmt.Errorf("field %s: must be <= %v", "gpu_cache_share", 1)
+	}
+	if 0 > plain.GpuCacheShare {
+		return fmt.Errorf("field %s: must be >= %v", "gpu_cache_share", 0)
+	}
+	if plain.KvOffloadMemoryShare != nil && 1 < *plain.KvOffloadMemoryShare {
+		return fmt.Errorf("field %s: must be <= %v", "kv_offload_memory_share", 1)
+	}
+	if plain.KvOffloadMemoryShare != nil && 0 > *plain.KvOffloadMemoryShare {
+		return fmt.Errorf("field %s: must be >= %v", "kv_offload_memory_share", 0)
+	}
+	if 1 < plain.KvOffloadShare {
+		return fmt.Errorf("field %s: must be <= %v", "kv_offload_share", 1)
+	}
+	if 0 > plain.KvOffloadShare {
+		return fmt.Errorf("field %s: must be >= %v", "kv_offload_share", 0)
+	}
+	if plain.KvOffloadStorageShare != nil && 1 < *plain.KvOffloadStorageShare {
+		return fmt.Errorf("field %s: must be <= %v", "kv_offload_storage_share", 1)
+	}
+	if plain.KvOffloadStorageShare != nil && 0 > *plain.KvOffloadStorageShare {
+		return fmt.Errorf("field %s: must be >= %v", "kv_offload_storage_share", 0)
+	}
+	if 0 > plain.PromptTokens {
+		return fmt.Errorf("field %s: must be >= %v", "prompt_tokens", 0)
+	}
+	if 1 < plain.RecomputedShare {
+		return fmt.Errorf("field %s: must be <= %v", "recomputed_share", 1)
+	}
+	if 0 > plain.RecomputedShare {
+		return fmt.Errorf("field %s: must be >= %v", "recomputed_share", 0)
+	}
+	*j = PromptTokenSources(plain)
+	return nil
+}
+
 // proposal.json, written by servtuner propose: the next configurations of a tuning
 // session to boot or run, each with its ladder and a rationale, or a done verdict.
 // A pure function of the search space, the boot results and the analysed bundles:
@@ -11007,6 +11105,9 @@ type StageAggregate struct {
 	// OutputTokensPerSecond corresponds to the JSON schema field
 	// "output_tokens_per_second".
 	OutputTokensPerSecond *float64 `json:"output_tokens_per_second,omitempty,omitzero"`
+
+	// PromptTokenSources corresponds to the JSON schema field "prompt_token_sources".
+	PromptTokenSources *PromptTokenSources `json:"prompt_token_sources,omitempty,omitzero"`
 
 	// Requests corresponds to the JSON schema field "requests".
 	Requests int `json:"requests"`

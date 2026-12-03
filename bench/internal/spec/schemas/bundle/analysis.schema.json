@@ -39,6 +39,10 @@
         "$ref": "#/definitions/stageAggregate"
       }
     },
+    "prompt_token_sources": {
+      "description": "Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources.",
+      "$ref": "#/definitions/promptTokenSources"
+    },
     "capacity": {
       "$ref": "#/definitions/capacityModel"
     }
@@ -401,6 +405,9 @@
         },
         "response_time_split": {
           "$ref": "#/definitions/responseTimeSplit"
+        },
+        "prompt_token_sources": {
+          "$ref": "#/definitions/promptTokenSources"
         }
       }
     },
@@ -415,6 +422,20 @@
         "prefill_mean_seconds": { "type": "number", "minimum": 0 },
         "decode_mean_seconds": { "type": "number", "minimum": 0 },
         "other_mean_seconds": { "type": "number" }
+      }
+    },
+    "promptTokenSources": {
+      "description": "Where prompt tokens came from, from vLLM's prompt_tokens_by_source counter (absent on a vLLM that does not export it, and on other servers): gpu_cache_share from vLLM's own prefix cache in GPU memory, kv_offload_share loaded through a KV connector (LMCache), recomputed_share prefilled on the GPU. The three add up to 1. When the run collected the lmcache catalog and LMCache served tokens in the window, kv_offload_share is split by LMCache's own hit counters into kv_offload_memory_share (its memory tier) and kv_offload_storage_share (its storage tiers), which add up to kv_offload_share. On a stage, the counters are read over the stage trimmed by one mean end-to-end time at each end, as the response time split is; present for a usable, not low-resolution stage whose server counted prompt tokens. On the run, it covers the same windows of every such stage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt_tokens", "gpu_cache_share", "kv_offload_share", "recomputed_share"],
+      "properties": {
+        "prompt_tokens": { "description": "Prompt tokens the server counted in the windows read.", "type": "number", "minimum": 0 },
+        "gpu_cache_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "kv_offload_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "kv_offload_memory_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "kv_offload_storage_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "recomputed_share": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "sloMaxRps": {

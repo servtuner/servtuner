@@ -62,6 +62,14 @@ queries:
     query: vllm:prefix_cache_hits_total{<<.Selector>>}
     alternates:
       - vllm:gpu_prefix_cache_hits_total{<<.Selector>>}
+  # Prompt tokens by source (checked on v0.34.0): local_compute was prefilled on
+  # the GPU, local_cache_hit came from vLLM's own prefix cache, external_kv_transfer
+  # was loaded through a KV connector such as LMCache. The three add up to
+  # prompt_tokens_total. Older releases do not export it.
+  - name: prompt_tokens_by_source_total
+    query: vllm:prompt_tokens_by_source_total{<<.Selector>>}
+    description: In tokens, by the source label.
+    may_be_empty: true
   - name: num_preemptions_total
     query: vllm:num_preemptions_total{<<.Selector>>}
 

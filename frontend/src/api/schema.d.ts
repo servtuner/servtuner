@@ -1692,6 +1692,8 @@ export interface components {
             hardware_profile_id?: string | null;
             /** @description Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec. */
             hardware_source?: components["schemas"]["HardwareSource"] | null;
+            /** @description Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources. */
+            prompt_token_sources?: components["schemas"]["PromptTokenSources"] | null;
             quality: components["schemas"]["RunQuality"];
             /** Stages */
             stages: components["schemas"]["StageAggregate"][];
@@ -5031,6 +5033,24 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PromptTokenSources */
+        PromptTokenSources: {
+            /** Gpu Cache Share */
+            gpu_cache_share: number;
+            /** Kv Offload Memory Share */
+            kv_offload_memory_share?: number | null;
+            /** Kv Offload Share */
+            kv_offload_share: number;
+            /** Kv Offload Storage Share */
+            kv_offload_storage_share?: number | null;
+            /**
+             * Prompt Tokens
+             * @description Prompt tokens the server counted in the windows read.
+             */
+            prompt_tokens: number;
+            /** Recomputed Share */
+            recomputed_share: number;
+        };
         /**
          * PvcModel
          * @description Read them from a claim the operator seeded with a model archive, and never download
@@ -6376,6 +6396,7 @@ export interface components {
             offered_rps: number;
             /** Output Tokens Per Second */
             output_tokens_per_second?: number | null;
+            prompt_token_sources?: components["schemas"]["PromptTokenSources"] | null;
             /** Requests */
             requests: number;
             response_time_split?: components["schemas"]["ResponseTimeSplit"] | null;

@@ -299,6 +299,17 @@
             ],
             "description": "Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec."
           },
+          "prompt_token_sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptTokenSources"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources."
+          },
           "quality": {
             "$ref": "#/components/schemas/RunQuality"
           },
@@ -9389,6 +9400,69 @@
         "title": "Prometheus",
         "type": "object"
       },
+      "PromptTokenSources": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu_cache_share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gpu Cache Share",
+            "type": "number"
+          },
+          "kv_offload_memory_share": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Offload Memory Share"
+          },
+          "kv_offload_share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Kv Offload Share",
+            "type": "number"
+          },
+          "kv_offload_storage_share": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kv Offload Storage Share"
+          },
+          "prompt_tokens": {
+            "description": "Prompt tokens the server counted in the windows read.",
+            "minimum": 0.0,
+            "title": "Prompt Tokens",
+            "type": "number"
+          },
+          "recomputed_share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Recomputed Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "gpu_cache_share",
+          "kv_offload_share",
+          "recomputed_share"
+        ],
+        "title": "PromptTokenSources",
+        "type": "object"
+      },
       "PvcModel": {
         "additionalProperties": false,
         "description": "Read them from a claim the operator seeded with a model archive, and never download\n(HF_HUB_OFFLINE=1). servtuner never deletes the claim.",
@@ -13095,6 +13169,16 @@
               }
             ],
             "title": "Output Tokens Per Second"
+          },
+          "prompt_token_sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptTokenSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "requests": {
             "minimum": 0.0,
