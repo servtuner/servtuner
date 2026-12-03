@@ -26,9 +26,15 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from servtuner_api.hosts import HostResource
-from servtuner_api.managed_targets.memory_fit import MemoryRequest, Verdict, node_memory_fit
+from servtuner_api.managed_targets.memory_fit import (
+    MemoryFit,
+    MemoryRequest,
+    Verdict,
+    node_memory_fit,
+)
 from servtuner_api.managed_targets.node_gpus import (
     GIB,
+    MIB,
     NOMINAL_SHORTFALL,
     NodeLister,
     NodesUnreadableError,
@@ -46,6 +52,7 @@ from servtuner_api.managed_targets.spec import (
     PvcModel,
     SecretKeyRef,
     Toleration,
+    quantity_value,
 )
 from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
 from servtuner_api.targets.common import CheckUnavailableError
@@ -65,6 +72,8 @@ CACHE_MARGIN_GIB = 1
 # from small models: it only marks a fit as tight, never decides that a model does not fit.
 # Per GPU: under tensor parallelism every card holds its own context and graphs.
 VLLM_OVERHEAD_FLOOR_BYTES = int(0.87 * GIB)
+# The least container memory the estimate believes: below it a value is a typo ("64m" is milli).
+MIN_MEMORY_BYTES = MIB
 # A bound on the tolerations an estimate takes: far more than the taints one node carries.
 MAX_TOLERATIONS = 64
 # What every estimate leaves out, said once.
@@ -99,10 +108,18 @@ class EstimateRequest(BaseModel):
     kv_offload_memory_tier_gb: float | None = Field(default=None, gt=0, le=MAX_KV_OFFLOAD_GB)
 
     @model_validator(mode="after")
-    def _kv_offload_on_kubernetes(self) -> EstimateRequest:
-        # The spec's own rule: a host target takes no kv_offload yet.
-        if self.kv_offload_memory_tier_gb is not None and self.placement != "kubernetes":
-            raise ValueError("kv_offload_memory_tier_gb: KV offload is deployed on Kubernetes only")
+    def _memory_and_kv_offload(self) -> EstimateRequest:
+        # "64m" is milli: a typo for 64M or 64Mi, and far below what any server needs.
+        if self.memory is not None and quantity_value(self.memory) < MIN_MEMORY_BYTES:
+            raise ValueError(f"memory {self.memory} is under 1Mi: Mi or Gi was meant")
+        # The spec's own rules: KV offload sits beside vLLM, on Kubernetes only for now.
+        if self.kv_offload_memory_tier_gb is not None:
+            if self.placement != "kubernetes":
+                raise ValueError(
+                    "kv_offload_memory_tier_gb: KV offload is deployed on Kubernetes only"
+                )
+            if self.server != "vllm":
+                raise ValueError("kv_offload_memory_tier_gb: KV offload runs beside vLLM only")
         return self
 
 
@@ -215,7 +232,7 @@ def estimate_fit(
     if body.placement == "kubernetes" and body.gpus == 0:
         return EstimateView(readable=False, reason=NO_GPU, gpus_used=0)
     if offline and isinstance(body.model_source or HubModel(), HubModel):
-        return EstimateView(readable=False, reason=OFFLINE_HUB, gpus_used=gpus_used)
+        return _unreadable(body, OFFLINE_HUB, gpus_used, nodes)
     request, secrets = model_size_request(body)
     try:
         size = ModelSizeResult.model_validate(sizer.model_size(request, secrets))
@@ -225,8 +242,41 @@ def estimate_fit(
         ) from None
     if not size.readable or size.weights_bytes is None:
         reason = size.reason or "servtuner model-size read no weights."
-        return EstimateView(readable=False, reason=reason, gpus_used=gpus_used)
+        return _unreadable(body, reason, gpus_used, nodes)
     return _from_size(body, size, gpus_used, hosts, nodes, products or {})
+
+
+def _unreadable(
+    body: EstimateRequest, reason: str, gpus_used: int, nodes: NodeLister | None
+) -> EstimateView:
+    """No GPU estimate, but the memory check, which needs nothing of the model's size."""
+    basis: list[str] = []
+    fit = node_memory_fit(_memory_request(body), None, None, nodes, basis)
+    return EstimateView(
+        readable=False, reason=reason, gpus_used=gpus_used, basis=basis, **_memory_fields(fit)
+    )
+
+
+def _memory_request(body: EstimateRequest) -> MemoryRequest:
+    return MemoryRequest(
+        placement=body.placement,
+        memory=body.memory,
+        memory_tier_gb=body.kv_offload_memory_tier_gb,
+        node_selector=body.node_selector,
+        tolerations=body.tolerations,
+        gpus=body.gpus,
+    )
+
+
+def _memory_fields(fit: MemoryFit) -> dict[str, Any]:
+    return {
+        "container_memory_bytes": fit.container,
+        "node_memory_bytes": fit.node,
+        "memory_verdict": fit.verdict,
+        "memory_tier_bytes": fit.tier,
+        "memory_tier_tokens": fit.tier_tokens,
+        "memory_reason": fit.reason,
+    }
 
 
 def _from_size(
@@ -265,18 +315,7 @@ def _from_size(
     basis.append(OVERHEAD_NOTE)
     # Before the GPUs' lines: a GPU verdict's reason is the basis's last line.
     memory_fit = node_memory_fit(
-        MemoryRequest(
-            placement=body.placement,
-            memory=body.memory,
-            memory_tier_gb=body.kv_offload_memory_tier_gb,
-            node_selector=body.node_selector,
-            tolerations=body.tolerations,
-            gpus=body.gpus,
-        ),
-        kv.bytes_per_token if kv else None,
-        context,
-        nodes,
-        basis,
+        _memory_request(body), kv.bytes_per_token if kv else None, context, nodes, basis
     )
     gpus = _gpu_memory(body, gpus_used, hosts, nodes, products, basis)
     memory = gpus.smallest
@@ -377,12 +416,7 @@ def _from_size(
             if has_cache
             else None
         ),
-        container_memory_bytes=memory_fit.container,
-        node_memory_bytes=memory_fit.node,
-        memory_verdict=memory_fit.verdict,
-        memory_tier_bytes=memory_fit.tier,
-        memory_tier_tokens=memory_fit.tier_tokens,
-        memory_reason=memory_fit.reason,
+        **_memory_fields(memory_fit),
         basis=basis,
     )
 

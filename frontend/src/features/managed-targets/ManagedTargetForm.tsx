@@ -241,7 +241,7 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      <FitEstimateLine state={state} />
+      <FitEstimateLine state={state} memoryTierGb={existing?.spec.kv_offload?.memory_tier_gb} />
       <Accordion
         variant="contained"
         chevronPosition="left"

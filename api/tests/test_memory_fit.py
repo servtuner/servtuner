@@ -59,10 +59,61 @@ def test_the_memory_tier_and_lmcaches_overhead_count() -> None:
 def test_a_mixed_pool_or_an_unknown_node_may_not_fit() -> None:
     mixed = fit(Nodes(sized("64Gi"), sized("128Gi")), memory="96Gi")
     assert mixed.memory_verdict == "may_not_fit" and mixed.node_memory_bytes == 64 * GIB
+    assert mixed.memory_reason is not None and "fits the larger" in mixed.memory_reason
+    # Every node known and all too small: certain, mixed or not.
+    over_all = fit(Nodes(sized("64Gi"), sized("80Gi")), memory="96Gi")
+    assert over_all.memory_verdict == "does_not_fit"
     unknown = fit(Nodes(sized("128Gi"), node(A100)), memory="96Gi")
     assert unknown.memory_verdict == "may_not_fit"
+    assert unknown.memory_reason is not None and "1 do(es) not" in unknown.memory_reason
     over_every_known = fit(Nodes(sized("64Gi"), node(A100)), memory="96Gi")
     assert over_every_known.memory_verdict == "may_not_fit"
+    assert over_every_known.memory_reason is not None
+    assert "no matching node can give more than 64.0 GiB, though" in over_every_known.memory_reason
+
+
+def test_kubelet_quantities_are_read_as_bytes() -> None:
+    for quantity, size in (
+        ("65730312Ki", 65730312 * 1024),
+        ("68719476736", 64 * GIB),
+        ("64G", 64e9),
+    ):
+        assert memory_on_nodes([sized(quantity)], {}, [], 1).smallest_bytes == size
+    assert memory_on_nodes([sized("64Gi\n")], {}, [], 1).unknown_nodes == 1
+    assert memory_on_nodes([sized("0")], {}, [], 1).smallest_bytes == 0
+
+
+def test_no_matching_node_says_so() -> None:
+    view = fit(Nodes(sized("64Gi", {"pool": "a"})), memory="8Gi", node_selector={"pool": "b"})
+    assert view.memory_verdict is None
+    assert any("Node memory unknown: No node with 1 GPU(s)" in line for line in view.basis)
+
+
+def test_the_memory_check_runs_when_the_model_cannot_be_read() -> None:
+    offline = estimate_fit(
+        body(memory="96Gi"),
+        Sizer(SIZE),
+        Hosts(),
+        offline=True,
+        nodes=Nodes(sized("64Gi")),
+        products=PRODUCTS,
+    )
+    assert not offline.readable and offline.memory_verdict == "does_not_fit"
+    unreadable = estimate_fit(
+        body(memory="8Gi"),
+        Sizer({**SIZE, "readable": False, "reason": "gated", "weights_bytes": None}),
+        Hosts(),
+        offline=False,
+        nodes=Nodes(sized("64Gi")),
+        products=PRODUCTS,
+    )
+    assert not unreadable.readable and unreadable.memory_verdict == "fits"
+
+
+def test_a_tier_without_memory_still_says_what_it_holds() -> None:
+    view = fit(None, kv_offload_memory_tier_gb=16)
+    assert view.memory_tier_bytes == 16 * GIB and view.memory_tier_tokens is not None
+    assert view.container_memory_bytes is None and view.memory_verdict is None
 
 
 def test_the_gpu_verdicts_reason_stays_the_last_line() -> None:
@@ -89,8 +140,17 @@ def test_memory_on_nodes_matches_as_the_gpu_check_does() -> None:
     assert memory_on_nodes([sized("garbage")], {}, [], 1).unknown_nodes == 1
 
 
-def test_kv_offload_is_for_kubernetes_only() -> None:
+def test_kv_offload_is_for_vllm_on_kubernetes_only() -> None:
     with pytest.raises(ValidationError):
         body(placement="host", host_id="01HOST", kv_offload_memory_tier_gb=4)
     with pytest.raises(ValidationError):
         body(kv_offload_memory_tier_gb=0)
+    with pytest.raises(ValidationError):
+        body(server="sglang", kv_offload_memory_tier_gb=4)
+
+
+def test_a_milli_memory_is_a_typo() -> None:
+    with pytest.raises(ValidationError):
+        body(memory="64m")
+    with pytest.raises(ValidationError):
+        body(memory="0")

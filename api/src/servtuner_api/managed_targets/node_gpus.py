@@ -219,7 +219,7 @@ def memory_on_nodes(
             reason=f"No node with {max(gpus, 1)} GPU(s) allocatable matches the server's node "
             "selector and tolerations.",
         )
-    known = [memory for node in matching if (memory := _memory_allocatable(node))]
+    known = [memory for node in matching if (memory := _memory_allocatable(node)) is not None]
     if not known:
         return NodeMemory(
             None,
@@ -234,7 +234,8 @@ def memory_on_nodes(
 def _memory_allocatable(node: Mapping[str, Any]) -> int | None:
     allocatable = (node.get("status") or {}).get("allocatable") or {}
     quantity = str(allocatable.get("memory", ""))
-    return int(quantity_value(quantity)) if re.match(QUANTITY, quantity) else None
+    # Exponent forms ("129e6"), legal but not used by kubelets, count as unknown: the safe side.
+    return int(quantity_value(quantity)) if re.fullmatch(QUANTITY, quantity) else None
 
 
 def _labels(node: Mapping[str, Any]) -> Mapping[str, str]:

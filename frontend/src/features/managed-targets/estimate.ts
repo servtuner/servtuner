@@ -19,14 +19,17 @@ export function flagNumber(lines: string[], knob: KnobDescription | undefined): 
   return /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : null;
 }
 
-// A Kubernetes quantity, as the api's managed-target spec takes one (spec.QUANTITY).
-const QUANTITY = /^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
+// A memory quantity, as the api's managed-target spec takes one (spec.QUANTITY), without the
+// milli suffix: "64m" is a typo for 64M or 64Mi, never a memory size.
+const MEMORY_QUANTITY = /^[0-9]+(\.[0-9]+)?(k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
 
 /** The estimate request for what the form holds: the model, where its weights come from, the GPUs,
- * and the tensor-parallel size and context its flags set (read with the knob catalog). */
+ * and the tensor-parallel size and context its flags set (read with the knob catalog). On
+ * Kubernetes also the container's memory and, for a target with KV offload, its memory tier. */
 export function estimateRequest(
   state: FormState,
   catalog: Map<string, KnobDescription> = new Map(),
+  memoryTierGb?: number,
 ): FitEstimateRequest | null {
   const model = state.fields.model.trim();
   if (!model) return null;
@@ -53,7 +56,8 @@ export function estimateRequest(
     ...(state.fields.hostId ? { host_id: state.fields.hostId } : {}),
     ...(tensorParallel ? { tensor_parallel_size: tensorParallel } : {}),
     ...(context ? { max_model_len: context } : {}),
-    ...(QUANTITY.test(memory) ? { memory } : {}),
+    ...(MEMORY_QUANTITY.test(memory) ? { memory } : {}),
+    ...(isKubernetes && memoryTierGb ? { kv_offload_memory_tier_gb: memoryTierGb } : {}),
     ...(selector && "pairs" in selector && Object.keys(selector.pairs).length > 0
       ? { node_selector: selector.pairs }
       : {}),

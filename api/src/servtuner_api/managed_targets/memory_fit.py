@@ -64,24 +64,28 @@ def node_memory_fit(
     """The container's memory request against the matching nodes' allocatable memory, and what
     the KV offload memory tier holds. A pod asking for more memory than any node can give never
     schedules, so that is certain; the scheduler may still pick a smaller node than the largest."""
-    if body.placement != "kubernetes" or body.memory is None:
+    if body.placement != "kubernetes":
         return MemoryFit()
     tier_gb = body.memory_tier_gb
-    tier = int(tier_gb * GIB) if tier_gb else None
+    tier = math.ceil(tier_gb * GIB) if tier_gb is not None else None
     tier_tokens = None
-    if tier and kv_bytes_per_token:
+    if tier is not None and kv_bytes_per_token:
         tier_tokens = math.floor(tier * LMCACHE_EVICTION_WATERMARK / kv_bytes_per_token)
         requests = f", {tier_tokens // context:,} {context:,}-token requests" if context else ""
         basis.append(
             f"KV offload memory tier {format_gib(tier)}: about {tier_tokens:,} tokens before "
             f"LMCache evicts at {LMCACHE_EVICTION_WATERMARK:.0%} full{requests}."
         )
+    if body.memory is None:
+        return MemoryFit(tier=tier, tier_tokens=tier_tokens)
     vllm = quantity_value(body.memory)
-    container = int(kv_offload_container_bytes(vllm, tier_gb) if tier_gb else vllm)
-    if tier_gb:
+    # Rounded up, as the deployer writes the container's quantity.
+    container = math.ceil(kv_offload_container_bytes(vllm, tier_gb) if tier_gb else vllm)
+    if tier_gb is not None:
         basis.append(
             f"Container memory {format_gib(container)}: vLLM's {body.memory}, the memory tier and "
-            f"{format_gib(LMCACHE_OVERHEAD_BYTES)} for the LMCache server."
+            f"{format_gib(LMCACHE_OVERHEAD_BYTES)} for the LMCache server. A tuning trial that "
+            "sets lmcache.l1_size_gb asks for its own tier instead."
         )
     fit = MemoryFit(container=container, tier=tier, tier_tokens=tier_tokens)
     if nodes is None:
