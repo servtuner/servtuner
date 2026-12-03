@@ -1692,6 +1692,8 @@ export interface components {
             hardware_profile_id?: string | null;
             /** @description Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec. */
             hardware_source?: components["schemas"]["HardwareSource"] | null;
+            /** @description For a workload that reuses KV cache (shared prefixes or conversations). */
+            kv_cache_fit?: components["schemas"]["KvCacheFit"] | null;
             /** @description Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources. */
             prompt_token_sources?: components["schemas"]["PromptTokenSources"] | null;
             quality: components["schemas"]["RunQuality"];
@@ -3648,6 +3650,16 @@ export interface components {
          * @description A knob is a string, number or boolean.
          */
         KnobValue: string | number | boolean;
+        /** KvCacheFit */
+        KvCacheFit: {
+            /** Gpu Kv Capacity Tokens */
+            gpu_kv_capacity_tokens?: number | null;
+            /** Memory Tier Capacity Tokens */
+            memory_tier_capacity_tokens?: number | null;
+            reuse: components["schemas"]["Reuse"];
+            /** Reused Pool Tokens */
+            reused_pool_tokens: number;
+        };
         /** KvConnector */
         KvConnector: {
             /**
@@ -3791,6 +3803,19 @@ export interface components {
             kind: "lmcache";
             /** Memory Tier Gb */
             memory_tier_gb: number;
+        };
+        /** KvOffloadTransfer */
+        KvOffloadTransfer: {
+            /**
+             * Load Mean Gb Per Second
+             * @description Memory tier to GPU.
+             */
+            load_mean_gb_per_second?: number | null;
+            /**
+             * Store Mean Gb Per Second
+             * @description GPU to memory tier.
+             */
+            store_mean_gb_per_second?: number | null;
         };
         /**
          * KvOffloadType
@@ -5239,6 +5264,11 @@ export interface components {
             /** Queue Mean Seconds */
             queue_mean_seconds: number;
         };
+        /**
+         * Reuse
+         * @enum {string}
+         */
+        Reuse: "shared_prefix" | "conversation";
         /** RevokedSessions */
         RevokedSessions: {
             /** Revoked */
@@ -6392,6 +6422,7 @@ export interface components {
             /** Input Tokens Per Second */
             input_tokens_per_second?: number | null;
             itl?: components["schemas"]["LatencySummary"] | null;
+            kv_offload_transfer?: components["schemas"]["KvOffloadTransfer"] | null;
             /** Offered Rps */
             offered_rps: number;
             /** Output Tokens Per Second */

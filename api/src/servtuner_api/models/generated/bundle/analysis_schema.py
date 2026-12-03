@@ -109,6 +109,33 @@ class ResponseTimeSplit(BaseModel):
     other_mean_seconds: float
 
 
+class KvOffloadTransfer(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    store_mean_gb_per_second: Annotated[
+        float | None, Field(description="GPU to memory tier.", ge=0.0)
+    ] = None
+    load_mean_gb_per_second: Annotated[
+        float | None, Field(description="Memory tier to GPU.", ge=0.0)
+    ] = None
+
+
+class Reuse(Enum):
+    shared_prefix = "shared_prefix"
+    conversation = "conversation"
+
+
+class KvCacheFit(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    reuse: Reuse
+    reused_pool_tokens: Annotated[float, Field(gt=0.0)]
+    gpu_kv_capacity_tokens: Annotated[float | None, Field(gt=0.0)] = None
+    memory_tier_capacity_tokens: Annotated[float | None, Field(gt=0.0)] = None
+
+
 class PromptTokenSources(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -280,6 +307,7 @@ class StageAggregate(BaseModel):
     slo_results: list[SloResult] | None = None
     response_time_split: ResponseTimeSplit | None = None
     prompt_token_sources: PromptTokenSources | None = None
+    kv_offload_transfer: KvOffloadTransfer | None = None
 
 
 class SloMaxRps(BaseModel):
@@ -345,6 +373,12 @@ class AnalysisResult(BaseModel):
         PromptTokenSources | None,
         Field(
             description="Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources."
+        ),
+    ] = None
+    kv_cache_fit: Annotated[
+        KvCacheFit | None,
+        Field(
+            description="For a workload that reuses KV cache (shared prefixes or conversations)."
         ),
     ] = None
     capacity: CapacityModel

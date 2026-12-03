@@ -249,6 +249,9 @@ type AnalysisResult struct {
 	// runs on, or declared in the RunSpec.
 	HardwareSource *AnalysisResultHardwareSource `json:"hardware_source,omitempty,omitzero"`
 
+	// For a workload that reuses KV cache (shared prefixes or conversations).
+	KvCacheFit *KvCacheFit `json:"kv_cache_fit,omitempty,omitzero"`
+
 	// Where the run's prompt tokens came from, over every stage that has its own
 	// prompt_token_sources.
 	PromptTokenSources *PromptTokenSources `json:"prompt_token_sources,omitempty,omitzero"`
@@ -4173,6 +4176,92 @@ func (j *KnobStatus) UnmarshalJSON(value []byte) error {
 // A knob is a string, number or boolean.
 type KnobValue interface{}
 
+// The KV cache a workload reuses against the caches that could hold it, in tokens.
+// reused_pool_tokens is what a cache must hold for every reuse to hit: the shared
+// prefixes together (dataset.shared_prefix groups x tokens), or the history of
+// every conversation in progress at its last turn (conversation.concurrent x
+// (turns - 1) x (mean input + mean output tokens)). gpu_kv_capacity_tokens is
+// vLLM's KV cache (num_gpu_blocks x block_size in cache_config_info) and
+// memory_tier_capacity_tokens LMCache's memory tier (its capacity in bytes over
+// the KV bytes per token of the first engine it reports), each when the snapshot
+// holds it. A pool above the GPU's capacity is evicted before it is reused; a
+// memory tier holding it can serve it instead.
+type KvCacheFit struct {
+	// GpuKvCapacityTokens corresponds to the JSON schema field
+	// "gpu_kv_capacity_tokens".
+	GpuKvCapacityTokens *float64 `json:"gpu_kv_capacity_tokens,omitempty,omitzero"`
+
+	// MemoryTierCapacityTokens corresponds to the JSON schema field
+	// "memory_tier_capacity_tokens".
+	MemoryTierCapacityTokens *float64 `json:"memory_tier_capacity_tokens,omitempty,omitzero"`
+
+	// Reuse corresponds to the JSON schema field "reuse".
+	Reuse KvCacheFitReuse `json:"reuse"`
+
+	// ReusedPoolTokens corresponds to the JSON schema field "reused_pool_tokens".
+	ReusedPoolTokens float64 `json:"reused_pool_tokens"`
+}
+
+type KvCacheFitReuse string
+
+const KvCacheFitReuseConversation KvCacheFitReuse = "conversation"
+const KvCacheFitReuseSharedPrefix KvCacheFitReuse = "shared_prefix"
+
+var enumValues_KvCacheFitReuse = []interface{}{
+	"shared_prefix",
+	"conversation",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvCacheFitReuse) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_KvCacheFitReuse {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_KvCacheFitReuse, v)
+	}
+	*j = KvCacheFitReuse(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvCacheFit) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["reuse"]; raw != nil && !ok {
+		return fmt.Errorf("field reuse in KvCacheFit: required")
+	}
+	if _, ok := raw["reused_pool_tokens"]; raw != nil && !ok {
+		return fmt.Errorf("field reused_pool_tokens in KvCacheFit: required")
+	}
+	type Plain KvCacheFit
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.GpuKvCapacityTokens != nil && 0 >= *plain.GpuKvCapacityTokens {
+		return fmt.Errorf("field %s: must be > %v", "gpu_kv_capacity_tokens", 0)
+	}
+	if plain.MemoryTierCapacityTokens != nil && 0 >= *plain.MemoryTierCapacityTokens {
+		return fmt.Errorf("field %s: must be > %v", "memory_tier_capacity_tokens", 0)
+	}
+	if 0 >= plain.ReusedPoolTokens {
+		return fmt.Errorf("field %s: must be > %v", "reused_pool_tokens", 0)
+	}
+	*j = KvCacheFit(plain)
+	return nil
+}
+
 // vLLM's --kv-transfer-config, parsed.
 type KvConnector struct {
 	// The LMCache request port the connector reaches (lmcache.mp.host and
@@ -4504,6 +4593,37 @@ func (j *KvOffloadServer) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
 	}
 	*j = KvOffloadServer(plain)
+	return nil
+}
+
+// How fast LMCache moved KV cache between the GPU and its memory tier in a stage:
+// its l0_l1 store and load throughput histograms (GB/s per transfer, as LMCache
+// reports it), sum over count over the stage trimmed by one mean end-to-end time
+// at each end. Means, because the histograms' buckets are 5 GB/s wide. Each is
+// present when LMCache made such a transfer in the window; the object is present
+// for a usable, not low-resolution stage with either.
+type KvOffloadTransfer struct {
+	// Memory tier to GPU.
+	LoadMeanGbPerSecond *float64 `json:"load_mean_gb_per_second,omitempty,omitzero"`
+
+	// GPU to memory tier.
+	StoreMeanGbPerSecond *float64 `json:"store_mean_gb_per_second,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadTransfer) UnmarshalJSON(value []byte) error {
+	type Plain KvOffloadTransfer
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.LoadMeanGbPerSecond != nil && 0 > *plain.LoadMeanGbPerSecond {
+		return fmt.Errorf("field %s: must be >= %v", "load_mean_gb_per_second", 0)
+	}
+	if plain.StoreMeanGbPerSecond != nil && 0 > *plain.StoreMeanGbPerSecond {
+		return fmt.Errorf("field %s: must be >= %v", "store_mean_gb_per_second", 0)
+	}
+	*j = KvOffloadTransfer(plain)
 	return nil
 }
 
@@ -11099,6 +11219,9 @@ type StageAggregate struct {
 
 	// Itl corresponds to the JSON schema field "itl".
 	Itl *LatencySummary `json:"itl,omitempty,omitzero"`
+
+	// KvOffloadTransfer corresponds to the JSON schema field "kv_offload_transfer".
+	KvOffloadTransfer *KvOffloadTransfer `json:"kv_offload_transfer,omitempty,omitzero"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
 	OfferedRps float64 `json:"offered_rps"`
