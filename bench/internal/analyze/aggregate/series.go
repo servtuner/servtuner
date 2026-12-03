@@ -116,6 +116,20 @@ func StatsInWindow(samples []input.Sample, start, end time.Time) (WindowStats, b
 	}, true
 }
 
+// CounterIncreaseInside is how much a cumulative counter grew between its first
+// and last samples in [start, end), with no baseline before start: nothing
+// from before the window counts, at the cost of the part of the window before
+// its first sample. A drop is a reset, as in CounterIncrease.
+func CounterIncreaseInside(samples []input.Sample, start, end time.Time) (float64, bool) {
+	var inside []input.Sample
+	for _, sample := range samples {
+		if !sample.At.Before(start) && sample.At.Before(end) {
+			inside = append(inside, sample)
+		}
+	}
+	return CounterIncrease(inside, start, end)
+}
+
 // CounterIncrease is how much a cumulative counter grew inside [start, end).
 // The last sample before start is the baseline, and a drop is a counter reset,
 // after which the new value counts from zero. ok is false with fewer than two

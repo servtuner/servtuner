@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
@@ -221,7 +222,7 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 		withLMCache = withLMCache || stage.WithLMCache
 	}
 	for i, pod := range TargetPods {
-		share := 0.25 + 0.5*float64(i)
+		share := 0.25 + 0.5*float64(i) // a quarter on the first pod, three quarters on the second
 		counter := func(rate func(PromptTokenRates) float64) []input.Sample {
 			return s.sampled(func(at time.Time) float64 {
 				return s.integral(at, func(stage int) float64 { return rate(rates(stage)) }) * share
@@ -229,16 +230,21 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 		}
 		bySource := ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")
 		for source, rate := range map[string]func(PromptTokenRates) float64{
-			"local_compute":        func(r PromptTokenRates) float64 { return r.Computed },
-			"local_cache_hit":      func(r PromptTokenRates) float64 { return r.GPUCache },
-			"external_kv_transfer": func(r PromptTokenRates) float64 { return r.KVOffload },
+			signals.PromptSourceComputed:  func(r PromptTokenRates) float64 { return r.Computed },
+			signals.PromptSourceGPUCache:  func(r PromptTokenRates) float64 { return r.GPUCache },
+			signals.PromptSourceKVOffload: func(r PromptTokenRates) float64 { return r.KVOffload },
 		} {
-			entry(bySource).add(map[string]string{"pod": pod, "source": source}, counter(rate))
+			entry(bySource).add(map[string]string{"pod": pod, signals.PromptSourceLabel: source}, counter(rate))
 		}
 		if withLMCache {
 			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Memory }))
 			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Storage }))
 		}
+	}
+	// The stranger's tokens would swamp every share if they were counted.
+	stranger := s.sampled(func(at time.Time) float64 { return s.integral(at, func(int) float64 { return 1e6 }) })
+	for _, source := range []string{signals.PromptSourceComputed, signals.PromptSourceGPUCache, signals.PromptSourceKVOffload} {
+		entry(ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")).add(map[string]string{"pod": strangerPod, signals.PromptSourceLabel: source}, stranger)
 	}
 }
 

@@ -256,11 +256,11 @@ func (d *Deriver) Signal(signal input.Signal) ([]input.Sample, bool, error) {
 	case input.VLLMDecodeCount:
 		samples, err = d.cumulative(VLLMDecodeTime, "_count")
 	case input.PromptTokensComputed:
-		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "local_compute")
+		samples, err = d.cumulativeWhere(VLLMPromptSource, PromptSourceLabel, PromptSourceComputed)
 	case input.PromptTokensGPUCache:
-		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "local_cache_hit")
+		samples, err = d.cumulativeWhere(VLLMPromptSource, PromptSourceLabel, PromptSourceGPUCache)
 	case input.PromptTokensKVOffload:
-		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "external_kv_transfer")
+		samples, err = d.cumulativeWhere(VLLMPromptSource, PromptSourceLabel, PromptSourceKVOffload)
 	case input.LMCacheMemoryHitTokens:
 		samples, err = d.cumulative(LMCacheHitL1, "")
 	case input.LMCacheStorageHitTokens:
@@ -422,9 +422,14 @@ func (d *Deriver) cumulative(entry input.SeriesRef, suffix string) ([]input.Samp
 	})
 }
 
-// promptSourceLabel is the label of vLLM's prompt_tokens_by_source counter that
-// names where the tokens came from.
-const promptSourceLabel = "source"
+// PromptSourceLabel is the label of vLLM's prompt_tokens_by_source counter that
+// names where the tokens came from, and the Prompt* constants its values.
+const (
+	PromptSourceLabel     = "source"
+	PromptSourceComputed  = "local_compute"
+	PromptSourceGPUCache  = "local_cache_hit"
+	PromptSourceKVOffload = "external_kv_transfer"
+)
 
 // cumulativeWhere is cumulative over the entry's series whose label has value.
 func (d *Deriver) cumulativeWhere(entry input.SeriesRef, label, value string) ([]input.Sample, error) {
