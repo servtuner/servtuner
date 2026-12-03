@@ -31,6 +31,12 @@ func TestLMCacheStageView(t *testing.T) {
 	if !view.HasSources || !near(view.GPUCacheTokens, 300) || !near(view.KVOffloadTokens, 200) || !view.HasChunks || !near(view.WriteChunks, 350) || !near(view.ReadChunks, 70) {
 		t.Errorf("view %+v", view)
 	}
+	// LMCache exports its read counter only after the first read: none read.
+	delete(signals, input.LMCacheReadChunks)
+	view, err = lmcacheStageView(signals, tokenStage, aggregated, 5*time.Second)
+	if err != nil || !view.HasChunks || view.ReadChunks != 0 || !near(view.WriteChunks, 350) {
+		t.Errorf("without a read counter: %+v, %v", view, err)
+	}
 }
 
 // TestLMCacheOffloadPrefersAReadFrontend: the snapshot whose frontend was read

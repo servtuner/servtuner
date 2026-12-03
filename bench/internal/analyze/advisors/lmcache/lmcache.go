@@ -100,7 +100,13 @@ func Advise(in Input) []spec.Recommendation {
 		// GPU cache that needs no help.
 		out = append(out, *idle)
 	}
-	for _, recommendation := range []*spec.Recommendation{waste, storeCost(in), setupRisks(in)} {
+	var cost *spec.Recommendation
+	if waste == nil {
+		// The same chunk explains a cache that reads nothing back: lazy offload
+		// is not the lever then.
+		cost = storeCost(in)
+	}
+	for _, recommendation := range []*spec.Recommendation{waste, cost, setupRisks(in)} {
 		if recommendation != nil {
 			out = append(out, *recommendation)
 		}
@@ -132,14 +138,19 @@ func (in Input) option(name string) (spec.KnobValue, bool) {
 	return value, ok
 }
 
-// enabled reports whether a connector setting is on: the snapshot records a
-// JSON boolean as it is and a string as written.
+// enabled reports whether a connector setting is on as LMCache's connector
+// reads it, by Python truth: a number other than 0 and any non-empty string
+// are on, the string "false" included.
 func (in Input) enabled(name string) bool {
 	switch value, _ := in.option(name); typed := value.(type) {
 	case bool:
 		return typed
+	case float64:
+		return typed != 0
+	case int:
+		return typed != 0
 	case string:
-		return strings.EqualFold(typed, "true")
+		return typed != ""
 	}
 	return false
 }
@@ -199,8 +210,14 @@ func chunkWaste(in Input) *spec.Recommendation {
 	if in.PrefixTokens <= 0 || in.ChunkTokens <= 0 || float64(in.ChunkTokens) <= ChunkWasteShare*float64(in.PrefixTokens) {
 		return nil
 	}
+	// Halve the size the user set, so Recommended follows Current; the
+	// negotiated size stands in when the configured one was not read.
+	base := in.ChunkTokens
+	if in.ConfiguredChunk > 0 {
+		base = in.ConfiguredChunk
+	}
 	var recommended spec.RecommendationValue
-	for chunk := in.ChunkTokens / 2; chunk >= MinChunkTokens; chunk /= 2 {
+	for chunk := base / 2; chunk >= MinChunkTokens; chunk /= 2 {
 		if float64(chunk) <= ChunkWasteShare*float64(in.PrefixTokens) {
 			recommended = chunk
 			break
@@ -233,6 +250,9 @@ func chunkWaste(in Input) *spec.Recommendation {
 // to evict it. It needs vLLM's prefix caching and does not combine with saving
 // partial chunks, so L3 is silent where it could not work.
 func storeCost(in Input) *spec.Recommendation {
+	if in.Connector == nil {
+		return nil // the connector's settings were not read, so lazy offload may already be on
+	}
 	if !in.IsThroughputBound || in.PrefixCachingOff || in.enabled(target.KnobLMCacheLazyOffload) || in.enabled(target.KnobLMCacheSaveUnfullChunk) {
 		return nil
 	}
@@ -244,9 +264,13 @@ func storeCost(in Input) *spec.Recommendation {
 	if sum.written <= 0 || sum.read >= ReadBackFloor*reusable*sum.written {
 		return nil
 	}
-	recommendation := in.recommendation(RuleStoreCost, knobSubject(target.KnobLMCacheLazyOffload), true, []spec.RecommendationEvidence{
-		{Text: fmt.Sprintf("LMCache stored %s chunks and read back %s (%.1f%%) at or below the knee, on a run that reached its knee; the workload could reuse about %.0f%% of each prompt", derive.FormatNumber(sum.written), derive.FormatNumber(sum.read), 100*sum.read/sum.written, 100*in.SharedPrefixShare)},
-	}, []string{
+	text := fmt.Sprintf("LMCache stored %s chunks and read back %s (%.1f%%) at or below the knee, on a run that reached its knee", derive.FormatNumber(sum.written), derive.FormatNumber(sum.read), 100*sum.read/sum.written)
+	if in.SharedPrefixShare > 0 {
+		text += fmt.Sprintf("; the workload could reuse about %.0f%% of each prompt", 100*in.SharedPrefixShare)
+	} else {
+		text += "; the workload shares no prefix, so there is little to read back"
+	}
+	recommendation := in.recommendation(RuleStoreCost, knobSubject(target.KnobLMCacheLazyOffload), true, []spec.RecommendationEvidence{{Text: text}}, []string{
 		"Lazy offload stores a block only when vLLM is about to evict it, so blocks vLLM keeps are never copied.",
 		"A knee says load stopped turning into throughput, not that the copies are what limits it: compare a run with lazy offload.",
 	})
