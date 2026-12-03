@@ -3787,14 +3787,13 @@ export interface components {
         };
         /**
          * KvOffloadSpec
-         * @description A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
-         *     image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+         * @description A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
+         *     server runs in vLLM's own container, from the target's image, which must carry LMCache: it
+         *     reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
+         *     its cache empty.
          */
         KvOffloadSpec: {
-            /** Cpu */
-            cpu?: string | null;
-            /** Image */
-            image?: string | null;
+            api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /**
              * Kind
              * @default lmcache
@@ -4017,20 +4016,14 @@ export interface components {
         };
         /**
          * KvOffloadSpec
-         * @description A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
-         *     image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+         * @description A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
+         *     server runs in vLLM's own container, from the target's image, which must carry LMCache: it
+         *     reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
+         *     its cache empty.
          */
         ManagedTargetCreate_KvOffloadSpec: {
-            /**
-             * Cpu
-             * @default null
-             */
-            cpu: string | null;
-            /**
-             * Image
-             * @default null
-             */
-            image: string | null;
+            /** @default null */
+            api_key: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /**
              * Kind
              * @default lmcache

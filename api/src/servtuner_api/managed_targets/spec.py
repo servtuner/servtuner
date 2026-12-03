@@ -73,6 +73,10 @@ IMAGE = (
 # The port vLLM serves on in every managed Deployment.
 SERVING_PORT = 8000
 
+# LMCache's HTTP frontend beside vLLM (lmcache server --http-port, its default): its metrics and
+# the pages the snapshot reads. Its request port stays on the pod's loopback.
+LMCACHE_HTTP_PORT = 8080
+
 
 # The label that ties every object of a managed target together (and nothing else).
 MANAGED_TARGET_LABEL = "servtuner.dev/managed-target"
@@ -341,31 +345,38 @@ KV_OFFLOAD_OWNED_FLAGS = frozenset({"--kv-transfer-config", "--num-gpu-blocks-ov
 
 
 class KvOffloadSpec(BaseModel):
-    """A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the
-    image and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.
+    """A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
+    server runs in vLLM's own container, from the target's image, which must carry LMCache: it
+    reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
+    its cache empty.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["lmcache"] = "lmcache"
-    # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb).
+    # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob
+    # (lmcache.l1_size_gb) overrides it for one deploy.
     memory_tier_gb: float = Field(gt=0, le=MAX_KV_OFFLOAD_GB)
-    # Kubernetes: the image LMCache's server runs from (one with vLLM's LMCache release), and its
-    # CPU. A host's launcher runs the lmcache executable it was given, so neither applies there.
-    image: str | None = Field(default=None, pattern=IMAGE, max_length=512)
-    cpu: str | None = Field(default=None, pattern=QUANTITY)
-
-    @field_validator("image")
-    @classmethod
-    def _pinned(cls, image: str | None) -> str | None:
-        return None if image is None else pinned_image(image)
+    # Kubernetes: the key of LMCache's HTTP frontend (lmcache server --api-key-file), a Secret in
+    # the managed namespace. The frontend listens on the pod's network for Prometheus and bench,
+    # and without a key anyone who reaches the pod could change the cache. A host's launcher
+    # keeps its own key (servtuner launcher --lmcache-api-key-file).
+    api_key: SecretKeyRef | None = None
 
 
-# Why a target with kv_offload does not deploy yet: the LMCache container (Kubernetes) and the
-# launcher's kv_offload request (hosts) come with the deployer's next step.
+# Why a host target with kv_offload does not deploy yet: the launcher's kv_offload request comes
+# with a later step.
 KV_OFFLOAD_NOT_DEPLOYED = (
-    "kv_offload is stored but not deployed yet: this servtuner does not start LMCache beside vLLM;"
-    " remove kv_offload from the target's spec (PUT /managed-targets/{id}) to deploy or tune it"
+    "kv_offload on a host is stored but not deployed yet: this servtuner does not ask the"
+    " launcher to start LMCache; remove kv_offload from the target's spec"
+    " (PUT /managed-targets/{id}) to deploy or tune it"
+)
+
+# Why a target with kv_offload cannot be tuned yet: the search spaces, the boot probe and the
+# boot classifier do not know LMCache yet.
+KV_OFFLOAD_NOT_TUNED = (
+    "a target with kv_offload cannot be tuned yet: deploy it and run benchmarks against it, or"
+    " remove kv_offload from the target's spec (PUT /managed-targets/{id}) to tune it"
 )
 
 
@@ -431,17 +442,17 @@ class ManagedTargetSpec(BaseModel):
     # /dev/shm, a memory-backed volume: tensor parallel workers (NCCL) and large models exchange
     # data through it. Unset, it is unbounded (up to the memory limit, which it counts against).
     shm_size: str | None = Field(default=None, pattern=QUANTITY)
-    # An LMCache server beside vLLM, in a container of its own in vLLM's pod.
+    # An LMCache server beside vLLM, a second process in vLLM's container. memory is vLLM's own:
+    # the deployer adds the memory tier and the server's overhead to the container's limit.
     kv_offload: KvOffloadSpec | None = None
 
     @model_validator(mode="after")
     def _kv_offload(self) -> ManagedTargetSpec:
         checked_kv_offload(self.server, self.kv_offload, self.base_flags)
-        if self.kv_offload is not None and (
-            self.kv_offload.image is None or self.kv_offload.cpu is None
-        ):
+        if self.kv_offload is not None and self.kv_offload.api_key is None:
             raise ValueError(
-                "kv_offload on Kubernetes needs the image and cpu of LMCache's container"
+                "kv_offload on Kubernetes needs api_key: a Secret holding the key of LMCache's"
+                " frontend, which listens on the pod's network"
             )
         return self
 
@@ -556,11 +567,10 @@ class HostTargetSpec(BaseModel):
     @model_validator(mode="after")
     def _kv_offload(self) -> HostTargetSpec:
         checked_kv_offload(self.server, self.kv_offload, self.base_flags)
-        if self.kv_offload is not None and (
-            self.kv_offload.image is not None or self.kv_offload.cpu is not None
-        ):
+        if self.kv_offload is not None and self.kv_offload.api_key is not None:
             raise ValueError(
-                "a host's launcher runs its own lmcache executable: drop kv_offload image and cpu"
+                "a host's launcher keeps LMCache's key itself (--lmcache-api-key-file):"
+                " drop kv_offload api_key"
             )
         return self
 

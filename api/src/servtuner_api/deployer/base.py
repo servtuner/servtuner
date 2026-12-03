@@ -111,26 +111,57 @@ class Readiness:
     check: Any = None
 
 
+def _bench_json(bench_binary: Path, command: list[str], knobs: Mapping[str, Any]) -> Any:
+    """Run a bench render command over a knobs file and parse its JSON; its usage errors (exit 2,
+    one problem a line) become a DeployInputError."""
+    with tempfile.TemporaryDirectory(prefix="servtuner-knobs-") as directory:
+        path = Path(directory) / "knobs.json"
+        path.write_text(json.dumps(dict(knobs)))
+        completed = subprocess.run(  # noqa: S603 - the binary path is operator configuration
+            [str(bench_binary), *command, "--knobs", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=VLLM_ARGS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    if completed.returncode != 0:
+        lines = completed.stderr.strip().splitlines() or [f"servtuner {command[0]} failed"]
+        raise DeployInputError([error_message(line) for line in lines])
+    return json.loads(completed.stdout)
+
+
 def bench_server_args(bench_binary: Path) -> Callable[[Mapping[str, Any], str], list[str]]:
     """Render knobs through ``servtuner server-args`` (bench's knob tables, the one source):
     vLLM's, or SGLang's catalog."""
 
     def render(knobs: Mapping[str, Any], server: str = "vllm") -> list[str]:
-        with tempfile.TemporaryDirectory(prefix="servtuner-knobs-") as directory:
-            path = Path(directory) / "knobs.json"
-            path.write_text(json.dumps(dict(knobs)))
-            completed = subprocess.run(  # noqa: S603 - the binary path is operator configuration
-                [str(bench_binary), "server-args", "--server", server, "--knobs", str(path)],
-                capture_output=True,
-                text=True,
-                timeout=VLLM_ARGS_TIMEOUT_SECONDS,
-                check=False,
-            )
-        if completed.returncode != 0:
-            lines = completed.stderr.strip().splitlines() or ["servtuner server-args failed"]
-            raise DeployInputError([error_message(line) for line in lines])
-        args: list[str] = json.loads(completed.stdout)
+        args: list[str] = _bench_json(bench_binary, ["server-args", "--server", server], knobs)
         return args
+
+    return render
+
+
+@dataclass(frozen=True)
+class LMCacheArgs:
+    """``servtuner lmcache-args``' answer: the lmcache server's flags for its knobs, and the one
+    --kv-transfer-config vLLM connects with."""
+
+    server_args: list[str]
+    vllm_args: list[str]
+
+
+# Renders LMCache knobs for a server at a URL (tcp://host:port).
+LMCacheRenderer = Callable[[Mapping[str, Any], str], LMCacheArgs]
+
+
+def bench_lmcache_args(bench_binary: Path) -> LMCacheRenderer:
+    """Render LMCache knobs through ``servtuner lmcache-args``: bench's LMCache catalog, which
+    refuses the combinations LMCache refuses at boot."""
+
+    def render(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
+        rendered = _bench_json(bench_binary, ["lmcache-args", "--server-url", server_url], knobs)
+        # Go writes an empty list as null.
+        return LMCacheArgs(rendered["server_args"] or [], rendered["vllm_args"] or [])
 
     return render
 

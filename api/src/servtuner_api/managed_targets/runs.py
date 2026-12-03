@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from servtuner_api.managed_targets.spec import (
+    LMCACHE_HTTP_PORT,
     MANAGED_TARGET_LABEL,
     MANAGED_TARGET_RUN_LABEL,
     SERVING_PORT,
@@ -69,6 +70,16 @@ def ca_secret_name(name: str) -> str:
     return f"servtuner-managed-{name}-ca"
 
 
+def lmcache_key_secret_name(name: str) -> str:
+    """The runs-namespace Secret holding a target's LMCache frontend key (key ``token``), copied
+    from the managed namespace as the CA is, so bench can read the frontend."""
+    return f"servtuner-managed-{name}-lmcache"
+
+
+# The key of the copied LMCache key Secret.
+LMCACHE_KEY_FIELD = "token"
+
+
 def run_target(
     name: str,
     namespace: str,
@@ -108,13 +119,25 @@ def run_target(
         if is_tls
         else {"enabled": False}
     )
-    return {
+    target = {
         "type": spec.server,
         "endpoint": f"{scheme}://{name}.{namespace}.svc:{SERVING_PORT}/v1",
         "model": spec.served_model_name or spec.model,
         "workload": {"namespace": namespace, "selector": {MANAGED_TARGET_LABEL: name}},
         "tls": tls,
     }
+    if spec.kv_offload is not None:
+        # LMCache's frontend is plain HTTP on the pod's network, with its key: vLLM's TLS does not
+        # cover it.
+        target["kv_offload"] = {
+            "type": spec.kv_offload.kind,
+            "endpoint": f"http://{name}.{namespace}.svc:{LMCACHE_HTTP_PORT}",
+            "auth": {
+                "secretRef": {"name": lmcache_key_secret_name(name), "key": LMCACHE_KEY_FIELD}
+            },
+            "tls": {"enabled": False},
+        }
+    return target
 
 
 # A host target's write-only credentials (as saved targets keep keys), by

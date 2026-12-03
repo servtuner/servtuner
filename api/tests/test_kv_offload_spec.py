@@ -1,5 +1,4 @@
-"""A KV offload layer (LMCache) on managed targets: what the spec takes and refuses, and that
-nothing deploys it before the deployer can."""
+"""A KV offload layer (LMCache) on managed targets: what the spec takes and refuses."""
 
 from __future__ import annotations
 
@@ -29,18 +28,18 @@ HOST: dict[str, Any] = {
     "model": "Qwen/Qwen2.5-0.5B-Instruct",
     "metrics": {"job": "servtuner-external", "pod": "vllm-lan"},
 }
-SIDECAR = {"memory_tier_gb": 2, "image": "lmcache/standalone:v0.5.8", "cpu": "2"}
+KEYED = {"memory_tier_gb": 2, "api_key": {"name": "lmcache-key", "key": "token"}}
 
 
-def test_a_kubernetes_target_takes_lmcache_with_its_container() -> None:
-    spec = parse_spec({**KUBERNETES, "kv_offload": SIDECAR})
+def test_a_kubernetes_target_takes_lmcache_with_its_key() -> None:
+    spec = parse_spec({**KUBERNETES, "kv_offload": KEYED})
     assert isinstance(spec, ManagedTargetSpec)
     assert spec.kv_offload is not None
     assert (spec.kv_offload.kind, spec.kv_offload.memory_tier_gb) == ("lmcache", 2.0)
     assert parse_spec(KUBERNETES).kv_offload is None  # stored targets keep working
 
 
-def test_a_host_target_takes_lmcache_without_a_container() -> None:
+def test_a_host_target_takes_lmcache_without_a_key() -> None:
     spec = parse_spec({**HOST, "kv_offload": {"memory_tier_gb": 1.5}})
     assert isinstance(spec, HostTargetSpec)
     assert spec.kv_offload is not None
@@ -50,21 +49,21 @@ def test_a_host_target_takes_lmcache_without_a_container() -> None:
 @pytest.mark.parametrize(
     ("stored", "reason"),
     [
-        ({**KUBERNETES, "server": "sglang", "kv_offload": SIDECAR}, "beside vLLM only"),
-        ({**KUBERNETES, "kv_offload": {"memory_tier_gb": 2}}, "needs the image and cpu"),
-        ({**KUBERNETES, "kv_offload": {**SIDECAR, "image": "lmcache/standalone"}}, "pin the image"),
-        ({**KUBERNETES, "kv_offload": {**SIDECAR, "image": "lmcache/standalone:latest"}}, "moves"),
-        ({**KUBERNETES, "kv_offload": {**SIDECAR, "memory_tier_gb": 0}}, "greater than 0"),
-        ({**KUBERNETES, "kv_offload": {**SIDECAR, "kind": "mooncake"}}, "lmcache"),
+        ({**KUBERNETES, "server": "sglang", "kv_offload": KEYED}, "beside vLLM only"),
+        ({**KUBERNETES, "kv_offload": {"memory_tier_gb": 2}}, "needs api_key"),
+        # The server runs from the target's own image: there is no second container to describe.
+        ({**KUBERNETES, "kv_offload": {**KEYED, "image": "lmcache/standalone:v0.5.8"}}, "extra"),
+        ({**KUBERNETES, "kv_offload": {**KEYED, "memory_tier_gb": 0}}, "greater than 0"),
+        ({**KUBERNETES, "kv_offload": {**KEYED, "kind": "mooncake"}}, "lmcache"),
         (
-            {**KUBERNETES, "base_flags": ["--num-gpu-blocks-override=256"], "kv_offload": SIDECAR},
+            {**KUBERNETES, "base_flags": ["--num-gpu-blocks-override=256"], "kv_offload": KEYED},
             "--num-gpu-blocks-override",
         ),
         (
-            {**KUBERNETES, "base_flags": ["--kv-transfer-config", "{}"], "kv_offload": SIDECAR},
+            {**KUBERNETES, "base_flags": ["--kv-transfer-config", "{}"], "kv_offload": KEYED},
             "--kv-transfer-config",
         ),
-        ({**HOST, "kv_offload": SIDECAR}, "drop kv_offload image and cpu"),
+        ({**HOST, "kv_offload": KEYED}, "drop kv_offload api_key"),
         ({**HOST, "server": "sglang", "kv_offload": {"memory_tier_gb": 2}}, "beside vLLM only"),
     ],
 )

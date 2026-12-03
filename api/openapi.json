@@ -6173,32 +6173,17 @@
       },
       "KvOffloadSpec": {
         "additionalProperties": false,
-        "description": "A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the\nimage and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.",
+        "description": "A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the\nserver runs in vLLM's own container, from the target's image, which must carry LMCache: it\nreaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts\nits cache empty.",
         "properties": {
-          "cpu": {
+          "api_key": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
-                "type": "string"
+                "$ref": "#/components/schemas/servtuner_api__managed_targets__spec__SecretKeyRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Cpu"
-          },
-          "image": {
-            "anyOf": [
-              {
-                "maxLength": 512,
-                "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Image"
+            ]
           },
           "kind": {
             "const": "lmcache",
@@ -6771,34 +6756,18 @@
       },
       "ManagedTargetCreate_KvOffloadSpec": {
         "additionalProperties": false,
-        "description": "A KV offload layer beside vLLM: an LMCache server, its memory tier, and on Kubernetes the\nimage and CPU of the container it runs in beside vLLM. Every deployment starts its cache empty.",
+        "description": "A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the\nserver runs in vLLM's own container, from the target's image, which must carry LMCache: it\nreaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts\nits cache empty.",
         "properties": {
-          "cpu": {
+          "api_key": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
-                "type": "string"
+                "$ref": "#/components/schemas/ManagedTargetCreate_SecretKeyRef"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cpu"
-          },
-          "image": {
-            "anyOf": [
-              {
-                "maxLength": 512,
-                "pattern": "^[a-z0-9][a-z0-9._/:-]*[a-z0-9](:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[a-f0-9]{64})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Image"
+            "default": null
           },
           "kind": {
             "const": "lmcache",

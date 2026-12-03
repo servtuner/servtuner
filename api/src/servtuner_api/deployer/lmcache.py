@@ -1,0 +1,156 @@
+"""LMCache beside vLLM on Kubernetes: a second process in vLLM's own container.
+
+The server reaches vLLM's KV cache through the GPU and /dev/shm, which two containers in one pod
+do not share (the device plugin gives a GPU to one container), so both run from the target's
+image, which must carry LMCache. The container's command starts ``lmcache server``, waits for its
+frontend, then starts ``vllm serve`` with the target's args; when either process ends the
+container ends, so kubelet restarts the pair together and the cache starts empty again.
+"""
+
+from __future__ import annotations
+
+import shlex
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from servtuner_api.deployer.base import DeployInputError, LMCacheRenderer
+from servtuner_api.managed_targets.spec import (
+    LMCACHE_HTTP_PORT,
+    ManagedTargetSpec,
+    SecretKeyRef,
+    memory_quantity,
+    quantity_value,
+)
+
+# Knobs for LMCache (its server's lmcache.<flag> and its connector's lmcache.mp.<key>); every
+# other knob is vLLM's.
+LMCACHE_KNOB_PREFIX = "lmcache."
+
+
+# LMCache's request port (lmcache server --port, its default), bound to the pod's loopback: only
+# vLLM, in the same container, connects to it.
+LMCACHE_PORT = 5555
+
+
+LMCACHE_SERVER_URL = f"tcp://127.0.0.1:{LMCACHE_PORT}"
+
+
+# The container port name of LMCache's frontend, on the Service and the scrape.
+LMCACHE_PORT_NAME = "lmcache"
+
+
+LMCACHE_KEY_MOUNT = "/etc/servtuner/lmcache"
+
+
+LMCACHE_KEY_FILE = f"{LMCACHE_KEY_MOUNT}/api-key"
+
+
+# The knobs LMCache will not start without, and the one the spec sets: the memory tier's size.
+MEMORY_TIER_KNOB = "lmcache.l1_size_gb"
+
+
+EVICTION_POLICY_KNOB = "lmcache.eviction_policy"
+
+
+# LMCache requires an eviction policy and has no default; LRU is the plain one.
+DEFAULT_EVICTION_POLICY = "LRU"
+
+
+# Bytes of the container's memory the LMCache server needs beyond its memory tier: its Python
+# runtime, torch and its CUDA context. An allowance until a managed run measures it.
+LMCACHE_OVERHEAD_BYTES = 2 * 1024**3
+
+
+# --l1-size-gb is in GiB: LMCache allocates size_gb * 1024**3 bytes.
+GIB = 1024**3
+
+
+# The flags servtuner sets on the server: where it listens and its key. The catalog refuses each
+# of them as a knob.
+OWNED_SERVER_ARGS = (
+    "--host=127.0.0.1",
+    f"--port={LMCACHE_PORT}",
+    "--http-host=0.0.0.0",
+    f"--http-port={LMCACHE_HTTP_PORT}",
+    f"--api-key-file={LMCACHE_KEY_FILE}",
+)
+
+
+# The container's entrypoint: bash, as vLLM's images carry it, for wait -n. It runs the server
+# with the args quoted in, waits for /healthcheck (open without the key) through python3, which
+# every vLLM image has, then runs vllm serve with the container's args ("$@"). SIGTERM reaches
+# both. The exit status is the first process to end's, so a boot failure keeps its code.
+ENTRYPOINT = """\
+lmcache server {server_args} &
+lmcache_pid=$!
+vllm_pid=
+trap 'kill -TERM $lmcache_pid $vllm_pid 2>/dev/null' TERM INT
+until python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)' \\
+    {health_url} 2>/dev/null; do
+  if ! kill -0 "$lmcache_pid" 2>/dev/null; then
+    wait "$lmcache_pid"
+    status=$?
+    echo "servtuner: the LMCache server exited (status $status) before its frontend answered" >&2
+    exit $(( status == 0 ? 1 : status ))
+  fi
+  sleep 1
+done
+vllm serve "$@" &
+vllm_pid=$!
+wait -n "$lmcache_pid" "$vllm_pid"
+status=$?
+kill -TERM "$lmcache_pid" "$vllm_pid" 2>/dev/null
+wait
+exit "$status"
+"""
+
+
+# $0 of the entrypoint, as ps and the log show it.
+ENTRYPOINT_NAME = "servtuner-vllm-lmcache"
+
+
+@dataclass(frozen=True)
+class KvOffloadPod:
+    """What LMCache adds to vLLM's pod: the server's args (servtuner's then the knobs'), the
+    container's memory with the tier and the server's overhead in it, and the frontend's key."""
+
+    server_args: list[str]
+    memory: str
+    api_key: SecretKeyRef
+
+    def command(self) -> list[str]:
+        script = ENTRYPOINT.format(
+            server_args=shlex.join(self.server_args),
+            health_url=shlex.quote(f"http://127.0.0.1:{LMCACHE_HTTP_PORT}/healthcheck"),
+        )
+        return ["bash", "-c", script, ENTRYPOINT_NAME]
+
+
+def split_knobs(knobs: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A knob set as vLLM's knobs and LMCache's."""
+    server = {
+        name: value for name, value in knobs.items() if not name.startswith(LMCACHE_KNOB_PREFIX)
+    }
+    lmcache = {name: value for name, value in knobs.items() if name.startswith(LMCACHE_KNOB_PREFIX)}
+    return server, lmcache
+
+
+def render_kv_offload(
+    spec: ManagedTargetSpec, lmcache_knobs: Mapping[str, Any], render: LMCacheRenderer | None
+) -> tuple[KvOffloadPod, list[str]]:
+    """LMCache's part of a deploy: the pod's additions, and the vLLM args for its connector."""
+    assert spec.kv_offload is not None and spec.kv_offload.api_key is not None  # the spec's rules
+    if render is None:
+        raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
+    knobs = {
+        MEMORY_TIER_KNOB: spec.kv_offload.memory_tier_gb,
+        EVICTION_POLICY_KNOB: DEFAULT_EVICTION_POLICY,
+        **lmcache_knobs,
+    }
+    rendered = render(knobs, LMCACHE_SERVER_URL)
+    # The catalog checked the tier's type and range.
+    tier_bytes = float(knobs[MEMORY_TIER_KNOB]) * GIB
+    memory = memory_quantity(quantity_value(spec.memory) + tier_bytes + LMCACHE_OVERHEAD_BYTES)
+    pod = KvOffloadPod([*OWNED_SERVER_ARGS, *rendered.server_args], memory, spec.kv_offload.api_key)
+    return pod, rendered.vllm_args

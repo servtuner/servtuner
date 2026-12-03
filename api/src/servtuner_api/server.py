@@ -21,7 +21,7 @@ from servtuner_api.database import (
     create_session_factory,
     upgrade_database,
 )
-from servtuner_api.deployer.base import bench_server_args
+from servtuner_api.deployer.base import bench_lmcache_args, bench_server_args
 from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
 from servtuner_api.deployer.launcher import LauncherDeployer
 from servtuner_api.kubernetes_runner.cluster import LightkubeCluster
@@ -164,6 +164,7 @@ def build_deployer(
     return Deployer(
         cluster=LightkubeManagedCluster(),
         render_knobs=bench_server_args(settings.bench_binary),
+        render_lmcache=bench_lmcache_args(settings.bench_binary),
         checker=checker,
         store=secret_store,
         prometheus=default_prometheus(settings),
