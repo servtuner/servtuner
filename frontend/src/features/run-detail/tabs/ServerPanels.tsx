@@ -15,6 +15,7 @@ import {
   formatSeconds,
 } from "../../../components/format";
 import { WithDocument } from "./NotAnalysed";
+import { StageBreakdown } from "./StageBreakdown";
 
 type Panel = ServerChart["panels"][number];
 type Group = Panel["group"];
@@ -45,13 +46,21 @@ export function ServerPanels({ runId, status, group }: { runId: string; status: 
           document.panels.filter((panel) => panel.group === group),
           analysis.data ?? undefined,
         );
-        if (panels.length === 0) return <Text c="dimmed">{EMPTY[group]}</Text>;
+        // The server's own breakdown of each stage reads its counters too, so it leads the Server tab.
+        const breakdown = group === "server" && analysis.data ? <StageBreakdown analysis={analysis.data} /> : null;
         return (
-          <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl">
-            {panels.map((panel) => (
-              <PanelChart key={panel.id} panel={panel} stages={timeseries.data?.stages ?? []} />
-            ))}
-          </SimpleGrid>
+          <Stack gap="xl">
+            {breakdown}
+            {panels.length === 0 ? (
+              <Text c="dimmed">{EMPTY[group]}</Text>
+            ) : (
+              <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="xl">
+                {panels.map((panel) => (
+                  <PanelChart key={panel.id} panel={panel} stages={timeseries.data?.stages ?? []} />
+                ))}
+              </SimpleGrid>
+            )}
+          </Stack>
         );
       }}
     </WithDocument>
