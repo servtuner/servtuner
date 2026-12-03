@@ -44,7 +44,8 @@ const (
 
 // kvOffloadFlags are the LMCache server flags a request may pass, spelled in full, and whether each takes a
 // value: where it listens (its frontend on loopback only, kvOffloadLoopback), the memory tier, eviction,
-// chunking, transfer and worker settings, and the observability that writes no file. Anything else, an
+// chunking, transfer and worker settings, the observability that writes no file, and every other server
+// knob of servtuner's LMCache catalog (TestEveryLMCacheKnobPassesTheLauncher). Anything else, an
 // abbreviation included, is refused: storage adapters (--l2-adapter can import a module), paths
 // (--lookup-hash-log-dir, --trace-output, GDS and Device-DAX), keys, plugins, scripts, load policies,
 // tracing and the multi-server features.
@@ -63,6 +64,10 @@ var kvOffloadFlags = map[string]bool{
 	"--session-ttl-seconds": true, "--worker-reap-timeout-seconds": true, "--worker-registration-grace-seconds": true,
 	"--kv-event-log-size": true, "--metrics-sample-rate": true, "--event-bus-queue-size": true,
 	"--enable-extra-logging": false, "--extra-logging-interval": true,
+	"--l2-prefetch-max-in-flight": true, "--enable-segmented-prefix": false, "--enable-blend-reorder": false,
+	"--enable-dedup-content-fingerprint": false, "--enable-dedup-content-kv": false,
+	"--enable-gc-monitor": false, "--gc-monitor-min-pause-ms": true, "--gc-monitor-top-objects": true,
+	"--rocm-host-event-wait": false, "--l1-mlock": false,
 }
 
 // kvOffloadLoopback are the --http-host values allowed: the launcher polls the frontend there, and nothing

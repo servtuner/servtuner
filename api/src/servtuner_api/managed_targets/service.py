@@ -20,6 +20,7 @@ from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
     ManagedTargetSpec,
     SecretKeyRef,
+    lmcache_port_clash,
     parse_spec,
 )
 from servtuner_api.managed_targets.views import (
@@ -369,5 +370,7 @@ class ManagedTargetService:
         host_id = getattr(body.spec, "host_id", None)
         if host_id is not None and self._repository.get_host(host_id) is None:
             raise TargetInputError([f"spec.host_id: no host {host_id}"])
+        if isinstance(body.spec, HostTargetSpec) and (clash := lmcache_port_clash(body.spec)):
+            raise TargetInputError([f"spec.kv_offload: {clash}"])
         check_target_shape(run_target(body.name, body.namespace, body.spec))
         return body

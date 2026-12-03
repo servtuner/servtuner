@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // fakeLMCache logs its args and the environment the launcher gave it, exits
@@ -290,5 +293,29 @@ func TestLogNamesItsProcess(t *testing.T) {
 	}
 	if response, _ := call(t, server, http.MethodGet, "/server/log?process=server", nil); response.StatusCode != http.StatusOK {
 		t.Errorf("process=server: %d", response.StatusCode)
+	}
+}
+
+// TestEveryLMCacheKnobPassesTheLauncher: every server flag the LMCache knob
+// catalog renders (and its negative spelling) is one the launcher passes, with
+// the same arity, so a knob that deploys on Kubernetes deploys on a host too.
+func TestEveryLMCacheKnobPassesTheLauncher(t *testing.T) {
+	catalog, err := target.LMCacheKnobCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, knob := range catalog.Knobs {
+		if !strings.HasPrefix(knob.Name, "lmcache.") || strings.HasPrefix(knob.Name, "lmcache.mp.") || knob.Flag == "" {
+			continue // a connector setting: it goes in vLLM's --kv-transfer-config
+		}
+		takesValue, allowed := kvOffloadFlags[knob.Flag]
+		if wantValue := knob.Kind != spec.KnobKindBoolean && knob.Kind != spec.KnobKindSwitch; !allowed || takesValue != wantValue {
+			t.Errorf("%s: %s allowed %v with a value %v, want allowed with a value %v", knob.Name, knob.Flag, allowed, takesValue, wantValue)
+		}
+		for _, negative := range knob.NegativeFlags {
+			if takesValue, allowed := kvOffloadFlags[negative]; !allowed || takesValue {
+				t.Errorf("%s: %s is not allowed as a flag without a value", knob.Name, negative)
+			}
+		}
 	}
 }

@@ -34,20 +34,26 @@ def check_view(
 
 
 def fake_lmcache_args(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
-    """As servtuner lmcache-args renders: server knobs as flags in name order, the connector's
-    settings and the server's URL in one --kv-transfer-config."""
+    """As servtuner lmcache-args renders: server knobs as flags in name order (a whole number
+    plainly, as Go writes it), the connector's settings, LMCache's own connector and the server's
+    URL in one --kv-transfer-config=<json> argument."""
+
+    def plain(value: Any) -> Any:
+        return int(value) if isinstance(value, float) and value.is_integer() else value
+
     server = [
-        f"--{name.removeprefix('lmcache.').replace('_', '-')}={value}"
+        f"--{name.removeprefix('lmcache.').replace('_', '-')}={plain(value)}"
         for name, value in sorted(knobs.items())
         if not name.startswith("lmcache.mp.")
     ]
     extra = {name: value for name, value in knobs.items() if name.startswith("lmcache.mp.")}
     connector = {
         "kv_connector": "LMCacheMPConnector",
+        "kv_connector_module_path": "lmcache.integration.vllm.lmcache_mp_connector",
         "kv_role": "kv_both",
         "kv_connector_extra_config": {**extra, "lmcache.mp.server_urls": server_url},
     }
-    return LMCacheArgs(server, ["--kv-transfer-config", json.dumps(connector, sort_keys=True)])
+    return LMCacheArgs(server, [f"--kv-transfer-config={json.dumps(connector, sort_keys=True)}"])
 
 
 class FakeChecker:
