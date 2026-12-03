@@ -43,7 +43,8 @@ func TestVLLMArgsSpellsKnobsAsFlags(t *testing.T) {
 // TestLMCacheArgsRendersBothSides: the server's flags and vLLM's connector arg
 // as one JSON object; a combination LMCache refuses is an invalid input.
 func TestLMCacheArgsRendersBothSides(t *testing.T) {
-	got := run("lmcache-args", "--knobs", writeKnobs(t, `{"lmcache.l1_size_gb": 20, "lmcache.mp.lazy_offload": true}`), "--server-url", "tcp://127.0.0.1:6555")
+	knobs := writeKnobs(t, `{"lmcache.l1_size_gb": 20, "lmcache.eviction_policy": "LRU", "lmcache.supported_transfer_mode": "auto", "lmcache.mp.lazy_offload": true}`)
+	got := run("lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:6555", "--shared-memory-pool")
 	if got.code != ExitOK {
 		t.Fatalf("exit %d: %s", got.code, got.stderr)
 	}
@@ -54,11 +55,14 @@ func TestLMCacheArgsRendersBothSides(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.stdout), &rendered); err != nil {
 		t.Fatalf("not the JSON object: %v\n%s", err, got.stdout)
 	}
-	if !slices.Equal(rendered.ServerArgs, []string{"--l1-size-gb=20"}) || len(rendered.VLLMArgs) != 1 || !strings.Contains(rendered.VLLMArgs[0], `"lmcache.mp.lazy_offload":true`) {
+	if !slices.Equal(rendered.ServerArgs, []string{"--eviction-policy=LRU", "--l1-size-gb=20", "--supported-transfer-mode=auto", "--no-l1-use-lazy"}) || len(rendered.VLLMArgs) != 1 || !strings.Contains(rendered.VLLMArgs[0], `"lmcache.mp.lazy_offload":true`) {
 		t.Errorf("rendered %+v", rendered)
 	}
 	refused := run("lmcache-args", "--knobs", writeKnobs(t, `{"lmcache.mp.lazy_offload": true, "lmcache.mp.save_unfull_chunk": true}`), "--server-url", "tcp://127.0.0.1:6555")
 	if refused.code != ExitInvalidSpec || !strings.Contains(refused.stderr, "lazy offload") {
 		t.Errorf("refused combination: exit %d, stderr %q", refused.code, refused.stderr)
+	}
+	if noURL := run("lmcache-args", "--knobs", knobs); noURL.code != ExitInvalidSpec || !strings.Contains(noURL.stderr, "server-url") {
+		t.Errorf("no --server-url: exit %d, stderr %q", noURL.code, noURL.stderr)
 	}
 }
