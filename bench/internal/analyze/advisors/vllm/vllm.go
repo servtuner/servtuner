@@ -91,7 +91,12 @@ type StageView struct {
 	// PrefixHits and PrefixQueries are the counters' increases in the stage (tokens).
 	PrefixHits, PrefixQueries float64
 	HasPrefix                 bool
-	SLOs                      []spec.SloResult
+	// SourceTokens are the stage's prompt tokens by vLLM's prompt_tokens_by_source
+	// counter, GPUCacheTokens those its own prefix cache served and
+	// KVOffloadTokens those a KV connector (LMCache) loaded.
+	SourceTokens, GPUCacheTokens, KVOffloadTokens float64
+	HasSources                                    bool
+	SLOs                                          []spec.SloResult
 	// GPUActivity is the mean activity of the busiest target GPU, 0 to 1: DCGM
 	// engine activity, or GPU_UTIL when the GPU has no profiling metrics
 	// (GPUActivityIsUtil), which reads high, so a low value still means idle.
@@ -538,22 +543,47 @@ func observed(result spec.SloResult) string {
 // rate says the workload does not reuse prefixes, so a TTFT win must not be
 // credited to prefix caching. With one, the expected rate is about the
 // prefix's share of the prompt; far less means caching is off or the KV pool
-// evicts the prefixes before they are reused.
+// evicts the prefixes before they are reused. Where vLLM counts prompt tokens
+// by source, a token a KV connector such as LMCache loaded counts as a hit: it
+// was not recomputed.
 func prefixCacheHits(in Input, stages []StageView) *spec.Recommendation {
-	var hits, queries float64
+	var hits, queries, offloaded float64
 	for _, stage := range stages {
 		if stage.HasPrefix {
 			hits += stage.PrefixHits
 			queries += stage.PrefixQueries
 		}
 	}
+	// A token a KV connector loaded was not recomputed either, so it counts as
+	// a hit. Only where a connector loaded tokens and every stage has prompt
+	// tokens by source: otherwise V6 reads vLLM's prefix counters as it always
+	// has, so a vLLM without offload is judged as before.
+	var sourceTokens, sourceHits float64
+	everyStage := true
+	for _, stage := range stages {
+		if stage.HasPrefix && !stage.HasSources {
+			everyStage = false
+		}
+		if stage.HasSources {
+			sourceTokens += stage.SourceTokens
+			sourceHits += stage.GPUCacheTokens + stage.KVOffloadTokens
+			offloaded += stage.KVOffloadTokens
+		}
+	}
+	if offloaded > 0 && everyStage {
+		hits, queries = sourceHits, sourceTokens
+	} else {
+		offloaded = 0
+	}
 	if queries <= 0 {
 		return nil
 	}
 	rate := hits / queries
-	observed := spec.RecommendationEvidence{
-		Text: fmt.Sprintf("Prefix cache hit rate %.1f%% (%.0f of %.0f prompt tokens) across the usable stages", 100*rate, hits, queries),
+	text := fmt.Sprintf("Prefix cache hit rate %.1f%% (%.0f of %.0f prompt tokens) across the usable stages", 100*rate, hits, queries)
+	if offloaded > 0 {
+		text = fmt.Sprintf("Prompt tokens served from a cache %.1f%% (%.0f of %.0f, %.0f of them loaded through the KV connector) across the usable stages", 100*rate, hits, queries, offloaded)
 	}
+	observed := spec.RecommendationEvidence{Text: text}
 	if in.SharedPrefixShare > 0 {
 		if rate >= PrefixHitShortfall*in.SharedPrefixShare {
 			return nil

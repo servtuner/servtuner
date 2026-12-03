@@ -149,6 +149,49 @@ func TestV6WithASharedPrefixWorkload(t *testing.T) {
 	}
 }
 
+// TestV6CountsTokensAKVConnectorLoaded: 15% from the GPU cache and 50% loaded
+// through LMCache serve 65% of prompt tokens from a cache, against an expected
+// 75%: the caches work, so V6 stays silent, though the GPU's counters alone
+// say 15%. With the connector loading little, V6 fires and names its share.
+func TestV6CountsTokensAKVConnectorLoaded(t *testing.T) {
+	view := func(gpu, offloaded float64) StageView {
+		return StageView{Index: 0, HasPrefix: true, PrefixHits: gpu, PrefixQueries: 10000, HasSources: true, SourceTokens: 10000, GPUCacheTokens: gpu, KVOffloadTokens: offloaded}
+	}
+	advise := func(view StageView) *spec.Recommendation {
+		in := input(view)
+		in.SharedPrefixShare = 0.75
+		return byRule(Advise(in), RulePrefixCacheHit)
+	}
+	if fired := advise(view(1500, 5000)); fired != nil {
+		t.Errorf("65%% served from a cache fired V6: %+v", fired)
+	}
+	fired := advise(view(1500, 500))
+	if fired == nil || !strings.Contains(fired.Evidence[0].Text, "500 of them loaded through the KV connector") {
+		t.Fatalf("20%% served from a cache, 500 tokens through the connector: %+v", fired)
+	}
+}
+
+// TestV6ReadsThePrefixCountersWithoutAConnector: a vLLM that exports prompt
+// tokens by source but loads nothing through a connector, or a run where a
+// stage has no sources, is judged on vLLM's prefix counters as before.
+func TestV6ReadsThePrefixCountersWithoutAConnector(t *testing.T) {
+	advise := func(views ...StageView) *spec.Recommendation {
+		in := input(views...)
+		in.SharedPrefixShare = 0.75
+		return byRule(Advise(in), RulePrefixCacheHit)
+	}
+	// The counters say 20%; the sources (another window) would say 70%.
+	noConnector := StageView{Index: 0, HasPrefix: true, PrefixHits: 2000, PrefixQueries: 10000, HasSources: true, SourceTokens: 10000, GPUCacheTokens: 7000}
+	if fired := advise(noConnector); fired == nil || !strings.Contains(fired.Evidence[0].Text, "2000 of 10000") {
+		t.Errorf("without a connector V6 reads the prefix counters: %+v", fired)
+	}
+	withConnector := StageView{Index: 0, HasPrefix: true, PrefixHits: 1500, PrefixQueries: 10000, HasSources: true, SourceTokens: 10000, GPUCacheTokens: 1500, KVOffloadTokens: 5000}
+	unsourced := StageView{Index: 1, HasPrefix: true, PrefixHits: 1500, PrefixQueries: 10000}
+	if fired := advise(withConnector, unsourced); fired == nil || strings.Contains(fired.Evidence[0].Text, "KV connector") {
+		t.Errorf("a stage without sources keeps V6 on the prefix counters: %+v", fired)
+	}
+}
+
 func TestAPinnedSequenceCapExplainsTTFTSoV4StaysSilent(t *testing.T) {
 	stage := pinned(1)
 	stage.SLOs = []spec.SloResult{met(spec.SloNameTtftP95, false, 4.6), met(spec.SloNameItlP95, true, 0.03)}

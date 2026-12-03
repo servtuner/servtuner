@@ -48,6 +48,9 @@ func Recommend(run input.Run, analysis spec.AnalysisResult) (Outputs, error) {
 	if err := adviseVLLM(run, analysis, stages, interval, &outputs); err != nil {
 		return Outputs{}, err
 	}
+	if err := adviseLMCache(run, analysis, stages, interval, &outputs); err != nil {
+		return Outputs{}, err
+	}
 	if err := adviseLiteLLM(run, analysis, stages, &outputs); err != nil {
 		return Outputs{}, err
 	}

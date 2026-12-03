@@ -222,6 +222,7 @@ func vllmHistograms(run input.Run) (vllmPhaseHistograms, error) {
 
 func vllmStageView(series input.SignalSource, histograms vllmPhaseHistograms, stage input.Stage, aggregated spec.StageAggregate, interval aggregate.ScrapeInterval) (vllm.StageView, error) {
 	view := vllm.StageView{Index: stage.Index, AchievedRPS: aggregated.AchievedRps, SLOs: aggregated.SloResults, Requests: aggregated.Requests}
+	view.SourceTokens, view.GPUCacheTokens, view.KVOffloadTokens, view.HasSources = sourceTokens(aggregated)
 	rejected := aggregate.HTTPErrorClass(http.StatusServiceUnavailable)
 	for _, class := range aggregated.ErrorsByClass {
 		if class.ErrorClass == rejected {
