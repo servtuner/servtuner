@@ -95,13 +95,14 @@ type Input struct {
 func Advise(in Input) []spec.Recommendation {
 	var out []spec.Recommendation
 	waste := chunkWaste(in)
-	if idle := offloadIdle(in); idle != nil && waste == nil {
+	tooLong := in.chunkTooLong()
+	if idle := offloadIdle(in); idle != nil && !tooLong {
 		// A chunk too long for the prefix explains an idle LMCache better than a
-		// GPU cache that needs no help.
+		// GPU cache that needs no help, whether or not L2 has a smaller one.
 		out = append(out, *idle)
 	}
 	var cost *spec.Recommendation
-	if waste == nil {
+	if !tooLong {
 		// The same chunk explains a cache that reads nothing back: lazy offload
 		// is not the lever then.
 		cost = storeCost(in)
@@ -207,7 +208,7 @@ func offloadIdle(in Input) *spec.Recommendation {
 // request's own text, so it never matches another request: up to one chunk of
 // the prefix is never served, and a prefix shorter than a chunk not at all.
 func chunkWaste(in Input) *spec.Recommendation {
-	if in.PrefixTokens <= 0 || in.ChunkTokens <= 0 || float64(in.ChunkTokens) <= ChunkWasteShare*float64(in.PrefixTokens) {
+	if !in.chunkTooLong() {
 		return nil
 	}
 	// Halve the size the user set, so Recommended follows Current; the
@@ -242,6 +243,12 @@ func chunkWaste(in Input) *spec.Recommendation {
 	}
 	recommendation.Unit = &unit
 	return recommendation
+}
+
+// chunkTooLong reports whether the negotiated chunk is longer than a quarter
+// of the shared prefix, so up to that much of it is never served.
+func (in Input) chunkTooLong() bool {
+	return in.PrefixTokens > 0 && in.ChunkTokens > 0 && float64(in.ChunkTokens) > ChunkWasteShare*float64(in.PrefixTokens)
 }
 
 // storeCost is L3: LMCache reads back far less than the workload could reuse,
