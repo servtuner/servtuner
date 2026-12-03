@@ -20,7 +20,14 @@ from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
-from tests.support.managed import NAME, NAMESPACE, FakeChecker, FakeCluster, check_view
+from tests.support.managed import (
+    NAME,
+    NAMESPACE,
+    FakeChecker,
+    FakeCluster,
+    check_view,
+    fake_lmcache_args,
+)
 
 # servtuner's one managed namespace, where every Kubernetes managed server goes.
 MANAGED_NAMESPACE = "servtuner-tune-qwen"
@@ -201,6 +208,7 @@ def deploying(
             render_or_refuse,
             FakeChecker(check_view("ok")),
             FileSecretStore(tmp_path / "s"),
+            render_lmcache=fake_lmcache_args,
         )
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
@@ -384,14 +392,19 @@ def test_a_stored_exists_toleration_with_a_value_still_loads(
     assert client.delete(f"/managed-targets/{created['id']}").status_code == 204
 
 
-def test_a_kubernetes_target_with_kv_offload_does_not_deploy_yet(
+def test_a_kubernetes_target_with_kv_offload_deploys_lmcache_beside_vllm(
     deploying: TestClient, cluster: FakeCluster
 ) -> None:
-    offload = {"memory_tier_gb": 2, "image": "lmcache/standalone:v0.5.8", "cpu": "2"}
+    cluster.secrets[(MANAGED_NAMESPACE, "lmcache-key")] = {"token": "s3cret"}
+    offload = {"memory_tier_gb": 2, "api_key": {"name": "lmcache-key", "key": "token"}}
     target = deploying.post("/managed-targets", json=with_spec(kv_offload=offload))
     assert target.status_code == 201, target.text
     assert target.json()["spec"]["kv_offload"]["memory_tier_gb"] == 2
-    response = deploying.post(f"/managed-targets/{target.json()['id']}/deploy", json={"knobs": {}})
-    assert response.status_code == 422, response.text
-    assert "not deployed yet" in response.text
-    assert cluster.applied == []  # nothing was applied
+    target_id = target.json()["id"]
+    knobs = {"vllm.max_num_seqs": 64, "lmcache.chunk_size": 128}
+    response = deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": knobs})
+    assert response.status_code == 202, response.text
+    deployment = next(cluster.objects[ref] for ref in cluster.applied if ref.kind == "Deployment")
+    (container,) = deployment["spec"]["template"]["spec"]["containers"]
+    assert "--chunk-size=128" in container["command"][2]
+    assert "--max-num-seqs=64" in container["args"]

@@ -1,9 +1,10 @@
 """Stand-ins for the deployer's Kubernetes calls and check-target."""
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
-from servtuner_api.deployer.base import ObjectRef
+from servtuner_api.deployer.base import LMCacheArgs, ObjectRef
 from servtuner_api.resources.targets import TargetCheckView
 
 NAME, NAMESPACE = "qwen", "servtuner-tune-qwen"
@@ -30,6 +31,23 @@ def check_view(
             "checked_from": "the test",
         }
     )
+
+
+def fake_lmcache_args(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
+    """As servtuner lmcache-args renders: server knobs as flags in name order, the connector's
+    settings and the server's URL in one --kv-transfer-config."""
+    server = [
+        f"--{name.removeprefix('lmcache.').replace('_', '-')}={value}"
+        for name, value in sorted(knobs.items())
+        if not name.startswith("lmcache.mp.")
+    ]
+    extra = {name: value for name, value in knobs.items() if name.startswith("lmcache.mp.")}
+    connector = {
+        "kv_connector": "LMCacheMPConnector",
+        "kv_role": "kv_both",
+        "kv_connector_extra_config": {**extra, "lmcache.mp.server_urls": server_url},
+    }
+    return LMCacheArgs(server, ["--kv-transfer-config", json.dumps(connector, sort_keys=True)])
 
 
 class FakeChecker:

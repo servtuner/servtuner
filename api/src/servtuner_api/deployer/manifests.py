@@ -6,7 +6,14 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from servtuner_api.deployer.base import offline_env
+from servtuner_api.deployer.lmcache import (
+    LMCACHE_KEY_FILE,
+    LMCACHE_KEY_MOUNT,
+    LMCACHE_PORT_NAME,
+    KvOffloadPod,
+)
 from servtuner_api.managed_targets.spec import (
+    LMCACHE_HTTP_PORT,
     MANAGED_TARGET_LABEL,
     SERVING_PORT,
     ManagedTargetSpec,
@@ -186,6 +193,7 @@ def render_manifests(
     monitor: Monitor = "podmonitor",
     image_pull_secrets: tuple[str, ...] = (),
     offline: bool = False,
+    kv_offload: KvOffloadPod | None = None,
 ) -> list[dict[str, Any]]:
     """Every object of a managed target, as plain manifests, in apply order.
 
@@ -194,6 +202,8 @@ def render_manifests(
     ``image_pull_secrets`` are the install's (the chart's global.imagePullSecrets), for an
     image in a private registry. ``offline`` stops FlashInfer fetching a kernel the image
     lacks: the boot fails at once and says so, instead of waiting on a network it cannot reach.
+    ``kv_offload`` runs LMCache's server in vLLM's container (deployer.lmcache): its command, its
+    key, its frontend's port on the Service and the scrape, and the memory it needs.
     """
     labels = labels_of(name)
     secret = tls_secret_name(name, spec)
@@ -253,8 +263,32 @@ def render_manifests(
     if secret:
         mounts.append({"name": "tls", "mountPath": TLS_MOUNT, "readOnly": True})
         volumes.append({"name": "tls", "secret": {"secretName": secret}})
-    requests: dict[str, str] = {"cpu": spec.cpu, "memory": spec.memory}
-    limits: dict[str, str] = {"memory": spec.memory}
+    ports: list[dict[str, Any]] = [{"name": "http", "containerPort": SERVING_PORT}]
+    service_ports: list[dict[str, Any]] = [
+        {"name": "http", "port": SERVING_PORT, "targetPort": "http"}
+    ]
+    memory = spec.memory
+    if kv_offload is not None:
+        key = kv_offload.api_key
+        # LMCache reports anonymous usage statistics unless told not to.
+        env.append({"name": "DO_NOT_TRACK", "value": "1"})
+        mounts.append({"name": "lmcache-key", "mountPath": LMCACHE_KEY_MOUNT, "readOnly": True})
+        volumes.append(
+            {
+                "name": "lmcache-key",
+                "secret": {
+                    "secretName": key.name,
+                    "items": [{"key": key.key, "path": LMCACHE_KEY_FILE.rsplit("/", 1)[1]}],
+                },
+            }
+        )
+        ports.append({"name": LMCACHE_PORT_NAME, "containerPort": LMCACHE_HTTP_PORT})
+        service_ports.append(
+            {"name": LMCACHE_PORT_NAME, "port": LMCACHE_HTTP_PORT, "targetPort": LMCACHE_PORT_NAME}
+        )
+        memory = kv_offload.memory
+    requests: dict[str, str] = {"cpu": spec.cpu, "memory": memory}
+    limits: dict[str, str] = {"memory": memory}
     if spec.gpus:
         requests[GPU_RESOURCE] = limits[GPU_RESOURCE] = str(spec.gpus)
     pod_spec: dict[str, Any] = {
@@ -262,9 +296,9 @@ def render_manifests(
             {
                 "name": CONTAINER,
                 "image": spec.image,
-                "command": serving_command(spec),
+                "command": kv_offload.command() if kv_offload else serving_command(spec),
                 "args": args,
-                "ports": [{"name": "http", "containerPort": SERVING_PORT}],
+                "ports": ports,
                 "env": env,
                 "resources": {"requests": requests, "limits": limits},
                 "volumeMounts": mounts,
@@ -308,6 +342,23 @@ def render_manifests(
             "ca": {"secret": {"name": secret, "key": "ca.crt"}},
             "serverName": f"{name}.{namespace}.svc",
         }
+    endpoints = [endpoint]
+    if kv_offload is not None:
+        # LMCache's frontend, under the vLLM pod's job and labels as the lmcache catalog selects
+        # it; /metrics needs the key.
+        key = kv_offload.api_key
+        endpoints.append(
+            {
+                "port": LMCACHE_PORT_NAME,
+                "path": "/metrics",
+                "interval": SCRAPE_INTERVAL,
+                "scheme": "http",
+                "authorization": {
+                    "type": "Bearer",
+                    "credentials": {"name": key.name, "key": key.key},
+                },
+            }
+        )
     manifests: list[dict[str, Any]] = []
     transport = spec.transport
     if isinstance(transport, TlsTransport) and transport.issuer is not None:
@@ -338,7 +389,7 @@ def render_manifests(
             "metadata": meta(name),
             "spec": {
                 "selector": {MANAGED_TARGET_LABEL: name},
-                "ports": [{"name": "http", "port": SERVING_PORT, "targetPort": "http"}],
+                "ports": service_ports,
             },
         },
     ]
@@ -355,7 +406,7 @@ def render_manifests(
                 "spec": {
                     "selector": {"matchLabels": {MANAGED_TARGET_LABEL: name}},
                     "jobLabel": SCRAPE_JOB_LABEL,
-                    "podMetricsEndpoints": [endpoint],
+                    "podMetricsEndpoints": endpoints,
                 },
             }
         )

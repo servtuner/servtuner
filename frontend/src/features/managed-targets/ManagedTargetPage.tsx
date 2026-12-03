@@ -371,10 +371,14 @@ function Details({
         ];
   rows.push(["Base flags", spec.base_flags?.length ? spec.base_flags.join(" ") : "–"]);
   if (spec.kv_offload) {
-    // Stored through the api; this servtuner does not deploy it yet, so say so where it shows.
+    // Set through the api. A host server does not start it yet, and no managed server tunes with it
+    // yet, so say so where it shows.
+    const offload = spec.kv_offload;
     rows.push([
       "KV offload",
-      `LMCache, ${spec.kv_offload.memory_tier_gb} GB memory tier (not deployed yet: remove it from the spec to deploy or tune)`,
+      spec.placement === "host"
+        ? `LMCache, ${offload.memory_tier_gb} GB memory tier (not started on a host yet: remove it from the spec to deploy or tune)`
+        : `LMCache in the server's container, ${offload.memory_tier_gb} GB memory tier, key from Secret ${offload.api_key?.name ?? "?"} (deployed, not tuned yet)`,
     ]);
   }
   return (

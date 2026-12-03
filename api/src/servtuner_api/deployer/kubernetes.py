@@ -14,6 +14,7 @@ from servtuner_api.deployer.base import (
     BootProbes,
     Checker,
     DeployInputError,
+    LMCacheRenderer,
     ManagedCluster,
     ObjectRef,
     OwnershipError,
@@ -23,6 +24,7 @@ from servtuner_api.deployer.base import (
     kubernetes_spec,
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
+from servtuner_api.deployer.lmcache import KvOffloadPod, render_kv_offload, split_knobs
 from servtuner_api.deployer.manifests import (
     CONTAINER,
     MANAGED_BY,
@@ -35,9 +37,13 @@ from servtuner_api.deployer.manifests import (
     tls_secret_name,
 )
 from servtuner_api.kubernetes_decoders import prepare_decoders
-from servtuner_api.managed_targets.runs import ca_secret_name, run_target
+from servtuner_api.managed_targets.runs import (
+    LMCACHE_KEY_FIELD,
+    ca_secret_name,
+    lmcache_key_secret_name,
+    run_target,
+)
 from servtuner_api.managed_targets.spec import (
-    KV_OFFLOAD_NOT_DEPLOYED,
     MANAGED_TARGET_LABEL,
     ManagedTargetSpec,
     ObjectStoreModel,
@@ -61,14 +67,28 @@ class Deployer(BootProbes):
     monitor: Monitor = "podmonitor"
     image_pull_secrets: tuple[str, ...] = ()
     offline: bool = False
+    # LMCache's flags (servtuner lmcache-args), for targets with kv_offload.
+    render_lmcache: LMCacheRenderer | None = None
 
     def deploy(
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
         """Apply the target with these knobs; returns the container args it rendered."""
         spec = kubernetes_spec(any_spec)
+        server_knobs, lmcache_knobs = split_knobs(knobs)
+        kv_offload: KvOffloadPod | None = None
+        connector_args: list[str] = []
         if spec.kv_offload is not None:
-            raise DeployInputError([KV_OFFLOAD_NOT_DEPLOYED])
+            if self.monitor == "scrape-annotations":
+                raise DeployInputError([KV_OFFLOAD_NEEDS_PODMONITOR])
+            kv_offload, connector_args = render_kv_offload(spec, lmcache_knobs, self.render_lmcache)
+        elif lmcache_knobs:
+            raise DeployInputError(
+                [
+                    f"knobs {', '.join(sorted(lmcache_knobs))} set LMCache, which this target"
+                    " does not run: add kv_offload to its spec"
+                ]
+            )
         if self.monitor == "scrape-annotations" and tls_secret_name(name, spec) is not None:
             # The community chart's servtuner-targets job has no CA for a private certificate, so
             # the scrape would fail and the deploy would only time out.
@@ -79,9 +99,18 @@ class Deployer(BootProbes):
                     "community chart's servtuner-targets job cannot verify the target's certificate"
                 ]
             )
-        args = serving_args(name, spec, self.render_knobs(knobs, spec.server))
+        args = serving_args(
+            name, spec, self.render_knobs(server_knobs, spec.server) + connector_args
+        )
         manifests = render_manifests(
-            name, namespace, spec, args, self.monitor, self.image_pull_secrets, self.offline
+            name,
+            namespace,
+            spec,
+            args,
+            self.monitor,
+            self.image_pull_secrets,
+            self.offline,
+            kv_offload,
         )
         try:
             self._check_ownership(name, manifests)
@@ -129,6 +158,8 @@ class Deployer(BootProbes):
             )
         if (problem := self._copy_ca(target_id, name, namespace, spec)) is not None:
             return Readiness("failed", problem)
+        if (problem := self._copy_lmcache_key(target_id, name, namespace, spec)) is not None:
+            return Readiness("failed", problem)
         request: dict[str, Any] = {"target": run_target(name, namespace, spec)}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
@@ -167,6 +198,8 @@ class Deployer(BootProbes):
                 self.cluster.delete(ref)
         if self.store is not None and tls_secret_name(name, spec) is not None:
             self.store.delete(ca_secret_name(name))
+        if self.store is not None and spec.kv_offload is not None:
+            self.store.delete(lmcache_key_secret_name(name))
 
     def _check_ownership(self, name: str, manifests: list[dict[str, Any]]) -> None:
         for manifest in manifests:
@@ -199,6 +232,11 @@ class Deployer(BootProbes):
                         f"Secret {namespace}/{secret.name} has no key {key}"
                         " (model_source.credentials)"
                     )
+        key_ref = spec.kv_offload.api_key if spec.kv_offload is not None else None
+        if key_ref and self.cluster.secret_value(namespace, key_ref.name, key_ref.key) is None:
+            problems.append(
+                f"Secret {namespace}/{key_ref.name} has no key {key_ref.key} (kv_offload.api_key)"
+            )
         transport = spec.transport
         if isinstance(transport, TlsTransport) and transport.secret:
             for key in ("tls.crt", "tls.key", "ca.crt"):
@@ -222,6 +260,23 @@ class Deployer(BootProbes):
         if self.store is None:
             return "no secret store: the CA cannot reach the runs namespace"
         self.store.put(ca_secret_name(name), {"ca.crt": ca}, target_id)
+        return None
+
+    def _copy_lmcache_key(
+        self, target_id: str, name: str, namespace: str, spec: ManagedTargetSpec
+    ) -> str | None:
+        """Put LMCache's frontend key where bench Jobs can mount it (the runs namespace)."""
+        key_ref = spec.kv_offload.api_key if spec.kv_offload is not None else None
+        if key_ref is None:
+            return None
+        value = self.cluster.secret_value(namespace, key_ref.name, key_ref.key)
+        if value is None:
+            return (
+                f"Secret {namespace}/{key_ref.name} has no key {key_ref.key} (kv_offload.api_key)"
+            )
+        if self.store is None:
+            return "no secret store: LMCache's key cannot reach the runs namespace"
+        self.store.put(lmcache_key_secret_name(name), {LMCACHE_KEY_FIELD: value}, target_id)
         return None
 
     @override
@@ -401,6 +456,12 @@ class LightkubeManagedCluster:
             raise
         encoded = (secret.data or {}).get(key)
         return None if encoded is None else base64.b64decode(encoded).decode()
+
+
+KV_OFFLOAD_NEEDS_PODMONITOR = (
+    "kv_offload needs the podmonitor monitor (the Prometheus Operator): LMCache's /metrics needs"
+    " its key, which the community chart's servtuner-targets jobs do not send"
+)
 
 
 NO_PODMONITOR = (
