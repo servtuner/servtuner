@@ -46,8 +46,11 @@ var (
 	VLLMDecodeTime   = ref(spec.CatalogNameVllm, "decode_time_seconds")
 	VLLMPromptSource = ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")
 
-	LMCacheHitL1 = ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")
-	LMCacheHitL2 = ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")
+	LMCacheHitL1   = ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")
+	LMCacheHitL2   = ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")
+	LMCacheL1Usage = ref(spec.CatalogNameLmcache, "l1_usage_ratio")
+	LMCacheStore   = ref(spec.CatalogNameLmcache, "l0_l1_store_throughput")
+	LMCacheLoad    = ref(spec.CatalogNameLmcache, "l0_l1_load_throughput")
 
 	// SGLang's counterparts, read when a run has no vLLM series. Scheduler
 	// series (running, queue, token usage, retractions) are per rank; the
@@ -112,6 +115,11 @@ var Table = map[input.Signal][]input.SeriesRef{
 	input.PromptTokensKVOffload:   {VLLMPromptSource},
 	input.LMCacheMemoryHitTokens:  {LMCacheHitL1},
 	input.LMCacheStorageHitTokens: {LMCacheHitL2},
+	input.LMCacheMemoryUsage:      {LMCacheL1Usage},
+	input.LMCacheStoreGBpsSum:     {LMCacheStore},
+	input.LMCacheStoreCount:       {LMCacheStore},
+	input.LMCacheLoadGBpsSum:      {LMCacheLoad},
+	input.LMCacheLoadCount:        {LMCacheLoad},
 	input.GPUMemoryControllerUtil: {DCGMMemoryUtil},
 	input.GPUSMActive:             {DCGMSMActive},
 	input.GPUTensorActive:         {DCGMTensorActive},
@@ -265,6 +273,16 @@ func (d *Deriver) Signal(signal input.Signal) ([]input.Sample, bool, error) {
 		samples, err = d.cumulative(LMCacheHitL1, "")
 	case input.LMCacheStorageHitTokens:
 		samples, err = d.cumulative(LMCacheHitL2, "")
+	case input.LMCacheMemoryUsage:
+		samples, err = d.combined(LMCacheL1Usage, d.isTargetOrUnlabelled, largest)
+	case input.LMCacheStoreGBpsSum:
+		samples, err = d.cumulative(LMCacheStore, "_sum")
+	case input.LMCacheStoreCount:
+		samples, err = d.cumulative(LMCacheStore, "_count")
+	case input.LMCacheLoadGBpsSum:
+		samples, err = d.cumulative(LMCacheLoad, "_sum")
+	case input.LMCacheLoadCount:
+		samples, err = d.cumulative(LMCacheLoad, "_count")
 	case input.GPUMemoryCapacityBytes:
 		samples, err = d.combined(DCGMFBCapacity, d.isGPUOfTarget, largest)
 	case input.GPUMemoryControllerUtil:

@@ -104,10 +104,14 @@ func TestTheServerChartDrawsVLLMRatesAndTheGPUSeriesThatWereCollected(t *testing
 		{Catalog: spec.CatalogNameVllm, Name: "prefix_cache_queries_total"}: one(none, func(i int) float64 { return float64(i * 10000) }),
 		{Catalog: spec.CatalogNameVllm, Name: "prefix_cache_hits_total"}:    one(none, func(i int) float64 { return float64(i * 2500) }),
 		{Catalog: spec.CatalogNameVllm, Name: "queue_time_seconds"}:         histogram("vllm:request_queue_time_seconds", 0.02),
-		{Catalog: spec.CatalogNameDcgm, Name: "fb_used_bytes"}:              one(none, func(int) float64 { return 6e9 }),
-		{Catalog: spec.CatalogNameDcgm, Name: "fb_capacity_bytes"}:          one(none, func(int) float64 { return 8e9 }),
-		{Catalog: spec.CatalogNameDcgm, Name: "board_power_watts"}:          one(none, func(i int) float64 { return 100 + float64(i) }),
-		{Catalog: spec.CatalogNameDcgm, Name: "sm_clock_hertz"}:             one(none, func(int) float64 { return 1.9e9 }),
+		{Catalog: spec.CatalogNameVllm, Name: "prompt_tokens_by_source_total"}: {
+			{Labels: map[string]string{"source": "external_kv_transfer"}, Samples: every5s(func(i int) float64 { return float64(i * 4000) })},
+		},
+		{Catalog: spec.CatalogNameLmcache, Name: "l1_usage_ratio"}: one(none, func(int) float64 { return 0.6 }),
+		{Catalog: spec.CatalogNameDcgm, Name: "fb_used_bytes"}:     one(none, func(int) float64 { return 6e9 }),
+		{Catalog: spec.CatalogNameDcgm, Name: "fb_capacity_bytes"}: one(none, func(int) float64 { return 8e9 }),
+		{Catalog: spec.CatalogNameDcgm, Name: "board_power_watts"}: one(none, func(i int) float64 { return 100 + float64(i) }),
+		{Catalog: spec.CatalogNameDcgm, Name: "sm_clock_hertz"}:    one(none, func(int) float64 { return 1.9e9 }),
 	}
 	chart, err := buildServerChart(input.Run{Matrix: matrix}, []input.Stage{{Index: 0, Start: start, End: start.Add(65 * time.Second)}})
 	if err != nil {
@@ -130,6 +134,12 @@ func TestTheServerChartDrawsVLLMRatesAndTheGPUSeriesThatWereCollected(t *testing
 	}
 	if got := mean(string(input.PrefixCacheHits)); got != 0.25 {
 		t.Errorf("2500 hits of 10000 queried tokens is a 0.25 hit rate, got %v", got)
+	}
+	if got := mean(string(input.PromptTokensKVOffload)); got != 0.4 {
+		t.Errorf("4000 of 10000 prompt tokens loaded through the connector is a 0.4 KV offload hit share, got %v", got)
+	}
+	if got := mean(string(input.LMCacheMemoryUsage)); got != 0.6 {
+		t.Errorf("LMCache memory tier fill %v, want 0.6", got)
 	}
 	if got := mean(string(input.VLLMQueueSecondsSum)); math.Abs(got-0.02) > 1e-9 {
 		t.Errorf("the histogram's sum over count is the 0.02 s mean queue time, got %v", got)

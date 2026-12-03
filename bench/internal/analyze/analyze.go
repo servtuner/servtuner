@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.27.0" // 1.27.0: where prompt tokens came from (prompt_token_sources), per stage and per run
+const AnalyzerVersion = "1.28.0" // 1.28.0: the reused KV cache against the caches (kv_cache_fit) and LMCache transfer speed per stage
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
@@ -107,6 +107,11 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 				result.Stages[i].PromptTokenSources = counts.sources()
 				runPromptTokens, hasRunPromptTokens = runPromptTokens.add(counts), true
 			}
+			transfer, err := stageTransfer(series, stage, interval.Duration, aggregates[i].MeanE2ESeconds)
+			if err != nil {
+				return spec.AnalysisResult{}, fmt.Errorf("stage %d KV offload transfer: %w", stage.Index, err)
+			}
+			result.Stages[i].KvOffloadTransfer = transfer
 		}
 		capacityStages[i] = capacity.Stage{
 			Window: stage, Aggregate: aggregates[i].Aggregate, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
@@ -117,6 +122,7 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 	if hasRunPromptTokens {
 		result.PromptTokenSources = runPromptTokens.sources()
 	}
+	result.KvCacheFit = kvCacheFit(run)
 	var usableWindows []input.Stage
 	for i, stage := range stages {
 		if !gate.Quality.Stages[i].IsExcluded {

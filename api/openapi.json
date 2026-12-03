@@ -299,6 +299,17 @@
             ],
             "description": "Where hardware_profile came from: captured from the Kubernetes nodes the target runs on, or declared in the RunSpec."
           },
+          "kv_cache_fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KvCacheFit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a workload that reuses KV cache (shared prefixes or conversations)."
+          },
           "prompt_token_sources": {
             "anyOf": [
               {
@@ -5755,6 +5766,49 @@
         "description": "A knob is a string, number or boolean.",
         "title": "KnobValue"
       },
+      "KvCacheFit": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu_kv_capacity_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Kv Capacity Tokens"
+          },
+          "memory_tier_capacity_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Tier Capacity Tokens"
+          },
+          "reuse": {
+            "$ref": "#/components/schemas/Reuse"
+          },
+          "reused_pool_tokens": {
+            "exclusiveMinimum": 0.0,
+            "title": "Reused Pool Tokens",
+            "type": "number"
+          }
+        },
+        "required": [
+          "reuse",
+          "reused_pool_tokens"
+        ],
+        "title": "KvCacheFit",
+        "type": "object"
+      },
       "KvConnector": {
         "additionalProperties": false,
         "properties": {
@@ -6163,6 +6217,39 @@
           "memory_tier_gb"
         ],
         "title": "KvOffloadSpec",
+        "type": "object"
+      },
+      "KvOffloadTransfer": {
+        "additionalProperties": false,
+        "properties": {
+          "load_mean_gb_per_second": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Memory tier to GPU.",
+            "title": "Load Mean Gb Per Second"
+          },
+          "store_mean_gb_per_second": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GPU to memory tier.",
+            "title": "Store Mean Gb Per Second"
+          }
+        },
+        "title": "KvOffloadTransfer",
         "type": "object"
       },
       "KvOffloadType": {
@@ -10029,6 +10116,14 @@
         "title": "ResponseTimeSplit",
         "type": "object"
       },
+      "Reuse": {
+        "enum": [
+          "shared_prefix",
+          "conversation"
+        ],
+        "title": "Reuse",
+        "type": "string"
+      },
       "RevokedSessions": {
         "properties": {
           "revoked": {
@@ -13147,6 +13242,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/LatencySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kv_offload_transfer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KvOffloadTransfer"
               },
               {
                 "type": "null"

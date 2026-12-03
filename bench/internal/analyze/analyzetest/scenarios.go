@@ -1,6 +1,7 @@
 package analyzetest
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
@@ -100,8 +101,21 @@ func kvOffloadTokenSources() Scenario {
 	s := healthy("kv-offload-token-sources", stage60(4), stage60(6), stage60(8))
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.PromptTokens = []PromptTokenRates{
-		{Computed: 2000, GPUCache: 1500, KVOffload: 500, WithLMCache: true, Memory: 800, Storage: 200},
-		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 2400, Storage: 600},
+		{Computed: 2000, GPUCache: 1500, KVOffload: 500, WithLMCache: true, Memory: 800, Storage: 200, Stores: 4, StoreGBps: 6, Loads: 2, LoadGBps: 12},
+		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 2400, Storage: 600, Stores: 2, StoreGBps: 6, Loads: 6, LoadGBps: 12},
+	}
+	// 1200 prefixes of 64 tokens (76800) overflow the GPU's 3328 blocks of 16 tokens
+	// (53248) and fit LMCache's 1 GiB memory tier at 12288 bytes a token (87381).
+	s.SharedPrefix = map[string]any{"tokens": 64, "groups": 1200}
+	gpuBlocks, kvBytesPerToken := 3328, 12288
+	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
+		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{
+			CacheConfig: map[string]string{"num_gpu_blocks": strconv.Itoa(gpuBlocks), "block_size": "16"},
+			KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{
+				Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 30},
+				Engines: []spec.KvOffloadEngine{{Model: "example/model-8b", KvBytesPerToken: &kvBytesPerToken}},
+			}},
+		}
 	}
 	return s
 }

@@ -239,6 +239,18 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 		if withLMCache {
 			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Memory }))
 			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Storage }))
+			for _, direction := range []struct {
+				name           string
+				count, perEach func(PromptTokenRates) float64
+			}{
+				{"store", func(r PromptTokenRates) float64 { return r.Stores }, func(r PromptTokenRates) float64 { return r.StoreGBps }},
+				{"load", func(r PromptTokenRates) float64 { return r.Loads }, func(r PromptTokenRates) float64 { return r.LoadGBps }},
+			} {
+				histogram := ref(spec.CatalogNameLmcache, "l0_l1_"+direction.name+"_throughput")
+				family := "lmcache_mp_l0_l1_" + direction.name + "_throughput_GB_per_second"
+				entry(histogram).add(map[string]string{"__name__": family + "_count", "pod": pod}, counter(direction.count))
+				entry(histogram).add(map[string]string{"__name__": family + "_sum", "pod": pod}, counter(func(r PromptTokenRates) float64 { return direction.count(r) * direction.perEach(r) }))
+			}
 		}
 	}
 	// The stranger's tokens would swamp every share if they were counted.

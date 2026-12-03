@@ -37,6 +37,10 @@ type PromptTokenRates struct {
 	// its memory tier and Storage from its storage tiers.
 	WithLMCache     bool
 	Memory, Storage float64
+	// Stores and Loads are LMCache's GPU to memory tier transfers per second,
+	// each at StoreGBps or LoadGBps, rendered as its throughput histograms'
+	// sum and count when WithLMCache.
+	Stores, StoreGBps, Loads, LoadGBps float64
 }
 
 // Stage describes one load stage and the behaviour of the synthetic target in it.
@@ -94,6 +98,8 @@ type Scenario struct {
 	// counters when WithLMCache) split over the target pods; a stage beyond the end
 	// takes the last rates.
 	PromptTokens []PromptTokenRates
+	// SharedPrefix is the RunSpec's dataset.shared_prefix ({tokens, groups}); nil leaves it out.
+	SharedPrefix map[string]any
 	// Gaps drops the samples of a catalog entry between two offsets from the run start.
 	Gaps map[input.SeriesRef][2]time.Duration
 	// Queries is prometheus/queries.json; nil leaves it out.
@@ -154,6 +160,9 @@ func (s Scenario) RunSpecDocument() map[string]any {
 			"type": "synthetic", "input_tokens": map[string]any{"mean": 128}, "output_tokens": map[string]any{"mean": 64},
 		}},
 		"load": map[string]any{"stages": stages},
+	}
+	if s.SharedPrefix != nil {
+		document["workload"].(map[string]any)["dataset"].(map[string]any)["shared_prefix"] = s.SharedPrefix
 	}
 	if s.Bifrost != nil {
 		document["target"] = s.Bifrost.targetDocument()
