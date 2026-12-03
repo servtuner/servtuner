@@ -383,6 +383,25 @@ KV_OFFLOAD_NOT_TUNED = (
 )
 
 
+def lmcache_port_clash(spec: HostTargetSpec) -> str | None:
+    """Why LMCache's ports on the host clash with vLLM's or each other, or None. Checked on save
+    and at deploy, never when a stored target is read: one saved before the check must still
+    list, show and delete."""
+    if spec.kv_offload is None:
+        return None
+    ports = [
+        spec.port,
+        spec.kv_offload.port or LMCACHE_PORT,
+        spec.kv_offload.http_port or LMCACHE_HTTP_PORT,
+    ]
+    if len(set(ports)) == len(ports):
+        return None
+    return (
+        f"vLLM's port {spec.port} and LMCache's ports ({ports[1]} for requests, {ports[2]} for "
+        "its frontend) must differ: set kv_offload port or http_port"
+    )
+
+
 def checked_kv_offload(server: str, kv_offload: KvOffloadSpec | None, flags: list[str]) -> None:
     """A KV offload layer runs beside vLLM only, and its connector flags are servtuner's."""
     if kv_offload is None:
@@ -587,17 +606,6 @@ class HostTargetSpec(BaseModel):
                 "a host's launcher keeps LMCache's key itself (--lmcache-api-key-file):"
                 " drop kv_offload api_key"
             )
-        if self.kv_offload is not None:
-            ports = [
-                self.port,
-                self.kv_offload.port or LMCACHE_PORT,
-                self.kv_offload.http_port or LMCACHE_HTTP_PORT,
-            ]
-            if len(set(ports)) < len(ports):
-                raise ValueError(
-                    f"vLLM's port {self.port} and LMCache's ports ({ports[1]} for requests, "
-                    f"{ports[2]} for its frontend) must differ: set kv_offload port or http_port"
-                )
         return self
 
 

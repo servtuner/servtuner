@@ -84,8 +84,8 @@ def test_lmcache_runs_in_vllms_container_with_its_key_scrape_and_memory(tmp_path
     ) in command[2]
     # vLLM's args: its own, its knobs, then the connector to the server on the pod's loopback.
     assert container["args"] == args
-    assert args[-3:-2] == ["--max-num-seqs=64"]
-    assert args[-2] == "--kv-transfer-config"
+    assert args[-2] == "--max-num-seqs=64"
+    assert args[-1].startswith("--kv-transfer-config=")
     assert '"lmcache.mp.server_urls": "tcp://127.0.0.1:5555"' in args[-1]
     assert renderer.calls == [{"vllm.max_num_seqs": 64}]  # vLLM never sees LMCache's knobs
     # 16Gi for vLLM, the 4 GiB tier and 2 GiB for the server.

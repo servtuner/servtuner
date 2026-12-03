@@ -14,7 +14,6 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
@@ -637,13 +636,13 @@ def test_a_host_target_with_kv_offload_starts_lmcache_through_the_launcher(tmp_p
             "--http-port=8080",
             "--chunk-size=128",
             "--eviction-policy=LRU",
-            "--l1-size-gb=2.0",
+            "--l1-size-gb=2",
         ],
         "env": {},
     }
     # vLLM's knobs only, then its connector to LMCache's request port.
     assert "--max-num-seqs=64" in args and body["args"] == args
-    connector = json.loads(args[args.index("--kv-transfer-config") + 1])
+    connector = json.loads(args[-1].removeprefix("--kv-transfer-config="))
     assert connector["kv_connector_extra_config"] == {
         "lmcache.mp.lazy_offload": True,
         "lmcache.mp.server_urls": "tcp://127.0.0.1:5555",
@@ -668,7 +667,7 @@ def test_a_hosts_lmcache_ports_can_move(tmp_path: Path) -> None:
         "--http-host=127.0.0.1",
         "--http-port=8090",
     ]
-    assert "tcp://127.0.0.1:6555" in args[args.index("--kv-transfer-config") + 1]
+    assert args[-1].startswith("--kv-transfer-config=") and "tcp://127.0.0.1:6555" in args[-1]
 
 
 def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
@@ -682,9 +681,45 @@ def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
     assert launcher.requests == []  # nothing reached the launcher
 
 
-def test_a_hosts_lmcache_ports_must_not_clash() -> None:
-    with pytest.raises(ValidationError, match="must differ"):
-        offloaded(http_port=8000)  # vLLM's port
-    with pytest.raises(ValidationError, match="must differ"):
-        offloaded(port=8080)  # the frontend's default
-    offloaded(port=6555, http_port=8090)
+def test_a_hosts_lmcache_ports_must_not_clash(tmp_path: Path) -> None:
+    for clashing in (offloaded(http_port=8000), offloaded(port=8080)):  # vLLM's, the frontend's
+        with pytest.raises(DeployInputError, match="must differ"):
+            deployer(tmp_path, FakeLauncher(), render_lmcache=fake_lmcache_args).deploy(
+                "rtx3070", "servtuner-external", clashing, {}
+            )
+    # A stored target that clashes still parses: reads, lists and deletes keep working.
+    assert offloaded(port=8000).kv_offload is not None
+
+
+def test_a_kv_offload_deploy_waits_for_lmcache_to_boot(tmp_path: Path) -> None:
+    from servtuner_api.deployer.launcher import (
+        LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS,
+        LAUNCHER_TIMEOUT_SECONDS,
+    )
+
+    timeouts: list[Any] = []
+    launcher = FakeLauncher()
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return launcher.handle(request)
+
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    host.transport = httpx2.MockTransport(handle)
+    host.deploy("rtx3070", "servtuner-external", offloaded(), {})
+    host.deploy("rtx3070", "servtuner-external", SPEC, {})
+    # Stopping both old processes and LMCache's boot (3 min) take longer than a plain start.
+    assert timeouts == [LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS, LAUNCHER_TIMEOUT_SECONDS]
+    assert LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS > 30 + 30 + 180
+
+
+def test_saving_a_host_target_whose_lmcache_ports_clash_is_refused(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    api, _ = client
+    spec = {**HOST["spec"], "kv_offload": {"memory_tier_gb": 2, "http_port": 8000}}
+    refused = api.post("/managed-targets", json={**HOST, "spec": spec})
+    assert refused.status_code == 422
+    assert "must differ" in refused.text
+    moved = {**HOST["spec"], "kv_offload": {"memory_tier_gb": 2, "http_port": 8090}}
+    assert api.post("/managed-targets", json={**HOST, "spec": moved}).status_code == 201

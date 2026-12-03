@@ -25,13 +25,17 @@ from servtuner_api.deployer.base import (
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
 from servtuner_api.deployer.lmcache import render_host_kv_offload, split_knobs
 from servtuner_api.managed_targets.runs import run_target
-from servtuner_api.managed_targets.spec import HostTargetSpec
+from servtuner_api.managed_targets.spec import HostTargetSpec, lmcache_port_clash
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
 LAUNCHER_TIMEOUT_SECONDS = (
     60.0  # a PUT waits for the previous vLLM to stop (bench's StopGrace: 30 s)
 )
+# A PUT with kv_offload also waits for the previous LMCache to stop (another 30 s) and for the new
+# one's frontend to answer, which takes up to the launcher's kvOffloadBootTimeout (3 min): LMCache
+# pins its memory tier first, seconds per GB.
+LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS = 30.0 + 30.0 + 180.0 + 30.0
 
 
 class LauncherError(RuntimeError):
@@ -108,6 +112,9 @@ class LauncherDeployer(BootProbes):
         env = offline_env(spec.env, self.offline)
         body: dict[str, Any] = {"server": spec.server, "args": args, "env": env}
         if spec.kv_offload is not None:
+            clash = lmcache_port_clash(spec)
+            if clash:
+                raise DeployInputError([clash])
             # The launcher starts LMCache first and vLLM once its frontend answers, and keeps
             # LMCache's usage statistics off in both.
             body["kv_offload"], connector_args = render_host_kv_offload(
@@ -115,7 +122,12 @@ class LauncherDeployer(BootProbes):
             )
             args = [*args, *connector_args]
             body["args"] = args
-        response = self._call(spec, "PUT", "/server", json=body)
+        timeout = (
+            LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS
+            if "kv_offload" in body
+            else LAUNCHER_TIMEOUT_SECONDS
+        )
+        response = self._call(spec, "PUT", "/server", json=body, timeout=timeout)
         if response.status_code == HTTP_BAD_REQUEST:
             raise DeployInputError([f"the launcher refused the request: {response.text.strip()}"])
         self._expect_ok(response)
@@ -266,10 +278,11 @@ class LauncherDeployer(BootProbes):
     def _request(
         self, launcher_url: str, token: str, method: str, path: str, **kwargs: Any
     ) -> httpx2.Response:
+        timeout = kwargs.pop("timeout", LAUNCHER_TIMEOUT_SECONDS)
         with httpx2.Client(
             base_url=launcher_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
-            timeout=LAUNCHER_TIMEOUT_SECONDS,
+            timeout=timeout,
             follow_redirects=False,  # a redirect could carry the token elsewhere
             transport=self.transport,
         ) as client:
