@@ -74,7 +74,7 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   off with `--no-enable-prefix-caching`. A request hits the longest run of its blocks the cache holds;
   `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` count tokens,
   `vllm:prompt_tokens_by_source_total` splits them into `local_compute`, `local_cache_hit` and (with LMCache)
-  `external_kv_transfer`, and with
+  `external_kv_transfer` (with prefix caching off, every token is `local_compute`), and with
   `--enable-prompt-tokens-details` usage reports `prompt_tokens_details.cached_tokens`. The cache only lowers
   TTFT when `OPENAI_MOCK_PREFILL_PER_TOKEN` (default 0) adds a delay per prompt token computed;
 - with a `--kv-transfer-config` naming LMCache's connector, it also plays the LMCache server: a memory tier

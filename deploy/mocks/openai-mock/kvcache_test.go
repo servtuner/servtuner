@@ -310,28 +310,51 @@ func TestEmptyLMCacheKeyFileIsRefused(t *testing.T) {
 	}
 }
 
-// TestPromptTokensBySourceWithLMCache: tokens LMCache served are vLLM's external_kv_transfer, and the
-// three sources add up to every prompt token.
+// bySource scrapes vLLM's metrics for an emulation over kv and returns the three prompt token sources.
+func bySource(t *testing.T, kv *kvCacheModel, m *metrics) map[string]string {
+	t.Helper()
+	registerVLLMMetrics(m, VLLMEmulation{BlockSize: 16, GPUBlocks: 8, GPUMemoryUtil: 0.9}, kv)
+	server := httptest.NewServer(m.handler())
+	defer server.Close()
+	metrics := scrape(t, server.URL)
+	values := map[string]string{}
+	for _, source := range []string{"local_compute", "local_cache_hit", "external_kv_transfer"} {
+		prefix := fmt.Sprintf(`vllm:prompt_tokens_by_source_total{source=%q} `, source)
+		for _, line := range strings.Split(metrics, "\n") {
+			if value, ok := strings.CutPrefix(line, prefix); ok {
+				values[source] = value
+			}
+		}
+	}
+	return values
+}
+
+// TestPromptTokensBySourceWithLMCache: a prompt served twice through a GPU cache of 128 tokens and an
+// LMCache memory tier of 256-token chunks. The first time all 520 tokens are prefilled; the second time
+// the GPU holds the first 128, LMCache the rest of its two whole chunks (384), and 8 are prefilled.
 func TestPromptTokensBySourceWithLMCache(t *testing.T) {
 	offload, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	kv := newKVCacheModel(8, 16, 0, offload)
-	for _, document := range []string{"a", "b", "a"} {
-		kv.serve(prompt(document, 512, "q"))
-	}
-	m := newMetrics()
-	registerVLLMMetrics(m, VLLMEmulation{BlockSize: 16, GPUBlocks: 8, GPUMemoryUtil: 0.9}, kv)
-	server := httptest.NewServer(m.handler())
-	defer server.Close()
-	metrics := scrape(t, server.URL)
-	counters, _, _ := kv.snapshot()
-	for source, want := range map[string]int{
-		"local_compute": counters.queries - counters.gpuHits - 512, "local_cache_hit": counters.gpuHits, "external_kv_transfer": 512,
-	} {
-		if line := fmt.Sprintf(`vllm:prompt_tokens_by_source_total{source=%q} %d`, source, want); !strings.Contains(metrics, line) {
-			t.Errorf("/metrics lacks %s:\n%s", line, metrics)
+	kv.serve(prompt("a", 512, "q"))
+	kv.serve(prompt("a", 512, "q"))
+	got := bySource(t, kv, newMetrics())
+	want := map[string]string{"local_compute": "528", "local_cache_hit": "128", "external_kv_transfer": "384"}
+	for source, value := range want {
+		if got[source] != value {
+			t.Errorf("%s = %q, want %s (all: %v)", source, got[source], value, got)
 		}
+	}
+}
+
+// TestPromptTokensBySourceWithoutPrefixCaching: vLLM still exports the counter, every token prefilled.
+func TestPromptTokensBySourceWithoutPrefixCaching(t *testing.T) {
+	m := newMetrics()
+	m.promptTokens.Add(300)
+	got := bySource(t, nil, m)
+	if got["local_compute"] != "300" || got["local_cache_hit"] != "0" || got["external_kv_transfer"] != "0" {
+		t.Errorf("sources %v, want 300 prefilled and nothing cached", got)
 	}
 }

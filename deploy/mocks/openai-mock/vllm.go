@@ -278,6 +278,25 @@ func registerVLLMMetrics(m *metrics, emulation VLLMEmulation, kv *kvCacheModel) 
 		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "vllm:num_preemptions_total", Help: "Cumulative number of preemptions."},
 			func() float64 { return 0 }),
 	)
+	// vLLM 0.34's prompt tokens by source: prefilled, from its own prefix cache, or loaded through
+	// the KV connector (LMCache). The three add up to the prompt tokens the caches saw. With prefix
+	// caching off, vLLM still exports it, every token prefilled.
+	for source, count := range map[string]func(kvCacheCounters) int{
+		"local_compute":        func(c kvCacheCounters) int { return c.queries - c.gpuHits - c.lookupHit },
+		"local_cache_hit":      func(c kvCacheCounters) int { return c.gpuHits },
+		"external_kv_transfer": func(c kvCacheCounters) int { return c.lookupHit },
+	} {
+		value := func() float64 { counters, _, _ := kv.snapshot(); return float64(count(counters)) }
+		if kv == nil {
+			value = func() float64 { return 0 }
+			if source == "local_compute" {
+				value = func() float64 { return read(m.promptTokens) }
+			}
+		}
+		m.registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+			Name: "vllm:prompt_tokens_by_source_total", Help: "Number of prompt tokens by source.", ConstLabels: prometheus.Labels{"source": source},
+		}, value))
+	}
 	if kv == nil {
 		return
 	}
@@ -288,17 +307,6 @@ func registerVLLMMetrics(m *metrics, emulation VLLMEmulation, kv *kvCacheModel) 
 		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "vllm:prefix_cache_hits_total", Help: "Prefix cache hits, in terms of number of cached tokens."},
 			func() float64 { counters, _, _ := kv.snapshot(); return float64(counters.gpuHits) }),
 	)
-	// vLLM 0.34's prompt tokens by source: prefilled, from its own prefix cache, or loaded through
-	// the KV connector (LMCache). The three add up to the prompt tokens the caches saw.
-	for source, count := range map[string]func(kvCacheCounters) int{
-		"local_compute":        func(c kvCacheCounters) int { return c.queries - c.gpuHits - c.lookupHit },
-		"local_cache_hit":      func(c kvCacheCounters) int { return c.gpuHits },
-		"external_kv_transfer": func(c kvCacheCounters) int { return c.lookupHit },
-	} {
-		m.registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
-			Name: "vllm:prompt_tokens_by_source_total", Help: "Number of prompt tokens by source.", ConstLabels: prometheus.Labels{"source": source},
-		}, func() float64 { counters, _, _ := kv.snapshot(); return float64(count(counters)) }))
-	}
 }
 
 // logKVSizing writes vLLM 0.34's two KV cache sizing lines, in its format, for the emulated GPU.
