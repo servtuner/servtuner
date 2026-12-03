@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -32,15 +33,61 @@ const (
 	memoryTierDecimals = 2
 )
 
-// usesKVOffload reports whether any run has a KV offload layer: only then is
-// it a dimension at all.
-func usesKVOffload(runs []Run) bool {
-	for _, run := range runs {
-		if kvOffloadKind(run) != kvOffloadNone {
-			return true
+// kvOffloadKnobs are the KV offload pseudo-knobs of each run, keyed by run
+// id: only those that vary between the runs, so a comparison where every run
+// has the same layer, or none, is unchanged. kv_offload varies when some runs
+// have a layer and some another or none. An LMCache setting varies when every
+// run with a layer reported it and the values differ: a run whose frontend was
+// not read is unknown, not different, so it never splits repeats.
+func kvOffloadKnobs(runs []Run) map[string]spec.RunSpecKnobs {
+	candidates := make([]spec.RunSpecKnobs, len(runs))
+	offloaded := 0
+	for i, run := range runs {
+		candidates[i] = candidateKVOffloadKnobs(run)
+		if candidates[i][KVOffloadKnob] != kvOffloadNone {
+			offloaded++
 		}
 	}
-	return false
+	varies := func(name string, among func(spec.RunSpecKnobs) bool) bool {
+		values := map[string]bool{}
+		for _, knobs := range candidates {
+			if !among(knobs) {
+				continue
+			}
+			value, ok := knobs[name]
+			if !ok {
+				return false
+			}
+			values[valueKey(value)] = true
+		}
+		return len(values) > 1
+	}
+	all := func(spec.RunSpecKnobs) bool { return true }
+	withLayer := func(knobs spec.RunSpecKnobs) bool { return knobs[KVOffloadKnob] != kvOffloadNone }
+	var names []string
+	if varies(KVOffloadKnob, all) {
+		names = append(names, KVOffloadKnob)
+	}
+	if offloaded > 0 {
+		for _, name := range []string{kvOffloadMemoryTierKnob, kvOffloadChunkKnob, kvOffloadStorageKnob} {
+			if varies(name, withLayer) {
+				names = append(names, name)
+			}
+		}
+	}
+	result := map[string]spec.RunSpecKnobs{}
+	for i, run := range runs {
+		knobs := spec.RunSpecKnobs{}
+		for _, name := range names {
+			if value, ok := candidates[i][name]; ok {
+				knobs[name] = value
+			}
+		}
+		if len(knobs) > 0 {
+			result[run.ID] = knobs
+		}
+	}
+	return result
 }
 
 // kvOffloadKind is the run's KV offload layer: what its snapshot found, else
@@ -55,29 +102,27 @@ func kvOffloadKind(run Run) string {
 	return kvOffloadNone
 }
 
-// addKVOffloadKnobs adds the KV offload pseudo-knobs to a run's knobs, never
-// over a knob the RunSpec declared.
-func addKVOffloadKnobs(knobs spec.RunSpecKnobs, run Run) {
-	set := func(name string, value spec.KnobValue) {
-		if _, declared := knobs[name]; !declared {
-			knobs[name] = value
-		}
-	}
-	set(KVOffloadKnob, kvOffloadKind(run))
+// candidateKVOffloadKnobs are every KV offload pseudo-knob the run has a value
+// for: its layer, and the settings its LMCache frontend reported.
+func candidateKVOffloadKnobs(run Run) spec.RunSpecKnobs {
+	knobs := spec.RunSpecKnobs{KVOffloadKnob: kvOffloadKind(run)}
 	if run.KVOffload == nil || run.KVOffload.Server == nil {
-		return
+		return knobs
 	}
 	server := run.KVOffload.Server
 	if tier := server.MemoryTier; tier != nil && tier.CapacityBytes > 0 {
 		scale := math.Pow(10, memoryTierDecimals)
-		set(kvOffloadMemoryTierKnob, math.Round(float64(tier.CapacityBytes)/gibibyte*scale)/scale)
+		knobs[kvOffloadMemoryTierKnob] = math.Round(float64(tier.CapacityBytes)/gibibyte*scale) / scale
 	}
 	if server.ChunkSizeTokens != nil {
-		set(kvOffloadChunkKnob, float64(*server.ChunkSizeTokens)) // knob numbers are float64, as decoded JSON
+		knobs[kvOffloadChunkKnob] = float64(*server.ChunkSizeTokens) // knob numbers are float64, as decoded JSON
 	}
+	// A frontend that was read and lists no storage tier has none.
+	knobs[kvOffloadStorageKnob] = kvOffloadNone
 	if len(server.StorageTiers) > 0 {
-		set(kvOffloadStorageKnob, strings.Join(server.StorageTiers, ","))
+		knobs[kvOffloadStorageKnob] = strings.Join(server.StorageTiers, ",")
 	}
+	return knobs
 }
 
 // SnapshotKVOffload is the KV offload a snapshot found on the target's
@@ -102,18 +147,19 @@ func SnapshotKVOffload(snapshot *spec.TargetSnapshot) *spec.KvOffloadInfo {
 	return found
 }
 
-// reusesKV reports whether the run's workload sends KV cache again (shared
-// prefixes or conversations): only then does priming change what it measures.
-func reusesKV(run Run) bool {
-	workload := run.Spec.Workload
-	return (workload.Dataset != nil && workload.Dataset.SharedPrefix != nil) || workload.Conversation != nil
+// sharesPrefixes reports whether the run's workload has shared prefixes:
+// only then is there anything to prime.
+func sharesPrefixes(run Run) bool {
+	dataset := run.Spec.Workload.Dataset
+	return dataset != nil && dataset.SharedPrefix != nil
 }
 
-// priming is how a run met its caches: primed (each shared prefix sent once
-// before the first stage) or a cold start.
+// priming is how a run met its caches, as bench decides it (engine.PrimeCount):
+// primed (each shared prefix sent once before the first stage), or a cold
+// start (load.prime off, an engine that does not prime, or a sharded run).
 func priming(run Run) string {
-	if run.Spec.Load.Prime == spec.LoadPrimeOff {
-		return "cold start (load.prime off)"
+	if engine.PrimeCount(run.Spec) > 0 {
+		return "primed"
 	}
-	return "primed (load.prime auto)"
+	return "cold start"
 }

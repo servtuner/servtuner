@@ -44,9 +44,12 @@ func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, erro
 	if err != nil {
 		return compare.Run{}, err
 	}
+	// The snapshot only names the KV offload layer: one that cannot be read
+	// leaves the RunSpec's target.kv_offload to say, and never fails a
+	// comparison that did not need it before.
 	snapshot, err := readOptionalDocument[spec.TargetSnapshot](ctx, store, bundle.SnapshotPreJSON, spec.SchemaTargetSnapshot)
 	if err != nil {
-		return compare.Run{}, err
+		snapshot = nil
 	}
 	records := ParquetRecords(bundleDir)
 	ttft := func(stageIndex int) ([]float64, error) {
