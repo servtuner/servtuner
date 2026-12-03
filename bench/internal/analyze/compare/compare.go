@@ -23,7 +23,10 @@
 //     the lead must exceed twice the 5% noise floor.
 //   - Different workloads, target types, arrival processes, ladders or SLOs
 //     make the runs not comparable: they are still ranked, for inspection,
-//     but nothing wins and nothing is recommended.
+//     but nothing wins and nothing is recommended. So does a cold start beside
+//     a primed run of a workload that reuses KV cache.
+//   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
+//     reported settings beside it, never a reason runs are not comparable.
 package compare
 
 import (
@@ -46,6 +49,9 @@ type Run struct {
 	// Model is the run's capacity_model.json; nil when the bundle has none, and
 	// the objectives that need it are then unavailable.
 	Model *spec.RunCapacityModel
+	// KVOffload is the KV offload layer the run's snapshot found
+	// (SnapshotKVOffload); nil without a snapshot or a layer.
+	KVOffload *spec.KvOffloadInfo
 	// TTFT returns the time to first token of every request the stage
 	// scheduled, warmup excluded. It is called only for the stages a latency
 	// objective reads.
@@ -176,14 +182,21 @@ func isCrossServer(runs []Run) bool {
 }
 
 // declaredKnobs are a run's knobs, plus ServerKnob when the comparison mixes
-// model servers.
-func declaredKnobs(run Run, crossServer bool) spec.RunSpecKnobs {
-	if !crossServer {
+// model servers, and the KV offload pseudo-knobs when any run has a KV
+// offload layer.
+func declaredKnobs(run Run, crossServer, kvOffload bool) spec.RunSpecKnobs {
+	if !crossServer && !kvOffload {
 		return run.Spec.Knobs
 	}
-	knobs := spec.RunSpecKnobs{ServerKnob: string(run.Spec.Target.Type)}
+	knobs := spec.RunSpecKnobs{}
 	for name, value := range run.Spec.Knobs {
 		knobs[name] = value
+	}
+	if crossServer {
+		knobs[ServerKnob] = string(run.Spec.Target.Type)
+	}
+	if kvOffload {
+		addKVOffloadKnobs(knobs, run)
 	}
 	return knobs
 }
@@ -194,9 +207,9 @@ func declaredKnobs(run Run, crossServer bool) spec.RunSpecKnobs {
 func group(runs []Run) ([]configuration, error) {
 	byKey := map[string]int{}
 	var configurations []configuration
-	crossServer := isCrossServer(runs)
+	crossServer, kvOffload := isCrossServer(runs), usesKVOffload(runs)
 	for _, run := range runs {
-		declared := declaredKnobs(run, crossServer)
+		declared := declaredKnobs(run, crossServer, kvOffload)
 		key, err := knobKey(declared)
 		if err != nil {
 			return nil, fmt.Errorf("run %s: %w", run.ID, err)
@@ -292,6 +305,11 @@ func comparability(all, included []Run) spec.Comparability {
 	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workload hashes", workloadHash)
 	breaking(spec.ComparisonIssueCodeArrivalDiffers, "arrival processes", func(run Run) string { return string(run.Spec.Load.Pacing) })
 	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) })
+	if slices.ContainsFunc(included, reusesKV) {
+		// A cold start measures a cache filling; a primed run, a full one. Set
+		// side by side, the gap would read as the configuration's.
+		breaking(spec.ComparisonIssueCodePrimingDiffers, "how the runs met their caches", priming)
+	}
 	if !laddersMatch(included) {
 		result.IsComparable = false
 		result.Issues = append(result.Issues, issue(spec.ComparisonIssueCodeLadderDiffers,

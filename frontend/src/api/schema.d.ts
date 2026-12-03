@@ -2118,7 +2118,7 @@ export interface components {
          * ComparisonIssueCode
          * @enum {string}
          */
-        ComparisonIssueCode: "workload_differs" | "target_type_differs" | "hardware_differs" | "arrival_differs" | "ladder_differs" | "slos_differ" | "experiment_differs" | "too_few_configurations" | "coverage_incomplete";
+        ComparisonIssueCode: "workload_differs" | "target_type_differs" | "hardware_differs" | "arrival_differs" | "ladder_differs" | "slos_differ" | "experiment_differs" | "too_few_configurations" | "coverage_incomplete" | "priming_differs";
         /**
          * ComparisonResource
          * @description Runs lined up by knob and by stage. Every list of values is in ``runs`` order.
