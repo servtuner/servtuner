@@ -633,15 +633,21 @@ def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
     history = [BOOT, {**RUN, "run_ids": ["01R"]}, {**RUN, **winner, "run_ids": ["01S"]}]
     row = type("Row", (), {"history": history})()
 
-    def configuration(knobs: dict[str, Any], value: float, lower: bool = False) -> dict[str, Any]:
+    def configuration(
+        knobs: dict[str, Any], runs: list[str], value: float, lower: bool = False
+    ) -> dict[str, Any]:
         estimate = {"value": value, "is_lower_bound": lower}
-        return {"knobs": knobs, "objectives": [{"objective": "slo_max_rps", "estimate": estimate}]}
+        return {
+            "knobs": knobs,
+            "run_ids": runs,
+            "objectives": [{"objective": "slo_max_rps", "estimate": estimate}],
+        }
 
     comparison = {
         "configurations": [
-            # Stored as 512.0 by the comparison: still the winner's configuration.
-            configuration({"vllm.max_num_seqs": 512.0}, 24.4),
-            configuration(RUN["knobs"], 4.7, lower=True),
+            # Found by the session's runs: the experiment's comparison may add knobs of its own.
+            configuration({"vllm.max_num_seqs": 512.0, "kv_offload": "lmcache"}, ["01S"], 24.4),
+            configuration({**RUN["knobs"], "kv_offload": "none"}, ["01R"], 4.7, lower=True),
         ]
     }
     progress = _progress(row, {"winner": winner}, comparison, "slo_max_rps")  # type: ignore[arg-type]

@@ -36,58 +36,59 @@ const (
 // kvOffloadKnobs are the KV offload pseudo-knobs of each run, keyed by run
 // id: only those that vary between the runs, so a comparison where every run
 // has the same layer, or none, is unchanged. kv_offload varies when some runs
-// have a layer and some another or none. An LMCache setting varies when every
-// run with a layer reported it and the values differ: a run whose frontend was
-// not read is unknown, not different, so it never splits repeats.
-func kvOffloadKnobs(runs []Run) map[string]spec.RunSpecKnobs {
+// have a layer and some another or none. An LMCache setting varies when the
+// LMCache runs that reported it reported different values. An LMCache run
+// that did not report a setting that varies ran an unknown configuration: it
+// is returned in unknown, for the caller to exclude, rather than merged with
+// runs it may not repeat.
+func kvOffloadKnobs(runs []Run) (knobs map[string]spec.RunSpecKnobs, unknown []Run) {
 	candidates := make([]spec.RunSpecKnobs, len(runs))
-	offloaded := 0
 	for i, run := range runs {
 		candidates[i] = candidateKVOffloadKnobs(run)
-		if candidates[i][KVOffloadKnob] != kvOffloadNone {
-			offloaded++
-		}
 	}
-	varies := func(name string, among func(spec.RunSpecKnobs) bool) bool {
+	isLMCache := func(i int) bool { return candidates[i][KVOffloadKnob] == string(spec.KvOffloadKindLmcache) }
+	varies := func(name string, among func(int) bool) bool {
 		values := map[string]bool{}
-		for _, knobs := range candidates {
-			if !among(knobs) {
-				continue
+		for i := range candidates {
+			if value, ok := candidates[i][name]; ok && among(i) {
+				values[valueKey(value)] = true
 			}
-			value, ok := knobs[name]
-			if !ok {
-				return false
-			}
-			values[valueKey(value)] = true
 		}
 		return len(values) > 1
 	}
-	all := func(spec.RunSpecKnobs) bool { return true }
-	withLayer := func(knobs spec.RunSpecKnobs) bool { return knobs[KVOffloadKnob] != kvOffloadNone }
 	var names []string
-	if varies(KVOffloadKnob, all) {
+	if varies(KVOffloadKnob, func(int) bool { return true }) {
 		names = append(names, KVOffloadKnob)
 	}
-	if offloaded > 0 {
-		for _, name := range []string{kvOffloadMemoryTierKnob, kvOffloadChunkKnob, kvOffloadStorageKnob} {
-			if varies(name, withLayer) {
-				names = append(names, name)
+	isUnknown := map[int]bool{}
+	for _, name := range []string{kvOffloadMemoryTierKnob, kvOffloadChunkKnob, kvOffloadStorageKnob} {
+		if !varies(name, isLMCache) {
+			continue
+		}
+		names = append(names, name)
+		for i := range candidates {
+			if _, ok := candidates[i][name]; isLMCache(i) && !ok {
+				isUnknown[i] = true
 			}
 		}
 	}
-	result := map[string]spec.RunSpecKnobs{}
+	knobs = map[string]spec.RunSpecKnobs{}
 	for i, run := range runs {
-		knobs := spec.RunSpecKnobs{}
+		if isUnknown[i] {
+			unknown = append(unknown, run)
+			continue
+		}
+		own := spec.RunSpecKnobs{}
 		for _, name := range names {
 			if value, ok := candidates[i][name]; ok {
-				knobs[name] = value
+				own[name] = value
 			}
 		}
-		if len(knobs) > 0 {
-			result[run.ID] = knobs
+		if len(own) > 0 {
+			knobs[run.ID] = own
 		}
 	}
-	return result
+	return knobs, unknown
 }
 
 // kvOffloadKind is the run's KV offload layer: what its snapshot found, else
@@ -154,10 +155,19 @@ func sharesPrefixes(run Run) bool {
 	return dataset != nil && dataset.SharedPrefix != nil
 }
 
-// priming is how a run met its caches, as bench decides it (engine.PrimeCount):
+// priming is how a run met its caches: as phases.json recorded it, else as
+// bench decides it from the RunSpec (engine.PrimeCount):
 // primed (each shared prefix sent once before the first stage), or a cold
 // start (load.prime off, an engine that does not prime, or a sharded run).
 func priming(run Run) string {
+	// What the run did, when phases.json said: a run from before priming, or
+	// whose priming requests all failed, primed nothing whatever its RunSpec.
+	if run.Primed != nil {
+		if *run.Primed {
+			return "primed"
+		}
+		return "cold start"
+	}
 	if engine.PrimeCount(run.Spec) > 0 {
 		return "primed"
 	}

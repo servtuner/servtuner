@@ -53,6 +53,9 @@ type Run struct {
 	// KVOffload is the KV offload layer the run's snapshot found
 	// (SnapshotKVOffload); nil without a snapshot or a layer.
 	KVOffload *spec.KvOffloadInfo
+	// Primed says whether the run primed its shared prefixes, from phases.json;
+	// nil when that was not read, and the RunSpec decides.
+	Primed *bool
 	// TTFT returns the time to first token of every request the stage
 	// scheduled, warmup excluded. It is called only for the stages a latency
 	// objective reads.
@@ -82,9 +85,21 @@ type configuration struct {
 	runs  []Run
 }
 
-// Compare builds comparison.json from the runs. An objective of "" picks the
+// Compare builds comparison.json from the runs, grouped by their declared
+// knobs only (the tuning loop's configurations). An objective of "" picks the
 // default for the runs' target type.
 func Compare(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (spec.Comparison, error) {
+	return compareRuns(runs, objective, analyzerVersion, false)
+}
+
+// CompareExperiment is Compare for an experiment's runs: KV offload is a
+// compared dimension too (kvOffloadKnobs), so a run with LMCache and one
+// without are two configurations though they declared the same knobs.
+func CompareExperiment(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (spec.Comparison, error) {
+	return compareRuns(runs, objective, analyzerVersion, true)
+}
+
+func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion string, kvOffloadDimension bool) (spec.Comparison, error) {
 	if len(runs) == 0 {
 		return spec.Comparison{}, fmt.Errorf("no runs to compare")
 	}
@@ -111,6 +126,16 @@ func Compare(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (
 		}
 		included = append(included, run)
 	}
+	var kvOffload map[string]spec.RunSpecKnobs
+	if kvOffloadDimension {
+		var unknown []Run
+		kvOffload, unknown = kvOffloadKnobs(included)
+		for _, run := range unknown {
+			result.ExcludedRuns = append(result.ExcludedRuns, spec.ExcludedRun{RunId: run.ID,
+				Reason: "LMCache's settings were not read for this run, and they differ between the other runs: which configuration it ran is unknown"})
+		}
+		included = slices.DeleteFunc(included, func(run Run) bool { return slices.ContainsFunc(unknown, func(u Run) bool { return u.ID == run.ID }) })
+	}
 	if objective == "" {
 		objective = DefaultObjective(sorted[0].Spec.Target.Type)
 	}
@@ -121,7 +146,7 @@ func Compare(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (
 		result.Comparability.IsComparable = false
 		return result, nil
 	}
-	configurations, err := group(included)
+	configurations, err := group(included, kvOffload)
 	if err != nil {
 		return spec.Comparison{}, err
 	}
@@ -207,10 +232,10 @@ func declaredKnobs(run Run, crossServer bool, kvOffload spec.RunSpecKnobs) spec.
 // group puts runs with identical declared knobs into one configuration,
 // ordered by each configuration's first run id. When the runs mix vLLM and
 // SGLang, the server is part of the knobs, so the two never share one.
-func group(runs []Run) ([]configuration, error) {
+func group(runs []Run, kvOffload map[string]spec.RunSpecKnobs) ([]configuration, error) {
 	byKey := map[string]int{}
 	var configurations []configuration
-	crossServer, kvOffload := isCrossServer(runs), kvOffloadKnobs(runs)
+	crossServer := isCrossServer(runs)
 	for _, run := range runs {
 		declared := declaredKnobs(run, crossServer, kvOffload[run.ID])
 		key, err := knobKey(declared)
