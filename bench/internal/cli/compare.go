@@ -60,7 +60,7 @@ func compareBundles(command *cobra.Command, streams streams, bundleDirs []string
 		}
 		runs = append(runs, run)
 	}
-	result, err := compare.Compare(runs, name, analyze.AnalyzerVersion)
+	result, err := compare.CompareExperiment(runs, name, analyze.AnalyzerVersion)
 	if err != nil {
 		return usageError(err)
 	}

@@ -20,6 +20,11 @@ func lmcacheRun(id string, sloMax float64, tierGiB, chunk int) Run {
 	return run
 }
 
+func mustExperiment(t *testing.T, input []Run, objective spec.ObjectiveName) spec.Comparison {
+	t.Helper()
+	return mustCompareWith(t, CompareExperiment, input, objective)
+}
+
 func plainRun(id string, sloMax float64) Run {
 	return serverFixture(id, spec.TargetTypeVllm, sloMax).run()
 }
@@ -39,7 +44,7 @@ func configurationOf(t *testing.T, result spec.Comparison, runID string) spec.Kn
 // on the same workload, model and GPU, is comparable, and KV offload is what
 // varies.
 func TestKVOffloadIsTheVariedDimension(t *testing.T) {
-	result := mustCompare(t, []Run{plainRun("A", 100), lmcacheRun("B", 140, 20, 256)}, "")
+	result := mustExperiment(t, []Run{plainRun("A", 100), lmcacheRun("B", 140, 20, 256)}, "")
 	if !result.Comparability.IsComparable || len(result.Configurations) != 2 {
 		t.Fatalf("comparability %+v, configurations %+v", result.Comparability, result.Configurations)
 	}
@@ -58,7 +63,7 @@ func TestKVOffloadIsTheVariedDimension(t *testing.T) {
 // configurations, though the RunSpecs declared no knobs; the same settings
 // are repeats; storage tiers vary as text.
 func TestLMCacheSettingsSeparateConfigurations(t *testing.T) {
-	result := mustCompare(t, []Run{lmcacheRun("A", 100, 10, 256), lmcacheRun("B", 120, 20, 256), lmcacheRun("C", 122, 20, 256)}, "")
+	result := mustExperiment(t, []Run{lmcacheRun("A", 100, 10, 256), lmcacheRun("B", 120, 20, 256), lmcacheRun("C", 122, 20, 256)}, "")
 	if len(result.Configurations) != 2 || !slices.Equal(result.VariedKnobs, []string{kvOffloadMemoryTierKnob}) {
 		t.Errorf("configurations %+v, varied %v", result.Configurations, result.VariedKnobs)
 	}
@@ -70,7 +75,7 @@ func TestLMCacheSettingsSeparateConfigurations(t *testing.T) {
 	}
 	disk := lmcacheRun("D", 120, 20, 256)
 	disk.KVOffload.Server.StorageTiers = []string{"LocalDisk"}
-	result = mustCompare(t, []Run{lmcacheRun("A", 100, 20, 256), disk}, "")
+	result = mustExperiment(t, []Run{lmcacheRun("A", 100, 20, 256), disk}, "")
 	if !slices.Equal(result.VariedKnobs, []string{kvOffloadStorageKnob}) || configurationOf(t, result, "D").Knobs[kvOffloadStorageKnob] != "LocalDisk" {
 		t.Errorf("storage tiers: varied %v, %+v", result.VariedKnobs, result.Configurations)
 	}
@@ -82,7 +87,43 @@ func TestLMCacheSettingsSeparateConfigurations(t *testing.T) {
 func TestAnUnreadFrontendNeverSplitsRepeats(t *testing.T) {
 	named := plainRun("C", 104)
 	named.Spec.Target.KvOffload = &spec.KvOffload{Type: spec.KvOffloadTypeLmcache}
-	result := mustCompare(t, []Run{lmcacheRun("A", 100, 20, 256), lmcacheRun("B", 102, 0, 0), named}, "")
+	result := mustExperiment(t, []Run{lmcacheRun("A", 100, 20, 256), lmcacheRun("B", 102, 0, 0), named}, "")
+	if len(result.Configurations) != 1 || len(result.VariedKnobs) != 0 {
+		t.Errorf("configurations %+v, varied %v", result.Configurations, result.VariedKnobs)
+	}
+}
+
+// TestAnUnreadRunAmongDifferentSettingsIsExcluded: when the LMCache runs
+// that reported a setting differ, a run that did not report it may repeat
+// either, so it takes no part and says why.
+func TestAnUnreadRunAmongDifferentSettingsIsExcluded(t *testing.T) {
+	result := mustExperiment(t, []Run{lmcacheRun("A", 100, 5, 256), lmcacheRun("B", 120, 10, 256), lmcacheRun("C", 110, 0, 0), plainRun("D", 90)}, "")
+	if len(result.ExcludedRuns) != 1 || result.ExcludedRuns[0].RunId != "C" {
+		t.Fatalf("excluded %+v", result.ExcludedRuns)
+	}
+	if len(result.Configurations) != 3 || !slices.Equal(result.VariedKnobs, []string{KVOffloadKnob, kvOffloadMemoryTierKnob}) {
+		t.Errorf("configurations %+v, varied %v", result.Configurations, result.VariedKnobs)
+	}
+}
+
+// TestOtherLayersDoNotHideLMCacheSettings: a layer that is not LMCache has no
+// LMCache settings, which is not an unknown setting.
+func TestOtherLayersDoNotHideLMCacheSettings(t *testing.T) {
+	inProcess := plainRun("C", 90)
+	inProcess.KVOffload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindInProcess}
+	result := mustExperiment(t, []Run{lmcacheRun("A", 100, 5, 256), lmcacheRun("B", 120, 10, 256), inProcess}, "")
+	if len(result.Configurations) != 3 || len(result.ExcludedRuns) != 0 {
+		t.Errorf("configurations %+v, excluded %+v", result.Configurations, result.ExcludedRuns)
+	}
+	if knobs := configurationOf(t, result, "C").Knobs; knobs[KVOffloadKnob] != "in_process" || len(knobs) != 1 {
+		t.Errorf("in process: %v", knobs)
+	}
+}
+
+// TestTheTuningLoopsComparisonHasNoPseudoKnobs: Compare groups by declared
+// knobs only, as the tuning loop's configurations are.
+func TestTheTuningLoopsComparisonHasNoPseudoKnobs(t *testing.T) {
+	result := mustCompare(t, []Run{plainRun("A", 100), lmcacheRun("B", 140, 20, 256)}, "")
 	if len(result.Configurations) != 1 || len(result.VariedKnobs) != 0 {
 		t.Errorf("configurations %+v, varied %v", result.Configurations, result.VariedKnobs)
 	}
@@ -93,7 +134,7 @@ func TestAnUnreadFrontendNeverSplitsRepeats(t *testing.T) {
 func TestADeclaredKnobKeepsItsValue(t *testing.T) {
 	declared := lmcacheRun("A", 100, 20, 256)
 	declared.Spec.Knobs = spec.RunSpecKnobs{kvOffloadMemoryTierKnob: 19.5}
-	result := mustCompare(t, []Run{declared, lmcacheRun("B", 120, 10, 256)}, "")
+	result := mustExperiment(t, []Run{declared, lmcacheRun("B", 120, 10, 256)}, "")
 	if tier := configurationOf(t, result, "A").Knobs[kvOffloadMemoryTierKnob]; tier != 19.5 {
 		t.Errorf("declared tier replaced: %v", tier)
 	}
@@ -110,7 +151,7 @@ func TestTheSameLayerEverywhereAddsNoKnob(t *testing.T) {
 		"none":         {plainRun("A", 100), plainRun("B", 140)},
 		"same LMCache": {lmcacheRun("A", 100, 20, 256), lmcacheRun("B", 140, 20, 256)},
 	} {
-		result := mustCompare(t, input, "")
+		result := mustExperiment(t, input, "")
 		for _, configuration := range result.Configurations {
 			if len(configuration.Knobs) != 0 {
 				t.Errorf("%s: pseudo-knobs added: %v", name, configuration.Knobs)
@@ -143,10 +184,18 @@ func TestAColdStartIsNotComparedWithAPrimedRun(t *testing.T) {
 		"two cold starts":              {[]Run{sharing(plainRun("A", 100), spec.LoadPrimeOff, false), sharing(lmcacheRun("B", 140, 20, 256), spec.LoadPrimeOff, false)}, true},
 		"two primed runs":              {[]Run{sharing(plainRun("A", 100), spec.LoadPrimeAuto, false), sharing(lmcacheRun("B", 140, 20, 256), spec.LoadPrimeAuto, false)}, true},
 	} {
-		result := mustCompare(t, testCase.input, "")
+		result := mustExperiment(t, testCase.input, "")
 		if result.Comparability.IsComparable != testCase.comparable || hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) == testCase.comparable {
 			t.Errorf("%s: %+v", name, result.Comparability)
 		}
+	}
+	// What phases.json recorded wins over the RunSpec: a run from before
+	// priming, or whose priming requests all failed, primed nothing.
+	didNot := false
+	unprimed := sharing(lmcacheRun("B", 140, 20, 256), spec.LoadPrimeAuto, false)
+	unprimed.Primed = &didNot
+	if result := mustExperiment(t, []Run{sharing(plainRun("A", 100), spec.LoadPrimeAuto, false), unprimed}, ""); !hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
+		t.Errorf("recorded cold start: %+v", result.Comparability)
 	}
 	// Conversations have nothing bench primes: load.prime changes nothing.
 	conversation := func(run Run, prime spec.LoadPrime) Run {
@@ -155,7 +204,7 @@ func TestAColdStartIsNotComparedWithAPrimedRun(t *testing.T) {
 		run.Spec.Load.Prime = prime
 		return run
 	}
-	if result := mustCompare(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeOff)}, ""); !result.Comparability.IsComparable {
+	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeOff)}, ""); !result.Comparability.IsComparable {
 		t.Errorf("conversations: %+v", result.Comparability)
 	}
 }

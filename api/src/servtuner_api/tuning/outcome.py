@@ -85,15 +85,22 @@ def _progress(
         return {}
     configurations = comparison.get("configurations", [])
 
-    def figure(knobs: Any) -> dict[str, Any] | None:
-        # Equality, not text: a knob stored as 2 and compared as 2.0 is the same configuration.
-        found = next((each for each in configurations if each.get("knobs") == knobs), {})
+    def figure(config_id: Any) -> dict[str, Any] | None:
+        # By the runs the session made for the configuration, not by knobs: the experiment's
+        # comparison adds knobs of its own (kv_offload when a run's KV offload layer differs).
+        runs = {
+            run_id
+            for entry in row.history
+            if entry.get("action") == "run" and entry.get("config_id") == config_id
+            for run_id in entry.get("run_ids") or []
+        }
+        found = next((each for each in configurations if runs & set(each.get("run_ids", []))), {})
         estimate = _objective_of(found, objective)
         if not estimate or estimate.get("value") is None:
             return None
         return {"value": estimate["value"], "is_lower_bound": bool(estimate.get("is_lower_bound"))}
 
-    reached, baseline = figure(best.get("knobs")), figure(first.get("knobs"))
+    reached, baseline = figure(best.get("config_id")), figure(first.get("config_id"))
     if reached is None:
         return {}
     progress: dict[str, Any] = {"objective": objective, "reached": reached}

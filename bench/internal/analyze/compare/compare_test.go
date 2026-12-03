@@ -121,7 +121,12 @@ func runs(fixtures ...fixture) []Run {
 
 func mustCompare(t *testing.T, input []Run, objective spec.ObjectiveName) spec.Comparison {
 	t.Helper()
-	result, err := Compare(input, objective, version)
+	return mustCompareWith(t, Compare, input, objective)
+}
+
+func mustCompareWith(t *testing.T, compare func([]Run, spec.ObjectiveName, string) (spec.Comparison, error), input []Run, objective spec.ObjectiveName) spec.Comparison {
+	t.Helper()
+	result, err := compare(input, objective, version)
 	if err != nil {
 		t.Fatal(err)
 	}
