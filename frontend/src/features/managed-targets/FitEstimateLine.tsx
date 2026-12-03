@@ -18,12 +18,12 @@ const ESTIMATE_STALE_MILLISECONDS = 10 * 60 * 1000;
 /** One line under the model: its weights, the least GPU memory it needs, and whether that fits;
  * on Kubernetes, also whether the container's memory fits a node.
  * A warning, never a block: the first boot is the measurement. */
-export function FitEstimateLine({ state }: { state: FormState }) {
+export function FitEstimateLine({ state, memoryTierGb }: { state: FormState; memoryTierGb?: number }) {
   const client = useApiClient();
   // The estimate is for adding a server (targets.write): other roles would only get a refusal.
   const canEstimate = useCan("targets.write");
   const { catalog } = useKnobsByName(state.server);
-  const [request] = useDebouncedValue(estimateRequest(state, catalog), ESTIMATE_DEBOUNCE_MILLISECONDS);
+  const [request] = useDebouncedValue(estimateRequest(state, catalog, memoryTierGb), ESTIMATE_DEBOUNCE_MILLISECONDS);
   const estimate = useQuery({
     queryKey: ["managed-target-estimate", request],
     enabled: request !== null && canEstimate,
@@ -45,9 +45,12 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
   const [isOpen, setIsOpen] = useState(false);
   if (!estimate.readable)
     return (
-      <Text size="sm" c="dimmed">
-        No estimate: {estimate.reason} The first boot measures it.
-      </Text>
+      <Stack gap={2} aria-label="Fit estimate">
+        <Text size="sm" c="dimmed">
+          No estimate: {estimate.reason} The first boot measures it.
+        </Text>
+        <MemoryVerdict estimate={estimate} />
+      </Stack>
     );
   const used = estimate.gpus_used ?? 1;
   const gpus = `${used} GPU${used === 1 ? "" : "s"}`;
@@ -84,16 +87,7 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
           May not fit{where ? ` ${where}` : ""}: {why}
         </Text>
       )}
-      {estimate.memory_verdict === "does_not_fit" && (
-        <Text size="sm" c="orange.8">
-          Memory does not fit: {estimate.memory_reason}
-        </Text>
-      )}
-      {estimate.memory_verdict === "may_not_fit" && (
-        <Text size="sm" c="orange.8">
-          Memory may not fit: {estimate.memory_reason}
-        </Text>
-      )}
+      <MemoryVerdict estimate={estimate} />
       {(estimate.basis?.length ?? 0) > 0 && (
         <>
           <Anchor component="button" type="button" size="xs" onClick={() => setIsOpen((open) => !open)}>
@@ -114,6 +108,16 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
         </Text>
       )}
     </Stack>
+  );
+}
+
+/** Whether the container's memory fits a node: a warning when it does not, or may not. */
+function MemoryVerdict({ estimate }: { estimate: FitEstimate }) {
+  if (estimate.memory_verdict !== "does_not_fit" && estimate.memory_verdict !== "may_not_fit") return null;
+  return (
+    <Text size="sm" c="orange.8">
+      Memory {estimate.memory_verdict === "does_not_fit" ? "does not fit" : "may not fit"}: {estimate.memory_reason}
+    </Text>
   );
 }
 

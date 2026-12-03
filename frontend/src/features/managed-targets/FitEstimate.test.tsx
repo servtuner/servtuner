@@ -197,8 +197,16 @@ describe("the fit estimate on the managed server form", () => {
     expect(estimateRequest(state)).toMatchObject({ memory: "64Gi" });
     state.fields.memory = "lots";
     expect(estimateRequest(state)).not.toHaveProperty("memory");
+    state.fields.memory = "64m"; // milli: a typo, never a memory size
+    expect(estimateRequest(state)).not.toHaveProperty("memory");
     state.fields.memory = "64Gi";
     expect(estimateRequest({ ...state, placement: "host" })).not.toHaveProperty("memory");
+    // An edited target's KV offload tier, on Kubernetes only.
+    expect(estimateRequest(state, new Map(), 16)).toMatchObject({ kv_offload_memory_tier_gb: 16 });
+    expect(estimateRequest(state)).not.toHaveProperty("kv_offload_memory_tier_gb");
+    expect(estimateRequest({ ...state, placement: "host" }, new Map(), 16)).not.toHaveProperty(
+      "kv_offload_memory_tier_gb",
+    );
   });
 
   it("warns when the container's memory fits no node, beside the GPU fit", async () => {
@@ -233,5 +241,19 @@ describe("the fit estimate on the managed server form", () => {
     expect(
       await screen.findByText(/No estimate: The weights are on the claim weights.*The first boot measures it/),
     ).toBeInTheDocument();
+  });
+
+  it("still warns about memory when the model cannot be read", async () => {
+    answer({
+      readable: false,
+      reason: "This install is offline.",
+      gpus_used: 1,
+      memory_verdict: "may_not_fit",
+      memory_reason: "The container's 96.0 GiB of memory fits the larger matching nodes.",
+      basis: [],
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(await screen.findByText(/^Memory may not fit: The container's 96.0 GiB/)).toBeInTheDocument();
   });
 });
