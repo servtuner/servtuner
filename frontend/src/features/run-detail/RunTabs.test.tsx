@@ -379,16 +379,15 @@ describe("run detail tabs", () => {
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const sources = (await screen.findByRole("heading", { name: "Where prompt tokens came from" })).parentElement!;
     const firstStage = within(sources).getByRole("row", { name: /^Stage 1/ });
-    // 200,000 prompt tokens: half prefilled, 37.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%),
-    // at two significant figures.
-    for (const cell of ["200,000", "50%", "38%", "13%", "10% / 2.5%", "6 / 12"]) {
+    // 200,000 prompt tokens: half prefilled, 37.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%).
+    for (const cell of ["200,000", "50%", "37.5%", "12.5%", "10% / 2.5%", "6 / 12"]) {
       expect(within(firstStage).getByText(cell)).toBeInTheDocument();
     }
     expect(within(sources).getByRole("row", { name: /^Run/ })).toBeInTheDocument();
     const fit = screen.getByRole("heading", { name: "Reused KV cache against the caches" }).parentElement!;
     expect(within(fit).getByText("64,000 tokens")).toBeInTheDocument();
-    expect(within(fit).getByText("53,248 tokens (the pool is 1.2×)")).toBeInTheDocument();
-    expect(within(fit).getByText("69,905 tokens (the pool is 0.916×)")).toBeInTheDocument();
+    expect(within(fit).getByText("53,248 tokens (the pool is 1.2× this)")).toBeInTheDocument();
+    expect(within(fit).getByText("69,905 tokens (the pool is 0.916× this)")).toBeInTheDocument();
     // A run without the server's breakdown keeps the tab as it was.
     serveAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=server`);
