@@ -2574,10 +2574,20 @@ export interface components {
              */
             host_id: string | null;
             /**
+             * Kv Offload Memory Tier Gb
+             * @default null
+             */
+            kv_offload_memory_tier_gb: number | null;
+            /**
              * Max Model Len
              * @default null
              */
             max_model_len: number | null;
+            /**
+             * Memory
+             * @default null
+             */
+            memory: string | null;
             /** Model */
             model: string;
             /**
@@ -2681,6 +2691,8 @@ export interface components {
         EstimateView: {
             /** Basis */
             basis?: string[];
+            /** Container Memory Bytes */
+            container_memory_bytes?: number | null;
             /** Context Tokens */
             context_tokens?: number | null;
             /** Dtype */
@@ -2706,8 +2718,18 @@ export interface components {
             kv_is_upper_bound?: boolean | null;
             /** Max Context */
             max_context?: number | null;
+            /** Memory Reason */
+            memory_reason?: string | null;
+            /** Memory Tier Bytes */
+            memory_tier_bytes?: number | null;
+            /** Memory Tier Tokens */
+            memory_tier_tokens?: number | null;
+            /** Memory Verdict */
+            memory_verdict?: ("fits" | "may_not_fit" | "does_not_fit") | null;
             /** Minimum Cache */
             minimum_cache?: string | null;
+            /** Node Memory Bytes */
+            node_memory_bytes?: number | null;
             /** Parameters */
             parameters?: number | null;
             /** Quantization */

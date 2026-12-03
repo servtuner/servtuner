@@ -9,6 +9,11 @@ top and is measured by the first boot, so the estimate never claims a fit it can
 cache for one request, exceed the GPUs used), "may not fit" when the KV figure is an upper
 bound, and "fits" says how much is left for that overhead and more KV cache. The GPUs used are
 the server's tensor-parallel size, else one: vLLM loads onto one GPU unless told otherwise.
+
+On Kubernetes, the container's memory request is checked the same way against the matching
+nodes' allocatable memory. With KV offload, that request holds LMCache's memory tier (host
+memory it pins) and the server's overhead beside vLLM's own, so a tier no node can give is
+"does not fit"; the estimate also says how many tokens the tier holds before it evicts.
 """
 
 from __future__ import annotations
@@ -18,18 +23,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from servtuner_api.hosts import HostResource
+from servtuner_api.managed_targets.memory_fit import MemoryRequest, Verdict, node_memory_fit
 from servtuner_api.managed_targets.node_gpus import (
     GIB,
     NOMINAL_SHORTFALL,
     NodeLister,
     NodesUnreadableError,
+    format_gib,
     gpu_memory_on_nodes,
 )
 from servtuner_api.managed_targets.spec import (
     MAX_GPUS,
+    MAX_KV_OFFLOAD_GB,
+    QUANTITY,
     HubModel,
     MirrorModel,
     ModelSource,
@@ -84,9 +93,17 @@ class EstimateRequest(BaseModel):
     # Where a Kubernetes server may run, to match the nodes whose GPUs count.
     node_selector: dict[str, str] = Field(default_factory=dict)
     tolerations: list[Toleration] = Field(default_factory=list, max_length=MAX_TOLERATIONS)
+    # A Kubernetes server's container memory (vLLM's own), and its KV offload memory tier in GB
+    # (kv_offload.memory_tier_gb): the deployer adds the tier and LMCache's overhead to it.
+    memory: str | None = Field(default=None, pattern=QUANTITY)
+    kv_offload_memory_tier_gb: float | None = Field(default=None, gt=0, le=MAX_KV_OFFLOAD_GB)
 
-
-Verdict = Literal["fits", "may_not_fit", "does_not_fit"]
+    @model_validator(mode="after")
+    def _kv_offload_on_kubernetes(self) -> EstimateRequest:
+        # The spec's own rule: a host target takes no kv_offload yet.
+        if self.kv_offload_memory_tier_gb is not None and self.placement != "kubernetes":
+            raise ValueError("kv_offload_memory_tier_gb: KV offload is deployed on Kubernetes only")
+        return self
 
 
 class EstimateView(BaseModel):
@@ -123,6 +140,17 @@ class EstimateView(BaseModel):
     is_tight: bool | None = None
     # The model cache must hold the model's files (a Kubernetes server with a cache).
     minimum_cache: str | None = None
+    # The container's memory request (vLLM's, plus the memory tier and LMCache's overhead with
+    # KV offload), against the matching nodes' allocatable memory: the smallest node's, and
+    # whether a node can give it (does_not_fit when none can; absent when a figure is unknown).
+    container_memory_bytes: int | None = None
+    node_memory_bytes: int | None = None
+    memory_verdict: Verdict | None = None
+    # The KV offload memory tier, and the tokens it holds before it evicts (with the model's KV
+    # bytes per token).
+    memory_tier_bytes: int | None = None
+    memory_tier_tokens: int | None = None
+    memory_reason: str | None = None
     basis: list[str] = Field(default_factory=list)
 
 
@@ -235,6 +263,21 @@ def _from_size(
         )
     )
     basis.append(OVERHEAD_NOTE)
+    # Before the GPUs' lines: a GPU verdict's reason is the basis's last line.
+    memory_fit = node_memory_fit(
+        MemoryRequest(
+            placement=body.placement,
+            memory=body.memory,
+            memory_tier_gb=body.kv_offload_memory_tier_gb,
+            node_selector=body.node_selector,
+            tolerations=body.tolerations,
+            gpus=body.gpus,
+        ),
+        kv.bytes_per_token if kv else None,
+        context,
+        nodes,
+        basis,
+    )
     gpus = _gpu_memory(body, gpus_used, hosts, nodes, products, basis)
     memory = gpus.smallest
     verdict: Verdict | None = None
@@ -334,6 +377,12 @@ def _from_size(
             if has_cache
             else None
         ),
+        container_memory_bytes=memory_fit.container,
+        node_memory_bytes=memory_fit.node,
+        memory_verdict=memory_fit.verdict,
+        memory_tier_bytes=memory_fit.tier,
+        memory_tier_tokens=memory_fit.tier_tokens,
+        memory_reason=memory_fit.reason,
         basis=basis,
     )
 
@@ -409,5 +458,4 @@ def _too_few(gpus_used: int, available: str) -> str:
     return f"Tensor parallel {gpus_used} needs {gpus_used} GPUs; {available}."
 
 
-def _gib(size: int) -> str:
-    return f"{size / GIB:.1f} GiB"
+_gib = format_gib

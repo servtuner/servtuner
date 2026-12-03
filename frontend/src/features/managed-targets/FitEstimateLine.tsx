@@ -15,7 +15,8 @@ const ESTIMATE_DEBOUNCE_MILLISECONDS = 600;
 // A model's files rarely change, but a repository or a token can: read again after a while.
 const ESTIMATE_STALE_MILLISECONDS = 10 * 60 * 1000;
 
-/** One line under the model: its weights, the least GPU memory it needs, and whether that fits.
+/** One line under the model: its weights, the least GPU memory it needs, and whether that fits;
+ * on Kubernetes, also whether the container's memory fits a node.
  * A warning, never a block: the first boot is the measurement. */
 export function FitEstimateLine({ state }: { state: FormState }) {
   const client = useApiClient();
@@ -81,6 +82,16 @@ function EstimateText({ estimate, cache }: { estimate: FitEstimate; cache: strin
       {estimate.verdict === "may_not_fit" && (
         <Text size="sm" c="orange.8">
           May not fit{where ? ` ${where}` : ""}: {why}
+        </Text>
+      )}
+      {estimate.memory_verdict === "does_not_fit" && (
+        <Text size="sm" c="orange.8">
+          Memory does not fit: {estimate.memory_reason}
+        </Text>
+      )}
+      {estimate.memory_verdict === "may_not_fit" && (
+        <Text size="sm" c="orange.8">
+          Memory may not fit: {estimate.memory_reason}
         </Text>
       )}
       {(estimate.basis?.length ?? 0) > 0 && (

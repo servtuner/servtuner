@@ -2846,6 +2846,20 @@
             "default": null,
             "title": "Host Id"
           },
+          "kv_offload_memory_tier_gb": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 4096,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kv Offload Memory Tier Gb"
+          },
           "max_model_len": {
             "anyOf": [
               {
@@ -2858,6 +2872,19 @@
             ],
             "default": null,
             "title": "Max Model Len"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memory"
           },
           "model": {
             "maxLength": 256,
@@ -3105,6 +3132,17 @@
             "title": "Basis",
             "type": "array"
           },
+          "container_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Container Memory Bytes"
+          },
           "context_tokens": {
             "anyOf": [
               {
@@ -3220,6 +3258,55 @@
             ],
             "title": "Max Context"
           },
+          "memory_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Reason"
+          },
+          "memory_tier_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Tier Bytes"
+          },
+          "memory_tier_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Tier Tokens"
+          },
+          "memory_verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fits",
+                  "may_not_fit",
+                  "does_not_fit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Verdict"
+          },
           "minimum_cache": {
             "anyOf": [
               {
@@ -3230,6 +3317,17 @@
               }
             ],
             "title": "Minimum Cache"
+          },
+          "node_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Memory Bytes"
           },
           "parameters": {
             "anyOf": [

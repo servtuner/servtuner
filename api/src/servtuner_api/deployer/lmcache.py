@@ -66,6 +66,17 @@ LMCACHE_OVERHEAD_BYTES = 2 * 1024**3
 GIB = 1024**3
 
 
+# The share of the memory tier in use at which LMCache starts evicting
+# (--eviction-trigger-watermark's default, which servtuner leaves as it is).
+LMCACHE_EVICTION_WATERMARK = 0.8
+
+
+def kv_offload_container_bytes(vllm_bytes: float, memory_tier_gb: float) -> float:
+    """The container's memory with LMCache in it: vLLM's own, the memory tier and the server's
+    overhead."""
+    return vllm_bytes + memory_tier_gb * GIB + LMCACHE_OVERHEAD_BYTES
+
+
 # The flags servtuner sets on the server: where it listens and its key. The catalog refuses each
 # of them as a knob.
 OWNED_SERVER_ARGS = (
@@ -196,7 +207,7 @@ def render_kv_offload(
     }
     rendered = render(knobs, LMCACHE_SERVER_URL)
     # The catalog checked the tier's type and range.
-    tier_bytes = float(knobs[MEMORY_TIER_KNOB]) * GIB
-    memory = memory_quantity(quantity_value(spec.memory) + tier_bytes + LMCACHE_OVERHEAD_BYTES)
+    tier_gb = float(knobs[MEMORY_TIER_KNOB])
+    memory = memory_quantity(kv_offload_container_bytes(quantity_value(spec.memory), tier_gb))
     pod = KvOffloadPod([*OWNED_SERVER_ARGS, *rendered.server_args], memory, spec.kv_offload.api_key)
     return pod, rendered.vllm_args
