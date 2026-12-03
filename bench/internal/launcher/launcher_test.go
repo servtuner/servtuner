@@ -30,6 +30,7 @@ fi
 echo "args: $*"
 echo "key: $VLLM_API_KEY"
 echo "mock env: $OPENAI_MOCK_ITL"
+echo "vllm do not track: $DO_NOT_TRACK"
 for arg in "$@"; do
   if [ "$arg" = "--fail" ]; then
     echo "ValueError: No available memory for the cache blocks."

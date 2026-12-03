@@ -129,6 +129,11 @@ func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
 			t.Errorf("LMCache's log lacks %q:\n%s", want, log)
 		}
 	}
+	// vLLM's connector imports LMCache: its usage statistics are off there too.
+	eventually(t, func() bool {
+		_, vllmLog := call(t, server, http.MethodGet, "/server/log", nil)
+		return strings.Contains(string(vllmLog), "vllm do not track: 1")
+	}, "DO_NOT_TRACK=1 in vLLM's environment")
 	call(t, server, http.MethodDelete, "/server", nil)
 	stopped := status(t, server)
 	if stopped.State != StateStopped || stopped.KVOffload == nil || stopped.KVOffload.State != StateStopped {

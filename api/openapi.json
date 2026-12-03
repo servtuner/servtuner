@@ -6284,6 +6284,19 @@
               }
             ]
           },
+          "http_port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Port"
+          },
           "kind": {
             "const": "lmcache",
             "default": "lmcache",
@@ -6295,6 +6308,19 @@
             "maximum": 4096.0,
             "title": "Memory Tier Gb",
             "type": "number"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
           }
         },
         "required": [
@@ -6868,6 +6894,20 @@
             ],
             "default": null
           },
+          "http_port": {
+            "anyOf": [
+              {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Http Port"
+          },
           "kind": {
             "const": "lmcache",
             "default": "lmcache",
@@ -6879,6 +6919,20 @@
             "maximum": 4096,
             "title": "Memory Tier Gb",
             "type": "number"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Port"
           }
         },
         "required": [

@@ -16,14 +16,16 @@ from servtuner_api.deployer.base import (
     BootProbes,
     Checker,
     DeployInputError,
+    LMCacheRenderer,
     Readiness,
     VllmLog,
     host_spec,
     offline_env,
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
+from servtuner_api.deployer.lmcache import render_host_kv_offload, split_knobs
 from servtuner_api.managed_targets.runs import run_target
-from servtuner_api.managed_targets.spec import KV_OFFLOAD_NOT_DEPLOYED, HostTargetSpec
+from servtuner_api.managed_targets.spec import HostTargetSpec
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
@@ -86,6 +88,8 @@ class LauncherDeployer(BootProbes):
     render_knobs: Callable[[Mapping[str, Any], str], list[str]]
     checker: Checker
     store: SecretStore | None
+    # Renders LMCache's knobs for a target with kv_offload (servtuner lmcache-args).
+    render_lmcache: LMCacheRenderer | None = None
     prometheus: dict[str, Any] | None = None
     offline: bool = False  # an install without internet access: offline_env
     # Tests pass an httpx2 transport; production uses the network.
@@ -95,13 +99,23 @@ class LauncherDeployer(BootProbes):
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
         spec = host_spec(any_spec)
-        if spec.kv_offload is not None:
-            raise DeployInputError([KV_OFFLOAD_NOT_DEPLOYED])
-        args = host_args(spec, self.render_knobs(knobs, spec.server))
+        server_knobs, lmcache_knobs = split_knobs(knobs)
+        if lmcache_knobs and spec.kv_offload is None:
+            raise DeployInputError(
+                [f"{', '.join(sorted(lmcache_knobs))}: LMCache knobs need kv_offload on the target"]
+            )
+        args = host_args(spec, self.render_knobs(server_knobs, spec.server))
         env = offline_env(spec.env, self.offline)
-        response = self._call(
-            spec, "PUT", "/server", json={"server": spec.server, "args": args, "env": env}
-        )
+        body: dict[str, Any] = {"server": spec.server, "args": args, "env": env}
+        if spec.kv_offload is not None:
+            # The launcher starts LMCache first and vLLM once its frontend answers, and keeps
+            # LMCache's usage statistics off in both.
+            body["kv_offload"], connector_args = render_host_kv_offload(
+                spec, lmcache_knobs, self.render_lmcache
+            )
+            args = [*args, *connector_args]
+            body["args"] = args
+        response = self._call(spec, "PUT", "/server", json=body)
         if response.status_code == HTTP_BAD_REQUEST:
             raise DeployInputError([f"the launcher refused the request: {response.text.strip()}"])
         self._expect_ok(response)
@@ -212,6 +226,16 @@ class LauncherDeployer(BootProbes):
             return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
         if state != "running":
             return Readiness("failed", f"{server_name} is {state} on the host")
+        if spec.kv_offload is not None:
+            lmcache = status.get("kv_offload") or {}
+            if lmcache.get("state") != "running":
+                exit_code = lmcache.get("exit_code")
+                return Readiness(
+                    "failed",
+                    f"LMCache is {lmcache.get('state', 'not started')} on the host"
+                    + (f" (exit code {exit_code})" if exit_code is not None else "")
+                    + ": its log is GET /server/log?process=kv_offload on the launcher",
+                )
         if status.get("args") != args:
             ran = status.get("args")
             reason = f"{server_name} runs other args than rendered: {ran} != {args}"

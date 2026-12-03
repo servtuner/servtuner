@@ -1,4 +1,5 @@
-"""LMCache beside vLLM on Kubernetes: a second process in vLLM's own container.
+"""LMCache beside vLLM: on Kubernetes a second process in vLLM's own container; on a host, a
+process the host's launcher starts before vLLM (render_host_kv_offload).
 
 The server reaches vLLM's KV cache through the GPU and /dev/shm, which two containers in one pod
 do not share (the device plugin gives a GPU to one container), so both run from the target's
@@ -17,6 +18,9 @@ from typing import Any
 from servtuner_api.deployer.base import DeployInputError, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
+    LMCACHE_PORT,
+    HostTargetSpec,
+    KvOffloadSpec,
     ManagedTargetSpec,
     SecretKeyRef,
     memory_quantity,
@@ -28,11 +32,8 @@ from servtuner_api.managed_targets.spec import (
 LMCACHE_KNOB_PREFIX = "lmcache."
 
 
-# LMCache's request port (lmcache server --port, its default), bound to the pod's loopback: only
-# vLLM, in the same container, connects to it.
-LMCACHE_PORT = 5555
-
-
+# LMCache's request port is bound to the pod's loopback: only vLLM, in the same container,
+# connects to it.
 LMCACHE_SERVER_URL = f"tcp://127.0.0.1:{LMCACHE_PORT}"
 
 
@@ -200,14 +201,40 @@ def render_kv_offload(
     assert spec.kv_offload is not None and spec.kv_offload.api_key is not None  # the spec's rules
     if render is None:
         raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
-    knobs = {
-        MEMORY_TIER_KNOB: spec.kv_offload.memory_tier_gb,
-        EVICTION_POLICY_KNOB: DEFAULT_EVICTION_POLICY,
-        **lmcache_knobs,
-    }
+    knobs = _offload_knobs(spec.kv_offload, lmcache_knobs)
     rendered = render(knobs, LMCACHE_SERVER_URL)
     # The catalog checked the tier's type and range.
     tier_gb = float(knobs[MEMORY_TIER_KNOB])
     memory = memory_quantity(kv_offload_container_bytes(quantity_value(spec.memory), tier_gb))
     pod = KvOffloadPod([*OWNED_SERVER_ARGS, *rendered.server_args], memory, spec.kv_offload.api_key)
     return pod, rendered.vllm_args
+
+
+def _offload_knobs(kv_offload: KvOffloadSpec, lmcache_knobs: Mapping[str, Any]) -> dict[str, Any]:
+    """The knobs LMCache starts with: the spec's memory tier and LRU, which a knob overrides."""
+    return {
+        MEMORY_TIER_KNOB: kv_offload.memory_tier_gb,
+        EVICTION_POLICY_KNOB: DEFAULT_EVICTION_POLICY,
+        **lmcache_knobs,
+    }
+
+
+def render_host_kv_offload(
+    spec: HostTargetSpec, lmcache_knobs: Mapping[str, Any], render: LMCacheRenderer | None
+) -> tuple[dict[str, Any], list[str]]:
+    """LMCache's part of a host deploy: the launcher's kv_offload request, and the vLLM args for
+    its connector. Both of LMCache's ports are on the host's loopback: vLLM is its only client,
+    and the launcher keeps the frontend's key itself."""
+    assert spec.kv_offload is not None
+    if render is None:
+        raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
+    port = spec.kv_offload.port or LMCACHE_PORT
+    http_port = spec.kv_offload.http_port or LMCACHE_HTTP_PORT
+    rendered = render(_offload_knobs(spec.kv_offload, lmcache_knobs), f"tcp://127.0.0.1:{port}")
+    owned = [
+        "--host=127.0.0.1",
+        f"--port={port}",
+        "--http-host=127.0.0.1",
+        f"--http-port={http_port}",
+    ]
+    return {"args": [*owned, *rendered.server_args], "env": {}}, rendered.vllm_args
