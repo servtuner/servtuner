@@ -80,6 +80,16 @@ const (
 	KnobBifrostInitialPoolSize = "bifrost.initial_pool_size"
 )
 
+// LMCache knobs the analyzer's advisors name, from the LMCache knob catalog
+// (lmcache_catalog.json): server flags as lmcache.<flag>, connector settings
+// as lmcache.mp.<key>.
+const (
+	KnobLMCacheChunkSize         = "lmcache.chunk_size"
+	KnobLMCacheLazyOffload       = "lmcache.mp.lazy_offload"
+	KnobLMCacheLazyOffloadPolicy = "lmcache.mp.lazy_offload_policy"
+	KnobLMCacheSaveUnfullChunk   = "lmcache.mp.save_unfull_chunk"
+)
+
 // knobKind says how a captured text value is typed.
 type knobKind int
 

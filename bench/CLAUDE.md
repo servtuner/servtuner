@@ -36,6 +36,9 @@ servtuner knobs [--server sglang|lmcache]   # every vllm serve (or SGLang server
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)
 servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
 servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it
+servtuner lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool]  # a managed LMCache: {server_args, vllm_args}, the lmcache server
+                                 # flags (lmcache.*) and vLLM's one --kv-transfer-config (lmcache.mp.*, LMCache's own connector), refusing
+                                 # the combinations LMCache refuses
 servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv, as a tuningBootResult
 servtuner model-size --input <model-size-request.json> [--secrets-dir DIR] [--tls-ca-file F]
                                  # a model's weight bytes, parameter counts and KV cache per token, from config.json and the

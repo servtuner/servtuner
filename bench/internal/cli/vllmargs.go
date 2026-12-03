@@ -23,27 +23,18 @@ func newVLLMArgsCommand(streams streams) *cobra.Command {
 			"knob it cannot spell.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			document, err := os.ReadFile(knobsPath)
+			knobs, err := readKnobsFile(knobsPath)
 			if err != nil {
-				return usageError(fmt.Errorf("read knobs: %w", err))
+				return err
 			}
-			var knobs map[string]spec.KnobValue
-			if err := json.Unmarshal(document, &knobs); err != nil {
-				return usageError(fmt.Errorf("knobs must be a JSON object of knob values: %w", err))
-			}
-			args, err := target.RenderVLLMArgs(target.Knobs(knobs))
+			args, err := target.RenderVLLMArgs(knobs)
 			if err != nil {
 				return usageError(err)
 			}
 			if args == nil {
 				args = []string{}
 			}
-			encoded, err := json.Marshal(args)
-			if err != nil {
-				return failure(fmt.Errorf("encode args: %w", err))
-			}
-			_, err = fmt.Fprintln(streams.out, string(encoded))
-			return err
+			return printJSON(streams, args)
 		},
 	}
 	command.Flags().StringVar(&knobsPath, "knobs", "", "path to a JSON object of vLLM knobs")
@@ -70,31 +61,78 @@ func newServerArgsCommand(streams streams) *cobra.Command {
 			default:
 				return usageError(fmt.Errorf("--server %q: vllm or sglang", server))
 			}
-			document, err := os.ReadFile(knobsPath)
+			knobs, err := readKnobsFile(knobsPath)
 			if err != nil {
-				return usageError(fmt.Errorf("read knobs: %w", err))
+				return err
 			}
-			var knobs map[string]spec.KnobValue
-			if err := json.Unmarshal(document, &knobs); err != nil {
-				return usageError(fmt.Errorf("knobs must be a JSON object of knob values: %w", err))
-			}
-			args, err := render(target.Knobs(knobs))
+			args, err := render(knobs)
 			if err != nil {
 				return usageError(err)
 			}
 			if args == nil {
 				args = []string{}
 			}
-			encoded, err := json.Marshal(args)
-			if err != nil {
-				return failure(fmt.Errorf("encode args: %w", err))
-			}
-			_, err = fmt.Fprintln(streams.out, string(encoded))
-			return err
+			return printJSON(streams, args)
 		},
 	}
 	command.Flags().StringVar(&server, "server", string(spec.KnobCatalogServerVllm), "the model server: vllm or sglang")
 	command.Flags().StringVar(&knobsPath, "knobs", "", "path to a JSON object of knobs")
 	_ = command.MarkFlagRequired("knobs")
 	return command
+}
+
+func newLMCacheArgsCommand(streams streams) *cobra.Command {
+	var knobsPath, serverURL string
+	var sharedMemoryPool bool
+	command := &cobra.Command{
+		Use:   "lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool]",
+		Short: "Print a managed LMCache's server args and vLLM's connector arg, as JSON",
+		Long: "Reads a JSON object of LMCache knobs (lmcache.l1_size_gb: 20, lmcache.mp.lazy_offload: true) " +
+			"and prints {server_args, vllm_args}: the lmcache server flags that set the lmcache.* knobs, and " +
+			"the one --kv-transfer-config vLLM connects with, LMCache's own connector reaching --server-url " +
+			"with the lmcache.mp.* knobs. --shared-memory-pool says the server gets a shared-memory segment " +
+			"for engine-driven transfer, so lazy memory allocation is turned off. The api's deployer uses it " +
+			"for managed targets. Exits 2 listing every knob it cannot spell and every combination LMCache refuses.",
+		Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			knobs, err := readKnobsFile(knobsPath)
+			if err != nil {
+				return err
+			}
+			rendered, err := target.RenderLMCache(knobs, serverURL, sharedMemoryPool)
+			if err != nil {
+				return usageError(err)
+			}
+			return printJSON(streams, rendered)
+		},
+	}
+	command.Flags().StringVar(&knobsPath, "knobs", "", "path to a JSON object of LMCache knobs")
+	command.Flags().StringVar(&serverURL, "server-url", "", "where vLLM's connector reaches the LMCache server, for example tcp://127.0.0.1:6555")
+	command.Flags().BoolVar(&sharedMemoryPool, "shared-memory-pool", false, "the server gets a shared-memory segment for engine-driven transfer")
+	_ = command.MarkFlagRequired("knobs")
+	_ = command.MarkFlagRequired("server-url")
+	return command
+}
+
+// readKnobsFile reads a JSON object of knob values; a problem is a usage error.
+func readKnobsFile(path string) (target.Knobs, error) {
+	document, err := os.ReadFile(path)
+	if err != nil {
+		return nil, usageError(fmt.Errorf("read knobs: %w", err))
+	}
+	var knobs map[string]spec.KnobValue
+	if err := json.Unmarshal(document, &knobs); err != nil {
+		return nil, usageError(fmt.Errorf("knobs must be a JSON object of knob values: %w", err))
+	}
+	return target.Knobs(knobs), nil
+}
+
+// printJSON writes a value as one line of JSON.
+func printJSON(streams streams, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return failure(fmt.Errorf("encode: %w", err))
+	}
+	_, err = fmt.Fprintln(streams.out, string(encoded))
+	return err
 }
