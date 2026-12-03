@@ -141,6 +141,19 @@ func TestTheServerChartDrawsVLLMRatesAndTheGPUSeriesThatWereCollected(t *testing
 	if got := mean(string(input.LMCacheMemoryUsage)); got != 0.6 {
 		t.Errorf("LMCache memory tier fill %v, want 0.6", got)
 	}
+	// vLLM exports every source; without a connector, external_kv_transfer stays 0 and draws nothing.
+	matrix[input.SeriesRef{Catalog: spec.CatalogNameVllm, Name: "prompt_tokens_by_source_total"}] = []input.Series{
+		{Labels: map[string]string{"source": "external_kv_transfer"}, Samples: every5s(func(int) float64 { return 0 })},
+	}
+	idle, err := buildServerChart(input.Run{Matrix: matrix}, []input.Stage{{Index: 0, Start: start, End: start.Add(65 * time.Second)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, panel := range idle.Panels {
+		if panel.Id == string(input.PromptTokensKVOffload) {
+			t.Error("a server without a KV connector draws a flat-zero KV offload hit share")
+		}
+	}
 	if got := mean(string(input.VLLMQueueSecondsSum)); math.Abs(got-0.02) > 1e-9 {
 		t.Errorf("the histogram's sum over count is the 0.02 s mean queue time, got %v", got)
 	}

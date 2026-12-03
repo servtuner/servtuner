@@ -114,9 +114,5 @@ func canonicalConversationOf(config *spec.Conversation) *canonicalConversation {
 	if config == nil {
 		return nil
 	}
-	concurrent := config.Concurrent
-	if concurrent <= 0 {
-		concurrent = defaultConcurrentConversations
-	}
-	return &canonicalConversation{Turns: config.Turns, Concurrent: concurrent}
+	return &canonicalConversation{Turns: config.Turns, Concurrent: ConcurrentConversations(config)}
 }

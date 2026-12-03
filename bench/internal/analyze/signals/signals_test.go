@@ -186,6 +186,34 @@ func TestPromptTokensBySourceKeepTheirSourceAndTheTargetsPods(t *testing.T) {
 	}
 }
 
+func TestLMCacheSeriesKeepTheTargetsPods(t *testing.T) {
+	series := func(name, pod string, values ...float64) input.Series {
+		labels := map[string]string{"pod": pod}
+		if name != "" {
+			labels["__name__"] = name
+		}
+		return input.Series{Labels: labels, Samples: samples(values...)}
+	}
+	family := "lmcache_mp_l0_l1_load_throughput_GB_per_second"
+	matrix := input.MapMatrix{
+		LMCacheL1Usage: {series("", "vllm-0", 0.2, 0.4), series("", "vllm-1", 0.3, 0.1), series("", "other-0", 1, 1)},
+		LMCacheLoad: {
+			series(family+"_sum", "vllm-0", 0, 24), series(family+"_count", "vllm-0", 0, 2),
+			series(family+"_bucket", "vllm-0", 0, 99), series(family+"_sum", "other-0", 0, 1000),
+		},
+	}
+	d := derive(matrix)
+	if got := signal(t, d, input.LMCacheMemoryUsage); !equal(got, []float64{0.3, 0.4}) {
+		t.Errorf("memory tier fill = %v, want the fullest target pod's [0.3 0.4]", got)
+	}
+	if got := signal(t, d, input.LMCacheLoadGBpsSum); !equal(got, []float64{0, 24}) {
+		t.Errorf("load sum = %v, want [0 24]", got)
+	}
+	if got := signal(t, d, input.LMCacheLoadCount); !equal(got, []float64{0, 2}) {
+		t.Errorf("load count = %v, want [0 2]", got)
+	}
+}
+
 func TestQueueHistogramSumAndCountAreSplitByTheNameLabel(t *testing.T) {
 	series := func(name, pod string, values ...float64) input.Series {
 		return input.Series{Labels: map[string]string{"__name__": name, "pod": pod}, Samples: samples(values...)}

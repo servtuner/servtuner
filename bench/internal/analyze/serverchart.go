@@ -39,6 +39,10 @@ var serverPanels = []struct {
 	title       string
 	unit        spec.PanelUnit
 	definition  string
+	// onlyIfNonZero leaves the panel out when every point is zero: vLLM exports
+	// every prompt token source, so a server without a KV connector would draw
+	// a flat zero.
+	onlyIfNonZero bool
 }{
 	{signal: input.RequestsRunning, group: spec.PanelGroupServer, title: "Requests running", unit: spec.PanelUnitRequests, definition: "vLLM num_requests_running or SGLang num_running_reqs, summed across replicas: the requests the scheduler is serving."},
 	{signal: input.RequestsWaiting, group: spec.PanelGroupServer, title: "Requests waiting", unit: spec.PanelUnitRequests, definition: "vLLM num_requests_waiting or SGLang num_queue_reqs, summed across replicas: requests queued for a running slot."},
@@ -46,7 +50,7 @@ var serverPanels = []struct {
 	{signal: input.GenerationTokens, value: perSecond, group: spec.PanelGroupServer, title: "Output tokens per second", unit: spec.PanelUnitTokensPerSecond, definition: "The increase of vLLM or SGLang generation_tokens_total per second, summed across replicas."},
 	{signal: input.PromptTokens, value: perSecond, group: spec.PanelGroupServer, title: "Input tokens per second", unit: spec.PanelUnitTokensPerSecond, definition: "The increase of vLLM or SGLang prompt_tokens_total per second, summed across replicas: prefill work, including tokens served from the prefix cache."},
 	{signal: input.PrefixCacheHits, denominator: input.PrefixCacheQueries, value: perIncrement, group: spec.PanelGroupServer, title: "Prefix cache hit rate", unit: spec.PanelUnitFraction, definition: "vLLM prefix-cache hits over queries, or SGLang cached prompt tokens over prompt tokens, in each scrape interval, 0 to 1. Intervals with no queries are left out."},
-	{signal: input.PromptTokensKVOffload, denominator: input.PromptTokens, value: perIncrement, group: spec.PanelGroupServer, title: "KV offload hit share", unit: spec.PanelUnitFraction, definition: "vLLM prompt_tokens_by_source external_kv_transfer over prompt_tokens_total in each scrape interval, 0 to 1: the prompt tokens loaded through a KV connector such as LMCache instead of being prefilled. Intervals with no prompt tokens are left out."},
+	{signal: input.PromptTokensKVOffload, denominator: input.PromptTokens, value: perIncrement, group: spec.PanelGroupServer, title: "KV offload hit share", unit: spec.PanelUnitFraction, onlyIfNonZero: true, definition: "vLLM prompt_tokens_by_source external_kv_transfer over prompt_tokens_total in each scrape interval, 0 to 1: the prompt tokens loaded through a KV connector such as LMCache instead of being prefilled. Intervals with no prompt tokens are left out."},
 	{signal: input.LMCacheMemoryUsage, group: spec.PanelGroupServer, title: "LMCache memory tier fill", unit: spec.PanelUnitFraction, definition: "LMCache l1_usage_ratio, the fullest memory tier's use over its capacity, 0 to 1. Eviction starts at its watermark (--eviction-trigger-watermark, 0.8 by default)."},
 	{signal: input.Preemptions, value: perSecond, group: spec.PanelGroupServer, title: "Preemptions per second", unit: spec.PanelUnitPerSecond, definition: "The increase of vLLM num_preemptions_total (or SGLang num_retracted_requests_total) per second: requests evicted to free KV cache, which must be recomputed."},
 	{signal: input.VLLMQueueSecondsSum, denominator: input.VLLMQueueCount, value: perIncrement, group: spec.PanelGroupServer, title: "Mean queue time (server)", unit: spec.PanelUnitSeconds, definition: "vLLM request_queue_time_seconds: the mean wait before scheduling of the requests that left the queue in each scrape interval. A mean, not a tail."},
@@ -107,7 +111,7 @@ func buildServerChart(run input.Run, windows []input.Stage) (spec.ServerChart, e
 			samples = increaseRatio(samples, denominator)
 		}
 		points := bucketize(samples, start, end, width)
-		if !found || len(points) == 0 {
+		if !found || len(points) == 0 || (panel.onlyIfNonZero && allZero(points)) {
 			continue
 		}
 		definition := panel.definition
@@ -314,4 +318,14 @@ func increaseRatio(numerator, denominator []input.Sample) []input.Sample {
 		ratios = append(ratios, input.Sample{At: denominator[i].At, Value: (now - before) / grew})
 	}
 	return ratios
+}
+
+// allZero reports whether every point's mean and max are zero.
+func allZero(points []spec.ServerPoint) bool {
+	for _, point := range points {
+		if point.Mean != 0 || point.Max != 0 {
+			return false
+		}
+	}
+	return true
 }

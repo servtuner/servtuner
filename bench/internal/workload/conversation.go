@@ -15,6 +15,15 @@ import (
 // workload.conversation.concurrent.
 const defaultConcurrentConversations = 64
 
+// ConcurrentConversations is how many conversations interleave: the RunSpec's
+// concurrent, or its schema default for a spec built without decoding.
+func ConcurrentConversations(config *spec.Conversation) int {
+	if config.Concurrent <= 0 {
+		return defaultConcurrentConversations
+	}
+	return config.Concurrent
+}
+
 // conversations builds multi-turn chat requests (workload.conversation). A
 // conversation's messages are generated once and kept, so every turn repeats
 // the earlier ones byte for byte even if the chars-per-token calibration
@@ -38,11 +47,7 @@ func newConversations(config *spec.Conversation) *conversations {
 	if config == nil {
 		return nil
 	}
-	concurrent := config.Concurrent
-	if concurrent <= 0 {
-		concurrent = defaultConcurrentConversations
-	}
-	return &conversations{turns: config.Turns, concurrent: concurrent, current: map[int]*conversation{}}
+	return &conversations{turns: config.Turns, concurrent: ConcurrentConversations(config), current: map[int]*conversation{}}
 }
 
 // position maps a request index to its slot, conversation number and turn.

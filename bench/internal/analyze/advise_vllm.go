@@ -131,9 +131,14 @@ func kvCapacityTokens(snapshots ...*spec.TargetSnapshot) (float64, bool) {
 // container started with --kv-transfer-config (a connector such as LMCache's)
 // or --kv-offloading-size (vLLM's own offloading), or a cache_config_info whose
 // kv_offloading_size is set, which also shows for a vLLM outside Kubernetes
-// and for flags given in a config file.
+// and for flags given in a config file; or a snapshot that recorded KV offload.
 func hasKVConnector(snapshots ...*spec.TargetSnapshot) bool {
 	for _, workload := range targetWorkloads(snapshots...) {
+		// The snapshot read a connector from the args or /server_info, or the
+		// RunSpec named an LMCache frontend (target.kv_offload).
+		if workload.TargetInfo != nil && workload.TargetInfo.KvOffload != nil {
+			return true
+		}
 		if workload.TargetInfo != nil {
 			if size, ok := workload.TargetInfo.CacheConfig["kv_offloading_size"]; ok && size != "" && size != "None" && size != "0" {
 				return true
