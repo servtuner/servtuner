@@ -150,7 +150,7 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 		if err != nil {
 			result.Problems = append(result.Problems, fmt.Sprintf("%s info: %v", label, err))
 		}
-		if info.TargetInfo.Version != nil || info.TargetInfo.Models != nil || info.TargetInfo.CacheConfig != nil {
+		if info.TargetInfo.Version != nil || info.TargetInfo.Models != nil || info.TargetInfo.CacheConfig != nil || info.TargetInfo.KvOffload != nil {
 			targetInfo := info.TargetInfo
 			workload.TargetInfo = &targetInfo
 		}
@@ -160,33 +160,63 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 		}
 	}
 	if ref.Adapter.Type() == spec.TargetTypeVllm {
-		offload := kvOffloadFromWorkload(workload)
-		if ref.KVOffload != nil {
-			if offload == nil {
-				// No container args to read (a server outside Kubernetes): the
-				// RunSpec still says an LMCache server is there.
-				offload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}
-			}
-			server, err := FetchKVOffloadServer(ctx, *ref.KVOffload)
-			if err != nil {
-				result.Problems = append(result.Problems, fmt.Sprintf("%s kv_offload: %v", label, err))
-			}
-			if server != nil {
-				offload.Server, offload.ServerAbsentReason = server, nil
-			} else {
-				reason := kvOffloadServerProblem(err)
-				offload.ServerAbsentReason = &reason
-			}
-		}
-		if offload != nil {
+		if offload := kvOffload(ctx, workload, ref, role, label, result); offload != nil {
 			if workload.TargetInfo == nil {
 				workload.TargetInfo = &spec.TargetInfo{}
 			}
 			workload.TargetInfo.KvOffload = offload
+		} else if workload.TargetInfo != nil {
+			workload.TargetInfo.KvOffload = nil
 		}
 	}
 	return workload, knobs
 }
+
+// kvOffload is a vLLM workload's target_info.kv_offload: the connector from its
+// container args, else from /server_info (already in the workload's
+// target_info), and for the target the server behind it from the frontend the
+// RunSpec names. An upstream cannot name a frontend, so its connector says only
+// that the server was not read.
+func kvOffload(ctx context.Context, workload spec.Workload_2, ref TargetRef, role spec.WorkloadRole, label string, result *Result) *spec.KvOffloadInfo {
+	offload := kvOffloadFromWorkload(workload)
+	if offload == nil && workload.TargetInfo != nil {
+		offload = workload.TargetInfo.KvOffload
+	}
+	if role != spec.WorkloadRoleTarget {
+		if offload != nil && offload.ServerAbsentReason != nil {
+			reason := kvOffloadUpstreamReason
+			offload.ServerAbsentReason = &reason
+		}
+		return offload
+	}
+	if ref.KVOffload == nil {
+		return offload
+	}
+	if offload == nil {
+		// Neither container args nor /server_info to read (a server outside
+		// Kubernetes, not in dev mode): the RunSpec still says an LMCache server
+		// is there.
+		offload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}
+	}
+	if offload.Type != spec.KvOffloadKindLmcache {
+		result.Problems = append(result.Problems, fmt.Sprintf("%s kv_offload: target.kv_offload names an LMCache frontend, but vLLM runs the %s connector, so it was not read", label, offload.Connector.Name))
+		return offload
+	}
+	server, err := FetchKVOffloadServer(ctx, *ref.KVOffload)
+	if err != nil {
+		result.Problems = append(result.Problems, fmt.Sprintf("%s kv_offload: %v", label, err))
+	}
+	if server != nil {
+		offload.Server, offload.ServerAbsentReason = server, nil
+	} else {
+		reason := kvOffloadServerProblem(err)
+		offload.ServerAbsentReason = &reason
+	}
+	return offload
+}
+
+// kvOffloadUpstreamReason is server_absent_reason for an upstream's LMCache connector.
+const kvOffloadUpstreamReason = "an upstream's LMCache server is not read: only the target names a frontend (target.kv_offload)"
 
 // UpstreamClient returns the HTTP client for one upstream's hop, built from the
 // upstream's own tls (tlsconfig.NewHTTPClient over spec.DecodeTLS of

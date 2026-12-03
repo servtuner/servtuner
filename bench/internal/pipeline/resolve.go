@@ -264,6 +264,13 @@ func (r *run) environment() (spec.Environment, error) {
 		Transport:    spec.HopTransports{Target: targetTransport, Prometheus: r.prometheusTransport, Api: r.opts.APITransport},
 		TlsRelayUsed: false,
 	}
+	if offload := r.runSpec.Target.KvOffload; offload != nil {
+		transport, err := spec.TransportOf(offload.Tls)
+		if err != nil {
+			return spec.Environment{}, fmt.Errorf("target.kv_offload.tls: %w", err)
+		}
+		environment.Transport.KvOffload = &transport
+	}
 	if r.opts.Offline {
 		offline := true
 		environment.Offline = &offline

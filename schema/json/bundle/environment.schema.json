@@ -157,6 +157,10 @@
         },
         "object_store": {
           "$ref": "../common.schema.json#/definitions/hopTransport"
+        },
+        "kv_offload": {
+          "description": "The KV offload layer's HTTP frontend (target.kv_offload), read by the snapshot.",
+          "$ref": "../common.schema.json#/definitions/hopTransport"
         }
       }
     }

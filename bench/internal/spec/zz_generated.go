@@ -2854,6 +2854,9 @@ type HopTransports struct {
 	// Api corresponds to the JSON schema field "api".
 	Api *HopTransport `json:"api,omitempty,omitzero"`
 
+	// The KV offload layer's HTTP frontend (target.kv_offload), read by the snapshot.
+	KvOffload *HopTransport `json:"kv_offload,omitempty,omitzero"`
+
 	// ObjectStore corresponds to the JSON schema field "object_store".
 	ObjectStore *HopTransport `json:"object_store,omitempty,omitzero"`
 

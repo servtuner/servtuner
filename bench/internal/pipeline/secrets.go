@@ -126,12 +126,19 @@ func (s secrets) bearerToken(auth *spec.TargetAuth) (string, error) {
 	if auth == nil {
 		return "", nil
 	}
-	token, err := s.read(auth.SecretRef.Name, auth.SecretRef.Key)
+	return s.secretToken("target.auth", auth.SecretRef)
+}
+
+// secretToken reads a bearer token from a Secret key, refusing control
+// characters, which would let a token split or extend the header. label names
+// the RunSpec field in errors; the token is never part of one.
+func (s secrets) secretToken(label string, ref spec.SecretKeyRef) (string, error) {
+	token, err := s.read(ref.Name, ref.Key)
 	if err != nil {
-		return "", fmt.Errorf("target.auth: %w", err)
+		return "", fmt.Errorf("%s: %w", label, err)
 	}
 	if strings.IndexFunc(token, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 {
-		return "", fmt.Errorf("target.auth: secret %s key %s contains control characters", auth.SecretRef.Name, auth.SecretRef.Key)
+		return "", fmt.Errorf("%s: secret %s key %s contains control characters", label, ref.Name, ref.Key)
 	}
 	return token, nil
 }
@@ -157,12 +164,9 @@ func (s secrets) kvOffloadAuthorization(offload *spec.KvOffload) (string, error)
 	if offload.Auth == nil {
 		return "", nil
 	}
-	token, err := s.read(offload.Auth.SecretRef.Name, offload.Auth.SecretRef.Key)
+	token, err := s.secretToken("target.kv_offload.auth", offload.Auth.SecretRef)
 	if err != nil {
-		return "", fmt.Errorf("target.kv_offload.auth: %w", err)
-	}
-	if strings.IndexFunc(token, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 {
-		return "", fmt.Errorf("target.kv_offload.auth: secret %s key %s contains control characters", offload.Auth.SecretRef.Name, offload.Auth.SecretRef.Key)
+		return "", err
 	}
 	return "Bearer " + token, nil
 }

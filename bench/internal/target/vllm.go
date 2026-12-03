@@ -209,9 +209,9 @@ var serverInfoKnobFields = []struct {
 	{"", "optimization_level", KnobVLLMOptimizationLevel, knobNumber},
 }
 
-// fetchServerInfoKnobs reads the effective scheduler settings from
-// /server_info, which only a server started with VLLM_SERVER_DEV_MODE=1
-// exposes. Only knob values are kept: the page also carries environment dumps
+// fetchServerInfoKnobs reads the effective scheduler settings and the KV
+// connector from /server_info, which only a server started with
+// VLLM_SERVER_DEV_MODE=1 exposes. Only knob values are kept: the page also carries environment dumps
 // that are never stored.
 func fetchServerInfoKnobs(ctx context.Context, endpoint Endpoint, info *Info) error {
 	document, err := endpoint.getJSON(ctx, "/server_info?"+url.Values{"config_format": {"json"}}.Encode())
@@ -242,6 +242,9 @@ func fetchServerInfoKnobs(ctx context.Context, endpoint Endpoint, info *Info) er
 			info.Knobs[field.knob] = value
 		}
 	}
+	// The KV connector, for a server whose container args the snapshot cannot
+	// read (one outside Kubernetes).
+	info.TargetInfo.KvOffload = kvOffloadFromServerInfo(configuration)
 	return nil
 }
 
