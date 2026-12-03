@@ -1,11 +1,16 @@
 import { Anchor, Stack, Table, Text, Title } from "@mantine/core";
 import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
-import { formatNumber, formatPercent, formatSeconds } from "../../../components/format";
+import { formatNumber, formatSeconds } from "../../../components/format";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
 type Fit = NonNullable<AnalysisResult["kv_cache_fit"]>;
+
+// Shares to three significant figures, so a row's parts add up to what they split (12.5% = 10% + 2.5%).
+function share(fraction: number | null | undefined): string {
+  return fraction == null ? "–" : `${formatNumber(fraction * 100, 3)}%`;
+}
 
 // The guide that explains these numbers.
 const LMCACHE_GUIDE = "https://docs.servtuner.dev/guides/targets/lmcache/";
@@ -39,17 +44,17 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
     <Table.Tr key={label}>
       <Table.Td>{label}</Table.Td>
       <Table.Td>{formatNumber(sources.prompt_tokens)}</Table.Td>
-      <Table.Td>{formatPercent(sources.recomputed_share)}</Table.Td>
-      <Table.Td>{formatPercent(sources.gpu_cache_share)}</Table.Td>
-      {offloaded && <Table.Td>{formatPercent(sources.kv_offload_share)}</Table.Td>}
+      <Table.Td>{share(sources.recomputed_share)}</Table.Td>
+      <Table.Td>{share(sources.gpu_cache_share)}</Table.Td>
+      {offloaded && <Table.Td>{share(sources.kv_offload_share)}</Table.Td>}
       {offloaded && hasTiers && (
         <Table.Td>
           {sources.kv_offload_memory_share == null
             ? "–"
-            : `${formatPercent(sources.kv_offload_memory_share)} / ${formatPercent(sources.kv_offload_storage_share)}`}
+            : `${share(sources.kv_offload_memory_share)} / ${share(sources.kv_offload_storage_share)}`}
         </Table.Td>
       )}
-      {offloaded && hasTransfer && (
+      {hasTransfer && (
         <Table.Td>
           {stage?.kv_offload_transfer
             ? `${formatNumber(stage.kv_offload_transfer.store_mean_gb_per_second, 3)} / ${formatNumber(stage.kv_offload_transfer.load_mean_gb_per_second, 3)}`
@@ -71,7 +76,8 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
               <Table.Th>vLLM&apos;s prefix cache</Table.Th>
               {offloaded && <Table.Th>KV offload</Table.Th>}
               {offloaded && hasTiers && <Table.Th>Memory / storage tier</Table.Th>}
-              {offloaded && hasTransfer && <Table.Th>Store / load, GB/s</Table.Th>}
+              {/* LMCache stores before it serves anything, so its speeds show on a cold cache too. */}
+              {hasTransfer && <Table.Th>LMCache store / load, GB/s</Table.Th>}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -81,8 +87,9 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
         </Table>
       </Table.ScrollContainer>
       <Text size="xs" c="dimmed">
-        Shares of the prompt tokens vLLM counted by source, inside each stage. The tier split is a proportion from
-        LMCache&apos;s own lookup counters; its transfer speeds are means of the GB/s it reports per transfer.{" "}
+        Shares of the prompt tokens vLLM counted by source, inside each stage.
+        {hasTiers && " The tier split is a proportion from LMCache's own lookup counters."}
+        {hasTransfer && " LMCache's transfer speeds are means of the GB/s it reports per transfer."}{" "}
         <Anchor href={`${LMCACHE_GUIDE}#where-prompt-tokens-came-from`} target="_blank" rel="noreferrer" size="xs">
           Learn more
         </Anchor>
@@ -140,7 +147,7 @@ function signedSeconds(seconds: number): string {
 function CacheFit({ fit }: { fit: Fit }) {
   const against = (capacity: number | null | undefined) =>
     capacity
-      ? `${formatNumber(capacity)} tokens (the pool is ${formatNumber(fit.reused_pool_tokens / capacity, 3)}×)`
+      ? `${formatNumber(capacity)} tokens (the pool is ${formatNumber(fit.reused_pool_tokens / capacity, 3)}× this)`
       : "–";
   return (
     <Stack gap="xs">
