@@ -4178,14 +4178,18 @@ type KnobValue interface{}
 
 // The KV cache a workload reuses against the caches that could hold it, in tokens.
 // reused_pool_tokens is what a cache must hold for every reuse to hit: the shared
-// prefixes together (dataset.shared_prefix groups x tokens), or the history of
-// every conversation in progress at its last turn (conversation.concurrent x
-// (turns - 1) x (mean input + mean output tokens)). gpu_kv_capacity_tokens is
-// vLLM's KV cache (num_gpu_blocks x block_size in cache_config_info) and
-// memory_tier_capacity_tokens LMCache's memory tier (its capacity in bytes over
-// the KV bytes per token of the first engine it reports), each when the snapshot
-// holds it. A pool above the GPU's capacity is evicted before it is reused; a
-// memory tier holding it can serve it instead.
+// prefixes together (dataset.shared_prefix groups x tokens), or, for
+// conversations, what every conversation in progress has sent before its last turn
+// (conversation.concurrent x ((turns - 1) x mean input + (turns - 2) x mean output
+// tokens): the last turn resends the turn before's prompt, and its last reply is
+// new). gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x block_size in
+// cache_config_info). memory_tier_capacity_tokens is what LMCache's memory tier
+// holds before it starts evicting: its capacity in bytes times its eviction
+// watermark (trigger_watermark in the snapshot's server config, else LMCache's
+// default of 0.8), over the KV bytes per token of the engine serving the run's
+// model (or the one size all its engines agree on). Each is present when the
+// snapshot holds it. A pool above the GPU's capacity is evicted before it is
+// reused; a memory tier holding it can serve it instead.
 type KvCacheFit struct {
 	// GpuKvCapacityTokens corresponds to the JSON schema field
 	// "gpu_kv_capacity_tokens".

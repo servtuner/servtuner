@@ -1,11 +1,13 @@
 package analyze
 
 import (
+	"math"
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/workload"
 )
 
 // kvCacheFit is the KV cache the workload reuses against the caches that could
@@ -19,7 +21,7 @@ func kvCacheFit(run input.Run) *spec.KvCacheFit {
 	if tokens, ok := kvCapacityTokens(run.PreSnapshot, run.PostSnapshot); ok {
 		fit.GpuKvCapacityTokens = &tokens
 	}
-	if tokens, ok := memoryTierCapacityTokens(run.PreSnapshot, run.PostSnapshot); ok {
+	if tokens, ok := memoryTierCapacityTokens(run.Spec.Target.Model, run.PreSnapshot, run.PostSnapshot); ok {
 		fit.MemoryTierCapacityTokens = &tokens
 	}
 	return fit
@@ -27,38 +29,75 @@ func kvCacheFit(run input.Run) *spec.KvCacheFit {
 
 // reusedPool is what a cache must hold for every reuse to hit, in tokens: the
 // shared prefixes together, or every conversation in progress at its last
-// turn, whose history repeats the earlier turns' messages and replies.
-func reusedPool(workload spec.Workload) (spec.KvCacheFitReuse, float64) {
-	if pool := prefixPoolTokens(workload.Dataset); pool > 0 {
+// turn. A turn resends the conversation so far, so what the server has seen
+// before at the last turn is the turn before's prompt: turns - 1 user messages
+// and turns - 2 replies (the last reply is new in that turn). The slots move in
+// step, so all of them reach their last turn together.
+func reusedPool(runWorkload spec.Workload) (spec.KvCacheFitReuse, float64) {
+	if pool := prefixPoolTokens(runWorkload.Dataset); pool > 0 {
 		return spec.KvCacheFitReuseSharedPrefix, pool
 	}
-	conversation, dataset := workload.Conversation, workload.Dataset
+	conversation, dataset := runWorkload.Conversation, runWorkload.Dataset
 	if conversation == nil || dataset == nil || conversation.Turns < 2 {
 		return "", 0
 	}
-	history := float64(conversation.Turns-1) * (dataset.InputTokens.Mean + dataset.OutputTokens.Mean)
-	return spec.KvCacheFitReuseConversation, float64(conversation.Concurrent) * history
+	seen := float64(conversation.Turns-1)*dataset.InputTokens.Mean + float64(conversation.Turns-2)*dataset.OutputTokens.Mean
+	return spec.KvCacheFitReuseConversation, float64(workload.ConcurrentConversations(conversation)) * seen
 }
 
-// memoryTierCapacityTokens is LMCache's memory tier in tokens: its capacity in
-// bytes over the KV bytes per token of the first engine it reports, from the
-// first snapshot that has both.
-func memoryTierCapacityTokens(snapshots ...*spec.TargetSnapshot) (float64, bool) {
-	for _, workload := range targetWorkloads(snapshots...) {
-		if workload.TargetInfo == nil || workload.TargetInfo.KvOffload == nil || workload.TargetInfo.KvOffload.Server == nil {
+// lmcacheDefaultWatermark is LMCache's --eviction-trigger-watermark default:
+// the share of its memory tier in use at which it starts evicting.
+const lmcacheDefaultWatermark = 0.8
+
+// lmcacheWatermarkKey is where the snapshot's server config holds the watermark.
+const lmcacheWatermarkKey = "storage_manager.eviction_config.trigger_watermark"
+
+// memoryTierCapacityTokens is how many tokens LMCache's memory tier holds before
+// it starts evicting: its capacity in bytes times its eviction watermark, over
+// the KV bytes per token of the engine serving the run's model, from the first
+// snapshot that has them. An engine of another model on a shared server would
+// give another size, so without one for this model the engines must agree.
+func memoryTierCapacityTokens(model string, snapshots ...*spec.TargetSnapshot) (float64, bool) {
+	for _, target := range targetWorkloads(snapshots...) {
+		if target.TargetInfo == nil || target.TargetInfo.KvOffload == nil || target.TargetInfo.KvOffload.Server == nil {
 			continue
 		}
-		server := workload.TargetInfo.KvOffload.Server
+		server := target.TargetInfo.KvOffload.Server
 		if server.MemoryTier == nil || server.MemoryTier.CapacityBytes <= 0 {
 			continue
 		}
-		for _, engine := range server.Engines {
-			if engine.KvBytesPerToken != nil && *engine.KvBytesPerToken > 0 {
-				return float64(server.MemoryTier.CapacityBytes) / float64(*engine.KvBytesPerToken), true
-			}
+		perToken, ok := engineBytesPerToken(server.Engines, model)
+		if !ok {
+			continue
 		}
+		watermark := lmcacheDefaultWatermark
+		if configured, isNumber := server.Config[lmcacheWatermarkKey].(float64); isNumber && configured > 0 && configured <= 1 {
+			watermark = configured
+		}
+		return math.Floor(float64(server.MemoryTier.CapacityBytes) * watermark / float64(perToken)), true
 	}
 	return 0, false
+}
+
+// engineBytesPerToken is the KV bytes per token of the engine serving model,
+// else the one size every engine that reports one agrees on.
+func engineBytesPerToken(engines []spec.KvOffloadEngine, model string) (int, bool) {
+	agreed := 0
+	for _, engine := range engines {
+		if engine.KvBytesPerToken != nil && *engine.KvBytesPerToken > 0 && engine.Model == model {
+			return *engine.KvBytesPerToken, true
+		}
+	}
+	for _, engine := range engines {
+		if engine.KvBytesPerToken == nil || *engine.KvBytesPerToken <= 0 {
+			continue
+		}
+		if agreed != 0 && agreed != *engine.KvBytesPerToken {
+			return 0, false
+		}
+		agreed = *engine.KvBytesPerToken
+	}
+	return agreed, agreed > 0
 }
 
 // stageTransfer is LMCache's mean store and load speed in a stage, read over
