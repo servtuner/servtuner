@@ -44,6 +44,10 @@ var (
 	VLLMQueueTime    = ref(spec.CatalogNameVllm, "queue_time_seconds")
 	VLLMPrefillTime  = ref(spec.CatalogNameVllm, "prefill_time_seconds")
 	VLLMDecodeTime   = ref(spec.CatalogNameVllm, "decode_time_seconds")
+	VLLMPromptSource = ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")
+
+	LMCacheHitL1 = ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")
+	LMCacheHitL2 = ref(spec.CatalogNameLmcache, "lookup_hit_l2_tokens_total")
 
 	// SGLang's counterparts, read when a run has no vLLM series. Scheduler
 	// series (running, queue, token usage, retractions) are per rank; the
@@ -103,6 +107,11 @@ var Table = map[input.Signal][]input.SeriesRef{
 	input.VLLMDecodeSecondsSum:    {VLLMDecodeTime},
 	input.VLLMDecodeCount:         {VLLMDecodeTime},
 	input.GPUMemoryCapacityBytes:  {DCGMFBCapacity},
+	input.PromptTokensComputed:    {VLLMPromptSource},
+	input.PromptTokensGPUCache:    {VLLMPromptSource},
+	input.PromptTokensKVOffload:   {VLLMPromptSource},
+	input.LMCacheMemoryHitTokens:  {LMCacheHitL1},
+	input.LMCacheStorageHitTokens: {LMCacheHitL2},
 	input.GPUMemoryControllerUtil: {DCGMMemoryUtil},
 	input.GPUSMActive:             {DCGMSMActive},
 	input.GPUTensorActive:         {DCGMTensorActive},
@@ -246,6 +255,16 @@ func (d *Deriver) Signal(signal input.Signal) ([]input.Sample, bool, error) {
 		samples, err = d.cumulative(VLLMDecodeTime, "_sum")
 	case input.VLLMDecodeCount:
 		samples, err = d.cumulative(VLLMDecodeTime, "_count")
+	case input.PromptTokensComputed:
+		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "local_compute")
+	case input.PromptTokensGPUCache:
+		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "local_cache_hit")
+	case input.PromptTokensKVOffload:
+		samples, err = d.cumulativeWhere(VLLMPromptSource, promptSourceLabel, "external_kv_transfer")
+	case input.LMCacheMemoryHitTokens:
+		samples, err = d.cumulative(LMCacheHitL1, "")
+	case input.LMCacheStorageHitTokens:
+		samples, err = d.cumulative(LMCacheHitL2, "")
 	case input.GPUMemoryCapacityBytes:
 		samples, err = d.combined(DCGMFBCapacity, d.isGPUOfTarget, largest)
 	case input.GPUMemoryControllerUtil:
@@ -398,13 +417,28 @@ func valueAtOrBefore(samples []input.Sample, at time.Time) float64 {
 // restart never subtracts. suffix selects a histogram's _sum or _count series
 // by their __name__ label; empty selects all series of the entry.
 func (d *Deriver) cumulative(entry input.SeriesRef, suffix string) ([]input.Sample, error) {
+	return d.cumulativeOf(entry, func(labels map[string]string) bool {
+		return suffix == "" || strings.HasSuffix(labels["__name__"], suffix)
+	})
+}
+
+// promptSourceLabel is the label of vLLM's prompt_tokens_by_source counter that
+// names where the tokens came from.
+const promptSourceLabel = "source"
+
+// cumulativeWhere is cumulative over the entry's series whose label has value.
+func (d *Deriver) cumulativeWhere(entry input.SeriesRef, label, value string) ([]input.Sample, error) {
+	return d.cumulativeOf(entry, func(labels map[string]string) bool { return labels[label] == value })
+}
+
+func (d *Deriver) cumulativeOf(entry input.SeriesRef, keep func(map[string]string) bool) ([]input.Sample, error) {
 	series, err := d.matrix(entry)
 	if err != nil {
 		return nil, err
 	}
 	var totals [][]input.Sample
 	for _, one := range series {
-		if suffix != "" && !strings.HasSuffix(one.Labels["__name__"], suffix) {
+		if !keep(one.Labels) {
 			continue
 		}
 		if !d.isTargetOrUnlabelled(one.Labels) {

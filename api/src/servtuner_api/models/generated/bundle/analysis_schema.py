@@ -109,6 +109,20 @@ class ResponseTimeSplit(BaseModel):
     other_mean_seconds: float
 
 
+class PromptTokenSources(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    prompt_tokens: Annotated[
+        float, Field(description="Prompt tokens the server counted in the windows read.", ge=0.0)
+    ]
+    gpu_cache_share: Annotated[float, Field(ge=0.0, le=1.0)]
+    kv_offload_share: Annotated[float, Field(ge=0.0, le=1.0)]
+    kv_offload_memory_share: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    kv_offload_storage_share: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    recomputed_share: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
 class KneeReason(Enum):
     latency_slope = "latency_slope"
     queueing = "queueing"
@@ -265,6 +279,7 @@ class StageAggregate(BaseModel):
     total_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
     slo_results: list[SloResult] | None = None
     response_time_split: ResponseTimeSplit | None = None
+    prompt_token_sources: PromptTokenSources | None = None
 
 
 class SloMaxRps(BaseModel):
@@ -326,4 +341,10 @@ class AnalysisResult(BaseModel):
     ] = None
     quality: RunQuality
     stages: list[StageAggregate]
+    prompt_token_sources: Annotated[
+        PromptTokenSources | None,
+        Field(
+            description="Where the run's prompt tokens came from, over every stage that has its own prompt_token_sources."
+        ),
+    ] = None
     capacity: CapacityModel

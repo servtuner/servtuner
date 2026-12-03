@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.26.0" // 1.26.0: prefix caches measured at steady state (cache_not_steady) and each stage's response time split
+const AnalyzerVersion = "1.27.0" // 1.27.0: where prompt tokens came from (prompt_token_sources), per stage and per run
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
@@ -84,6 +84,8 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 	}
 
 	capacityStages := make([]capacity.Stage, len(stages))
+	var runPromptTokens promptTokenCounts
+	var hasRunPromptTokens bool
 	result := spec.AnalysisResult{AnalyzerVersion: AnalyzerVersion, Quality: gate.Quality, Stages: make([]spec.StageAggregate, len(stages))}
 	for i, stage := range stages {
 		result.Stages[i] = aggregates[i].Aggregate
@@ -97,12 +99,23 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 				return spec.AnalysisResult{}, fmt.Errorf("stage %d response time split: %w", stage.Index, err)
 			}
 			result.Stages[i].ResponseTimeSplit = split
+			counts, ok, err := stagePromptTokens(series, stage, interval.Duration, aggregates[i].MeanE2ESeconds)
+			if err != nil {
+				return spec.AnalysisResult{}, fmt.Errorf("stage %d prompt token sources: %w", stage.Index, err)
+			}
+			if ok {
+				result.Stages[i].PromptTokenSources = counts.sources()
+				runPromptTokens, hasRunPromptTokens = runPromptTokens.add(counts), true
+			}
 		}
 		capacityStages[i] = capacity.Stage{
 			Window: stage, Aggregate: aggregates[i].Aggregate, MeanE2ESeconds: aggregates[i].MeanE2ESeconds,
 			IsExcluded: gate.Quality.Stages[i].IsExcluded, IsLowResolution: gate.LowResolution[stage.Index],
 			IsTargetSaturated: quality.IsTargetSaturated(gate.Quality.Stages[i]),
 		}
+	}
+	if hasRunPromptTokens {
+		result.PromptTokenSources = runPromptTokens.sources()
 	}
 	var usableWindows []input.Stage
 	for i, stage := range stages {

@@ -31,6 +31,15 @@ var StartTime = time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 const SyntheticRequestBytes = 600
 
 // Stage describes one load stage and the behaviour of the synthetic target in it.
+// PromptTokenRates is one stage's prompt tokens per second by source.
+type PromptTokenRates struct {
+	Computed, GPUCache, KVOffload float64
+	// WithLMCache renders LMCache's hit counters: Memory tokens per second from
+	// its memory tier and Storage from its storage tiers.
+	WithLMCache     bool
+	Memory, Storage float64
+}
+
 type Stage struct {
 	OfferedRPS      float64
 	DurationSeconds int
@@ -80,6 +89,11 @@ type Scenario struct {
 	// QueueMeanSeconds is the LiteLLM mean queue time in each stage, rendered as
 	// a cumulative sum and count histogram.
 	QueueMeanSeconds []float64
+	// PromptTokens is where each stage's prompt tokens came from, in tokens per
+	// second, rendered as vLLM's prompt_tokens_by_source counter (and LMCache's hit
+	// counters when WithLMCache) split over the target pods; a stage beyond the end
+	// takes the last rates.
+	PromptTokens []PromptTokenRates
 	// Gaps drops the samples of a catalog entry between two offsets from the run start.
 	Gaps map[input.SeriesRef][2]time.Duration
 	// Queries is prometheus/queries.json; nil leaves it out.

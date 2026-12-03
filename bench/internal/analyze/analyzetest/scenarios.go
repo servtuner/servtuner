@@ -15,7 +15,7 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(),
+		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -86,6 +86,20 @@ func cleanLadder() Scenario {
 	s.Signals[input.Preemptions] = []float64{0}
 	s.Signals[input.ReadyPods] = []float64{2}
 	s.Queries = QueriesFor(s, spec.OptionalCatalogResult{Name: spec.CatalogNameDcgm, Result: spec.CatalogResultCollected})
+	return s
+}
+
+// kvOffloadTokenSources: a vLLM with LMCache whose first stage recomputes half
+// its prompt tokens and whose later stages load more through LMCache, a fifth of
+// it from storage. Each stage's shares come from its trimmed window; the run's
+// weigh the stages by their tokens.
+func kvOffloadTokenSources() Scenario {
+	s := healthy("kv-offload-token-sources", stage60(4), stage60(6), stage60(8))
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.PromptTokens = []PromptTokenRates{
+		{Computed: 2000, GPUCache: 1500, KVOffload: 500, WithLMCache: true, Memory: 400, Storage: 100},
+		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 1200, Storage: 300},
+	}
 	return s
 }
 
