@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -148,5 +150,63 @@ func TestBootProbeNeedsSGLangsKVPool(t *testing.T) {
 	_, err := BootProbe(context.Background(), t.TempDir(), sglangProbeRequest(t, server.URL+"/v1"))
 	if err == nil || !strings.Contains(err.Error(), "max_total_num_tokens") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// TestBootProbeReadsTheMemoryTier: with KV offload, the probe asks LMCache's
+// frontend with its own key and reports the tokens its memory tier holds
+// before it evicts; a frontend it cannot read leaves the figure out and the
+// GPU's capacity standing.
+func TestBootProbeReadsTheMemoryTier(t *testing.T) {
+	pages := map[string]string{"/version": "version", "/config": "config", "/config/adapters": "config-adapters", "/status": "status"}
+	frontend := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer lmcache-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		name, ok := pages[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := os.ReadFile(filepath.Join("..", "target", "testdata", "lmcache", name+".json"))
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write(body)
+	}))
+	vllm := tlstest.NewPlainServer(t, fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="8192"`))
+	secrets := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(secrets, "lmcache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secrets, "lmcache", "token"), []byte("lmcache-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withOffload := func(endpoint string) spec.BootProbeRequest {
+		var request spec.BootProbeRequest
+		document := `{"target": {"type": "vllm", "endpoint": "` + vllm.URL + `/v1", "model": "m", "tls": {"enabled": false},
+			"kv_offload": {"type": "lmcache", "endpoint": "` + endpoint + `", "tls": {"enabled": false},
+				"auth": {"secretRef": {"name": "lmcache", "key": "token"}}}},
+			"knobs": {"vllm.tensor_parallel_size": 2}, "tokens_per_request": 4096}`
+		if err := json.Unmarshal([]byte(document), &request); err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	result, err := BootProbe(context.Background(), secrets, withOffload(frontend.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1 GiB below the 0.8 watermark, at 12288 bytes a token.
+	if result.MemoryTierTokens == nil || *result.MemoryTierTokens != 69905 {
+		t.Errorf("memory_tier_tokens = %v, want 69905", result.MemoryTierTokens)
+	}
+	unread, err := BootProbe(context.Background(), secrets, withOffload(vllm.URL+"/nothing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unread.MemoryTierTokens != nil || unread.CKv == nil || *unread.CKv != 32 {
+		t.Errorf("an unreadable frontend: memory_tier_tokens %v, c_kv %v; want none and 32", unread.MemoryTierTokens, unread.CKv)
 	}
 }

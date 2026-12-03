@@ -52,31 +52,39 @@ const lmcacheDefaultWatermark = 0.8
 // lmcacheWatermarkKey is where the snapshot's server config holds the watermark.
 const lmcacheWatermarkKey = "storage_manager.eviction_config.trigger_watermark"
 
-// memoryTierCapacityTokens is how many tokens LMCache's memory tier holds before
-// it starts evicting: its capacity in bytes times its eviction watermark, over
-// the KV bytes per token of the engine serving the run's model, from the first
-// snapshot that has them. An engine of another model on a shared server would
-// give another size, so without one for this model the engines must agree.
+// memoryTierCapacityTokens is MemoryTierTokens of the first snapshot whose
+// LMCache server has the figures.
 func memoryTierCapacityTokens(model string, snapshots ...*spec.TargetSnapshot) (float64, bool) {
 	for _, target := range targetWorkloads(snapshots...) {
-		if target.TargetInfo == nil || target.TargetInfo.KvOffload == nil || target.TargetInfo.KvOffload.Server == nil {
+		if target.TargetInfo == nil || target.TargetInfo.KvOffload == nil {
 			continue
 		}
-		server := target.TargetInfo.KvOffload.Server
-		if server.MemoryTier == nil || server.MemoryTier.CapacityBytes <= 0 {
-			continue
+		if tokens, ok := MemoryTierTokens(target.TargetInfo.KvOffload.Server, model); ok {
+			return tokens, true
 		}
-		perToken, ok := engineBytesPerToken(server.Engines, model)
-		if !ok {
-			continue
-		}
-		watermark := lmcacheDefaultWatermark
-		if configured, isNumber := server.Config[lmcacheWatermarkKey].(float64); isNumber && configured > 0 && configured <= 1 {
-			watermark = configured
-		}
-		return math.Floor(float64(server.MemoryTier.CapacityBytes) * watermark / float64(perToken)), true
 	}
 	return 0, false
+}
+
+// MemoryTierTokens is how many tokens LMCache's memory tier holds before it
+// starts evicting: its capacity in bytes times its eviction watermark, over
+// the KV bytes per token of the engine serving model. An engine of another
+// model on a shared server would give another size, so without one for this
+// model the engines must agree. The boot probe reports it beside the GPU's
+// KV capacity.
+func MemoryTierTokens(server *spec.KvOffloadServer, model string) (float64, bool) {
+	if server == nil || server.MemoryTier == nil || server.MemoryTier.CapacityBytes <= 0 {
+		return 0, false
+	}
+	perToken, ok := engineBytesPerToken(server.Engines, model)
+	if !ok {
+		return 0, false
+	}
+	watermark := lmcacheDefaultWatermark
+	if configured, isNumber := server.Config[lmcacheWatermarkKey].(float64); isNumber && configured > 0 && configured <= 1 {
+		watermark = configured
+	}
+	return math.Floor(float64(server.MemoryTier.CapacityBytes) * watermark / float64(perToken)), true
 }
 
 // engineBytesPerToken is the KV bytes per token of the engine serving model,

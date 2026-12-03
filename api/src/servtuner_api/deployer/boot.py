@@ -169,7 +169,8 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " fix the CUDA toolkit; then start a new session without reusing this one, which keeps"
         " the configuration infeasible",
     ),
-    # vLLM 0.34 with LMCache 0.5.8 (LMCacheMPConnector), recorded live on a GPU (#295). They come
+    # vLLM 0.34 with LMCache 0.5.8 (LMCacheMPConnector), recorded live on a GPU (#295, and the
+    # connector that does not load, #317). They come
     # before certificate-files: the fd-channel failure follows a FileNotFoundError in the same
     # traceback. The memory-tier and port lines are the LMCache server's own, for a log that holds
     # both processes' output; they are the root cause when vLLM then cannot reach the server, so
@@ -209,6 +210,21 @@ BOOT_RULES: tuple[BootRule, ...] = (
         re.compile(r"\(operation_not_enabled\): register_kv_cache_\w+"),
         "vLLM asked for a transfer mode the LMCache server was not started for:"
         " lmcache.mp.mp_transfer_mode and the server's --supported-transfer-mode disagree",
+    ),
+    BootRule(
+        "lmcache-connector-missing",
+        "deploy_defect",
+        re.compile(r"ModuleNotFoundError: No module named '(lmcache[\w.]*)'"),
+        "vLLM could not load LMCache's connector: the image or virtualenv lacks LMCache (install"
+        " it after vLLM, at the version the server runs), or kv_connector_module_path names a"
+        " module this LMCache does not have",
+    ),
+    BootRule(
+        "kv-connector-unknown",
+        "deploy_defect",
+        re.compile(r"Unsupported connector type: (\S+)"),
+        "vLLM does not know this kv_connector: set kv_connector_module_path to the module that"
+        " defines it (LMCache's is lmcache.integration.vllm.lmcache_mp_connector)",
     ),
     BootRule(
         "kv-offload-with-gpu-blocks-override",

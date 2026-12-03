@@ -39,7 +39,7 @@ servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for 
 servtuner lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool]  # a managed LMCache: {server_args, vllm_args}, the lmcache server
                                  # flags (lmcache.*) and vLLM's one --kv-transfer-config (lmcache.mp.*, LMCache's own connector), refusing
                                  # the combinations LMCache refuses
-servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv, as a tuningBootResult
+servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv (with KV offload, also its memory tier in tokens), as a tuningBootResult
 servtuner model-size --input <model-size-request.json> [--secrets-dir DIR] [--tls-ca-file F]
                                  # a model's weight bytes, parameter counts and KV cache per token, from config.json and the
                                  # safetensors headers only (internal/modelsize): Hugging Face, a mirror or an s3:// store, so it works

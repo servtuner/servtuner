@@ -7275,6 +7275,11 @@ export interface components {
             knobs: components["schemas"]["TuningKnobSet"];
             kv_sizing?: components["schemas"]["TuningKvSizing"] | null;
             /**
+             * Memory Tier Tokens
+             * @description With KV offload (LMCache): the tokens its memory tier holds before it starts evicting (capacity x eviction watermark / KV bytes per token, as the server's frontend reports them), beside the GPU's KV capacity. Absent without KV offload, or when the frontend could not be read.
+             */
+            memory_tier_tokens?: number | null;
+            /**
              * Num Gpu Blocks
              * @description The KV cache's size in vLLM blocks, or SGLang's KV pool in pages (max_total_num_tokens / page_size): boots of equal size are one configuration.
              */
