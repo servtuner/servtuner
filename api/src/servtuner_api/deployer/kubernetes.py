@@ -198,7 +198,8 @@ class Deployer(BootProbes):
                 self.cluster.delete(ref)
         if self.store is not None and tls_secret_name(name, spec) is not None:
             self.store.delete(ca_secret_name(name))
-        if self.store is not None and spec.kv_offload is not None:
+        if self.store is not None:
+            # Whatever the spec says now: it may have dropped kv_offload since the key was copied.
             self.store.delete(lmcache_key_secret_name(name))
 
     def _check_ownership(self, name: str, manifests: list[dict[str, Any]]) -> None:
@@ -268,6 +269,9 @@ class Deployer(BootProbes):
         """Put LMCache's frontend key where bench Jobs can mount it (the runs namespace)."""
         key_ref = spec.kv_offload.api_key if spec.kv_offload is not None else None
         if key_ref is None:
+            if self.store is not None:
+                # A copy from when the spec had kv_offload: the key goes with it.
+                self.store.delete(lmcache_key_secret_name(name))
             return None
         value = self.cluster.secret_value(namespace, key_ref.name, key_ref.key)
         if value is None:
