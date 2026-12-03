@@ -17,9 +17,9 @@ const (
 	// legacy in-process one, which servtuner records but does not analyse.
 	lmcacheConnectorName      = "LMCache"
 	lmcacheInProcessConnector = "LMCacheConnectorV1"
-	// lmcacheShippedModulePrefix is the kv_connector_module_path prefix of the
+	// LMCacheShippedModulePrefix is the kv_connector_module_path prefix of the
 	// connector LMCache ships; without a module path vLLM loads its vendored copy.
-	lmcacheShippedModulePrefix = "lmcache."
+	LMCacheShippedModulePrefix = "lmcache."
 	// The connectors' lmcache.mp.host and lmcache.mp.port defaults.
 	lmcacheConnectorDefaultHost = "tcp://localhost"
 	lmcacheConnectorDefaultPort = "5555"
@@ -103,7 +103,7 @@ func kvOffloadFromConfig(config kvTransferConfig) *spec.KvOffloadInfo {
 		info.Type = spec.KvOffloadKindInProcess
 	case strings.Contains(config.Connector, lmcacheConnectorName):
 		info.Type = spec.KvOffloadKindLmcache
-		if endpoint := connectorEndpoint(config.ExtraConfig, strings.HasPrefix(config.ModulePath, lmcacheShippedModulePrefix)); endpoint != "" {
+		if endpoint := connectorEndpoint(config.ExtraConfig, strings.HasPrefix(config.ModulePath, LMCacheShippedModulePrefix)); endpoint != "" {
 			connector.Endpoint = &endpoint
 		}
 		options := map[string]spec.KnobValue{}
