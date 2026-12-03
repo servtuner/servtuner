@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from servtuner_api.deployer.manifests import GPU_RESOURCE
-from servtuner_api.managed_targets.spec import Toleration
+from servtuner_api.managed_targets.spec import QUANTITY, Toleration, quantity_value
 from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 
 MIB = 1024**2
@@ -108,13 +108,7 @@ def gpu_memory_on_nodes(
     """One GPU's memory on the nodes a server asking for ``gpus`` GPUs could land on;
     ``products`` is ``product_memory`` of the GPU catalog."""
     wanted = max(gpus, 1)
-    matching = [
-        node
-        for node in nodes
-        if _gpus_allocatable(node) >= wanted
-        and _selected(node, node_selector)
-        and _tolerated(node, tolerations, requests_gpus=gpus > 0)
-    ]
+    matching = matching_nodes(nodes, node_selector, tolerations, gpus)
     if not matching:
         return NodeGpuMemory(
             None,
@@ -173,6 +167,74 @@ def gpu_memory_on_nodes(
         unknown_nodes=unknown,
         notes=notes,
     )
+
+
+def format_gib(size: int) -> str:
+    return f"{size / GIB:.1f} GiB"
+
+
+def matching_nodes(
+    nodes: Sequence[Mapping[str, Any]],
+    node_selector: Mapping[str, str],
+    tolerations: Sequence[Toleration],
+    gpus: int,
+) -> list[Mapping[str, Any]]:
+    """The nodes a server asking for ``gpus`` GPUs could land on, as the scheduler matches them."""
+    wanted = max(gpus, 1)
+    return [
+        node
+        for node in nodes
+        if _gpus_allocatable(node) >= wanted
+        and _selected(node, node_selector)
+        and _tolerated(node, tolerations, requests_gpus=gpus > 0)
+    ]
+
+
+@dataclass(frozen=True)
+class NodeMemory:
+    """The memory the matching nodes can give pods (``status.allocatable.memory``), smallest and
+    largest, or why it is unknown."""
+
+    smallest_bytes: int | None
+    largest_bytes: int | None
+    nodes: int
+    unknown_nodes: int = 0
+    reason: str | None = None
+
+
+def memory_on_nodes(
+    nodes: Sequence[Mapping[str, Any]],
+    node_selector: Mapping[str, str],
+    tolerations: Sequence[Toleration],
+    gpus: int,
+) -> NodeMemory:
+    """The allocatable memory of the nodes a server asking for ``gpus`` GPUs could land on.
+    Allocatable is the node's memory less what the kubelet reserves, before other pods' requests."""
+    matching = matching_nodes(nodes, node_selector, tolerations, gpus)
+    if not matching:
+        return NodeMemory(
+            None,
+            None,
+            0,
+            reason=f"No node with {max(gpus, 1)} GPU(s) allocatable matches the server's node "
+            "selector and tolerations.",
+        )
+    known = [memory for node in matching if (memory := _memory_allocatable(node))]
+    if not known:
+        return NodeMemory(
+            None,
+            None,
+            len(matching),
+            unknown_nodes=len(matching),
+            reason="The matching nodes do not say their allocatable memory.",
+        )
+    return NodeMemory(min(known), max(known), len(matching), len(matching) - len(known))
+
+
+def _memory_allocatable(node: Mapping[str, Any]) -> int | None:
+    allocatable = (node.get("status") or {}).get("allocatable") or {}
+    quantity = str(allocatable.get("memory", ""))
+    return int(quantity_value(quantity)) if re.match(QUANTITY, quantity) else None
 
 
 def _labels(node: Mapping[str, Any]) -> Mapping[str, str]:

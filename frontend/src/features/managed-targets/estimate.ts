@@ -19,6 +19,9 @@ export function flagNumber(lines: string[], knob: KnobDescription | undefined): 
   return /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : null;
 }
 
+// A Kubernetes quantity, as the api's managed-target spec takes one (spec.QUANTITY).
+const QUANTITY = /^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
+
 /** The estimate request for what the form holds: the model, where its weights come from, the GPUs,
  * and the tensor-parallel size and context its flags set (read with the knob catalog). */
 export function estimateRequest(
@@ -37,6 +40,9 @@ export function estimateRequest(
   // Where the server may run picks the nodes whose GPUs count; text that does not parse sends none.
   const selector = isKubernetes ? parseKeyValues(state.fields.nodeSelector) : null;
   const tolerations = isKubernetes ? parseTolerations(state.fields.tolerations) : null;
+  // The container's memory, checked against the nodes' allocatable memory; text that does not
+  // parse is not sent.
+  const memory = isKubernetes ? state.fields.memory.trim() : "";
   return {
     model,
     server: state.server,
@@ -47,6 +53,7 @@ export function estimateRequest(
     ...(state.fields.hostId ? { host_id: state.fields.hostId } : {}),
     ...(tensorParallel ? { tensor_parallel_size: tensorParallel } : {}),
     ...(context ? { max_model_len: context } : {}),
+    ...(QUANTITY.test(memory) ? { memory } : {}),
     ...(selector && "pairs" in selector && Object.keys(selector.pairs).length > 0
       ? { node_selector: selector.pairs }
       : {}),

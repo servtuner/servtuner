@@ -191,6 +191,36 @@ describe("the fit estimate on the managed server form", () => {
     expect(screen.queryByText(/some layers keep less/)).toBeNull();
   });
 
+  it("sends a Kubernetes server's memory when it parses, and never a host's", () => {
+    const state = initialState();
+    state.fields.model = "Qwen/Qwen3-8B";
+    expect(estimateRequest(state)).toMatchObject({ memory: "64Gi" });
+    state.fields.memory = "lots";
+    expect(estimateRequest(state)).not.toHaveProperty("memory");
+    state.fields.memory = "64Gi";
+    expect(estimateRequest({ ...state, placement: "host" })).not.toHaveProperty("memory");
+  });
+
+  it("warns when the container's memory fits no node, beside the GPU fit", async () => {
+    answer({
+      ...estimate,
+      verdict: "fits",
+      gpu_memory_bytes: 80 * GIB,
+      gpu_memory_source: "1 matching node(s)",
+      spare_bytes: 58 * GIB,
+      container_memory_bytes: 66 * GIB,
+      node_memory_bytes: 64 * GIB,
+      memory_verdict: "does_not_fit",
+      memory_reason: "The container asks for 66.0 GiB of memory; no matching node can give more than 64.0 GiB.",
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    expect(
+      await screen.findByText(/^Memory does not fit: The container asks for 66.0 GiB of memory/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Fits 1 GPU with 80 GiB/)).toBeInTheDocument();
+  });
+
   it("says why there is no estimate", async () => {
     answer({
       readable: false,
