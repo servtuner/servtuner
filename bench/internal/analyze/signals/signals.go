@@ -51,6 +51,8 @@ var (
 	LMCacheL1Usage = ref(spec.CatalogNameLmcache, "l1_usage_ratio")
 	LMCacheStore   = ref(spec.CatalogNameLmcache, "l0_l1_store_throughput")
 	LMCacheLoad    = ref(spec.CatalogNameLmcache, "l0_l1_load_throughput")
+	LMCacheWrites  = ref(spec.CatalogNameLmcache, "l1_write_chunks_total")
+	LMCacheReads   = ref(spec.CatalogNameLmcache, "l1_read_chunks_total")
 
 	// SGLang's counterparts, read when a run has no vLLM series. Scheduler
 	// series (running, queue, token usage, retractions) are per rank; the
@@ -120,6 +122,8 @@ var Table = map[input.Signal][]input.SeriesRef{
 	input.LMCacheStoreCount:       {LMCacheStore},
 	input.LMCacheLoadGBpsSum:      {LMCacheLoad},
 	input.LMCacheLoadCount:        {LMCacheLoad},
+	input.LMCacheWriteChunks:      {LMCacheWrites},
+	input.LMCacheReadChunks:       {LMCacheReads},
 	input.GPUMemoryControllerUtil: {DCGMMemoryUtil},
 	input.GPUSMActive:             {DCGMSMActive},
 	input.GPUTensorActive:         {DCGMTensorActive},
@@ -283,6 +287,10 @@ func (d *Deriver) Signal(signal input.Signal) ([]input.Sample, bool, error) {
 		samples, err = d.cumulative(LMCacheLoad, "_sum")
 	case input.LMCacheLoadCount:
 		samples, err = d.cumulative(LMCacheLoad, "_count")
+	case input.LMCacheWriteChunks:
+		samples, err = d.cumulative(LMCacheWrites, "")
+	case input.LMCacheReadChunks:
+		samples, err = d.cumulative(LMCacheReads, "")
 	case input.GPUMemoryCapacityBytes:
 		samples, err = d.combined(DCGMFBCapacity, d.isGPUOfTarget, largest)
 	case input.GPUMemoryControllerUtil:

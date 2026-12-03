@@ -6,6 +6,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // Scenarios are the golden bundles: one per quality check,
@@ -16,7 +17,7 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(),
+		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), lmcacheSetupRisk(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -117,6 +118,21 @@ func kvOffloadTokenSources() Scenario {
 				Engines: []spec.KvOffloadEngine{{Model: "example/model-8b", KvBytesPerToken: &kvBytesPerToken}},
 			}},
 		}
+	}
+	return s
+}
+
+// lmcacheSetupRisk: a vLLM running the LMCache connector it vendors, so the
+// LMCache advisor runs and names that risk (L4); its other rules have no
+// evidence here.
+func lmcacheSetupRisk() Scenario {
+	s := healthy("lmcache-setup-risk", stage60(4), stage60(6), stage60(8))
+	s.Signals[input.ReadyPods] = []float64{1}
+	reason := target.KVOffloadNoFrontendReason
+	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
+		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{
+			Type: spec.KvOffloadKindLmcache, Connector: &spec.KvConnector{Name: "LMCacheMPConnector"}, ServerAbsentReason: &reason,
+		}}
 	}
 	return s
 }

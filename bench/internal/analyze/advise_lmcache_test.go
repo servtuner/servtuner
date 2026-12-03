@@ -1,0 +1,54 @@
+package analyze
+
+import (
+	"testing"
+	"time"
+
+	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/spec"
+)
+
+// TestLMCacheStageView: the sources come from the analysis, and the chunk
+// counters are read inside the window the token sources use, so chunks
+// written before the trimmed start are left out.
+func TestLMCacheStageView(t *testing.T) {
+	signals := tokenSignals(map[input.Signal]float64{input.LMCacheWriteChunks: 10, input.LMCacheReadChunks: 2}, 0)
+	for i := range signals[input.LMCacheWriteChunks] {
+		if !signals[input.LMCacheWriteChunks][i].At.Before(splitStart.Add(10 * time.Second)) {
+			signals[input.LMCacheWriteChunks][i].Value += 1000 // between the 5s and 10s scrapes
+		}
+	}
+	meanE2E := 10.0
+	aggregated := spec.StageAggregate{
+		E2E:                &spec.LatencySummary{MeanSeconds: &meanE2E},
+		PromptTokenSources: &spec.PromptTokenSources{PromptTokens: 1000, GpuCacheShare: 0.3, KvOffloadShare: 0.2, RecomputedShare: 0.5},
+	}
+	view, err := lmcacheStageView(signals, tokenStage, aggregated, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 35 s inside the trimmed window: 350 written and 70 read.
+	if !view.HasSources || !near(view.GPUCacheTokens, 300) || !near(view.KVOffloadTokens, 200) || !view.HasChunks || !near(view.WriteChunks, 350) || !near(view.ReadChunks, 70) {
+		t.Errorf("view %+v", view)
+	}
+}
+
+// TestLMCacheOffloadPrefersAReadFrontend: the snapshot whose frontend was read
+// wins over an earlier one that could not read it.
+func TestLMCacheOffloadPrefersAReadFrontend(t *testing.T) {
+	reason := "unreachable"
+	snapshot := func(info *spec.KvOffloadInfo) *spec.TargetSnapshot {
+		return &spec.TargetSnapshot{Workloads: []spec.Workload_2{{Role: spec.WorkloadRoleTarget, TargetInfo: &spec.TargetInfo{KvOffload: info}}}}
+	}
+	pre := snapshot(&spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, ServerAbsentReason: &reason})
+	post := snapshot(&spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{Version: "0.5.8"}})
+	if got := lmcacheOffload(pre, post); got == nil || got.Server == nil {
+		t.Errorf("got %+v, want the post snapshot's", got)
+	}
+	if got := lmcacheOffload(pre); got == nil || got.ServerAbsentReason == nil {
+		t.Errorf("got %+v, want the pre snapshot's", got)
+	}
+	if got := lmcacheOffload(snapshot(&spec.KvOffloadInfo{Type: spec.KvOffloadKindOther})); got != nil {
+		t.Errorf("another connector: %+v", got)
+	}
+}

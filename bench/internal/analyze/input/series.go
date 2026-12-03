@@ -57,6 +57,10 @@ const (
 	LMCacheStoreCount   Signal = "lmcache_store_count"
 	LMCacheLoadGBpsSum  Signal = "lmcache_load_gbps_sum"
 	LMCacheLoadCount    Signal = "lmcache_load_count"
+	// LMCacheWriteChunks and LMCacheReadChunks are LMCache's cumulative chunks
+	// written to and read from its memory tier, corrected for resets.
+	LMCacheWriteChunks Signal = "lmcache_write_chunks"
+	LMCacheReadChunks  Signal = "lmcache_read_chunks"
 	// VLLMQueueSecondsSum and VLLMQueueCount are vLLM's cumulative request queue-time histogram sum and count, summed across replicas.
 	VLLMQueueSecondsSum Signal = "vllm_queue_seconds_sum"
 	VLLMQueueCount      Signal = "vllm_queue_count"

@@ -214,6 +214,23 @@ func TestLMCacheSeriesKeepTheTargetsPods(t *testing.T) {
 	}
 }
 
+func TestLMCacheChunkCountersSumTheTargetsPods(t *testing.T) {
+	pod := func(name string, values ...float64) input.Series {
+		return input.Series{Labels: map[string]string{"pod": name}, Samples: samples(values...)}
+	}
+	matrix := input.MapMatrix{
+		LMCacheWrites: {pod("vllm-0", 0, 10, 30), pod("vllm-1", 0, 5, 5), pod("other-0", 0, 100, 200)},
+		LMCacheReads:  {pod("vllm-0", 0, 1, 4)},
+	}
+	d := derive(matrix)
+	if got := signal(t, d, input.LMCacheWriteChunks); !equal(got, []float64{0, 15, 35}) {
+		t.Errorf("chunks written = %v, want [0 15 35]", got)
+	}
+	if got := signal(t, d, input.LMCacheReadChunks); !equal(got, []float64{0, 1, 4}) {
+		t.Errorf("chunks read = %v, want [0 1 4]", got)
+	}
+}
+
 func TestQueueHistogramSumAndCountAreSplitByTheNameLabel(t *testing.T) {
 	series := func(name, pod string, values ...float64) input.Series {
 		return input.Series{Labels: map[string]string{"__name__": name, "pod": pod}, Samples: samples(values...)}

@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.28.0" // 1.28.0: the reused KV cache against the caches (kv_cache_fit) and LMCache transfer speed per stage
+const AnalyzerVersion = "1.29.0" // 1.29.0: the LMCache advisor (L1 to L4), and V6 counts tokens a KV connector loaded
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
