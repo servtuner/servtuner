@@ -3075,6 +3075,8 @@ export interface components {
         /** HopTransports */
         HopTransports: {
             api?: components["schemas"]["HopTransport"] | null;
+            /** @description The KV offload layer's HTTP frontend (target.kv_offload), read by the snapshot. */
+            kv_offload?: components["schemas"]["HopTransport"] | null;
             object_store?: components["schemas"]["HopTransport"] | null;
             prometheus?: components["schemas"]["HopTransport"] | null;
             target: components["schemas"]["HopTransport"];

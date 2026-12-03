@@ -2,6 +2,7 @@ package target
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,5 +130,136 @@ func TestCaptureReadsTheKVOffloadFrontend(t *testing.T) {
 		if !testCase.wantServer && (offload.Server != nil || offload.ServerAbsentReason == nil || !strings.Contains(*offload.ServerAbsentReason, "reading the LMCache frontend failed")) {
 			t.Errorf("%s: server %+v, reason %v", name, offload.Server, offload.ServerAbsentReason)
 		}
+	}
+}
+
+// bodiesFrontend answers each path with its body, and 404 elsewhere.
+func bodiesFrontend(t *testing.T, bodies map[string]string) Endpoint {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := bodies[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if body == "500" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return Endpoint{Client: server.Client(), BaseURL: server.URL}
+}
+
+// serverSnapshot is a pre snapshot whose vLLM target reports server.
+func serverSnapshot(server *spec.KvOffloadServer) spec.TargetSnapshot {
+	return spec.TargetSnapshot{Phase: spec.SnapshotPhasePre, CapturedAt: "2026-12-02T00:00:00Z", Workloads: []spec.Workload_2{{
+		Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeVllm, Pods: []spec.Pod{},
+		TargetInfo: &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: server}},
+	}}}
+}
+
+func validSnapshot(t *testing.T, snapshot spec.TargetSnapshot) {
+	t.Helper()
+	document, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate("target-snapshot", document); err != nil {
+		t.Errorf("%v\n%s", err, document)
+	}
+}
+
+// TestKVOffloadServerIsSchemaValid: what the recorded frontend gives passes the
+// snapshot schema, and so does a frontend answering empty or odd values, since
+// a snapshot that fails its schema fails the run. Nothing of where the server
+// is, or which instance it is, is copied.
+func TestKVOffloadServerIsSchemaValid(t *testing.T) {
+	frontend, _ := lmcacheFrontend(t, "")
+	recorded, err := FetchKVOffloadServer(context.Background(), Endpoint{Client: frontend.Client(), BaseURL: frontend.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validSnapshot(t, serverSnapshot(recorded))
+	encoded, _ := json.Marshal(recorded)
+	for _, leak := range []string{"127.0.0.1", "instance_id", "http_port", "00000000-0000"} {
+		if strings.Contains(string(encoded), leak) {
+			t.Errorf("the server carries %q: %s", leak, encoded)
+		}
+	}
+
+	odd, err := FetchKVOffloadServer(context.Background(), bodiesFrontend(t, map[string]string{
+		"/version":         `"0.5.8"`,
+		"/config":          `{"mp":{"supported_transfer_mode":"","chunk_size":-1},"storage_manager":{"eviction_config":{"eviction_policy":""}}}`,
+		"/config/adapters": `{"adapters":[{"type_name":""},{"index":0},"x"]}`,
+		"/status":          `{"chunk_size":0,"storage_manager":{"l1_managers":{"_default":{"memory_total_bytes":-5}}},"cache_context_meta":{"a":{"model_name":""},"b":{"model_name":"m","kv_cache_layout":{"cache_size_per_token":0,"num_blocks":1.5}}}}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if odd.TransferMode != nil || odd.EvictionPolicy != nil || odd.StorageTiers != nil || odd.ChunkSizeTokens != nil || odd.MemoryTier != nil {
+		t.Errorf("odd values kept: %+v", odd)
+	}
+	validSnapshot(t, serverSnapshot(odd))
+}
+
+// TestKVOffloadStorageTiers: each adapter's type_name, in order, never its settings.
+func TestKVOffloadStorageTiers(t *testing.T) {
+	server, err := FetchKVOffloadServer(context.Background(), bodiesFrontend(t, map[string]string{
+		"/version":         `"0.5.8"`,
+		"/config":          `{}`,
+		"/config/adapters": `{"adapters":[{"index":0,"type_name":"LocalDiskL2Adapter","tier":"l2","primary":true,"reconfigurable":false},{"index":1,"type_name":"S3L2Adapter","tier":"l2","primary":false,"reconfigurable":true}]}`,
+		"/status":          `{}`,
+	}))
+	if err != nil || strings.Join(server.StorageTiers, ",") != "LocalDiskL2Adapter,S3L2Adapter" {
+		t.Errorf("storage tiers %v, err %v", server, err)
+	}
+}
+
+// TestFetchKVOffloadServerFailures: no version string is no server; a page that
+// fails beside a good /version leaves a partial server and says which page.
+func TestFetchKVOffloadServerFailures(t *testing.T) {
+	for name, bodies := range map[string]map[string]string{
+		"version not a string": {"/version": `{"version":"0.5.8"}`},
+		"version empty":        {"/version": `""`},
+		"no version page":      {},
+		"version fails":        {"/version": "500"},
+	} {
+		if server, err := FetchKVOffloadServer(context.Background(), bodiesFrontend(t, bodies)); server != nil || err == nil {
+			t.Errorf("%s: server %+v, err %v", name, server, err)
+		}
+	}
+	server, err := FetchKVOffloadServer(context.Background(), bodiesFrontend(t, map[string]string{
+		"/version": `"0.5.8"`, "/config": "500", "/config/adapters": `not json`, "/status": `{"chunk_size":256}`,
+	}))
+	if server == nil || server.Version != "0.5.8" || server.ChunkSizeTokens == nil || err == nil ||
+		!strings.Contains(err.Error(), "/config") || !strings.Contains(err.Error(), "/config/adapters") {
+		t.Errorf("partial: server %+v, err %v", server, err)
+	}
+}
+
+// TestCaptureKVOffloadRoles: an upstream's LMCache connector says it was not
+// read, since only the target names a frontend; a target whose connector is not
+// LMCache's is not read from an LMCache frontend, and the snapshot says why.
+func TestCaptureKVOffloadRoles(t *testing.T) {
+	frontend, asked := lmcacheFrontend(t, "")
+	adapter, err := AdapterFor(spec.TargetTypeVllm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := &Result{}
+	upstream := spec.Workload_2{Pods: []spec.Pod{{Containers: []spec.Container{{Args: []string{"--kv-transfer-config", `{"kv_connector":"LMCacheMPConnector"}`}}}}}}
+	offload := kvOffload(context.Background(), upstream, TargetRef{Adapter: adapter}, spec.WorkloadRoleUpstream, "upstream 0", result)
+	if offload == nil || offload.ServerAbsentReason == nil || *offload.ServerAbsentReason != kvOffloadUpstreamReason {
+		t.Errorf("upstream: %+v", offload)
+	}
+
+	other := spec.Workload_2{Pods: []spec.Pod{{Containers: []spec.Container{{Args: []string{"--kv-transfer-config", `{"kv_connector":"NixlConnector"}`}}}}}}
+	ref := TargetRef{Adapter: adapter, KVOffload: &Endpoint{Client: frontend.Client(), BaseURL: frontend.URL}}
+	offload = kvOffload(context.Background(), other, ref, spec.WorkloadRoleTarget, "target", result)
+	if offload == nil || offload.Type != spec.KvOffloadKindOther || offload.Server != nil || len(asked()) != 0 ||
+		len(result.Problems) != 1 || !strings.Contains(result.Problems[0], "NixlConnector") {
+		t.Errorf("other connector: %+v, asked %v, problems %v", offload, asked(), result.Problems)
 	}
 }

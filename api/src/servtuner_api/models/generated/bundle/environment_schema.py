@@ -53,6 +53,12 @@ class HopTransports(BaseModel):
     prometheus: common_schema.HopTransport | None = None
     api: common_schema.HopTransport | None = None
     object_store: common_schema.HopTransport | None = None
+    kv_offload: Annotated[
+        common_schema.HopTransport | None,
+        Field(
+            description="The KV offload layer's HTTP frontend (target.kv_offload), read by the snapshot."
+        ),
+    ] = None
 
 
 class Environment(BaseModel):

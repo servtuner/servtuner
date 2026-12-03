@@ -94,13 +94,18 @@ func readLMCacheConfig(document any, server *spec.KvOffloadServer) {
 	if len(config) > 0 {
 		server.Config = config
 	}
-	if mode, ok := config["mp.supported_transfer_mode"].(string); ok {
+	if mode, ok := config["mp.supported_transfer_mode"].(string); ok && mode != "" {
 		server.TransferMode = &mode
 	}
-	if policy, ok := config["storage_manager.eviction_config.eviction_policy"].(string); ok {
+	if policy, ok := config["storage_manager.eviction_config.eviction_policy"].(string); ok && policy != "" {
 		server.EvictionPolicy = &policy
 	}
 }
+
+// adapterTypeField is the field of each /config/adapters entry that names the
+// adapter's type: {"adapters": [{"index", "type_name", "tier", "primary",
+// "reconfigurable"}]} in LMCache 0.5.8 (http_apis/config_api.py).
+const adapterTypeField = "type_name"
 
 // adapterTypes are the storage adapters' types, in order; never their settings.
 func adapterTypes(document any) []string {
@@ -109,11 +114,8 @@ func adapterTypes(document any) []string {
 	var types []string
 	for _, adapter := range adapters {
 		fields, _ := adapter.(map[string]any)
-		for _, key := range []string{"type", "adapter_type", "l2_name"} {
-			if name, ok := fields[key].(string); ok && name != "" {
-				types = append(types, name)
-				break
-			}
+		if name, ok := fields[adapterTypeField].(string); ok && name != "" {
+			types = append(types, name)
 		}
 	}
 	return types

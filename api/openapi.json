@@ -4251,6 +4251,17 @@
               }
             ]
           },
+          "kv_offload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HopTransport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The KV offload layer's HTTP frontend (target.kv_offload), read by the snapshot."
+          },
           "object_store": {
             "anyOf": [
               {

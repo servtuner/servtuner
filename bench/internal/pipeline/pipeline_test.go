@@ -293,11 +293,28 @@ func TestEnvironmentRecordsOnlyTheHopsUsed(t *testing.T) {
 	// The spec names a Prometheus without TLS, so that hop is used (and
 	// recorded) even though no server answers in the test; no object store is.
 	if transport.Target != (spec.HopTransport{Tls: true, ClientCert: true}) || transport.Prometheus == nil || *transport.Prometheus != (spec.HopTransport{}) ||
-		transport.Api == nil || *transport.Api != (spec.HopTransport{}) || transport.ObjectStore != nil {
+		transport.Api == nil || *transport.Api != (spec.HopTransport{}) || transport.ObjectStore != nil || transport.KvOffload != nil {
 		t.Errorf("transport = %+v", transport)
 	}
 	if environment.Engine.Name != null.Name || environment.TlsRelayUsed {
 		t.Errorf("environment = %+v", environment)
+	}
+}
+
+// TestEnvironmentRecordsTheKVOffloadHop: target.kv_offload is a hop of its own,
+// recorded with its own tls.
+func TestEnvironmentRecordsTheKVOffloadHop(t *testing.T) {
+	document := readExample(t, "valid", "vllm-kv-offload-lmcache-tls.json")
+	options, store, _ := newOptions(t, document)
+	if result := Execute(context.Background(), options); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	environment, err := spec.Parse[spec.Environment](spec.SchemaEnvironment, mustRead(t, store, bundle.EnvironmentJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offload := environment.Transport.KvOffload; offload == nil || !offload.Tls || offload.ClientCert {
+		t.Errorf("kv_offload hop = %+v, want tls without a client certificate", offload)
 	}
 }
 
