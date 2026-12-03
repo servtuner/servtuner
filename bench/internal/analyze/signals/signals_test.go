@@ -162,6 +162,30 @@ func TestPreemptionsSumPerPodTotalsAndSurviveACounterReset(t *testing.T) {
 	}
 }
 
+func TestPromptTokensBySourceKeepTheirSourceAndTheTargetsPods(t *testing.T) {
+	series := func(pod, engine, source string, values ...float64) input.Series {
+		return input.Series{Labels: map[string]string{"pod": pod, "engine": engine, PromptSourceLabel: source}, Samples: samples(values...)}
+	}
+	// vllm-0 runs two engines; vllm-1 restarts after 30 (its counter falls to 5,
+	// which is 5 new tokens); other-0 is not the target's.
+	matrix := input.MapMatrix{VLLMPromptSource: {
+		series("vllm-0", "0", PromptSourceComputed, 0, 10, 20), series("vllm-0", "1", PromptSourceComputed, 0, 1, 2),
+		series("vllm-1", "0", PromptSourceComputed, 0, 30, 5),
+		series("vllm-0", "0", PromptSourceGPUCache, 0, 100, 200),
+		series("other-0", "0", PromptSourceComputed, 0, 1000, 2000),
+	}}
+	d := derive(matrix)
+	if got := signal(t, d, input.PromptTokensComputed); !equal(got, []float64{0, 41, 57}) {
+		t.Errorf("computed = %v, want [0 41 57]", got)
+	}
+	if got := signal(t, d, input.PromptTokensGPUCache); !equal(got, []float64{0, 100, 200}) {
+		t.Errorf("GPU cache = %v, want [0 100 200]", got)
+	}
+	if got := signal(t, d, input.PromptTokensKVOffload); got != nil {
+		t.Errorf("KV offload = %v, want no evidence", got)
+	}
+}
+
 func TestQueueHistogramSumAndCountAreSplitByTheNameLabel(t *testing.T) {
 	series := func(name, pod string, values ...float64) input.Series {
 		return input.Series{Labels: map[string]string{"__name__": name, "pod": pod}, Samples: samples(values...)}

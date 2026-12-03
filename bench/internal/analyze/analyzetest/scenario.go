@@ -30,7 +30,6 @@ var StartTime = time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 // SyntheticRequestBytes is every synthetic request's body size.
 const SyntheticRequestBytes = 600
 
-// Stage describes one load stage and the behaviour of the synthetic target in it.
 // PromptTokenRates is one stage's prompt tokens per second by source.
 type PromptTokenRates struct {
 	Computed, GPUCache, KVOffload float64
@@ -40,6 +39,7 @@ type PromptTokenRates struct {
 	Memory, Storage float64
 }
 
+// Stage describes one load stage and the behaviour of the synthetic target in it.
 type Stage struct {
 	OfferedRPS      float64
 	DurationSeconds int

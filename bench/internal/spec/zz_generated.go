@@ -7857,10 +7857,11 @@ func (j *Prometheus) UnmarshalJSON(value []byte) error {
 // served tokens in the window, kv_offload_share is split by LMCache's own hit
 // counters into kv_offload_memory_share (its memory tier) and
 // kv_offload_storage_share (its storage tiers), which add up to kv_offload_share.
-// On a stage, the counters are read over the stage trimmed by one mean end-to-end
-// time at each end, as the response time split is; present for a usable, not
-// low-resolution stage whose server counted prompt tokens. On the run, it covers
-// the same windows of every such stage.
+// On a stage, the counters are read between the first and last scrapes inside the
+// stage trimmed by one mean end-to-end time at each end, so nothing from the phase
+// before counts; present for a usable, not low-resolution stage whose server
+// counted prompt tokens. On the run, it covers the same windows of every such
+// stage.
 type PromptTokenSources struct {
 	// GpuCacheShare corresponds to the JSON schema field "gpu_cache_share".
 	GpuCacheShare float64 `json:"gpu_cache_share"`

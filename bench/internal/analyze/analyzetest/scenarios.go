@@ -91,14 +91,17 @@ func cleanLadder() Scenario {
 
 // kvOffloadTokenSources: a vLLM with LMCache whose first stage recomputes half
 // its prompt tokens and whose later stages load more through LMCache, a fifth of
-// it from storage. Each stage's shares come from its trimmed window; the run's
-// weigh the stages by their tokens.
+// it from storage. LMCache's hit counters count lookups, not prefills, so they
+// run at twice what vLLM loaded: only their proportion splits the connector's
+// share. A pod outside the run counts tokens that must not be. Each stage's
+// shares come from its trimmed window; the run's weigh the stages by their
+// tokens.
 func kvOffloadTokenSources() Scenario {
 	s := healthy("kv-offload-token-sources", stage60(4), stage60(6), stage60(8))
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.PromptTokens = []PromptTokenRates{
-		{Computed: 2000, GPUCache: 1500, KVOffload: 500, WithLMCache: true, Memory: 400, Storage: 100},
-		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 1200, Storage: 300},
+		{Computed: 2000, GPUCache: 1500, KVOffload: 500, WithLMCache: true, Memory: 800, Storage: 200},
+		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 2400, Storage: 600},
 	}
 	return s
 }

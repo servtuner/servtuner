@@ -12,14 +12,15 @@ var tokenStage = input.Stage{Index: 0, Start: splitStart, End: splitStart.Add(ti
 
 // tokenSignals are cumulative counters that grow by perSecond[signal] tokens
 // each second from 5s before the stage, plus a burst of burst computed tokens
-// between 0s and 5s: requests the previous stage scheduled, which the trim of
-// one mean end-to-end time (10s here) must leave out.
+// between the 5s and 10s scrapes: requests the previous phase scheduled, which
+// fall before the stage trimmed by one mean end-to-end time (10s here) and must
+// be left out even though the last scrape before the trim is at 5s.
 func tokenSignals(perSecond map[input.Signal]float64, burst float64) input.MapSignals {
 	signals := input.MapSignals{}
 	for signal, rate := range perSecond {
 		for second := -5; second <= 60; second += 5 {
 			value := max(float64(second), 0) * rate
-			if signal == input.PromptTokensComputed && second >= 5 {
+			if signal == input.PromptTokensComputed && second >= 10 {
 				value += burst
 			}
 			signals[signal] = append(signals[signal], input.Sample{At: splitStart.Add(time.Duration(second) * time.Second), Value: value})
@@ -35,8 +36,9 @@ func vllmSources(computed, gpuCache, kvOffload float64) map[input.Signal]float64
 }
 
 // TestStagePromptTokensReadsTheTrimmedWindow: the shares are each source's
-// increase over [10s, 50s), so the burst at the stage's start is left out, and
-// LMCache's hit counters split the connector's share 3:1 by tier.
+// increase between the first and last scrapes in [10s, 50s), 10s to 45s, so
+// the burst before the trimmed start is left out, and LMCache's hit counters
+// split the connector's share 3:1 by tier.
 func TestStagePromptTokensReadsTheTrimmedWindow(t *testing.T) {
 	rates := vllmSources(500, 300, 200)
 	rates[input.LMCacheMemoryHitTokens], rates[input.LMCacheStorageHitTokens] = 90, 30
@@ -45,8 +47,8 @@ func TestStagePromptTokensReadsTheTrimmedWindow(t *testing.T) {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}
 	sources := counts.sources()
-	if !near(sources.PromptTokens, 40*1000) || !near(sources.RecomputedShare, 0.5) || !near(sources.GpuCacheShare, 0.3) || !near(sources.KvOffloadShare, 0.2) {
-		t.Errorf("sources %+v, want 40000 tokens at 0.5 recomputed, 0.3 GPU cache, 0.2 KV offload", sources)
+	if !near(sources.PromptTokens, 35*1000) || !near(sources.RecomputedShare, 0.5) || !near(sources.GpuCacheShare, 0.3) || !near(sources.KvOffloadShare, 0.2) {
+		t.Errorf("sources %+v, want 35000 tokens at 0.5 recomputed, 0.3 GPU cache, 0.2 KV offload", sources)
 	}
 	if sources.KvOffloadMemoryShare == nil || !near(*sources.KvOffloadMemoryShare, 0.15) || !near(*sources.KvOffloadStorageShare, 0.05) {
 		t.Errorf("tiers %v / %v, want 0.15 memory and 0.05 storage", sources.KvOffloadMemoryShare, sources.KvOffloadStorageShare)
@@ -121,5 +123,23 @@ func TestRunPromptTokensAddStages(t *testing.T) {
 	var none promptTokenCounts
 	if only := none.add(noLoads).sources(); only.KvOffloadMemoryShare != nil || only.KvOffloadShare != 0 {
 		t.Errorf("a run that loaded nothing: %+v", only)
+	}
+}
+
+// TestTierSplitStaysInBounds: with no storage hits and counts past 2^53 in
+// their product, the storage share is exactly zero, never a hair below it.
+func TestTierSplitStaysInBounds(t *testing.T) {
+	for kvOffload := 5e7; kvOffload < 4.5e8; kvOffload += 7_654_321 {
+		for memory := 5e7; memory < 4.5e8; memory += 9_876_543 {
+			rates := vllmSources(0, 0, kvOffload/40) // the 35s window holds a bit less than 40s of rate
+			rates[input.LMCacheMemoryHitTokens], rates[input.LMCacheStorageHitTokens] = memory/40, 0
+			counts, ok, err := stagePromptTokens(tokenSignals(rates, 0), tokenStage, 5*time.Second, 10)
+			if err != nil || !ok {
+				t.Fatalf("ok %v, err %v", ok, err)
+			}
+			if sources := counts.sources(); *sources.KvOffloadStorageShare != 0 || *sources.KvOffloadMemoryShare > 1 {
+				t.Fatalf("kv %v, memory %v: tiers %v / %v", kvOffload, memory, *sources.KvOffloadMemoryShare, *sources.KvOffloadStorageShare)
+			}
+		}
 	}
 }

@@ -17,8 +17,9 @@ type promptTokenCounts struct {
 	Memory, Storage float64
 }
 
-// stagePromptTokens reads a stage's prompt tokens by source over the stage
-// trimmed by one mean end-to-end time at each end, as responseTimeSplit does:
+// stagePromptTokens reads a stage's prompt tokens by source between the first
+// and last scrapes inside the stage trimmed by one mean end-to-end time at each
+// end, the window responseTimeSplit uses:
 // vLLM counts a request's prompt tokens when it prefills, so the edges of a
 // stage hold requests the client scheduled in the stage next door. ok is false
 // when the client measured no successful request, the trim leaves nothing, the
@@ -60,20 +61,25 @@ func stagePromptTokens(series input.SignalSource, window input.Stage, interval t
 	// are not the same tokens: LMCache's counters give the tiers' proportions of
 	// what vLLM loaded, not a count of their own.
 	if foundMemory && foundStorage && memory+storage > 0 && counts.KVOffload > 0 {
+		// The fraction first: KVOffload*memory/memory need not give KVOffload back
+		// once the product passes 2^53, and Storage would go below zero.
 		counts.HasTierSplit = true
-		counts.Memory = counts.KVOffload * memory / (memory + storage)
+		counts.Memory = counts.KVOffload * (memory / (memory + storage))
 		counts.Storage = counts.KVOffload - counts.Memory
 	}
 	return counts, true, nil
 }
 
-// signalIncrease is a cumulative signal's increase in [start, end).
+// signalIncrease is a cumulative signal's increase between its first and last
+// samples in [start, end): strictly inside the trimmed window, since with a
+// scrape interval longer than the trim a baseline before start would take in
+// the previous phase (warmup or priming, all recomputed).
 func signalIncrease(series input.SignalSource, signal input.Signal, start, end time.Time) (float64, bool, error) {
 	samples, found, err := series.Signal(signal)
 	if err != nil || !found {
 		return 0, false, err
 	}
-	increase, ok := aggregate.CounterIncrease(samples, start, end)
+	increase, ok := aggregate.CounterIncreaseInside(samples, start, end)
 	return increase, ok, nil
 }
 
