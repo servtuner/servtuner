@@ -139,9 +139,13 @@ func Advise(in Input) []spec.Recommendation {
 		// is not the lever then.
 		cost = storeCost(in)
 	}
-	small := memoryTierSmall(in)
+	var small *spec.Recommendation
+	if !tooLong {
+		// The chunk explains a missed reuse too: a larger tier would not help.
+		small = memoryTierSmall(in)
+	}
 	sized := small != nil && small.Recommended != nil
-	for _, recommendation := range []*spec.Recommendation{small, memoryTierFailing(in), waste, cost, storageSlow(in, sized), slowTransfer(in), setupRisks(in)} {
+	for _, recommendation := range []*spec.Recommendation{small, memoryTierFailing(in, sized), waste, cost, storageSlow(in, sized), slowTransfer(in), setupRisks(in)} {
 		if recommendation != nil {
 			out = append(out, *recommendation)
 		}
