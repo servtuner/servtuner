@@ -14,6 +14,7 @@ import {
   snapshot,
   goldenAnalysis,
   histograms,
+  kvOffloadAnalysis,
   recommendations,
   timeseries,
 } from "../../test/bundles";
@@ -371,6 +372,46 @@ describe("run detail tabs", () => {
     expect(screen.queryByRole("img", { name: /CPU, llm\/vllm/ })).toBeNull();
     renderApp(`/runs/${succeededRun.id}?tab=resources`);
     expect(await screen.findByRole("img", { name: "CPU, llm/vllm" })).toBeInTheDocument();
+  });
+
+  it("leads the Server tab with where prompt tokens came from and the reused KV cache against the caches", async () => {
+    serveAnalysed(kvOffloadAnalysis);
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const sources = (await screen.findByRole("heading", { name: "Where prompt tokens came from" })).parentElement!;
+    const firstStage = within(sources).getByRole("row", { name: /^Stage 1/ });
+    // 200,000 prompt tokens: half prefilled, 37.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%),
+    // at two significant figures.
+    for (const cell of ["200,000", "50%", "38%", "13%", "10% / 2.5%", "6 / 12"]) {
+      expect(within(firstStage).getByText(cell)).toBeInTheDocument();
+    }
+    expect(within(sources).getByRole("row", { name: /^Run/ })).toBeInTheDocument();
+    const fit = screen.getByRole("heading", { name: "Reused KV cache against the caches" }).parentElement!;
+    expect(within(fit).getByText("64,000 tokens")).toBeInTheDocument();
+    expect(within(fit).getByText("53,248 tokens (the pool is 1.2×)")).toBeInTheDocument();
+    expect(within(fit).getByText("69,905 tokens (the pool is 0.916×)")).toBeInTheDocument();
+    // A run without the server's breakdown keeps the tab as it was.
+    serveAnalysed();
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    expect(await screen.findAllByRole("img", { name: "KV cache usage" })).not.toHaveLength(0);
+  });
+
+  it("splits each stage's mean end-to-end time into queue, prefill, decode and other", async () => {
+    const stage = { ...degradedAnalysis.stages[0]! };
+    stage.response_time_split = {
+      e2e_mean_seconds: 0.9,
+      queue_mean_seconds: 0.05,
+      prefill_mean_seconds: 0.2,
+      decode_mean_seconds: 0.68,
+      other_mean_seconds: -0.03,
+    };
+    serveAnalysed({ ...degradedAnalysis, stages: [stage] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const split = (await screen.findByRole("heading", { name: "Where end-to-end time went" })).parentElement!;
+    const row = within(split).getByRole("row", { name: /^Stage \d/ });
+    for (const cell of ["900 ms", "50 ms", "200 ms", "680 ms", "−30 ms"]) {
+      expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("heading", { name: "Where prompt tokens came from" })).toBeNull();
   });
 
   it("says why a group has no series", async () => {
