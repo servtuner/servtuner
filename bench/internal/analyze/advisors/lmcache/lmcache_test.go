@@ -75,7 +75,7 @@ func TestOffloadIdle(t *testing.T) {
 
 // TestChunkWaste: L2 fires when a chunk is longer than a quarter of the
 // prefix, so up to that much of it can go unserved, and recommends the largest
-// halving of the negotiated chunk at most a quarter of the prefix.
+// halving of the configured chunk at most a quarter of the prefix.
 func TestChunkWaste(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		prefix, chunk int
@@ -101,6 +101,12 @@ func TestChunkWaste(t *testing.T) {
 			t.Errorf("%s: L2 %v to %v, want 256 to %d", name, recommendation.Current, recommendation.Recommended, testCase.want)
 		}
 	}
+	// The halving is of the size the user set, which the connector rounded up.
+	rounded := base()
+	rounded.PrefixTokens, rounded.ChunkTokens, rounded.ConfiguredChunk = 420, 208, 200
+	if recommendation := find(t, Advise(rounded), RuleChunkWaste); recommendation.Current != 200 || recommendation.Recommended != 100 {
+		t.Errorf("L2 %v to %v, want 200 to 100", recommendation.Current, recommendation.Recommended)
+	}
 }
 
 // TestStoreCost: L3 fires when LMCache reads back under a tenth of what the
@@ -118,15 +124,26 @@ func TestStoreCost(t *testing.T) {
 	if recommendation.Recommended != true || recommendation.Current != false || recommendation.Subject.Name != target.KnobLMCacheLazyOffload {
 		t.Errorf("L3 %+v, want lazy offload false to true", recommendation)
 	}
+	noShare := storing()
+	noShare.SharedPrefixShare, noShare.Stages[0].ReadChunks = 0, 0
+	if text := find(t, Advise(noShare), RuleStoreCost).Evidence[0].Text; !strings.Contains(text, "shares no prefix") || strings.Contains(text, "about 0%") {
+		t.Errorf("no shared prefix: %q", text)
+	}
 	for name, change := range map[string]func(*Input){
 		"lazy offload on":          func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = true },
 		"lazy offload on, as text": func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = "true" },
-		"prefix caching off":       func(in *Input) { in.PrefixCachingOff = true },
-		"saving partial chunks":    func(in *Input) { in.Connector.Options[target.KnobLMCacheSaveUnfullChunk] = true },
-		"a FIFO lazy policy":       func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffloadPolicy] = "FIFO" },
-		"no knee":                  func(in *Input) { in.IsThroughputBound = false },
-		"chunks come back":         func(in *Input) { in.Stages[0].ReadChunks = 200 },
-		"no chunk counters":        func(in *Input) { in.Stages = []StageView{{}} },
+		// LMCache reads the setting by Python truth.
+		"lazy offload on, as 1":       func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = 1.0 },
+		"lazy offload on, as 'false'": func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = "false" },
+		"no connector read":           func(in *Input) { in.Connector = nil },
+		// The chunk explains the empty reads; L2 says so instead.
+		"the chunk is too long": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
+		"prefix caching off":    func(in *Input) { in.PrefixCachingOff = true },
+		"saving partial chunks": func(in *Input) { in.Connector.Options[target.KnobLMCacheSaveUnfullChunk] = true },
+		"a FIFO lazy policy":    func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffloadPolicy] = "FIFO" },
+		"no knee":               func(in *Input) { in.IsThroughputBound = false },
+		"chunks come back":      func(in *Input) { in.Stages[0].ReadChunks = 200 },
+		"no chunk counters":     func(in *Input) { in.Stages = []StageView{{}} },
 		// 8% shared: reading back about 8% of the chunks is LMCache serving
 		// all it can, not a waste.
 		"a small shared share": func(in *Input) { in.SharedPrefixShare, in.Stages[0].ReadChunks = 0.08, 80 },
@@ -154,6 +171,10 @@ func TestSetupRisks(t *testing.T) {
 		"the vendored connector": func(in *Input) { in.Connector.ModulePath = nil },
 		"lazy offload without prefix caching": func(in *Input) {
 			in.Connector.Options[target.KnobLMCacheLazyOffload] = true
+			in.PrefixCachingOff = true
+		},
+		"lazy offload as 1 without prefix caching": func(in *Input) {
+			in.Connector.Options[target.KnobLMCacheLazyOffload] = 1.0
 			in.PrefixCachingOff = true
 		},
 		"a frontend without a key": func(in *Input) { in.FrontendKey = false },

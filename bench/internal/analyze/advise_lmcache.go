@@ -111,11 +111,13 @@ func lmcacheStageView(series input.SignalSource, stage input.Stage, aggregated s
 	if err != nil {
 		return view, err
 	}
-	read, foundRead, err := signalIncrease(series, input.LMCacheReadChunks, start, end)
+	// LMCache exports its read counter only after the first read, so a missing
+	// one is none read.
+	read, _, err := signalIncrease(series, input.LMCacheReadChunks, start, end)
 	if err != nil {
 		return view, err
 	}
-	view.WriteChunks, view.ReadChunks, view.HasChunks = written, read, foundWritten && foundRead
+	view.WriteChunks, view.ReadChunks, view.HasChunks = written, read, foundWritten
 	return view, nil
 }
 
