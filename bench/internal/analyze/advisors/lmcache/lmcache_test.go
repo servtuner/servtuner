@@ -64,6 +64,8 @@ func TestOffloadIdle(t *testing.T) {
 		},
 		// A chunk longer than the prefix explains it; L2 says so instead.
 		"the chunk is too long": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
+		// Too long with no smaller chunk to recommend: still the explanation.
+		"the chunk is too long, nothing shorter helps": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 40, 256 },
 	} {
 		in := idle
 		change(&in)
@@ -137,13 +139,14 @@ func TestStoreCost(t *testing.T) {
 		"lazy offload on, as 'false'": func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = "false" },
 		"no connector read":           func(in *Input) { in.Connector = nil },
 		// The chunk explains the empty reads; L2 says so instead.
-		"the chunk is too long": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
-		"prefix caching off":    func(in *Input) { in.PrefixCachingOff = true },
-		"saving partial chunks": func(in *Input) { in.Connector.Options[target.KnobLMCacheSaveUnfullChunk] = true },
-		"a FIFO lazy policy":    func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffloadPolicy] = "FIFO" },
-		"no knee":               func(in *Input) { in.IsThroughputBound = false },
-		"chunks come back":      func(in *Input) { in.Stages[0].ReadChunks = 200 },
-		"no chunk counters":     func(in *Input) { in.Stages = []StageView{{}} },
+		"the chunk is too long":                        func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
+		"the chunk is too long, nothing shorter helps": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 40, 256 },
+		"prefix caching off":                           func(in *Input) { in.PrefixCachingOff = true },
+		"saving partial chunks":                        func(in *Input) { in.Connector.Options[target.KnobLMCacheSaveUnfullChunk] = true },
+		"a FIFO lazy policy":                           func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffloadPolicy] = "FIFO" },
+		"no knee":                                      func(in *Input) { in.IsThroughputBound = false },
+		"chunks come back":                             func(in *Input) { in.Stages[0].ReadChunks = 200 },
+		"no chunk counters":                            func(in *Input) { in.Stages = []StageView{{}} },
 		// 8% shared: reading back about 8% of the chunks is LMCache serving
 		// all it can, not a waste.
 		"a small shared share": func(in *Input) { in.SharedPrefixShare, in.Stages[0].ReadChunks = 0.08, 80 },
