@@ -26,7 +26,8 @@
 //     but nothing wins and nothing is recommended. So does a cold start beside
 //     a primed run of a workload that reuses KV cache.
 //   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
-//     reported settings beside it, never a reason runs are not comparable.
+//     reported settings beside it where they differ, never a reason runs are
+//     not comparable.
 package compare
 
 import (
@@ -182,10 +183,10 @@ func isCrossServer(runs []Run) bool {
 }
 
 // declaredKnobs are a run's knobs, plus ServerKnob when the comparison mixes
-// model servers, and the KV offload pseudo-knobs when any run has a KV
-// offload layer.
-func declaredKnobs(run Run, crossServer, kvOffload bool) spec.RunSpecKnobs {
-	if !crossServer && !kvOffload {
+// model servers, and the KV offload pseudo-knobs that vary (kvOffloadKnobs),
+// never over a knob the RunSpec declared.
+func declaredKnobs(run Run, crossServer bool, kvOffload spec.RunSpecKnobs) spec.RunSpecKnobs {
+	if !crossServer && len(kvOffload) == 0 {
 		return run.Spec.Knobs
 	}
 	knobs := spec.RunSpecKnobs{}
@@ -195,8 +196,10 @@ func declaredKnobs(run Run, crossServer, kvOffload bool) spec.RunSpecKnobs {
 	if crossServer {
 		knobs[ServerKnob] = string(run.Spec.Target.Type)
 	}
-	if kvOffload {
-		addKVOffloadKnobs(knobs, run)
+	for name, value := range kvOffload {
+		if _, declared := knobs[name]; !declared {
+			knobs[name] = value
+		}
 	}
 	return knobs
 }
@@ -207,9 +210,9 @@ func declaredKnobs(run Run, crossServer, kvOffload bool) spec.RunSpecKnobs {
 func group(runs []Run) ([]configuration, error) {
 	byKey := map[string]int{}
 	var configurations []configuration
-	crossServer, kvOffload := isCrossServer(runs), usesKVOffload(runs)
+	crossServer, kvOffload := isCrossServer(runs), kvOffloadKnobs(runs)
 	for _, run := range runs {
-		declared := declaredKnobs(run, crossServer, kvOffload)
+		declared := declaredKnobs(run, crossServer, kvOffload[run.ID])
 		key, err := knobKey(declared)
 		if err != nil {
 			return nil, fmt.Errorf("run %s: %w", run.ID, err)
@@ -305,7 +308,7 @@ func comparability(all, included []Run) spec.Comparability {
 	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workload hashes", workloadHash)
 	breaking(spec.ComparisonIssueCodeArrivalDiffers, "arrival processes", func(run Run) string { return string(run.Spec.Load.Pacing) })
 	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) })
-	if slices.ContainsFunc(included, reusesKV) {
+	if slices.ContainsFunc(included, sharesPrefixes) {
 		// A cold start measures a cache filling; a primed run, a full one. Set
 		// side by side, the gap would read as the configuration's.
 		breaking(spec.ComparisonIssueCodePrimingDiffers, "how the runs met their caches", priming)
