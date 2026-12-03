@@ -157,7 +157,11 @@ func TestUsageReportsCachedTokens(t *testing.T) {
 		t.Errorf("second request: %d cached tokens, want the 64 shared tokens", second)
 	}
 	metrics := scrape(t, server.URL+"/metrics")
-	for _, want := range []string{"vllm:prefix_cache_queries_total 130", "vllm:prefix_cache_hits_total 64"} {
+	for _, want := range []string{
+		"vllm:prefix_cache_queries_total 130", "vllm:prefix_cache_hits_total 64",
+		`vllm:prompt_tokens_by_source_total{source="local_compute"} 66`, `vllm:prompt_tokens_by_source_total{source="local_cache_hit"} 64`,
+		`vllm:prompt_tokens_by_source_total{source="external_kv_transfer"} 0`,
+	} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("/metrics lacks %q", want)
 		}
@@ -303,5 +307,31 @@ func TestEmptyLMCacheKeyFileIsRefused(t *testing.T) {
 	}
 	if _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile})); err == nil {
 		t.Error("an empty key file was accepted")
+	}
+}
+
+// TestPromptTokensBySourceWithLMCache: tokens LMCache served are vLLM's external_kv_transfer, and the
+// three sources add up to every prompt token.
+func TestPromptTokensBySourceWithLMCache(t *testing.T) {
+	offload, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := newKVCacheModel(8, 16, 0, offload)
+	for _, document := range []string{"a", "b", "a"} {
+		kv.serve(prompt(document, 512, "q"))
+	}
+	m := newMetrics()
+	registerVLLMMetrics(m, VLLMEmulation{BlockSize: 16, GPUBlocks: 8, GPUMemoryUtil: 0.9}, kv)
+	server := httptest.NewServer(m.handler())
+	defer server.Close()
+	metrics := scrape(t, server.URL)
+	counters, _, _ := kv.snapshot()
+	for source, want := range map[string]int{
+		"local_compute": counters.queries - counters.gpuHits - 512, "local_cache_hit": counters.gpuHits, "external_kv_transfer": 512,
+	} {
+		if line := fmt.Sprintf(`vllm:prompt_tokens_by_source_total{source=%q} %d`, source, want); !strings.Contains(metrics, line) {
+			t.Errorf("/metrics lacks %s:\n%s", line, metrics)
+		}
 	}
 }

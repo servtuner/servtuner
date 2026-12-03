@@ -72,7 +72,9 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   throughput. Latency and the other knobs still come from `OPENAI_MOCK_*`;
 - a prefix cache: an LRU over 16-token blocks (`--block-size`) of whole-word tokens, as large as the KV cache,
   off with `--no-enable-prefix-caching`. A request hits the longest run of its blocks the cache holds;
-  `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` count tokens, and with
+  `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` count tokens,
+  `vllm:prompt_tokens_by_source_total` splits them into `local_compute`, `local_cache_hit` and (with LMCache)
+  `external_kv_transfer`, and with
   `--enable-prompt-tokens-details` usage reports `prompt_tokens_details.cached_tokens`. The cache only lowers
   TTFT when `OPENAI_MOCK_PREFILL_PER_TOKEN` (default 0) adds a delay per prompt token computed;
 - with a `--kv-transfer-config` naming LMCache's connector, it also plays the LMCache server: a memory tier
