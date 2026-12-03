@@ -4,8 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/lmcache"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // TestLMCacheStageView: the sources come from the analysis, and the chunk
@@ -56,5 +58,37 @@ func TestLMCacheOffloadPrefersAReadFrontend(t *testing.T) {
 	}
 	if got := lmcacheOffload(snapshot(&spec.KvOffloadInfo{Type: spec.KvOffloadKindOther})); got != nil {
 		t.Errorf("another connector: %+v", got)
+	}
+}
+
+// TestReadLMCacheServer: the memory tier, bytes per token, watermark and lazy
+// allocation come from the server's snapshot, and only the connector's own
+// setting makes the transfer engine_driven (its auto picks lmcache_driven).
+func TestReadLMCacheServer(t *testing.T) {
+	perToken, engineDriven := 12288, target.LMCacheModeEngineDriven
+	server := &spec.KvOffloadServer{
+		Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 30},
+		Engines:      []spec.KvOffloadEngine{{Model: "m", KvBytesPerToken: &perToken}},
+		Config:       spec.KvOffloadServerConfig{lmcacheWatermarkKey: 0.7, lmcacheLazyL1Key: true},
+		TransferMode: &engineDriven,
+	}
+	connector := func(mode string) *spec.KvConnector {
+		options := spec.KvConnectorOptions{}
+		if mode != "" {
+			options[target.KnobLMCacheTransferMode] = mode
+		}
+		return &spec.KvConnector{Name: "LMCacheMPConnector", Options: options}
+	}
+	var in lmcache.Input
+	readLMCacheServer(&in, &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: connector(target.LMCacheModeEngineDriven), Server: server}, "m")
+	if in.MemoryTierBytes != 1<<30 || in.BytesPerToken != perToken || in.Watermark != 0.7 || !in.LazyL1 || !in.EngineDriven {
+		t.Errorf("read %+v", in)
+	}
+	for _, mode := range []string{"", "auto", "lmcache_driven"} {
+		var other lmcache.Input
+		readLMCacheServer(&other, &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: connector(mode), Server: server}, "m")
+		if other.EngineDriven {
+			t.Errorf("connector mode %q against an engine_driven server read as engine_driven", mode)
+		}
 	}
 }

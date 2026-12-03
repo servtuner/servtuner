@@ -55,8 +55,16 @@ func TestMemoryTierSmall(t *testing.T) {
 		"LMCache serves half": func(in *Input) { in.Stages[0].KVOffloadTokens = 2500 },
 		// vLLM's own cache serves the reuse: nothing is left to miss.
 		"the GPU serves it": func(in *Input) { in.Stages[0].GPUCacheTokens = 4800 },
-		// The tier holds the pool already, so its size is not what misses.
-		"the tier holds the pool": func(in *Input) { in.MemoryTierBytes = 1 << 30 },
+		// The tier holds the pool already, so its size is not what misses: 0.6 GiB
+		// holds the 0.57 GiB needed, though the whole GB shown would be 1.
+		"the tier holds the pool": func(in *Input) { in.MemoryTierBytes = 6 * (1 << 30) / 10 },
+		// vLLM's own cache holds 90% of the shared share: K1's finding.
+		"vLLM's cache holds nearly all": func(in *Input) {
+			in.SharedPrefixShare = 0.8
+			in.Stages[0].GPUCacheTokens, in.Stages[0].KVOffloadTokens = 7300, 50
+		},
+		// A chunk too long for the prefix explains the miss; K4 says so.
+		"the chunk is too long": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
 		"no shared prefix or pool": func(in *Input) {
 			in.SharedPrefixShare, in.PoolTokens = 0, 0
 		},
@@ -67,6 +75,11 @@ func TestMemoryTierSmall(t *testing.T) {
 		if fires(in, RuleMemoryTierSmall) {
 			t.Errorf("%s: K2 fired (%s)", name, rules(Advise(in)))
 		}
+	}
+	justShort := thrashing()
+	justShort.MemoryTierBytes = 1 << 29 // 0.5 GiB against 0.57 needed
+	if got := find(t, Advise(justShort), RuleMemoryTierSmall); got.Recommended != 1.0 {
+		t.Errorf("a 0.5 GiB tier: K2 = %v, want 1", got.Recommended)
 	}
 	fitting := conversation
 	fitting.MemoryTierTokens = 200000
@@ -88,6 +101,14 @@ func TestMemoryTierFailing(t *testing.T) {
 	got = find(t, Advise(in), RuleMemoryTierFailing)
 	if !strings.Contains(strings.Join(got.Caveats, " "), "--l2-prefetch-inflight-watermark") {
 		t.Errorf("K3 with prefetch failures omits the prefetch watermark: %v", got.Caveats)
+	}
+	if strings.Contains(got.Caveats[0], RuleMemoryTierSmall) {
+		t.Errorf("K3 without K2 points at it: %v", got.Caveats[0])
+	}
+	withSize := thrashing()
+	withSize.Stages[0].AllocFailures = 10
+	if got := find(t, Advise(withSize), RuleMemoryTierFailing); !strings.Contains(got.Caveats[0], "to the size "+RuleMemoryTierSmall+" names") {
+		t.Errorf("K3 beside K2 does not point at its size: %v", got.Caveats[0])
 	}
 	in.Stages = []StageView{{EvictedChunks: 100}}
 	if fires(in, RuleMemoryTierFailing) {
@@ -118,6 +139,17 @@ func TestStorageSlow(t *testing.T) {
 	eager.Connector.Options = spec.KvConnectorOptions{target.KnobLMCacheEagerPrefetch: true}
 	if got := find(t, Advise(eager), RuleStorageSlow); strings.Contains(strings.Join(got.Caveats, " "), target.KnobLMCacheEagerPrefetch) {
 		t.Errorf("K6 with eager prefetch on still recommends it: %v", got.Caveats)
+	}
+	// With a pool, a known smaller tier and no K2, K6 names the size; with the
+	// tier unread it names none, since its evidence says nothing of the size.
+	sizedDisk := slowDisk()
+	sizedDisk.SharedPrefixShare, sizedDisk.PoolTokens, sizedDisk.BytesPerToken, sizedDisk.MemoryTierBytes = 0.5, 20000, 12288, 1<<28
+	if got := find(t, Advise(sizedDisk), RuleStorageSlow); got.Recommended != 1.0 || got.Current != 0.25 {
+		t.Errorf("K6 = %v from %v, want 1 from 0.25", got.Recommended, got.Current)
+	}
+	sizedDisk.MemoryTierBytes = 0
+	if got := find(t, Advise(sizedDisk), RuleStorageSlow); got.Recommended != nil {
+		t.Errorf("K6 with the tier unread = %v, want no value", got.Recommended)
 	}
 	// With K2 naming the size, K6 points at it rather than repeat it.
 	both := slowDisk()

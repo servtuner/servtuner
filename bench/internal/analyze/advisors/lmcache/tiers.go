@@ -87,21 +87,29 @@ func (in Input) neededTokens() float64 {
 }
 
 // tierForPool is the memory tier, in whole GB, that holds neededTokens below
-// the eviction watermark; ok only when that is known and larger than the tier
-// the run had (or the run's tier was not read).
-func (in Input) tierForPool() (gb float64, ok bool) {
+// the eviction watermark; ok only when that is known and the tier the run had
+// holds less (or, with tierUnknownOK, when the run's tier was not read). The
+// need is compared unrounded: only the value shown is rounded up.
+func (in Input) tierForPool(tierUnknownOK bool) (gb float64, ok bool) {
 	needed := in.neededTokens()
 	if needed <= 0 || in.BytesPerToken <= 0 {
 		return 0, false
 	}
-	gb = math.Ceil(needed * float64(in.BytesPerToken) / in.watermark() / gibibyte)
-	return gb, in.MemoryTierBytes <= 0 || gb > in.currentTierGB()
+	bytes := needed * float64(in.BytesPerToken) / in.watermark()
+	gb = math.Ceil(bytes / gibibyte)
+	if in.MemoryTierBytes <= 0 {
+		return gb, tierUnknownOK
+	}
+	return gb, bytes > float64(in.MemoryTierBytes)
 }
 
 // raiseTier is a recommendation to raise the memory tier: to the size that
 // holds the pool when that is known and larger, else without a value.
-func (in Input) raiseTier(rule string, evidence []spec.RecommendationEvidence, caveats []string) *spec.Recommendation {
-	gb, ok := in.tierForPool()
+//
+// tierUnknownOK lets it name a size when the run's tier was not read, for a
+// rule whose own evidence says the tier is too small.
+func (in Input) raiseTier(rule string, tierUnknownOK bool, evidence []spec.RecommendationEvidence, caveats []string) *spec.Recommendation {
+	gb, ok := in.tierForPool(tierUnknownOK)
 	if !ok {
 		return in.recommendation(rule, adviceSubject, nil, evidence, caveats)
 	}
@@ -136,9 +144,12 @@ func memoryTierSmall(in Input) *spec.Recommendation {
 		if sum.prompt <= 0 {
 			return nil
 		}
-		left := in.SharedPrefixShare - sum.gpu/sum.prompt
+		gpuShare := sum.gpu / sum.prompt
+		left := in.SharedPrefixShare - gpuShare
 		served := sum.offloaded / sum.prompt
-		if left < MinMissedShare || served >= MissedReuseFloor*left {
+		// vLLM's own cache holding nearly all the reuse is K1's finding, not a
+		// tier too small.
+		if gpuShare >= GPUHoldsShare*in.SharedPrefixShare || left < MinMissedShare || served >= MissedReuseFloor*left {
 			return nil
 		}
 		evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("LMCache served %.1f%% of prompt tokens, against %.1f%% the workload shares beyond what vLLM's own cache served", 100*served, 100*left)})
@@ -147,10 +158,10 @@ func memoryTierSmall(in Input) *spec.Recommendation {
 	default:
 		return nil
 	}
-	if _, ok := in.tierForPool(); !ok && in.neededTokens() > 0 && in.BytesPerToken > 0 {
+	if _, ok := in.tierForPool(true); !ok && in.neededTokens() > 0 && in.BytesPerToken > 0 {
 		return nil // the tier already holds the pool: its size is not what misses
 	}
-	return in.raiseTier(RuleMemoryTierSmall, evidence, []string{
+	return in.raiseTier(RuleMemoryTierSmall, true, evidence, []string{
 		"A reused prefix evicted before it comes back is computed again, so a memory tier smaller than the reuse turns hits into prefill.",
 		"The memory tier is host memory: the size must fit beside vLLM and everything else on the node.",
 		"With lazy offload on, LMCache stores only what vLLM evicts, so less is needed than this estimate.",
@@ -161,7 +172,9 @@ func memoryTierSmall(in Input) *spec.Recommendation {
 // it. Allocation fails when chunks arrive faster than eviction frees room; a
 // chunk that fails is not stored, and a prefetch that fails leaves its hit to
 // prefill.
-func memoryTierFailing(in Input) *spec.Recommendation {
+//
+// When K2 names the memory tier's size, K3 points at it.
+func memoryTierFailing(in Input, sized bool) *spec.Recommendation {
 	tiers := in.tierTotals()
 	if tiers.allocFailures <= 0 && tiers.prefetchNoRoom <= 0 {
 		return nil
@@ -170,7 +183,11 @@ func memoryTierFailing(in Input) *spec.Recommendation {
 	if tiers.allocFailures > 0 {
 		evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("LMCache's memory tier failed to allocate room for %s chunks at or below the knee", derive.FormatNumber(tiers.allocFailures))})
 	}
-	caveats := []string{"Raise the memory tier (lmcache.l1_size_gb): chunks it has no room for are not stored, and are computed again when they come back."}
+	raise := "Raise the memory tier (lmcache.l1_size_gb)"
+	if sized {
+		raise += fmt.Sprintf(" to the size %s names", RuleMemoryTierSmall)
+	}
+	caveats := []string{raise + ": chunks it has no room for are not stored, and are computed again when they come back."}
 	if tiers.prefetchNoRoom > 0 {
 		evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("%s chunks loaded from storage found no room in the memory tier", derive.FormatNumber(tiers.prefetchNoRoom))})
 		caveats = append(caveats, fmt.Sprintf("Loads from storage stage in the memory tier, up to --l2-prefetch-inflight-watermark of it (%.1f by default): lowering it leaves more room for stores, at the cost of fewer loads in flight.", defaultPrefetchWatermark))
@@ -208,7 +225,7 @@ func storageSlow(in Input, sized bool) *spec.Recommendation {
 		caveats[0] = fmt.Sprintf("A larger memory tier keeps hot prefixes in memory, so fewer hits wait on storage: %s names the size.", RuleMemoryTierSmall)
 		return in.recommendation(RuleStorageSlow, adviceSubject, nil, evidence, caveats)
 	}
-	return in.raiseTier(RuleStorageSlow, evidence, caveats)
+	return in.raiseTier(RuleStorageSlow, false, evidence, caveats)
 }
 
 // slowTransfer is K7: the engine_driven transfer path with a memory tier that

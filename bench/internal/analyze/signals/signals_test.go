@@ -460,3 +460,30 @@ func TestVLLMSeriesWinOverSGLangs(t *testing.T) {
 		t.Errorf("waiting = %v, want vLLM's", got)
 	}
 }
+
+// TestLMCacheCountersBornMidRunCountTheirFirstValue: LMCache exports a counter
+// only after its first event, so a series that first appears after the memory
+// tier gauge did was zero at the gauge's sample before. A series there from the
+// gauge's first sample, or on a pod without the gauge, keeps its first value as
+// its baseline.
+func TestLMCacheCountersBornMidRunCountTheirFirstValue(t *testing.T) {
+	onPod := func(pod string, from int, values ...float64) input.Series {
+		series := input.Series{Labels: map[string]string{"pod": pod}, Samples: samples(append(make([]float64, from), values...)...)}
+		series.Samples = series.Samples[from:]
+		return series
+	}
+	gauge := onPod("vllm-0", 0, 0.1, 0.2, 0.3, 0.4)
+	// 7 allocation failures in the second interval: the series appears at 7.
+	born := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-0", 2, 7, 7)}}
+	if got := signal(t, derive(born), input.LMCacheAllocFailures); !equal(got, []float64{0, 7, 7}) {
+		t.Errorf("born mid-run = %v, want [0 7 7] (from the zero at the gauge's sample before)", got)
+	}
+	there := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-0", 0, 7, 7)}}
+	if got := signal(t, derive(there), input.LMCacheAllocFailures); !equal(got, []float64{0, 0}) {
+		t.Errorf("there from the start = %v, want [0 0]", got)
+	}
+	elsewhere := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-1", 2, 7, 7)}}
+	if got := signal(t, derive(elsewhere), input.LMCacheAllocFailures); !equal(got, []float64{0, 0}) {
+		t.Errorf("no gauge on its pod = %v, want [0 0]", got)
+	}
+}

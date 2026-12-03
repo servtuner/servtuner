@@ -80,6 +80,9 @@ func readLMCacheServer(in *lmcache.Input, offload *spec.KvOffloadInfo, model str
 	if offload.Connector != nil {
 		connectorMode, _ = offload.Connector.Options[target.KnobLMCacheTransferMode].(string)
 	}
+	// Only the connector's own setting says engine_driven: its auto picks
+	// lmcache_driven on CUDA, which a server accepting only engine_driven
+	// refuses at boot.
 	in.EngineDriven = connectorMode == target.LMCacheModeEngineDriven
 	server := offload.Server
 	if server == nil {
@@ -101,15 +104,7 @@ func readLMCacheServer(in *lmcache.Input, offload *spec.KvOffloadInfo, model str
 		in.Watermark = watermark
 	}
 	in.LazyL1, _ = server.Config[lmcacheLazyL1Key].(bool)
-	// A connector that names no mode (or auto) takes the one the server
-	// accepts when it accepts only engine_driven.
-	if (connectorMode == "" || connectorMode == lmcacheTransferAuto) && server.TransferMode != nil && *server.TransferMode == target.LMCacheModeEngineDriven {
-		in.EngineDriven = true
-	}
 }
-
-// lmcacheTransferAuto is the transfer mode that lets the two sides agree.
-const lmcacheTransferAuto = "auto"
 
 // lmcacheOffload is the target's LMCache kv_offload from the first snapshot
 // whose frontend was read, else from the first that has one, or nil.

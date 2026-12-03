@@ -494,6 +494,12 @@ func (d *Deriver) cumulativeOf(entry input.SeriesRef, keep func(map[string]strin
 	if err != nil {
 		return nil, err
 	}
+	var born func(input.Series) input.Series
+	if entry.Catalog == spec.CatalogNameLmcache {
+		if born, err = d.lmcacheBirths(); err != nil {
+			return nil, err
+		}
+	}
 	var totals [][]input.Sample
 	for _, one := range series {
 		if !keep(one.Labels) {
@@ -502,9 +508,46 @@ func (d *Deriver) cumulativeOf(entry input.SeriesRef, keep func(map[string]strin
 		if !d.isTargetOrUnlabelled(one.Labels) {
 			continue
 		}
+		if born != nil {
+			one = born(one)
+		}
 		totals = append(totals, runningTotal(one.Samples))
 	}
 	return mergeCarryForward(totals), nil
+}
+
+// lmcacheBirths starts each LMCache counter series from zero when it was born
+// during the run. LMCache exports most counters only after their first event,
+// so a series' first sample already holds what happened since the scrape
+// before, which runningTotal would count as its baseline. Its memory tier fill
+// gauge is exported from boot: a counter series that first appears after the
+// gauge's first sample on the same pod was zero at the gauge's last sample
+// before, so that zero is put in front of it.
+func (d *Deriver) lmcacheBirths() (func(input.Series) input.Series, error) {
+	alive, err := d.matrix(LMCacheL1Usage)
+	if err != nil {
+		return nil, err
+	}
+	return func(counter input.Series) input.Series {
+		if len(counter.Samples) == 0 {
+			return counter
+		}
+		first := counter.Samples[0].At
+		for _, gauge := range alive {
+			if gauge.Labels["pod"] != counter.Labels["pod"] || len(gauge.Samples) == 0 || !gauge.Samples[0].At.Before(first) {
+				continue
+			}
+			before := gauge.Samples[0].At
+			for _, sample := range gauge.Samples {
+				if !sample.At.Before(first) {
+					break
+				}
+				before = sample.At
+			}
+			return input.Series{Labels: counter.Labels, Samples: append([]input.Sample{{At: before}}, counter.Samples...)}
+		}
+		return counter
+	}, nil
 }
 
 func runningTotal(samples []input.Sample) []input.Sample {
