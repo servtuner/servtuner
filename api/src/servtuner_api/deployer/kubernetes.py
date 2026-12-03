@@ -81,6 +81,11 @@ class Deployer(BootProbes):
         if spec.kv_offload is not None:
             if self.monitor == "scrape-annotations":
                 raise DeployInputError([KV_OFFLOAD_NEEDS_PODMONITOR])
+            if self.store is None:
+                # The key's copy for bench needs it: say so before the pod takes a GPU.
+                raise DeployInputError(
+                    ["no secret store: LMCache's key cannot reach the runs namespace"]
+                )
             kv_offload, connector_args = render_kv_offload(spec, lmcache_knobs, self.render_lmcache)
         elif lmcache_knobs:
             raise DeployInputError(

@@ -90,19 +90,26 @@ HEALTH_CHECK = (
 )
 
 
-# The container's entrypoint: bash, as vLLM's images carry it, for wait -n. It runs the server
-# with the args quoted in, waits for /healthcheck (open without the key), then runs vllm serve
-# with the container's args ("$@"). SIGTERM reaches both. The exit status is the first process to
-# end's, so a boot failure keeps its code; a frontend that never answers ends the container with
-# the last check's error.
+# The container's entrypoint, in bash, which vLLM's images carry. It runs the server with the args
+# quoted in, waits for /healthcheck (open without the key), then runs vllm serve with the
+# container's args ("$@"), and watches both: when either ends, it stops the other and the
+# container ends with the status of the one that ended first, so a boot failure keeps its code
+# (a server that ends with 0 is still a failure). A frontend that never answers ends the
+# container with the last check's error. SIGTERM reaches both, and vLLM never starts after it.
+# The watch polls each second: wait -n misses a process bash has already reaped.
 ENTRYPOINT = """\
 lmcache server {server_args} &
 lmcache_pid=$!
 vllm_pid=
-trap 'kill -TERM $lmcache_pid $vllm_pid 2>/dev/null' TERM INT
+terminating=
+trap 'terminating=1; kill -TERM $lmcache_pid $vllm_pid 2>/dev/null' TERM INT
 deadline=$(( SECONDS + {boot_seconds} ))
 until error=$(python3 -c {health_check} {health_url} 2>&1); do
   checked=$?
+  if [[ -n $terminating ]]; then
+    wait
+    exit 143
+  fi
   if ! kill -0 "$lmcache_pid" 2>/dev/null; then
     wait "$lmcache_pid"
     status=$?
@@ -117,10 +124,26 @@ until error=$(python3 -c {health_check} {health_url} 2>&1); do
   fi
   sleep 1
 done
+if [[ -n $terminating ]]; then
+  wait
+  exit 143
+fi
 vllm serve "$@" &
 vllm_pid=$!
-wait -n "$lmcache_pid" "$vllm_pid"
+while kill -0 "$lmcache_pid" 2>/dev/null && kill -0 "$vllm_pid" 2>/dev/null; do
+  sleep 1 &
+  wait $!
+done
+ended=$vllm_pid
+if kill -0 "$vllm_pid" 2>/dev/null; then
+  ended=$lmcache_pid
+  echo "servtuner: the LMCache server exited while vLLM ran; stopping vLLM" >&2
+fi
+wait "$ended"
 status=$?
+if [[ $ended == "$lmcache_pid" && -z $terminating ]] && (( status == 0 )); then
+  status=1
+fi
 kill -TERM "$lmcache_pid" "$vllm_pid" 2>/dev/null
 wait
 exit "$status"

@@ -270,6 +270,59 @@ def test_the_health_check_ignores_a_proxy_in_the_environment() -> None:
     assert completed.returncode == 0, completed.stderr
 
 
+def test_the_entrypoint_stops_vllm_when_lmcache_exits_while_it_runs(tmp_path: Path) -> None:
+    # The server exits 9 once vLLM has started, and vLLM would run on: the container ends with 9.
+    status, log = run_entrypoint(
+        tmp_path,
+        lmcache="until grep -q '^vllm serve' {log}; do sleep 0.1; done; exit 9",
+        health="grep -q '^lmcache server' {log}",
+        vllm="exec sleep 600",
+    )
+    assert status == 9
+    assert "the LMCache server exited while vLLM ran; stopping vLLM" in log
+
+
+def test_the_entrypoint_passes_sigterm_to_both(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    for name, body in (
+        ("lmcache", "exec sleep 600"),
+        ("python3", f"grep -q '^lmcache server' {log}"),
+        ("vllm", "exec sleep 600"),
+    ):
+        stub = bin_dir / name
+        stub.write_text(f'#!/bin/bash\necho {name} "$@" >> {log}\n{body}\n')
+        stub.chmod(0o755)
+    pod = KvOffloadPod(["--l1-size-gb=4"], "22Gi", SecretKeyRef.model_validate(KEY))
+    container = subprocess.Popen(  # noqa: S603 - the test's own script
+        [*pod.command(), "Qwen/Qwen3-32B"],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+    )
+    try:
+        # Both running: vLLM starts only after the server, so its line is the sign.
+        for _ in range(600):
+            if log.exists() and "vllm serve" in log.read_text():
+                break
+            if container.poll() is not None:
+                break
+            threading.Event().wait(0.1)
+        assert "vllm serve" in log.read_text()
+        container.terminate()
+        assert container.wait(timeout=60) == 143
+    finally:
+        container.kill()
+
+
+def test_kv_offload_needs_a_secret_store(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.store = None
+    with pytest.raises(DeployInputError, match="no secret store"):
+        deployed.deploy(NAME, NAMESPACE, OFFLOADED, {})
+    assert cluster.applied == []
+
+
 def test_the_entrypoint_never_starts_vllm_when_lmcache_fails_to_boot(tmp_path: Path) -> None:
     status, log = run_entrypoint(tmp_path, lmcache="exit 7", health="exit 1", vllm="exit 0")
     assert status == 7
