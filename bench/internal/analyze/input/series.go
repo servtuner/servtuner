@@ -61,6 +61,19 @@ const (
 	// written to and read from its memory tier, corrected for resets.
 	LMCacheWriteChunks Signal = "lmcache_write_chunks"
 	LMCacheReadChunks  Signal = "lmcache_read_chunks"
+	// LMCacheEvictedChunks are the chunks LMCache evicted from its memory tier;
+	// LMCacheAllocFailures the chunks it had no room to allocate, stores and
+	// prefetches together; LMCachePrefetchNoRoom the chunks a prefetch from
+	// storage could not place in the memory tier for lack of room (reason
+	// l1_oom). All cumulative, corrected for resets.
+	LMCacheEvictedChunks  Signal = "lmcache_evicted_chunks"
+	LMCacheAllocFailures  Signal = "lmcache_alloc_failures"
+	LMCachePrefetchNoRoom Signal = "lmcache_prefetch_no_room"
+	// LMCacheL2LoadGBpsSum and LMCacheL2LoadCount are LMCache's cumulative
+	// storage tier to memory tier throughput histogram sum (GB/s per load task)
+	// and count, across its storage tiers.
+	LMCacheL2LoadGBpsSum Signal = "lmcache_l2_load_gbps_sum"
+	LMCacheL2LoadCount   Signal = "lmcache_l2_load_count"
 	// VLLMQueueSecondsSum and VLLMQueueCount are vLLM's cumulative request queue-time histogram sum and count, summed across replicas.
 	VLLMQueueSecondsSum Signal = "vllm_queue_seconds_sum"
 	VLLMQueueCount      Signal = "vllm_queue_count"

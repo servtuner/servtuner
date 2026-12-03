@@ -14,6 +14,12 @@ import (
 // vLLM v0.34.0 (engine and worker ids replaced).
 const lmcacheCapture = "testdata/lmcache-0.5.8-metrics.txt"
 
+// lmcacheStorageCapture is the same server's /metrics after a run whose memory
+// tier was too small for its prompts and spilled to a filesystem storage tier:
+// the storage tier's series and the memory tier's failure counters, which the
+// first capture never fired.
+const lmcacheStorageCapture = "testdata/lmcache-0.5.8-metrics-l2.txt"
+
 // metricNamePattern finds the metric names a query reads: a bare name before
 // "{", or the name pattern of a __name__ matcher.
 var (
@@ -25,20 +31,9 @@ var (
 // catalog reads, and its marker, exists in a live capture, so a renamed metric
 // fails here rather than as an empty result in a run.
 func TestLMCacheQueriesReadSeriesTheServerExports(t *testing.T) {
-	raw, err := os.ReadFile(lmcacheCapture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exported := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		name := line
-		if cut := strings.IndexAny(line, "{ "); cut >= 0 {
-			name = line[:cut]
-		}
-		exported[name] = true
+	exported := exportedSeries(t, lmcacheCapture)
+	for name, salted := range exportedSeries(t, lmcacheStorageCapture) {
+		exported[name] = exported[name] || salted
 	}
 	catalog, err := CatalogFor(spec.CatalogNameLmcache)
 	if err != nil {
@@ -60,8 +55,8 @@ func TestLMCacheQueriesReadSeriesTheServerExports(t *testing.T) {
 			t.Errorf("query reads no lmcache_mp_ series: %s", query)
 		}
 		for _, name := range names {
-			if !exported[name] {
-				t.Errorf("%s is not in the v0.5.8 capture (query %s)", name, query)
+			if _, ok := exported[name]; !ok {
+				t.Errorf("%s is not in the v0.5.8 captures (query %s)", name, query)
 			}
 		}
 	}
@@ -94,6 +89,9 @@ func exportedSeries(t *testing.T, path string) map[string]bool {
 // with a cache_salt label sums it away.
 func TestLMCacheSeriesSelectTheTargetAndDropCacheSalt(t *testing.T) {
 	salted := exportedSeries(t, lmcacheCapture)
+	for name, isSalted := range exportedSeries(t, lmcacheStorageCapture) {
+		salted[name] = salted[name] || isSalted
+	}
 	catalog, err := CatalogFor(spec.CatalogNameLmcache)
 	if err != nil {
 		t.Fatal(err)

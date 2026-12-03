@@ -44,7 +44,7 @@ func sourced(prompt, gpu, offloaded float64) StageView {
 	return StageView{PromptTokens: prompt, GPUCacheTokens: gpu, KVOffloadTokens: offloaded, HasSources: true}
 }
 
-// TestOffloadIdle: L1 fires when LMCache loads under 1% while vLLM's own cache
+// TestOffloadIdle: K1 fires when LMCache loads under 1% while vLLM's own cache
 // serves at least 90% of the shared share and LMCache stores chunks.
 func TestOffloadIdle(t *testing.T) {
 	idle := base()
@@ -62,7 +62,7 @@ func TestOffloadIdle(t *testing.T) {
 		"nothing stored": func(in *Input) {
 			in.Stages = []StageView{{PromptTokens: 10000, GPUCacheTokens: 7500, HasSources: true, HasChunks: true}}
 		},
-		// A chunk longer than the prefix explains it; L2 says so instead.
+		// A chunk longer than the prefix explains it; K4 says so instead.
 		"the chunk is too long": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
 		// Too long with no smaller chunk to recommend: still the explanation.
 		"the chunk is too long, nothing shorter helps": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 40, 256 },
@@ -70,12 +70,12 @@ func TestOffloadIdle(t *testing.T) {
 		in := idle
 		change(&in)
 		if fires(in, RuleOffloadIdle) {
-			t.Errorf("%s: L1 fired (%s)", name, rules(Advise(in)))
+			t.Errorf("%s: K1 fired (%s)", name, rules(Advise(in)))
 		}
 	}
 }
 
-// TestChunkWaste: L2 fires when a chunk is longer than a quarter of the
+// TestChunkWaste: K4 fires when a chunk is longer than a quarter of the
 // prefix, so up to that much of it can go unserved, and recommends the largest
 // halving of the configured chunk at most a quarter of the prefix.
 func TestChunkWaste(t *testing.T) {
@@ -94,24 +94,24 @@ func TestChunkWaste(t *testing.T) {
 		in.PrefixTokens, in.ChunkTokens, in.ConfiguredChunk = testCase.prefix, testCase.chunk, 256
 		if testCase.want == 0 {
 			if fires(in, RuleChunkWaste) {
-				t.Errorf("%s: L2 fired", name)
+				t.Errorf("%s: K4 fired", name)
 			}
 			continue
 		}
 		recommendation := find(t, Advise(in), RuleChunkWaste)
 		if recommendation.Recommended != testCase.want || recommendation.Current != 256 || recommendation.Subject.Name != target.KnobLMCacheChunkSize {
-			t.Errorf("%s: L2 %v to %v, want 256 to %d", name, recommendation.Current, recommendation.Recommended, testCase.want)
+			t.Errorf("%s: K4 %v to %v, want 256 to %d", name, recommendation.Current, recommendation.Recommended, testCase.want)
 		}
 	}
 	// The halving is of the size the user set, which the connector rounded up.
 	rounded := base()
 	rounded.PrefixTokens, rounded.ChunkTokens, rounded.ConfiguredChunk = 420, 208, 200
 	if recommendation := find(t, Advise(rounded), RuleChunkWaste); recommendation.Current != 200 || recommendation.Recommended != 100 {
-		t.Errorf("L2 %v to %v, want 200 to 100", recommendation.Current, recommendation.Recommended)
+		t.Errorf("K4 %v to %v, want 200 to 100", recommendation.Current, recommendation.Recommended)
 	}
 }
 
-// TestStoreCost: L3 fires when LMCache reads back under a tenth of what the
+// TestStoreCost: K5 fires when LMCache reads back under a tenth of what the
 // workload could reuse, on a run that reached its knee; it is silent wherever
 // lazy offload is already on or could not work.
 func TestStoreCost(t *testing.T) {
@@ -124,7 +124,7 @@ func TestStoreCost(t *testing.T) {
 	}
 	recommendation := find(t, Advise(storing()), RuleStoreCost)
 	if recommendation.Recommended != true || recommendation.Current != false || recommendation.Subject.Name != target.KnobLMCacheLazyOffload {
-		t.Errorf("L3 %+v, want lazy offload false to true", recommendation)
+		t.Errorf("K5 %+v, want lazy offload false to true", recommendation)
 	}
 	noShare := storing()
 	noShare.SharedPrefixShare, noShare.Stages[0].ReadChunks = 0, 0
@@ -138,7 +138,7 @@ func TestStoreCost(t *testing.T) {
 		"lazy offload on, as 1":       func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = 1.0 },
 		"lazy offload on, as 'false'": func(in *Input) { in.Connector.Options[target.KnobLMCacheLazyOffload] = "false" },
 		"no connector read":           func(in *Input) { in.Connector = nil },
-		// The chunk explains the empty reads; L2 says so instead.
+		// The chunk explains the empty reads; K4 says so instead.
 		"the chunk is too long":                        func(in *Input) { in.PrefixTokens, in.ChunkTokens = 200, 256 },
 		"the chunk is too long, nothing shorter helps": func(in *Input) { in.PrefixTokens, in.ChunkTokens = 40, 256 },
 		"prefix caching off":                           func(in *Input) { in.PrefixCachingOff = true },
@@ -154,21 +154,21 @@ func TestStoreCost(t *testing.T) {
 		in := storing()
 		change(&in)
 		if fires(in, RuleStoreCost) {
-			t.Errorf("%s: L3 fired", name)
+			t.Errorf("%s: K5 fired", name)
 		}
 	}
 }
 
-// TestSetupRisks: L4 lists each risk with its own consequence, and is silent
+// TestSetupRisks: K8 lists each risk with its own consequence, and is silent
 // without one, with or without a connector read.
 func TestSetupRisks(t *testing.T) {
 	if fires(base(), RuleSetupRisk) {
-		t.Error("a clean setup fired L4")
+		t.Error("a clean setup fired K8")
 	}
 	noConnector := base()
 	noConnector.Connector = nil
 	if fires(noConnector, RuleSetupRisk) {
-		t.Error("no connector read fired L4")
+		t.Error("no connector read fired K8")
 	}
 	for name, change := range map[string]func(*Input){
 		"the vendored connector": func(in *Input) { in.Connector.ModulePath = nil },
@@ -186,7 +186,7 @@ func TestSetupRisks(t *testing.T) {
 		change(&in)
 		recommendation := find(t, Advise(in), RuleSetupRisk)
 		if len(recommendation.Evidence) != 1 || len(recommendation.Caveats) != 1 || recommendation.Recommended != nil || recommendation.Subject.Kind != spec.RecommendationSubjectKindAdvice {
-			t.Errorf("%s: L4 %+v, want one risk with its consequence and no direction", name, recommendation)
+			t.Errorf("%s: K8 %+v, want one risk with its consequence and no direction", name, recommendation)
 		}
 	}
 }

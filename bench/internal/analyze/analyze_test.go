@@ -163,9 +163,13 @@ func TestGoldenBundles(t *testing.T) {
 		"kv-offload-token-sources": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 		},
+		"lmcache-tier-pressure": {
+			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
+			advice: []string{"K2", "K3", "K6", "K7"},
+		},
 		"lmcache-setup-risk": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
-			advice: []string{"L4"},
+			advice: []string{"K8"},
 		},
 		// The Bifrost pathologies. Each run passes its SLOs
 		// throughout, so its top stage is the operating point. B2 is urgent

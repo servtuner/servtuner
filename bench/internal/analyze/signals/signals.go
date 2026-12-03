@@ -53,6 +53,10 @@ var (
 	LMCacheLoad    = ref(spec.CatalogNameLmcache, "l0_l1_load_throughput")
 	LMCacheWrites  = ref(spec.CatalogNameLmcache, "l1_write_chunks_total")
 	LMCacheReads   = ref(spec.CatalogNameLmcache, "l1_read_chunks_total")
+	LMCacheEvicted = ref(spec.CatalogNameLmcache, "l1_evicted_chunks_total")
+	LMCacheNoAlloc = ref(spec.CatalogNameLmcache, "l1_allocation_failure_chunks_total")
+	LMCacheFetchKO = ref(spec.CatalogNameLmcache, "l2_prefetch_failure_chunks_total")
+	LMCacheL2Load  = ref(spec.CatalogNameLmcache, "l2_load_throughput")
 
 	// SGLang's counterparts, read when a run has no vLLM series. Scheduler
 	// series (running, queue, token usage, retractions) are per rank; the
@@ -124,6 +128,11 @@ var Table = map[input.Signal][]input.SeriesRef{
 	input.LMCacheLoadCount:        {LMCacheLoad},
 	input.LMCacheWriteChunks:      {LMCacheWrites},
 	input.LMCacheReadChunks:       {LMCacheReads},
+	input.LMCacheEvictedChunks:    {LMCacheEvicted},
+	input.LMCacheAllocFailures:    {LMCacheNoAlloc},
+	input.LMCachePrefetchNoRoom:   {LMCacheFetchKO},
+	input.LMCacheL2LoadGBpsSum:    {LMCacheL2Load},
+	input.LMCacheL2LoadCount:      {LMCacheL2Load},
 	input.GPUMemoryControllerUtil: {DCGMMemoryUtil},
 	input.GPUSMActive:             {DCGMSMActive},
 	input.GPUTensorActive:         {DCGMTensorActive},
@@ -291,6 +300,16 @@ func (d *Deriver) Signal(signal input.Signal) ([]input.Sample, bool, error) {
 		samples, err = d.cumulative(LMCacheWrites, "")
 	case input.LMCacheReadChunks:
 		samples, err = d.cumulative(LMCacheReads, "")
+	case input.LMCacheEvictedChunks:
+		samples, err = d.cumulative(LMCacheEvicted, "")
+	case input.LMCacheAllocFailures:
+		samples, err = d.cumulative(LMCacheNoAlloc, "")
+	case input.LMCachePrefetchNoRoom:
+		samples, err = d.cumulativeWhere(LMCacheFetchKO, PrefetchReasonLabel, PrefetchReasonNoRoom)
+	case input.LMCacheL2LoadGBpsSum:
+		samples, err = d.cumulative(LMCacheL2Load, "_sum")
+	case input.LMCacheL2LoadCount:
+		samples, err = d.cumulative(LMCacheL2Load, "_count")
 	case input.GPUMemoryCapacityBytes:
 		samples, err = d.combined(DCGMFBCapacity, d.isGPUOfTarget, largest)
 	case input.GPUMemoryControllerUtil:
@@ -455,6 +474,14 @@ const (
 	PromptSourceComputed  = "local_compute"
 	PromptSourceGPUCache  = "local_cache_hit"
 	PromptSourceKVOffload = "external_kv_transfer"
+)
+
+// PrefetchReasonLabel is the label of LMCache's l2_prefetch_failure counter
+// that says why a prefetch failed, and PrefetchReasonNoRoom its value for a
+// memory tier with no room.
+const (
+	PrefetchReasonLabel  = "reason"
+	PrefetchReasonNoRoom = "l1_oom"
 )
 
 // cumulativeWhere is cumulative over the entry's series whose label has value.

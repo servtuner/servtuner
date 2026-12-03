@@ -35,13 +35,16 @@ const (
 	lmcacheServerEngine        = lmcachePrefix + "engine_type"
 	lmcacheServerMlock         = lmcachePrefix + "l1_mlock"
 	lmcacheEngineBlend         = "blend"
-	lmcacheConnectorMode       = lmcacheConnectorPrefix + "mp_transfer_mode"
+	lmcacheConnectorMode       = KnobLMCacheTransferMode
 	lmcacheConnectorIsolated   = lmcacheConnectorPrefix + "isolated_ipc"
 	// The transfer modes, as both sides spell them.
 	lmcacheModeLMCacheDriven = "lmcache_driven"
-	lmcacheModeEngineDriven  = "engine_driven"
 	lmcacheModeAuto          = "auto"
 )
+
+// LMCacheModeEngineDriven is the transfer mode where vLLM's worker copies KV
+// between the GPU and LMCache's memory itself, as both sides spell it.
+const LMCacheModeEngineDriven = "engine_driven"
 
 // LMCacheRender is a managed LMCache, rendered: the `lmcache server` arguments,
 // and the --kv-transfer-config argument vLLM connects with.
@@ -162,7 +165,7 @@ func renderLMCacheServerArgs(knobs Knobs, sharedMemoryPool bool) ([]string, erro
 
 // lmcacheRequiredKnobs are the server flags LMCache will not start without
 // (when no --l1-manager JSON is given, which servtuner never gives).
-var lmcacheRequiredKnobs = []string{lmcachePrefix + "l1_size_gb", lmcachePrefix + "eviction_policy"}
+var lmcacheRequiredKnobs = []string{KnobLMCacheL1SizeGB, lmcachePrefix + "eviction_policy"}
 
 // lmcacheRange is a number knob's bounds as LMCache checks them at boot.
 type lmcacheRange struct {
@@ -178,7 +181,7 @@ type lmcacheRange struct {
 // a plain number, never in exponent form.
 var lmcacheRanges = map[string]lmcacheRange{
 	lmcachePrefix + "chunk_size":                               {min: 1, max: lmcacheMaxNumber, reason: "a chunk holds at least one token"},
-	lmcachePrefix + "l1_size_gb":                               {min: 0, max: lmcacheMaxNumber, exclusiveMin: true, reason: "the memory tier needs some memory"},
+	KnobLMCacheL1SizeGB:                                        {min: 0, max: lmcacheMaxNumber, exclusiveMin: true, reason: "the memory tier needs some memory"},
 	lmcachePrefix + "max_workers":                              {min: 1, max: lmcacheMaxNumber, reason: "the server needs a worker"},
 	lmcachePrefix + "max_gpu_workers":                          {min: 1, max: lmcacheMaxNumber, reason: "the GPU pool needs a worker"},
 	lmcachePrefix + "max_cpu_workers":                          {min: 1, max: lmcacheMaxNumber, reason: "the CPU pool needs a worker"},
@@ -355,7 +358,7 @@ func lmcacheCombinationProblems(server, connector Knobs, sharedMemoryPool bool) 
 		problems = append(problems, fmt.Errorf("knobs %q (%s) and %q (%s): the connector's transfer mode must be one the server accepts (auto picks %s on CUDA)",
 			lmcacheConnectorMode, mode, lmcacheServerTransferModes, serverModes, lmcacheModeLMCacheDriven))
 	}
-	if flag(connector, KnobLMCacheSaveUnfullChunk) && effective == lmcacheModeEngineDriven {
+	if flag(connector, KnobLMCacheSaveUnfullChunk) && effective == LMCacheModeEngineDriven {
 		problems = append(problems, fmt.Errorf("knob %q: LMCache saves partial chunks only with lmcache_driven transfer", KnobLMCacheSaveUnfullChunk))
 	}
 	if flag(server, lmcacheServerIsolatedIPC) != flag(connector, lmcacheConnectorIsolated) {
@@ -372,7 +375,7 @@ func lmcacheCombinationProblems(server, connector Knobs, sharedMemoryPool bool) 
 			problems = append(problems, fmt.Errorf("knob %q: LMCache refuses hugepages with a shared-memory pool", lmcacheServerHugepages))
 		}
 	}
-	if text(server, lmcacheServerEngine, "") == lmcacheEngineBlend && serverModes == lmcacheModeEngineDriven {
+	if text(server, lmcacheServerEngine, "") == lmcacheEngineBlend && serverModes == LMCacheModeEngineDriven {
 		problems = append(problems, fmt.Errorf("knobs %q (blend) and %q (engine_driven): LMCache's blend engine needs lmcache_driven transfer", lmcacheServerEngine, lmcacheServerTransferModes))
 	}
 	if flag(server, lmcacheServerMlock) {

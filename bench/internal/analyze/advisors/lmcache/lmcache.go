@@ -13,35 +13,40 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
-// Rule ids, as recommendations name them.
+// Rule ids, as recommendations name them: K for KV offload, since LiteLLM's
+// advisor has the L ids (and LMCache calls its own tiers L1 and L2).
 const (
-	RuleOffloadIdle = "L1"
-	RuleChunkWaste  = "L2"
-	RuleStoreCost   = "L3"
-	RuleSetupRisk   = "L4"
+	RuleOffloadIdle       = "K1"
+	RuleMemoryTierSmall   = "K2"
+	RuleMemoryTierFailing = "K3"
+	RuleChunkWaste        = "K4"
+	RuleStoreCost         = "K5"
+	RuleStorageSlow       = "K6"
+	RuleSlowTransfer      = "K7"
+	RuleSetupRisk         = "K8"
 )
 
 // Thresholds of the rules.
 const (
 	// OffloadIdleShare: below this share of prompt tokens loaded through
-	// LMCache, it serves almost nothing (L1).
+	// LMCache, it serves almost nothing (K1).
 	OffloadIdleShare = 0.01
 	// GPUHoldsShare: vLLM's own cache serving at least this share of the
 	// workload's shared share holds the reused prefixes itself, so there is
-	// nothing left for LMCache to serve (L1).
+	// nothing left for LMCache to serve (K1).
 	GPUHoldsShare = 0.9
 	// ChunkWasteShare: a chunk longer than this share of the shared prefix can
-	// leave that much of it uncached, and the chunk L2 recommends is at most
+	// leave that much of it uncached, and the chunk K4 recommends is at most
 	// this share. bench sizes prompts by characters, not by a tokenizer, and
 	// the run tag and chat template add shared tokens in front, so the prefix's
 	// length in tokens is nominal: where it ends inside a chunk is not known,
 	// only that up to one chunk of it can go unserved.
 	ChunkWasteShare = 0.25
-	// MinChunkTokens: the smallest chunk L2 recommends, a vLLM KV block of 16
+	// MinChunkTokens: the smallest chunk K4 recommends, a vLLM KV block of 16
 	// tokens; the connector rounds a chunk up to fit the block geometry anyway.
 	MinChunkTokens = 16
 	// ReadBackFloor: reading back less than this share of what the workload
-	// could reuse means storing is mostly wasted work (L3). A request's own
+	// could reuse means storing is mostly wasted work (K5). A request's own
 	// text is stored and never read, so the chunks read back can at best be
 	// about the shared share of those written.
 	ReadBackFloor = 0.1
@@ -61,6 +66,18 @@ type StageView struct {
 	// its memory tier in the stage.
 	WriteChunks, ReadChunks float64
 	HasChunks               bool
+	// MemoryHitTokens and StorageHitTokens are the tokens LMCache served from
+	// its memory tier and added from its storage tiers in the stage.
+	MemoryHitTokens, StorageHitTokens float64
+	// EvictedChunks are the chunks LMCache evicted from its memory tier,
+	// AllocFailures those it had no room to allocate, and PrefetchNoRoom those
+	// a load from storage found no room for, in the stage.
+	EvictedChunks, AllocFailures, PrefetchNoRoom float64
+	// LoadGBpsSum and LoadCount are the increase of LMCache's memory tier to
+	// GPU throughput histogram (GB/s per load) in the stage, and
+	// StorageLoadGBpsSum and StorageLoadCount the same from storage to the
+	// memory tier.
+	LoadGBpsSum, LoadCount, StorageLoadGBpsSum, StorageLoadCount float64
 }
 
 // Input is everything the advisor reads.
@@ -89,16 +106,31 @@ type Input struct {
 	// IsThroughputBound is true when the run found a knee: load beyond it no
 	// longer turns into throughput.
 	IsThroughputBound bool
+	// PoolTokens is what a cache must hold for every reuse to hit
+	// (kv_cache_fit's reused pool), and MemoryTierTokens what the memory tier
+	// holds before it evicts; 0 when not known.
+	PoolTokens, MemoryTierTokens float64
+	// BytesPerToken is the KV bytes per token of LMCache's engine for the run's
+	// model, MemoryTierBytes the memory tier's capacity and Watermark its
+	// eviction watermark, as the snapshot recorded them; 0 when not read.
+	BytesPerToken   int
+	MemoryTierBytes int
+	Watermark       float64
+	// EngineDriven is true when KV moves engine_driven, by the connector's
+	// transfer mode or the only mode the server accepts, and LazyL1 when the
+	// server's memory tier allocates lazily, so it cannot back a shared-memory
+	// pool; both as the snapshot recorded them.
+	EngineDriven, LazyL1 bool
 }
 
-// Advise applies L1 to L4 and returns their recommendations.
+// Advise applies K1 to K8 and returns their recommendations.
 func Advise(in Input) []spec.Recommendation {
 	var out []spec.Recommendation
 	waste := chunkWaste(in)
 	tooLong := in.chunkTooLong()
 	if idle := offloadIdle(in); idle != nil && !tooLong {
 		// A chunk too long for the prefix explains an idle LMCache better than a
-		// GPU cache that needs no help, whether or not L2 has a smaller one.
+		// GPU cache that needs no help, whether or not K4 has a smaller one.
 		out = append(out, *idle)
 	}
 	var cost *spec.Recommendation
@@ -107,7 +139,9 @@ func Advise(in Input) []spec.Recommendation {
 		// is not the lever then.
 		cost = storeCost(in)
 	}
-	for _, recommendation := range []*spec.Recommendation{waste, cost, setupRisks(in)} {
+	small := memoryTierSmall(in)
+	sized := small != nil && small.Recommended != nil
+	for _, recommendation := range []*spec.Recommendation{small, memoryTierFailing(in), waste, cost, storageSlow(in, sized), slowTransfer(in), setupRisks(in)} {
 		if recommendation != nil {
 			out = append(out, *recommendation)
 		}
@@ -180,7 +214,7 @@ func (in Input) totals() totals {
 	return sum
 }
 
-// offloadIdle is L1: LMCache serves almost nothing while vLLM's own prefix
+// offloadIdle is K1: LMCache serves almost nothing while vLLM's own prefix
 // cache already serves about all the workload can reuse, and LMCache still
 // stores chunks, which costs copies to CPU memory for nothing.
 func offloadIdle(in Input) *spec.Recommendation {
@@ -203,7 +237,7 @@ func offloadIdle(in Input) *spec.Recommendation {
 	})
 }
 
-// chunkWaste is L2: LMCache caches whole chunks only, and a lookup stops at the
+// chunkWaste is K4: LMCache caches whole chunks only, and a lookup stops at the
 // first chunk it misses. The chunk where the shared prefix ends also holds the
 // request's own text, so it never matches another request: up to one chunk of
 // the prefix is never served, and a prefix shorter than a chunk not at all.
@@ -251,11 +285,11 @@ func (in Input) chunkTooLong() bool {
 	return in.PrefixTokens > 0 && in.ChunkTokens > 0 && float64(in.ChunkTokens) > ChunkWasteShare*float64(in.PrefixTokens)
 }
 
-// storeCost is L3: LMCache reads back far less than the workload could reuse,
+// storeCost is K5: LMCache reads back far less than the workload could reuse,
 // on a run that is throughput-bound, so its copies cost GPU time for little.
 // Lazy offload with its default policy stores a block only when vLLM is about
 // to evict it. It needs vLLM's prefix caching and does not combine with saving
-// partial chunks, so L3 is silent where it could not work.
+// partial chunks, so K5 is silent where it could not work.
 func storeCost(in Input) *spec.Recommendation {
 	if in.Connector == nil {
 		return nil // the connector's settings were not read, so lazy offload may already be on
@@ -288,7 +322,7 @@ func storeCost(in Input) *spec.Recommendation {
 	return recommendation
 }
 
-// setupRisks is L4: settings to fix before trusting or sharing results, with no
+// setupRisks is K8: settings to fix before trusting or sharing results, with no
 // direction to tune. Each risk carries its own consequence.
 func setupRisks(in Input) *spec.Recommendation {
 	var evidence []spec.RecommendationEvidence

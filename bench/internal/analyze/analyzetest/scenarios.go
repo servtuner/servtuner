@@ -17,7 +17,7 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), lmcacheSetupRisk(),
+		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), lmcacheSetupRisk(), lmcacheTierPressure(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -122,8 +122,44 @@ func kvOffloadTokenSources() Scenario {
 	return s
 }
 
+// lmcacheTierPressure: a vLLM with LMCache whose memory tier is far smaller
+// than its reuse. Half of each 128-token prompt is one of 1000 shared 64-token
+// prefixes, so the tier must hold 1000 whole prompts (128000 tokens) to keep
+// every prefix until it comes back: at 12288 bytes a token below the 0.8
+// eviction watermark, 1.83 GiB, so 2 GB against the run's 0.25. The tier
+// evicts and refuses chunks (K2, K3); half its hits come from storage at a
+// twelfth of the memory tier's speed (K6); and KV moves engine_driven with a
+// lazy memory tier, so through no shared-memory pool (K7). kv-offload-token-
+// sources is the same advisor with none of these.
+func lmcacheTierPressure() Scenario {
+	s := healthy("lmcache-tier-pressure", stage60(4), stage60(6), stage60(8))
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.PromptTokens = []PromptTokenRates{{
+		Computed: 3000, GPUCache: 500, KVOffload: 500, WithLMCache: true, Memory: 600, Storage: 600,
+		Stores: 4, StoreGBps: 6, Loads: 2, LoadGBps: 12, Evicted: 50, AllocFailures: 20, PrefetchNoRoom: 5,
+		StorageLoads: 2, StorageLoadGBps: 1,
+	}}
+	s.SharedPrefix = map[string]any{"tokens": 64, "groups": 1000}
+	kvBytesPerToken := 12288
+	modulePath := "lmcache.integration.vllm.lmcache_mp_connector"
+	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
+		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{
+			Type: spec.KvOffloadKindLmcache,
+			Connector: &spec.KvConnector{Name: "LMCacheMPConnector", ModulePath: &modulePath, Options: spec.KvConnectorOptions{
+				target.KnobLMCacheTransferMode: target.LMCacheModeEngineDriven,
+			}},
+			Server: &spec.KvOffloadServer{
+				Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 28},
+				Engines: []spec.KvOffloadEngine{{Model: "example/model-8b", KvBytesPerToken: &kvBytesPerToken}},
+				Config:  spec.KvOffloadServerConfig{"storage_manager.l1_manager_config.memory_config.use_lazy": true},
+			},
+		}}
+	}
+	return s
+}
+
 // lmcacheSetupRisk: a vLLM running the LMCache connector it vendors, so the
-// LMCache advisor runs and names that risk (L4); its other rules have no
+// LMCache advisor runs and names that risk (K8); its other rules have no
 // evidence here.
 func lmcacheSetupRisk() Scenario {
 	s := healthy("lmcache-setup-risk", stage60(4), stage60(6), stage60(8))
