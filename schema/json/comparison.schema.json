@@ -120,7 +120,8 @@
         "slos_differ",
         "experiment_differs",
         "too_few_configurations",
-        "coverage_incomplete"
+        "coverage_incomplete",
+        "priming_differs"
       ]
     },
     "comparisonIssue": {
@@ -141,7 +142,7 @@
       }
     },
     "comparability": {
-      "description": "Whether the runs measured the same thing. Different workloads, target types, arrival processes, ladders or SLOs make the comparison not comparable, and no configuration is recommended. Different hardware is an issue but stays comparable, because the hardware may be the knob.",
+      "description": "Whether the runs measured the same thing. Different workloads, target types, arrival processes, ladders or SLOs make the comparison not comparable, and no configuration is recommended, as does a cold start (load.prime off) beside a primed run of a workload that reuses KV cache. Different hardware is an issue but stays comparable, because the hardware may be the knob. A KV offload layer is never an issue: it is the varied knob kv_offload (none or lmcache), with LMCache's memory tier, chunk size and storage tiers as varied knobs too.",
       "type": "object",
       "additionalProperties": false,
       "required": [

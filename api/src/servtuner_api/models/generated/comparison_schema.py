@@ -50,6 +50,7 @@ class ComparisonIssueCode(Enum):
     experiment_differs = "experiment_differs"
     too_few_configurations = "too_few_configurations"
     coverage_incomplete = "coverage_incomplete"
+    priming_differs = "priming_differs"
 
 
 class ComparisonIssue(BaseModel):

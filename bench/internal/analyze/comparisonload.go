@@ -17,7 +17,7 @@ import (
 var ErrNotAnalysed = errors.New("the bundle has no analysis.json: run servtuner analyze on it first")
 
 // LoadComparisonRun reads what the experiment comparison needs from an analysed bundle directory: the manifest's run id, the
-// resolved RunSpec, analysis.json, capacity_model.json when present, and the
+// resolved RunSpec, analysis.json, capacity_model.json and the snapshot's KV offload layer when present, and the
 // request records, read one stage at a time only when a latency objective
 // asks for them.
 func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, error) {
@@ -44,6 +44,10 @@ func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, erro
 	if err != nil {
 		return compare.Run{}, err
 	}
+	snapshot, err := readOptionalDocument[spec.TargetSnapshot](ctx, store, bundle.SnapshotPreJSON, spec.SchemaTargetSnapshot)
+	if err != nil {
+		return compare.Run{}, err
+	}
 	records := ParquetRecords(bundleDir)
 	ttft := func(stageIndex int) ([]float64, error) {
 		rows, err := rowsOfStage(records, stageIndex)
@@ -58,5 +62,5 @@ func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, erro
 		}
 		return values, nil
 	}
-	return compare.Run{ID: manifest.RunId, Spec: runSpec, Analysis: analysis, Model: model, TTFT: ttft}, nil
+	return compare.Run{ID: manifest.RunId, Spec: runSpec, Analysis: analysis, Model: model, KVOffload: compare.SnapshotKVOffload(snapshot), TTFT: ttft}, nil
 }

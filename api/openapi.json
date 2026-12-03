@@ -1525,7 +1525,8 @@
           "slos_differ",
           "experiment_differs",
           "too_few_configurations",
-          "coverage_incomplete"
+          "coverage_incomplete",
+          "priming_differs"
         ],
         "title": "ComparisonIssueCode",
         "type": "string"

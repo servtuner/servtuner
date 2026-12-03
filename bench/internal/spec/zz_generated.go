@@ -1363,8 +1363,11 @@ func (j *ClientTimeseries) UnmarshalJSON(value []byte) error {
 
 // Whether the runs measured the same thing. Different workloads, target types,
 // arrival processes, ladders or SLOs make the comparison not comparable, and no
-// configuration is recommended. Different hardware is an issue but stays
-// comparable, because the hardware may be the knob.
+// configuration is recommended, as does a cold start (load.prime off) beside a
+// primed run of a workload that reuses KV cache. Different hardware is an issue
+// but stays comparable, because the hardware may be the knob. A KV offload layer
+// is never an issue: it is the varied knob kv_offload (none or lmcache), with
+// LMCache's memory tier, chunk size and storage tiers as varied knobs too.
 type Comparability struct {
 	// IsComparable corresponds to the JSON schema field "is_comparable".
 	IsComparable bool `json:"is_comparable"`
@@ -1498,6 +1501,7 @@ const ComparisonIssueCodeCoverageIncomplete ComparisonIssueCode = "coverage_inco
 const ComparisonIssueCodeExperimentDiffers ComparisonIssueCode = "experiment_differs"
 const ComparisonIssueCodeHardwareDiffers ComparisonIssueCode = "hardware_differs"
 const ComparisonIssueCodeLadderDiffers ComparisonIssueCode = "ladder_differs"
+const ComparisonIssueCodePrimingDiffers ComparisonIssueCode = "priming_differs"
 const ComparisonIssueCodeSlosDiffer ComparisonIssueCode = "slos_differ"
 const ComparisonIssueCodeTargetTypeDiffers ComparisonIssueCode = "target_type_differs"
 const ComparisonIssueCodeTooFewConfigurations ComparisonIssueCode = "too_few_configurations"
@@ -1513,6 +1517,7 @@ var enumValues_ComparisonIssueCode = []interface{}{
 	"experiment_differs",
 	"too_few_configurations",
 	"coverage_incomplete",
+	"priming_differs",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
