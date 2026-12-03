@@ -436,6 +436,23 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "deploy_defect",
         ),
         (
+            "ModuleNotFoundError: No module named 'lmcache.integration.vllm.no_such_connector'",
+            "lmcache-connector-missing",
+            "deploy_defect",
+        ),
+        (
+            "ModuleNotFoundError: No module named 'lmcache'",
+            "lmcache-connector-missing",
+            "deploy_defect",
+        ),
+        (
+            "  Value error, Unsupported connector type: NoSuchConnector [type=value_error,"
+            " input_value=ArgsKwargs((), {'model_co... 'shutdown_timeout': 0}),"
+            " input_type=ArgsKwargs]",
+            "kv-connector-unknown",
+            "deploy_defect",
+        ),
+        (
             "  Value error, enable_extensible_kv_cache: a KV connector (e.g. LMCacheMPConnector"
             " with lmcache.mp.use_vmm_api) imports the KV cache through POSIX file descriptors,"
             " which needs it, but it sizes the KV cache from measured memory, which"
@@ -597,7 +614,11 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"flashinfer-kernel-unbuildable"}
     tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "zmq-port-in-use"}
     tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
-    tested |= {"lmcache-memory-tier-unpinnable"}
+    tested |= {
+        "lmcache-memory-tier-unpinnable",
+        "lmcache-connector-missing",
+        "kv-connector-unknown",
+    }
     untested = {rule.rule for rule in BOOT_RULES} - tested
     assert untested <= {
         "bad-flag-value",

@@ -15591,6 +15591,19 @@
               }
             ]
           },
+          "memory_tier_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With KV offload (LMCache): the tokens its memory tier holds before it starts evicting (capacity x eviction watermark / KV bytes per token, as the server's frontend reports them), beside the GPU's KV capacity. Absent without KV offload, or when the frontend could not be read.",
+            "title": "Memory Tier Tokens"
+          },
           "num_gpu_blocks": {
             "anyOf": [
               {

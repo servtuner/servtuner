@@ -74,6 +74,13 @@ class TuningBootResult(BaseModel):
             ge=0,
         ),
     ] = None
+    memory_tier_tokens: Annotated[
+        float | None,
+        Field(
+            description="With KV offload (LMCache): the tokens its memory tier holds before it starts evicting (capacity x eviction watermark / KV bytes per token, as the server's frontend reports them), beside the GPU's KV capacity. Absent without KV offload, or when the frontend could not be read.",
+            ge=0.0,
+        ),
+    ] = None
     kv_sizing: TuningKvSizing | None = None
     vllm_version: Annotated[
         str | None,

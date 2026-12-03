@@ -12907,6 +12907,12 @@ type TuningBootResult struct {
 	// KvSizing corresponds to the JSON schema field "kv_sizing".
 	KvSizing *TuningKvSizing `json:"kv_sizing,omitempty,omitzero"`
 
+	// With KV offload (LMCache): the tokens its memory tier holds before it starts
+	// evicting (capacity x eviction watermark / KV bytes per token, as the server's
+	// frontend reports them), beside the GPU's KV capacity. Absent without KV
+	// offload, or when the frontend could not be read.
+	MemoryTierTokens *float64 `json:"memory_tier_tokens,omitempty,omitzero"`
+
 	// The KV cache's size in vLLM blocks, or SGLang's KV pool in pages
 	// (max_total_num_tokens / page_size): boots of equal size are one configuration.
 	NumGpuBlocks *int `json:"num_gpu_blocks,omitempty,omitzero"`
@@ -12942,6 +12948,9 @@ func (j *TuningBootResult) UnmarshalJSON(value []byte) error {
 	}
 	if plain.CKv != nil && 0 > *plain.CKv {
 		return fmt.Errorf("field %s: must be >= %v", "c_kv", 0)
+	}
+	if plain.MemoryTierTokens != nil && 0 > *plain.MemoryTierTokens {
+		return fmt.Errorf("field %s: must be >= %v", "memory_tier_tokens", 0)
 	}
 	if plain.NumGpuBlocks != nil && 0 > *plain.NumGpuBlocks {
 		return fmt.Errorf("field %s: must be >= %v", "num_gpu_blocks", 0)

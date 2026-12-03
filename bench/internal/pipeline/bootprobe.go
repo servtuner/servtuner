@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
 	"github.com/servtuner/servtuner/bench/internal/tlsconfig"
@@ -63,13 +64,44 @@ func BootProbe(ctx context.Context, secretsDir string, request spec.BootProbeReq
 	}
 	cKV := float64(blocks*blockSize) / request.TokensPerRequest
 	return spec.TuningBootResult{
-		Knobs:        request.Knobs,
-		Outcome:      spec.TuningBootOutcomeFeasible,
-		NumGpuBlocks: &blocks,
-		CKv:          &cKV,
+		Knobs:            request.Knobs,
+		Outcome:          spec.TuningBootOutcomeFeasible,
+		NumGpuBlocks:     &blocks,
+		CKv:              &cKV,
+		MemoryTierTokens: memoryTierTokens(ctx, stored, request.Target),
 		// The version that measured this capacity: reusing the boot later needs the same one.
 		VllmVersion: info.TargetInfo.Version,
 	}, nil
+}
+
+// memoryTierTokens is the tokens the target's KV offload memory tier holds
+// before it evicts, read from its frontend through its own hop and key, or nil
+// without one. The memory tier is not the GPU's capacity, so a frontend that
+// cannot be read leaves the figure out rather than failing the probe.
+func memoryTierTokens(ctx context.Context, stored secrets, runTarget spec.Target) *float64 {
+	offload := runTarget.KvOffload
+	if offload == nil {
+		return nil
+	}
+	hop, err := stored.hop("target.kv_offload", offload.Tls, offload.Endpoint)
+	if err != nil {
+		return nil
+	}
+	client, err := tlsconfig.NewHTTPClient(hop, checkRequestTimeout)
+	if err != nil {
+		return nil
+	}
+	authorization, err := stored.kvOffloadAuthorization(offload)
+	if err != nil {
+		return nil
+	}
+	// Only /version is required: a partial read (its other errors joined) still has what it read.
+	server, _ := target.FetchKVOffloadServer(ctx, target.Endpoint{Client: client, BaseURL: offload.Endpoint, Authorization: authorization})
+	tokens, ok := analyze.MemoryTierTokens(server, runTarget.Model)
+	if !ok {
+		return nil
+	}
+	return &tokens
 }
 
 // wholeNumber parses a cache_config_info label that holds an integer; vLLM
