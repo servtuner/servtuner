@@ -88,6 +88,9 @@ const (
 	KnobLMCacheLazyOffload       = "lmcache.mp.lazy_offload"
 	KnobLMCacheLazyOffloadPolicy = "lmcache.mp.lazy_offload_policy"
 	KnobLMCacheSaveUnfullChunk   = "lmcache.mp.save_unfull_chunk"
+	KnobLMCacheL1SizeGB          = "lmcache.l1_size_gb"
+	KnobLMCacheEagerPrefetch     = "lmcache.mp.eager_prefetch"
+	KnobLMCacheTransferMode      = "lmcache.mp.mp_transfer_mode"
 )
 
 // knobKind says how a captured text value is typed.

@@ -41,6 +41,13 @@ type PromptTokenRates struct {
 	// each at StoreGBps or LoadGBps, rendered as its throughput histograms'
 	// sum and count when WithLMCache.
 	Stores, StoreGBps, Loads, LoadGBps float64
+	// Evicted, AllocFailures and PrefetchNoRoom are LMCache's memory tier
+	// chunks evicted, refused for lack of room, and loaded from storage with no
+	// room to land, per second; StorageLoads its storage to memory tier load
+	// tasks per second, each at StorageLoadGBps. Each is rendered when
+	// WithLMCache and some stage has it.
+	Evicted, AllocFailures, PrefetchNoRoom float64
+	StorageLoads, StorageLoadGBps          float64
 }
 
 // Stage describes one load stage and the behaviour of the synthetic target in it.

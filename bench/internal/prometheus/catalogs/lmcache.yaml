@@ -77,6 +77,19 @@ queries:
     query: lmcache_mp_l1_eviction_loop_triggered_total{<<.Selector>>}
     may_be_empty: true
 
+  # Memory tier failures, in chunks: what it had no room for. Allocation fails
+  # when chunks arrive faster than eviction frees room (during: l1_store for a
+  # store from the GPU, l2_prefetch for a load from storage); a prefetch from
+  # storage fails with reason l1_oom for the same lack of room.
+  - name: l1_allocation_failure_chunks_total
+    description: Chunks the memory tier could not allocate room for, stores and prefetches together.
+    query: sum without (model_name, during) (lmcache_mp_l1_allocation_failure_chunks_total{<<.Selector>>})
+    may_be_empty: true
+  - name: l2_prefetch_failure_chunks_total
+    description: Chunks storage held that did not reach the memory tier, by reason (l1_oom, l1_contended, not_found).
+    query: sum without (model_name) (lmcache_mp_l2_prefetch_failure_chunks_total{<<.Selector>>})
+    may_be_empty: true
+
   # Memory tier gauges: raw, then the peak over a rolling stage window.
   - name: l1_memory_usage_bytes
     query: lmcache_mp_l1_memory_usage_bytes{<<.Selector>>}
@@ -117,4 +130,11 @@ queries:
   - name: l0_l1_load_throughput
     description: Memory tier to GPU, GB/s per load.
     query: '{__name__=~"lmcache_mp_l0_l1_load_throughput_GB_per_second_(bucket|sum|count)",<<.Selector>>}'
+    may_be_empty: true
+
+  # Storage tier (L2) to memory tier speed per load task (GB/s), raw buckets. It
+  # spans the adapter's queue and the disk or network, not only the copy.
+  - name: l2_load_throughput
+    description: Storage tier to memory tier, GB/s per load task, by l2_name.
+    query: '{__name__=~"lmcache_mp_l2_load_throughput_GB_per_second_(bucket|sum|count)",<<.Selector>>}'
     may_be_empty: true

@@ -251,12 +251,52 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 				entry(histogram).add(map[string]string{"__name__": family + "_count", "pod": pod}, counter(direction.count))
 				entry(histogram).add(map[string]string{"__name__": family + "_sum", "pod": pod}, counter(func(r PromptTokenRates) float64 { return direction.count(r) * direction.perEach(r) }))
 			}
+			s.lmcacheTierEntries(entry, pod, counter)
 		}
 	}
 	// The stranger's tokens would swamp every share if they were counted.
 	stranger := s.sampled(func(at time.Time) float64 { return s.integral(at, func(int) float64 { return 1e6 }) })
 	for _, source := range []string{signals.PromptSourceComputed, signals.PromptSourceGPUCache, signals.PromptSourceKVOffload} {
 		entry(ref(spec.CatalogNameVllm, "prompt_tokens_by_source_total")).add(map[string]string{"pod": strangerPod, signals.PromptSourceLabel: source}, stranger)
+	}
+}
+
+// lmcacheTierEntries renders LMCache's memory tier and storage tier counters
+// on a pod, each only when some stage has it, so scenarios without them keep
+// their raw series. A prefetch failure for another reason rides along, which
+// the memory tier rules must not count.
+func (s Scenario) lmcacheTierEntries(entry func(input.SeriesRef) *rawEntry, pod string, counter func(func(PromptTokenRates) float64) []input.Sample) {
+	has := func(rate func(PromptTokenRates) float64) bool {
+		for _, stage := range s.PromptTokens {
+			if rate(stage) != 0 {
+				return true
+			}
+		}
+		return false
+	}
+	for _, chunks := range []struct {
+		name string
+		rate func(PromptTokenRates) float64
+	}{
+		{"l1_evicted_chunks_total", func(r PromptTokenRates) float64 { return r.Evicted }},
+		{"l1_allocation_failure_chunks_total", func(r PromptTokenRates) float64 { return r.AllocFailures }},
+	} {
+		if has(chunks.rate) {
+			entry(ref(spec.CatalogNameLmcache, chunks.name)).add(map[string]string{"pod": pod}, counter(chunks.rate))
+		}
+	}
+	noRoom := func(r PromptTokenRates) float64 { return r.PrefetchNoRoom }
+	if has(noRoom) {
+		failures := entry(ref(spec.CatalogNameLmcache, "l2_prefetch_failure_chunks_total"))
+		failures.add(map[string]string{"pod": pod, signals.PrefetchReasonLabel: signals.PrefetchReasonNoRoom}, counter(noRoom))
+		failures.add(map[string]string{"pod": pod, signals.PrefetchReasonLabel: "not_found"}, counter(func(r PromptTokenRates) float64 { return 1000 * r.PrefetchNoRoom }))
+	}
+	loads := func(r PromptTokenRates) float64 { return r.StorageLoads }
+	if has(loads) {
+		family := "lmcache_mp_l2_load_throughput_GB_per_second"
+		histogram := entry(ref(spec.CatalogNameLmcache, "l2_load_throughput"))
+		histogram.add(map[string]string{"__name__": family + "_count", "pod": pod, "l2_name": "fs"}, counter(loads))
+		histogram.add(map[string]string{"__name__": family + "_sum", "pod": pod, "l2_name": "fs"}, counter(func(r PromptTokenRates) float64 { return r.StorageLoads * r.StorageLoadGBps }))
 	}
 }
 

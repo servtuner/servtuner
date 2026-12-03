@@ -13,7 +13,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
-// adviseLMCache runs the LMCache advisor (L1 to L4) when the target is a vLLM
+// adviseLMCache runs the LMCache advisor (K1 to K8) when the target is a vLLM
 // whose snapshot recorded an LMCache connector or server.
 func adviseLMCache(run input.Run, analysis spec.AnalysisResult, stages []input.Stage, interval aggregate.ScrapeInterval, outputs *sizing.Outputs) error {
 	if run.Spec.Target.Type != spec.TargetTypeVllm {
@@ -32,14 +32,13 @@ func adviseLMCache(run input.Run, analysis spec.AnalysisResult, stages []input.S
 	if dataset := run.Spec.Workload.Dataset; dataset != nil && dataset.SharedPrefix != nil {
 		in.PrefixTokens = dataset.SharedPrefix.Tokens
 	}
-	if server := offload.Server; server != nil {
-		if server.ChunkSizeTokens != nil {
-			in.ChunkTokens = *server.ChunkSizeTokens
-		}
-		if configured, ok := server.Config[lmcacheConfiguredChunkKey].(float64); ok && configured > 0 {
-			in.ConfiguredChunk = int(configured)
+	if fit := analysis.KvCacheFit; fit != nil {
+		in.PoolTokens = fit.ReusedPoolTokens
+		if fit.MemoryTierCapacityTokens != nil {
+			in.MemoryTierTokens = *fit.MemoryTierCapacityTokens
 		}
 	}
+	readLMCacheServer(&in, offload, run.Spec.Target.Model)
 	if caching, ok := effectiveKnobs(run)[target.KnobVLLMEnablePrefixCaching].(bool); ok && !caching {
 		in.PrefixCachingOff = true
 	}
@@ -69,6 +68,48 @@ func adviseLMCache(run input.Run, analysis spec.AnalysisResult, stages []input.S
 	outputs.Recommendations.Recommendations = append(outputs.Recommendations.Recommendations, lmcache.Advise(in)...)
 	return nil
 }
+
+// lmcacheLazyL1Key is where the snapshot's server config says whether the
+// memory tier allocates lazily (--l1-use-lazy).
+const lmcacheLazyL1Key = "storage_manager.l1_manager_config.memory_config.use_lazy"
+
+// readLMCacheServer fills in what the snapshot recorded of the server: its
+// chunk sizes, memory tier, eviction watermark and transfer path.
+func readLMCacheServer(in *lmcache.Input, offload *spec.KvOffloadInfo, model string) {
+	connectorMode := ""
+	if offload.Connector != nil {
+		connectorMode, _ = offload.Connector.Options[target.KnobLMCacheTransferMode].(string)
+	}
+	in.EngineDriven = connectorMode == target.LMCacheModeEngineDriven
+	server := offload.Server
+	if server == nil {
+		return
+	}
+	if server.ChunkSizeTokens != nil {
+		in.ChunkTokens = *server.ChunkSizeTokens
+	}
+	if configured, ok := server.Config[lmcacheConfiguredChunkKey].(float64); ok && configured > 0 {
+		in.ConfiguredChunk = int(configured)
+	}
+	if server.MemoryTier != nil {
+		in.MemoryTierBytes = server.MemoryTier.CapacityBytes
+	}
+	if perToken, ok := engineBytesPerToken(server.Engines, model); ok {
+		in.BytesPerToken = perToken
+	}
+	if watermark, ok := server.Config[lmcacheWatermarkKey].(float64); ok {
+		in.Watermark = watermark
+	}
+	in.LazyL1, _ = server.Config[lmcacheLazyL1Key].(bool)
+	// A connector that names no mode (or auto) takes the one the server
+	// accepts when it accepts only engine_driven.
+	if (connectorMode == "" || connectorMode == lmcacheTransferAuto) && server.TransferMode != nil && *server.TransferMode == target.LMCacheModeEngineDriven {
+		in.EngineDriven = true
+	}
+}
+
+// lmcacheTransferAuto is the transfer mode that lets the two sides agree.
+const lmcacheTransferAuto = "auto"
 
 // lmcacheOffload is the target's LMCache kv_offload from the first snapshot
 // whose frontend was read, else from the first that has one, or nil.
@@ -118,6 +159,25 @@ func lmcacheStageView(series input.SignalSource, stage input.Stage, aggregated s
 		return view, err
 	}
 	view.WriteChunks, view.ReadChunks, view.HasChunks = written, read, foundWritten
+	// The rest appear only once LMCache has counted one, so a missing series is none.
+	for _, counter := range []struct {
+		signal input.Signal
+		into   *float64
+	}{
+		{input.LMCacheMemoryHitTokens, &view.MemoryHitTokens},
+		{input.LMCacheStorageHitTokens, &view.StorageHitTokens},
+		{input.LMCacheEvictedChunks, &view.EvictedChunks},
+		{input.LMCacheAllocFailures, &view.AllocFailures},
+		{input.LMCachePrefetchNoRoom, &view.PrefetchNoRoom},
+		{input.LMCacheLoadGBpsSum, &view.LoadGBpsSum},
+		{input.LMCacheLoadCount, &view.LoadCount},
+		{input.LMCacheL2LoadGBpsSum, &view.StorageLoadGBpsSum},
+		{input.LMCacheL2LoadCount, &view.StorageLoadCount},
+	} {
+		if *counter.into, _, err = signalIncrease(series, counter.signal, start, end); err != nil {
+			return view, err
+		}
+	}
 	return view, nil
 }
 
