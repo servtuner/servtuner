@@ -189,6 +189,7 @@ def build_host_deployer(
         render_knobs=bench_server_args(settings.bench_binary),
         checker=checker,
         store=secret_store,
+        render_lmcache=bench_lmcache_args(settings.bench_binary),
         prometheus=default_prometheus(settings),
         offline=settings.offline,
     )

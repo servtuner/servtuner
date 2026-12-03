@@ -14,6 +14,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
@@ -21,11 +22,11 @@ from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.deployer.launcher import LauncherDeployer, LauncherError
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
-from servtuner_api.managed_targets.spec import HostTargetSpec, KvOffloadSpec
+from servtuner_api.managed_targets.spec import HostTargetSpec
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
-from tests.support.managed import FakeChecker, check_view
+from tests.support.managed import FakeChecker, check_view, fake_lmcache_args
 
 TOKEN = "launcher-token-0123456789"
 HOST: dict[str, Any] = {
@@ -77,6 +78,8 @@ class FakeLauncher:
                 return httpx2.Response(400, json={"error": self.refuse})
             assert body is not None
             self.status = {"state": "running", "pid": 42, "args": body["args"]}
+            if body.get("kv_offload"):
+                self.status["kv_offload"] = {"state": "running", "args": body["kv_offload"]["args"]}
             return httpx2.Response(200, json=self.status)
         if request.method == "DELETE":
             self.status = {**self.status, "state": "stopped"}
@@ -94,7 +97,9 @@ class FakeLauncher:
         return httpx2.Response(200, json=self.status)
 
 
-def deployer(tmp_path: Path, launcher: FakeLauncher, view: Any = None) -> LauncherDeployer:
+def deployer(
+    tmp_path: Path, launcher: FakeLauncher, view: Any = None, render_lmcache: Any = None
+) -> LauncherDeployer:
     store = FileSecretStore(tmp_path / "store")
     store.put("launcher-token", {"token": TOKEN}, "target")
     return LauncherDeployer(
@@ -108,6 +113,7 @@ def deployer(tmp_path: Path, launcher: FakeLauncher, view: Any = None) -> Launch
             "tls": {"enabled": False},
         },
         transport=httpx2.MockTransport(launcher.handle),
+        render_lmcache=render_lmcache,
     )
 
 
@@ -609,11 +615,76 @@ def test_the_launcher_check_says_what_its_server_is_doing() -> None:
     assert _server_state("vLLM", "exited") == "vLLM exited on its own"
 
 
-def test_a_host_target_with_kv_offload_does_not_deploy_yet(tmp_path: Path) -> None:
-    launcher = FakeLauncher()
-    with_offload = HostTargetSpec.model_validate(
-        {**SPEC.model_dump(), "kv_offload": KvOffloadSpec(memory_tier_gb=2).model_dump()}
+def offloaded(**kv_offload: Any) -> HostTargetSpec:
+    return HostTargetSpec.model_validate(
+        {**SPEC.model_dump(), "kv_offload": {"memory_tier_gb": 2, **kv_offload}}
     )
-    with pytest.raises(DeployInputError, match="not deployed yet"):
-        deployer(tmp_path, launcher).deploy("rtx3070", "servtuner-external", with_offload, {})
+
+
+def test_a_host_target_with_kv_offload_starts_lmcache_through_the_launcher(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    knobs = {"vllm.max_num_seqs": 64, "lmcache.chunk_size": 128, "lmcache.mp.lazy_offload": True}
+    args = host.deploy("rtx3070", "servtuner-external", offloaded(), knobs)
+    _, _, body = launcher.requests[-1]
+    # LMCache on the host's loopback, the spec's tier and LRU, the knobs; no key: the launcher
+    # keeps its own.
+    assert body["kv_offload"] == {
+        "args": [
+            "--host=127.0.0.1",
+            "--port=5555",
+            "--http-host=127.0.0.1",
+            "--http-port=8080",
+            "--chunk-size=128",
+            "--eviction-policy=LRU",
+            "--l1-size-gb=2.0",
+        ],
+        "env": {},
+    }
+    # vLLM's knobs only, then its connector to LMCache's request port.
+    assert "--max-num-seqs=64" in args and body["args"] == args
+    connector = json.loads(args[args.index("--kv-transfer-config") + 1])
+    assert connector["kv_connector_extra_config"] == {
+        "lmcache.mp.lazy_offload": True,
+        "lmcache.mp.server_urls": "tcp://127.0.0.1:5555",
+    }
+    assert not any(arg.startswith("--chunk-size") for arg in args)
+    # Readiness waits on both processes.
+    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args).state == "ready"
+    launcher.status["kv_offload"] = {"state": "exited", "exit_code": 1}
+    failed = host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args)
+    assert failed.state == "failed"
+    assert "LMCache is exited on the host (exit code 1)" in failed.reason
+
+
+def test_a_hosts_lmcache_ports_can_move(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    args = host.deploy("rtx3070", "servtuner-external", offloaded(port=6555, http_port=8090), {})
+    _, _, body = launcher.requests[-1]
+    assert body["kv_offload"]["args"][:4] == [
+        "--host=127.0.0.1",
+        "--port=6555",
+        "--http-host=127.0.0.1",
+        "--http-port=8090",
+    ]
+    assert "tcp://127.0.0.1:6555" in args[args.index("--kv-transfer-config") + 1]
+
+
+def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    with pytest.raises(DeployInputError, match="LMCache knobs need kv_offload"):
+        deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args).deploy(
+            "rtx3070", "servtuner-external", SPEC, {"lmcache.chunk_size": 128}
+        )
+    with pytest.raises(DeployInputError, match="no bench binary"):
+        deployer(tmp_path, launcher).deploy("rtx3070", "servtuner-external", offloaded(), {})
     assert launcher.requests == []  # nothing reached the launcher
+
+
+def test_a_hosts_lmcache_ports_must_not_clash() -> None:
+    with pytest.raises(ValidationError, match="must differ"):
+        offloaded(http_port=8000)  # vLLM's port
+    with pytest.raises(ValidationError, match="must differ"):
+        offloaded(port=8080)  # the frontend's default
+    offloaded(port=6555, http_port=8090)

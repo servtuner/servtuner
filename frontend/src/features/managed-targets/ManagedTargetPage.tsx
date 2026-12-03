@@ -371,13 +371,12 @@ function Details({
         ];
   rows.push(["Base flags", spec.base_flags?.length ? spec.base_flags.join(" ") : "–"]);
   if (spec.kv_offload) {
-    // Set through the api. A host server does not start it yet, and no managed server tunes with it
-    // yet, so say so where it shows.
+    // Set through the api. No managed server tunes with it yet, so say so where it shows.
     const offload = spec.kv_offload;
     rows.push([
       "KV offload",
       spec.placement === "host"
-        ? `LMCache, ${offload.memory_tier_gb} GB memory tier (not started on a host yet: remove it from the spec to deploy or tune)`
+        ? `LMCache, started by the launcher before vLLM, ${offload.memory_tier_gb} GB memory tier, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned yet)`
         : `LMCache in the server's container, ${offload.memory_tier_gb} GB memory tier, key from Secret ${offload.api_key?.name ?? "?"} (deployed, not tuned yet)`,
     ]);
   }

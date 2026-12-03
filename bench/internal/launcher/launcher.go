@@ -311,7 +311,8 @@ func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []
 	if err != nil {
 		return err
 	}
-	if err := l.startServer(server, args, env); err != nil {
+	// vLLM's connector imports LMCache, whose usage statistics stay off there too.
+	if err := l.startServer(server, args, append(append([]string{}, env...), kvOffloadPrivacyEnv...)); err != nil {
 		l.stopKVOffloadProcess(process)
 		return err
 	}

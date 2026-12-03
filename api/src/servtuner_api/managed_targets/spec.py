@@ -76,6 +76,8 @@ SERVING_PORT = 8000
 # LMCache's HTTP frontend beside vLLM (lmcache server --http-port, its default): its metrics and
 # the pages the snapshot reads. Its request port stays on the pod's loopback.
 LMCACHE_HTTP_PORT = 8080
+# LMCache's request port: lmcache server's --port default, which vLLM's connector reaches.
+LMCACHE_PORT = 5555
 
 
 # The label that ties every object of a managed target together (and nothing else).
@@ -366,15 +368,12 @@ class KvOffloadSpec(BaseModel):
     # and without a key anyone who reaches the pod could change the cache. A host's launcher
     # keeps its own key (servtuner launcher --lmcache-api-key-file).
     api_key: SecretKeyRef | None = None
+    # A host: the ports LMCache listens on, both on loopback (its request port, which vLLM's
+    # connector reaches, and its HTTP frontend), when the defaults (5555, 8080) are taken there.
+    # On Kubernetes they are the pod's own and fixed.
+    port: int | None = Field(default=None, ge=1, le=65535)
+    http_port: int | None = Field(default=None, ge=1, le=65535)
 
-
-# Why a host target with kv_offload does not deploy yet: the launcher's kv_offload request comes
-# with a later step.
-KV_OFFLOAD_NOT_DEPLOYED = (
-    "kv_offload on a host is stored but not deployed yet: this servtuner does not ask the"
-    " launcher to start LMCache; remove kv_offload from the target's spec"
-    " (PUT /managed-targets/{id}) to deploy or tune it"
-)
 
 # Why a target with kv_offload cannot be tuned yet: the search spaces, the boot probe and the
 # boot classifier do not know LMCache yet.
@@ -457,6 +456,13 @@ class ManagedTargetSpec(BaseModel):
             raise ValueError(
                 "kv_offload on Kubernetes needs api_key: a Secret holding the key of LMCache's"
                 " frontend, which listens on the pod's network"
+            )
+        if self.kv_offload is not None and (
+            self.kv_offload.port is not None or self.kv_offload.http_port is not None
+        ):
+            raise ValueError(
+                "kv_offload port and http_port are for hosts: on Kubernetes LMCache listens on"
+                " the pod's own ports"
             )
         if self.kv_offload is not None and KV_OFFLOAD_OWNED_ENV in self.env:
             raise ValueError(
@@ -581,6 +587,17 @@ class HostTargetSpec(BaseModel):
                 "a host's launcher keeps LMCache's key itself (--lmcache-api-key-file):"
                 " drop kv_offload api_key"
             )
+        if self.kv_offload is not None:
+            ports = [
+                self.port,
+                self.kv_offload.port or LMCACHE_PORT,
+                self.kv_offload.http_port or LMCACHE_HTTP_PORT,
+            ]
+            if len(set(ports)) < len(ports):
+                raise ValueError(
+                    f"vLLM's port {self.port} and LMCache's ports ({ports[1]} for requests, "
+                    f"{ports[2]} for its frontend) must differ: set kv_offload port or http_port"
+                )
         return self
 
 

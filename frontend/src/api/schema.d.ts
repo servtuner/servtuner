@@ -3794,6 +3794,8 @@ export interface components {
          */
         KvOffloadSpec: {
             api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            /** Http Port */
+            http_port?: number | null;
             /**
              * Kind
              * @default lmcache
@@ -3802,6 +3804,8 @@ export interface components {
             kind: "lmcache";
             /** Memory Tier Gb */
             memory_tier_gb: number;
+            /** Port */
+            port?: number | null;
         };
         /** KvOffloadTransfer */
         KvOffloadTransfer: {
@@ -4025,6 +4029,11 @@ export interface components {
             /** @default null */
             api_key: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /**
+             * Http Port
+             * @default null
+             */
+            http_port: number | null;
+            /**
              * Kind
              * @default lmcache
              * @constant
@@ -4032,6 +4041,11 @@ export interface components {
             kind: "lmcache";
             /** Memory Tier Gb */
             memory_tier_gb: number;
+            /**
+             * Port
+             * @default null
+             */
+            port: number | null;
         };
         /**
          * ManagedTargetSpec
