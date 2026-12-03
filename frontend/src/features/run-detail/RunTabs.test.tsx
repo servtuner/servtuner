@@ -378,20 +378,54 @@ describe("run detail tabs", () => {
     serveAnalysed(kvOffloadAnalysis);
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const sources = (await screen.findByRole("heading", { name: "Where prompt tokens came from" })).parentElement!;
-    const firstStage = within(sources).getByRole("row", { name: /^Stage 1/ });
+    // Stage numbers as the chart bands below write them, from 0.
+    const firstStage = within(sources).getByRole("row", { name: /^Stage 0/ });
     // 200,000 prompt tokens: half prefilled, 37.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%).
     for (const cell of ["200,000", "50%", "37.5%", "12.5%", "10% / 2.5%", "6 / 12"]) {
       expect(within(firstStage).getByText(cell)).toBeInTheDocument();
     }
-    expect(within(sources).getByRole("row", { name: /^Run/ })).toBeInTheDocument();
+    const run = within(sources).getByRole("row", { name: /^Run/ });
+    for (const cell of ["600,000", "33.3%", "37.5%", "29.2%", "23.3% / 5.83%", "–"]) {
+      expect(within(run).getByText(cell)).toBeInTheDocument();
+    }
     const fit = screen.getByRole("heading", { name: "Reused KV cache against the caches" }).parentElement!;
     expect(within(fit).getByText("64,000 tokens")).toBeInTheDocument();
     expect(within(fit).getByText("53,248 tokens (the pool is 1.2× this)")).toBeInTheDocument();
     expect(within(fit).getByText("69,905 tokens (the pool is 0.916× this)")).toBeInTheDocument();
-    // A run without the server's breakdown keeps the tab as it was.
+  });
+
+  it("keeps the Server tab as it was for a run without the server's breakdown", async () => {
     serveAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=server`);
-    expect(await screen.findAllByRole("img", { name: "KV cache usage" })).not.toHaveLength(0);
+    expect(await screen.findByRole("img", { name: "KV cache usage" })).toBeInTheDocument();
+    for (const heading of [
+      "Where prompt tokens came from",
+      "Where end-to-end time went",
+      "Reused KV cache against the caches",
+    ]) {
+      expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+    }
+  });
+
+  it("shows LMCache's store speed on a cold cache, and a fit without the GPU's capacity", async () => {
+    // LMCache stored but served nothing yet, in a stage whose server did not count prompt tokens by source.
+    const stage = { ...degradedAnalysis.stages[0]!, kv_offload_transfer: { store_mean_gb_per_second: 6 } };
+    serveAnalysed({
+      ...degradedAnalysis,
+      stages: [stage],
+      kv_cache_fit: { reuse: "conversation", reused_pool_tokens: 9000, memory_tier_capacity_tokens: 30000 },
+    });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const sources = (await screen.findByRole("heading", { name: "Where prompt tokens came from" })).parentElement!;
+    expect(within(sources).queryByRole("columnheader", { name: "KV offload" })).toBeNull();
+    const row = within(sources).getByRole("row", { name: /^Stage \d/ });
+    expect(within(row).getByText("6 / –")).toBeInTheDocument();
+    expect(within(sources).getByText(/transfer speeds are means/)).toBeInTheDocument();
+    expect(within(sources).queryByText(/tier split/)).toBeNull();
+    const fit = screen.getByRole("heading", { name: "Reused KV cache against the caches" }).parentElement!;
+    expect(within(fit).getByText("Reused pool (conversations)")).toBeInTheDocument();
+    expect(within(fit).getByRole("row", { name: /^GPU KV cache/ })).toHaveTextContent("–");
+    expect(within(fit).getByText("30,000 tokens (the pool is 0.3× this)")).toBeInTheDocument();
   });
 
   it("splits each stage's mean end-to-end time into queue, prefill, decode and other", async () => {

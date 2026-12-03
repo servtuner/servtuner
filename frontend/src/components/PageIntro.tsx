@@ -2,7 +2,7 @@ import { Anchor, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 
 // The user documentation; each page links its own guide.
-const DOCS_BASE = "https://docs.servtuner.dev";
+export const DOCS_BASE = "https://docs.servtuner.dev";
 
 /** A page's introduction: one sentence, then "Learn more" on its docs page (e.g. "guides/targets"). */
 export function PageIntro({ docs, children }: { docs: string; children: ReactNode }) {

@@ -2,6 +2,7 @@ import { Anchor, Stack, Table, Text, Title } from "@mantine/core";
 import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
 import { formatNumber, formatSeconds } from "../../../components/format";
+import { DOCS_BASE } from "../../../components/PageIntro";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
@@ -13,7 +14,7 @@ function share(fraction: number | null | undefined): string {
 }
 
 // The guide that explains these numbers.
-const LMCACHE_GUIDE = "https://docs.servtuner.dev/guides/targets/lmcache/";
+const LMCACHE_GUIDE = `${DOCS_BASE}/guides/targets/lmcache/`;
 
 /**
  * What the server's own counters say about each stage, beside the client's numbers: where prompt tokens came
@@ -21,7 +22,8 @@ const LMCACHE_GUIDE = "https://docs.servtuner.dev/guides/targets/lmcache/";
  * part shows only when analysis.json has it (vLLM; a KV offload layer for its columns).
  */
 export function StageBreakdown({ analysis }: { analysis: AnalysisResult }) {
-  const sourced = analysis.stages.filter((stage) => stage.prompt_token_sources);
+  // LMCache's transfer speeds stand on their own: a vLLM without the by-source counter still has them.
+  const sourced = analysis.stages.filter((stage) => stage.prompt_token_sources || stage.kv_offload_transfer);
   const split = analysis.stages.filter((stage) => stage.response_time_split);
   const fit = analysis.kv_cache_fit;
   if (sourced.length === 0 && split.length === 0 && !fit) return null;
@@ -38,18 +40,20 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
   const offloaded = [...stages.map((stage) => stage.prompt_token_sources), run].some(
     (sources) => sources && sources.kv_offload_share > 0,
   );
-  const hasTiers = stages.some((stage) => stage.prompt_token_sources?.kv_offload_memory_share != null);
+  const hasTiers = [...stages.map((stage) => stage.prompt_token_sources), run].some(
+    (sources) => sources?.kv_offload_memory_share != null,
+  );
   const hasTransfer = stages.some((stage) => stage.kv_offload_transfer);
-  const row = (label: string, sources: Sources, stage?: Stage) => (
+  const row = (label: string, sources: Sources | null | undefined, stage?: Stage) => (
     <Table.Tr key={label}>
       <Table.Td>{label}</Table.Td>
-      <Table.Td>{formatNumber(sources.prompt_tokens)}</Table.Td>
-      <Table.Td>{share(sources.recomputed_share)}</Table.Td>
-      <Table.Td>{share(sources.gpu_cache_share)}</Table.Td>
-      {offloaded && <Table.Td>{share(sources.kv_offload_share)}</Table.Td>}
+      <Table.Td>{formatNumber(sources?.prompt_tokens)}</Table.Td>
+      <Table.Td>{share(sources?.recomputed_share)}</Table.Td>
+      <Table.Td>{share(sources?.gpu_cache_share)}</Table.Td>
+      {offloaded && <Table.Td>{share(sources?.kv_offload_share)}</Table.Td>}
       {offloaded && hasTiers && (
         <Table.Td>
-          {sources.kv_offload_memory_share == null
+          {sources?.kv_offload_memory_share == null
             ? "–"
             : `${share(sources.kv_offload_memory_share)} / ${share(sources.kv_offload_storage_share)}`}
         </Table.Td>
@@ -81,7 +85,8 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {stages.map((stage) => row(`Stage ${stage.stage_index + 1}`, stage.prompt_token_sources!, stage))}
+            {/* Stage numbers as the charts' bands and every other table on the page write them. */}
+            {stages.map((stage) => row(`Stage ${stage.stage_index}`, stage.prompt_token_sources, stage))}
             {run && row("Run", run)}
           </Table.Tbody>
         </Table>
@@ -119,7 +124,7 @@ function TimeSplit({ stages }: { stages: Stage[] }) {
               const split = stage.response_time_split!;
               return (
                 <Table.Tr key={stage.stage_index}>
-                  <Table.Td>Stage {stage.stage_index + 1}</Table.Td>
+                  <Table.Td>Stage {stage.stage_index}</Table.Td>
                   <Table.Td>{formatSeconds(split.e2e_mean_seconds)}</Table.Td>
                   <Table.Td>{formatSeconds(split.queue_mean_seconds)}</Table.Td>
                   <Table.Td>{formatSeconds(split.prefill_mean_seconds)}</Table.Td>
@@ -133,8 +138,8 @@ function TimeSplit({ stages }: { stages: Stage[] }) {
       </Table.ScrollContainer>
       <Text size="xs" c="dimmed">
         Means, because they add up: the server&apos;s queue, prefill and decode times from its request-phase histograms,
-        and other, the rest of the client&apos;s mean (network, tokenization, the HTTP server). Other can be slightly
-        negative, as client and server see the stage&apos;s edges differently.
+        and other, the rest of the client&apos;s mean (network, tokenization, a router, the HTTP server). Other can be
+        slightly negative, as client and server see the stage&apos;s edges differently.
       </Text>
     </Stack>
   );
