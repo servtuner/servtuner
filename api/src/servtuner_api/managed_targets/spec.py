@@ -344,6 +344,10 @@ MAX_KV_OFFLOAD_GB = 4096
 KV_OFFLOAD_OWNED_FLAGS = frozenset({"--kv-transfer-config", "--num-gpu-blocks-override"})
 
 
+# LMCache reports anonymous usage statistics unless this is set; the deployer sets it to 1.
+KV_OFFLOAD_OWNED_ENV = "DO_NOT_TRACK"
+
+
 class KvOffloadSpec(BaseModel):
     """A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
     server runs in vLLM's own container, from the target's image, which must carry LMCache: it
@@ -453,6 +457,11 @@ class ManagedTargetSpec(BaseModel):
             raise ValueError(
                 "kv_offload on Kubernetes needs api_key: a Secret holding the key of LMCache's"
                 " frontend, which listens on the pod's network"
+            )
+        if self.kv_offload is not None and KV_OFFLOAD_OWNED_ENV in self.env:
+            raise ValueError(
+                f"with kv_offload, servtuner sets {KV_OFFLOAD_OWNED_ENV} itself: LMCache's usage"
+                " statistics stay off"
             )
         return self
 

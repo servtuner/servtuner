@@ -5,15 +5,19 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import threading
 from collections.abc import Mapping
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
+from servtuner_api.deployer import lmcache
 from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.deployer.kubernetes import Deployer
-from servtuner_api.deployer.lmcache import ENTRYPOINT_NAME, KvOffloadPod
+from servtuner_api.deployer.lmcache import ENTRYPOINT_NAME, HEALTH_CHECK, KvOffloadPod
 from servtuner_api.managed_targets.runs import lmcache_key_secret_name, run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec, SecretKeyRef
 from servtuner_api.secret_store import FileSecretStore
@@ -165,6 +169,25 @@ def test_ready_copies_the_key_for_bench_and_runs_read_the_frontend(tmp_path: Pat
     assert deployed.store.read(lmcache_key_secret_name(NAME)) is None
 
 
+def test_the_key_copy_goes_when_the_spec_drops_kv_offload(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    assert deployed.store is not None
+    args = deployed.deploy(NAME, NAMESPACE, OFFLOADED, {})
+    rolled_out(cluster, args)
+    deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, args)
+    plain = ManagedTargetSpec.model_validate(BASE)
+    # Redeployed without it: the next ready poll removes the copy.
+    args = deployed.deploy(NAME, NAMESPACE, plain, {})
+    rolled_out(cluster, args)
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, plain, args).state == "ready"
+    assert deployed.store.read(lmcache_key_secret_name(NAME)) is None
+    # Torn down after the spec dropped it: the copy goes too.
+    deployed.store.put(lmcache_key_secret_name(NAME), {"token": "s3cret"}, TARGET_ID)
+    deployed.teardown(NAME, NAMESPACE, plain)
+    assert deployed.store.read(lmcache_key_secret_name(NAME)) is None
+
+
 # --- the entrypoint, run by bash against stand-ins for lmcache, vllm and python3
 
 
@@ -203,6 +226,48 @@ def test_the_entrypoint_starts_vllm_after_lmcache_and_ends_with_it(tmp_path: Pat
     checks = [i for i, line in enumerate(lines) if line.startswith("python3 -c")]
     assert checks and checks[-1] < vllm
     assert "http://127.0.0.1:8080/healthcheck" in lines[checks[-1]]
+
+
+def test_the_entrypoint_gives_up_on_a_frontend_that_never_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lmcache, "LMCACHE_BOOT_SECONDS", 0)
+    status, log = run_entrypoint(
+        tmp_path, lmcache="exec sleep 600", health="echo refused >&2; exit 1", vllm="exit 0"
+    )
+    assert status == 1
+    assert "vllm serve" not in log
+    assert "LMCache's frontend did not answer within 0 s: refused" in log
+
+
+def test_the_health_check_ignores_a_proxy_in_the_environment() -> None:
+    """A target's env may set a proxy for Hugging Face; the frontend is on the pod's loopback."""
+
+    class Healthy(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - http.server's name
+            self.send_response(200)
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - http.server's name
+            pass
+
+    frontend = HTTPServer(("127.0.0.1", 0), Healthy)
+    threading.Thread(target=frontend.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{frontend.server_port}/healthcheck"
+        nowhere = "http://127.0.0.1:9"  # the discard port: nothing answers there
+        completed = subprocess.run(  # noqa: S603 - the deployer's own check
+            [sys.executable, "-c", HEALTH_CHECK, url],
+            env={**os.environ, "http_proxy": nowhere, "HTTP_PROXY": nowhere, "no_proxy": ""},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    finally:
+        frontend.shutdown()
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_the_entrypoint_never_starts_vllm_when_lmcache_fails_to_boot(tmp_path: Path) -> None:

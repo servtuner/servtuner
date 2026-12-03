@@ -77,22 +77,43 @@ OWNED_SERVER_ARGS = (
 )
 
 
+# How long the server may take to answer /healthcheck: it allocates and pins its memory tier
+# first, which takes minutes for a large tier. Inside the startup probe's 30 minutes.
+LMCACHE_BOOT_SECONDS = 600
+
+
+# The health check: python3, which every vLLM image has, with no proxy, since a target's env may set
+# one for Hugging Face and the frontend is on the pod's loopback.
+HEALTH_CHECK = (
+    "import sys, urllib.request;"
+    " urllib.request.build_opener(urllib.request.ProxyHandler({})).open(sys.argv[1], timeout=2)"
+)
+
+
 # The container's entrypoint: bash, as vLLM's images carry it, for wait -n. It runs the server
-# with the args quoted in, waits for /healthcheck (open without the key) through python3, which
-# every vLLM image has, then runs vllm serve with the container's args ("$@"). SIGTERM reaches
-# both. The exit status is the first process to end's, so a boot failure keeps its code.
+# with the args quoted in, waits for /healthcheck (open without the key), then runs vllm serve
+# with the container's args ("$@"). SIGTERM reaches both. The exit status is the first process to
+# end's, so a boot failure keeps its code; a frontend that never answers ends the container with
+# the last check's error.
 ENTRYPOINT = """\
 lmcache server {server_args} &
 lmcache_pid=$!
 vllm_pid=
 trap 'kill -TERM $lmcache_pid $vllm_pid 2>/dev/null' TERM INT
-until python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)' \\
-    {health_url} 2>/dev/null; do
+deadline=$(( SECONDS + {boot_seconds} ))
+until error=$(python3 -c {health_check} {health_url} 2>&1); do
+  checked=$?
   if ! kill -0 "$lmcache_pid" 2>/dev/null; then
     wait "$lmcache_pid"
     status=$?
     echo "servtuner: the LMCache server exited (status $status) before its frontend answered" >&2
     exit $(( status == 0 ? 1 : status ))
+  fi
+  if (( checked == 127 || SECONDS >= deadline )); then
+    echo "servtuner: LMCache's frontend did not answer within {boot_seconds} s: $error" >&2
+    kill -TERM "$lmcache_pid" 2>/dev/null
+    wait
+    exit 1
   fi
   sleep 1
 done
@@ -122,6 +143,8 @@ class KvOffloadPod:
     def command(self) -> list[str]:
         script = ENTRYPOINT.format(
             server_args=shlex.join(self.server_args),
+            boot_seconds=LMCACHE_BOOT_SECONDS,
+            health_check=shlex.quote(HEALTH_CHECK),
             health_url=shlex.quote(f"http://127.0.0.1:{LMCACHE_HTTP_PORT}/healthcheck"),
         )
         return ["bash", "-c", script, ENTRYPOINT_NAME]

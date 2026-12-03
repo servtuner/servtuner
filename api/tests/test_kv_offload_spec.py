@@ -64,6 +64,7 @@ def test_a_host_target_takes_lmcache_without_a_key() -> None:
             "--kv-transfer-config",
         ),
         ({**HOST, "kv_offload": KEYED}, "drop kv_offload api_key"),
+        ({**KUBERNETES, "env": {"DO_NOT_TRACK": "0"}, "kv_offload": KEYED}, "sets DO_NOT_TRACK"),
         ({**HOST, "server": "sglang", "kv_offload": {"memory_tier_gb": 2}}, "beside vLLM only"),
     ],
 )
