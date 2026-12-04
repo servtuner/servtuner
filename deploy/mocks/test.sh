@@ -52,6 +52,21 @@ rendered="$(render -f "$chart/ci/tls-off.yaml" --set mock.emulate=sglang)"
 check "emulate sglang is passed" "$([ "$(count 'OPENAI_MOCK_EMULATE, value: "sglang"')" -eq 1 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml")"
 
+# As vLLM with LMCache: vllm serve with LMCache's vendored connector, the frontend's port on the pod and the Service.
+check "no LMCache and no PodMonitor by default" "$([ "$(count 'LMCACHE_MOCK_|kv-transfer-config|^kind: PodMonitor$|name: lmcache')" -eq 0 ] && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" --set lmcache.enabled=true --set lmcache.gpuBlocks=16)"
+check "lmcache: runs as vllm serve on the Service port with LMCache's connector" "$([ "$(count 'command: \["vllm"\]')" -eq 1 ] && [ "$(count '"--port=8000"')" -eq 1 ] && [ "$(count 'kv_connector\\":\\"LMCacheMPConnector')" -eq 1 ] && [ "$(count 'kv_connector_module_path')" -eq 0 ] && echo 0 || echo 1)"
+check "lmcache: the frontend listens on 8090, on the pod and the Service" "$([ "$(count 'LMCACHE_MOCK_LISTEN, value: ":8090"')" -eq 1 ] && [ "$(count 'name: lmcache, containerPort: 8090')" -eq 1 ] && [ "$(count 'name: lmcache, port: 8090, targetPort: lmcache')" -eq 1 ] && echo 0 || echo 1)"
+check "lmcache: tier, chunk and GPU blocks passed" "$([ "$(count 'LMCACHE_MOCK_L1_SIZE_GB, value: "1"|LMCACHE_MOCK_CHUNK_SIZE, value: "256"|VLLM_MOCK_GPU_BLOCKS, value: "16"')" -eq 3 ] && echo 0 || echo 1)"
+read_by_lmcache="$(grep -ohE '"(LMCACHE|VLLM)_MOCK_[A-Z0-9_]+"' "$here"/openai-mock/*.go | tr -d '"' | sort -u)"
+unread="$(grep -oE '(LMCACHE|VLLM)_MOCK_[A-Z0-9_]+' <<<"$rendered" | sort -u | comm -23 - <(echo "$read_by_lmcache"))"
+check "every LMCACHE_MOCK_* and VLLM_MOCK_* variable the chart sets is read by the mock ${unread:+(unread: $unread)}" "$([ -z "$unread" ] && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" --set podMonitor.enabled=true)"
+check "podMonitor: the metrics port under the pod's servtuner-targets job label" "$([ "$(count '^kind: PodMonitor$')" -eq 1 ] && [ "$(count 'jobLabel: servtuner.dev/scrape-job')" -eq 1 ] && [ "$(count 'servtuner.dev/scrape-job: servtuner-targets')" -eq 1 ] && [ "$(count 'port: metrics, path: /metrics')" -eq 1 ] && [ "$(count 'port: lmcache')" -eq 0 ] && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" --set podMonitor.enabled=true --set lmcache.enabled=true)"
+check "podMonitor with lmcache: LMCache's frontend scraped too" "$(is "$(count 'port: lmcache, path: /metrics')" 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml")"
+
 # helm upgrade --reuse-values keeps a release's old values and skips new chart defaults: a release
 # that predates the fault knobs, given one of them, must still render every knob as a real value.
 partial='{"mock": {"faults": {"extraLatency": null, "maxConcurrency": null, "overCapacity": null, "errorRate": null, "errorStatus": null, "memoryPerRequestBytes": null, "memoryRampBytesPerSecond": null, "memoryRampMaxBytes": null, "latencyPerInFlight": "1ms"}}}'
@@ -69,6 +84,7 @@ expect_failure 'tls.clientAuth "sometimes" is not one of' --set tls.enabled=true
 expect_failure 'tls.enabled must be true or false' --set-string tls.enabled=yes
 expect_failure 'tls.enabled needs tls.certManager.issuerRef.name' --set tls.enabled=true --set tls.certManager.issuerRef.name=
 expect_failure 'was replaced in servtuner 0.2' --set tls.mode=mtls
+expect_failure 'lmcache.enabled serves plain HTTP only' --set lmcache.enabled=true --set tls.enabled=true --set tls.certManager.issuerRef.name=servtuner-ca
 
 # The published image by default, at the chart's appVersion (a release packages the chart with its version).
 app_version="$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' "$chart/Chart.yaml")"

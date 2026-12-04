@@ -88,6 +88,16 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
 
 Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 
+#### LMCache
+
+The chart runs the mock this way with `lmcache.enabled: true`: `vllm serve` with a `--kv-transfer-config` naming
+LMCache's connector (the copy vLLM vendors, so the advisor names that risk), LMCache's frontend on
+`lmcache.port` (8090) on the Service, and the tier's size and chunk from `lmcache.l1SizeGb` and
+`lmcache.chunkSize`. `lmcache.gpuBlocks` makes vLLM's cache small, so a modest prefix pool overflows to LMCache.
+With `podMonitor.enabled: true` a PodMonitor scrapes `/metrics` and the frontend under the `servtuner-targets`
+job, for a cluster that runs the Prometheus Operator. Plain HTTP only. `just e2e-lmcache` runs a short run
+against it on kind.
+
 ### As SGLang (observing)
 
 `--emulate sglang` (`OPENAI_MOCK_EMULATE`, chart value `mock.emulate`) adds what servtuner reads from an SGLang

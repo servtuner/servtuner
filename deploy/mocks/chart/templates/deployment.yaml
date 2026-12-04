@@ -14,10 +14,15 @@ spec:
         {{- include "openaiMock.labels" . | nindent 8 }}
         # Opts the pod in to the 5s servtuner-targets job (deploy/prometheus).
         servtuner.dev/scrape: "true"
+        # The job a PodMonitor gives the series (spec.jobLabel), as servtuner's catalogs select.
+        servtuner.dev/scrape-job: servtuner-targets
       annotations:
         servtuner.dev/metrics-scheme: http
         servtuner.dev/metrics-port: {{ .Values.service.metricsPort | quote }}
         servtuner.dev/metrics-path: /metrics
+        {{- if .Values.lmcache.enabled }}
+        servtuner.dev/lmcache-metrics-port: {{ .Values.lmcache.port | quote }}
+        {{- end }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -31,6 +36,17 @@ spec:
         - name: mock
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.lmcache.enabled }}
+          # As vLLM with LMCache's connector: the mock adds the memory tier and LMCache's frontend.
+          command: ["vllm"]
+          args:
+            - serve
+            - {{ .Values.mock.model | quote }}
+            - --host=0.0.0.0
+            - {{ printf "--port=%v" .Values.service.port | quote }}
+            - --enable-prompt-tokens-details
+            - {{ printf "--kv-transfer-config={\"kv_connector\":\"LMCacheMPConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"lmcache.mp.host\":\"tcp://127.0.0.1\",\"lmcache.mp.port\":5555}}" | quote }}
+          {{- end }}
           env:
             - {name: OPENAI_MOCK_LISTEN, value: {{ printf ":%v" .Values.service.port | quote }}}
             - {name: OPENAI_MOCK_TLS, value: {{ .Values.tls.enabled | toString | quote }}}
@@ -50,6 +66,14 @@ spec:
             - {name: OPENAI_MOCK_OUTPUT_TOKENS, value: {{ .Values.mock.outputTokens | quote }}}
             - {name: OPENAI_MOCK_HONOR_MAX_TOKENS, value: {{ .Values.mock.honorMaxTokens | quote }}}
             - {name: OPENAI_MOCK_ROLE_ONLY_FIRST_CHUNK, value: {{ .Values.mock.roleOnlyFirstChunk | quote }}}
+            {{- if .Values.lmcache.enabled }}
+            - {name: LMCACHE_MOCK_LISTEN, value: {{ printf ":%v" .Values.lmcache.port | quote }}}
+            - {name: LMCACHE_MOCK_L1_SIZE_GB, value: {{ .Values.lmcache.l1SizeGb | toString | quote }}}
+            - {name: LMCACHE_MOCK_CHUNK_SIZE, value: {{ .Values.lmcache.chunkSize | toString | quote }}}
+            {{- with .Values.lmcache.gpuBlocks }}
+            - {name: VLLM_MOCK_GPU_BLOCKS, value: {{ . | toString | quote }}}
+            {{- end }}
+            {{- end }}
             {{- with .Values.mock.emulate }}
             - {name: OPENAI_MOCK_EMULATE, value: {{ . | quote }}}
             {{- end }}
@@ -68,6 +92,9 @@ spec:
           ports:
             - {name: openai, containerPort: {{ .Values.service.port }}}
             - {name: metrics, containerPort: {{ .Values.service.metricsPort }}}
+            {{- if .Values.lmcache.enabled }}
+            - {name: lmcache, containerPort: {{ .Values.lmcache.port }}}
+            {{- end }}
           # A TCP probe works with or without TLS; an HTTPS GET /healthz could need a client certificate.
           readinessProbe:
             tcpSocket: {port: openai}
