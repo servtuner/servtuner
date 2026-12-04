@@ -67,7 +67,20 @@ export type FieldProps = {
 };
 
 // The fields always shown; every other refused field opens Advanced.
-const ESSENTIAL_API_FIELDS = new Set(["name", "model", "image", "gpus", "launcher_url", "endpoint", "host_id"]);
+// The KV offload section's fields sit outside Advanced too.
+const ESSENTIAL_API_FIELDS = new Set([
+  "name",
+  "model",
+  "image",
+  "gpus",
+  "launcher_url",
+  "endpoint",
+  "host_id",
+  "kv_offload",
+  "memory_tier_gb",
+  "api_key",
+  "http_port",
+]);
 
 // The api's name for each form field, so a refused field shows its problem where it is typed.
 const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
@@ -89,7 +102,7 @@ const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
   hostId: "host_id",
   memoryTierGb: "memory_tier_gb",
   lmcacheKeySecret: "api_key",
-  lmcachePort: "port",
+  // Not lmcachePort: "port" is also the host spec's own, vLLM's, and its refusal must not land under LMCache's.
   lmcacheHttpPort: "http_port",
 };
 export type Field = (key: keyof FormFields) => FieldProps;

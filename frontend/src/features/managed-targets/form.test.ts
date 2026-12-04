@@ -56,15 +56,18 @@ describe("managed target form body", () => {
       memory_tier_gb: 24,
       api_key: { name: "lmcache-key", key: "token" },
     });
-    for (const tier of ["", "0", "-2", "lots", "5000"]) {
+    for (const tier of ["", "0", "-2", "lots", "5000", "1e2", "0x10"]) {
       state.fields.memoryTierGb = tier;
       expect(formError(state), tier).toMatch(/memory tier/);
       expect(memoryTierOf(state), tier).toBeNull(); // the estimate counts no tier it cannot read
     }
-    // Beside SGLang there is no KV offload: the form says so, and the estimate counts no tier.
+    // Beside SGLang there is no KV offload: nothing blocks the save, which drops the layer, and the
+    // estimate counts no tier.
     state.fields.memoryTierGb = "24";
     state.server = "sglang";
-    expect(formError(state)).toMatch(/beside vLLM only/);
+    state.fields.image = "lmsysorg/sglang:v0.5.23";
+    expect(formError(state)).toBeUndefined();
+    expect(buildBody(state).spec).not.toHaveProperty("kv_offload");
     expect(memoryTierOf(state)).toBeNull();
   });
 
@@ -85,6 +88,43 @@ describe("managed target form body", () => {
       kind: "lmcache",
       memory_tier_gb: 8,
       port: 5556,
+      http_port: 8090,
+    });
+  });
+
+  it("moves a stored KV offload between placements, dropping what the other placement refuses", () => {
+    const kubernetesOffload = {
+      ...managedTarget,
+      spec: {
+        ...managedTarget.spec,
+        kv_offload: { kind: "lmcache", memory_tier_gb: 16, api_key: { name: "lmcache-key", key: "token" } },
+      },
+    } as ManagedTarget;
+    const toHost = initialState(kubernetesOffload);
+    toHost.placement = "host";
+    expect((buildBody(toHost, kubernetesOffload).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 16,
+    });
+    const hostOffload = {
+      ...hostTarget,
+      spec: { ...hostTarget.spec, kv_offload: { kind: "lmcache", memory_tier_gb: 8, port: 5556, http_port: 8090 } },
+    } as ManagedTarget;
+    const toKubernetes = initialState(hostOffload, "host", "");
+    toKubernetes.placement = "kubernetes";
+    expect(formError(toKubernetes)).toMatch(/Secret holding LMCache's key/);
+    toKubernetes.fields.lmcacheKeySecret = "lmcache-key";
+    expect((buildBody(toKubernetes, hostOffload).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
+      api_key: { name: "lmcache-key", key: "token" },
+    });
+    // A host edit that clears a port drops the stored one, back to LMCache's default.
+    const cleared = initialState(hostOffload, "host", "");
+    cleared.fields.lmcachePort = "";
+    expect((buildBody(cleared, hostOffload).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
       http_port: 8090,
     });
   });

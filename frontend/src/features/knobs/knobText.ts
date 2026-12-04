@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { KV_OFFLOAD_KNOB, useKnobsByName } from "../../api/hooks";
+import { useKnobsByName } from "../../api/hooks";
+import { KV_OFFLOAD_KNOB } from "../../api/kvOffload";
 import type { KnobDescription } from "../../api/types";
 import { displayValue, type KnobValue } from "./knobValues";
 

@@ -113,7 +113,40 @@ describe("the fit estimate on the managed server form", () => {
     await user.click(screen.getByRole("radio", { name: "SGLang" }));
     expect(screen.queryByRole("switch", { name: /KV offload/ })).toBeNull();
     await waitFor(() => expect(sent.at(-1)).not.toHaveProperty("kv_offload_memory_tier_gb"));
-  });
+    await user.clear(screen.getByRole("textbox", { name: /^Image/ }));
+    await user.type(screen.getByRole("textbox", { name: /^Image/ }), "lmsysorg/sglang:v0.5.23-runtime");
+    expect(screen.getByRole("button", { name: "Save managed server" })).toBeEnabled(); // nothing to turn off
+  }, 15_000); // typed steps
+
+  it("shows the api's refusal of the memory tier under its field, with Advanced left closed", async () => {
+    const user = userEvent.setup();
+    answer(estimate);
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, () =>
+        HttpResponse.json(
+          {
+            detail: [
+              {
+                loc: ["body", "spec", "kubernetes", "kv_offload", "memory_tier_gb"],
+                msg: "Input should be less than or equal to 4096",
+                type: "less_than_equal",
+              },
+            ],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    await user.click(screen.getByRole("switch", { name: /KV offload with LMCache/ }));
+    await user.type(screen.getByRole("textbox", { name: /LMCache key Secret/ }), "lmcache-key");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    const tier = screen.getByRole("textbox", { name: /Memory tier \(GB\)/ });
+    await waitFor(() => expect(tier).toHaveAccessibleDescription(/^Memory tier \(GB\) must be at most 4096/));
+    expect(screen.getByRole("button", { name: /^Advanced:/ })).toHaveAttribute("aria-expanded", "false");
+  }, 15_000); // typed steps
 
   it("warns when a host's GPUs are too small, without blocking Save", async () => {
     answer({

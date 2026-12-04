@@ -10,6 +10,8 @@ const LABELS: Record<string, string> = {
   hf_token: "Hugging Face token",
   node_selector: "Node selector",
   shm_size: "Shared memory size",
+  memory_tier_gb: "Memory tier (GB)",
+  http_port: "LMCache frontend port",
   api_key: "API key",
   url: "URL",
   gpus: "GPUs",
