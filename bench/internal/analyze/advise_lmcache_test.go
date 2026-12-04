@@ -69,7 +69,7 @@ func TestReadLMCacheServer(t *testing.T) {
 	server := &spec.KvOffloadServer{
 		Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 30},
 		Engines:      []spec.KvOffloadEngine{{Model: "m", KvBytesPerToken: &perToken}},
-		Config:       spec.KvOffloadServerConfig{lmcacheWatermarkKey: 0.7, lmcacheLazyL1Key: true},
+		Config:       spec.KvOffloadServerConfig{LMCacheWatermarkKey: 0.7, lmcacheLazyL1Key: true},
 		TransferMode: &engineDriven,
 	}
 	connector := func(mode string) *spec.KvConnector {

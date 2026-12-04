@@ -241,7 +241,15 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      <FitEstimateLine state={state} memoryTierGb={existing?.spec.kv_offload?.memory_tier_gb} />
+      <FitEstimateLine
+        state={state}
+        // The stored tier counts only while the placement stays: the save keeps kv_offload then.
+        memoryTierGb={
+          (existing?.spec.placement ?? "kubernetes") === state.placement
+            ? existing?.spec.kv_offload?.memory_tier_gb
+            : undefined
+        }
+      />
       <Accordion
         variant="contained"
         chevronPosition="left"

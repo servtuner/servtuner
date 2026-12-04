@@ -101,6 +101,10 @@ func memoryTierTokens(ctx context.Context, stored secrets, runTarget spec.Target
 	if err != nil {
 		return nil
 	}
+	// Nor is a config without the watermark: LMCache's default would stand in for the deployed one.
+	if _, reported := server.Config[analyze.LMCacheWatermarkKey].(float64); !reported {
+		return nil
+	}
 	tokens, ok := analyze.MemoryTierTokens(server, runTarget.Model)
 	if !ok {
 		return nil

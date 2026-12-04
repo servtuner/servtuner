@@ -61,11 +61,10 @@ def node_memory_fit(
     nodes: NodeLister | None,
     basis: list[str],
 ) -> MemoryFit:
-    """The container's memory request against the matching nodes' allocatable memory, and what
-    the KV offload memory tier holds. A pod asking for more memory than any node can give never
-    schedules, so that is certain; the scheduler may still pick a smaller node than the largest."""
-    if body.placement != "kubernetes":
-        return MemoryFit()
+    """The container's memory request against the matching nodes' allocatable memory (on
+    Kubernetes), and what the KV offload memory tier holds (anywhere). A pod asking for more
+    memory than any node can give never schedules, so that is certain; the scheduler may still
+    pick a smaller node than the largest."""
     tier_gb = body.memory_tier_gb
     tier = math.ceil(tier_gb * GIB) if tier_gb is not None else None
     tier_tokens = None
@@ -76,7 +75,8 @@ def node_memory_fit(
             f"KV offload memory tier {format_gib(tier)}: about {tier_tokens:,} tokens before "
             f"LMCache evicts at {LMCACHE_EVICTION_WATERMARK:.0%} full{requests}."
         )
-    if body.memory is None:
+    # A host has no node to check: its launcher checks the tier against the memory it has free.
+    if body.placement != "kubernetes" or body.memory is None:
         return MemoryFit(tier=tier, tier_tokens=tier_tokens)
     vllm = quantity_value(body.memory)
     # Rounded up, as the deployer writes the container's quantity.

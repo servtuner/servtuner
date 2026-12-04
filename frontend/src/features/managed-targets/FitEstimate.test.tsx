@@ -204,9 +204,18 @@ describe("the fit estimate on the managed server form", () => {
     // An edited target's KV offload tier, on Kubernetes only.
     expect(estimateRequest(state, new Map(), 16)).toMatchObject({ kv_offload_memory_tier_gb: 16 });
     expect(estimateRequest(state)).not.toHaveProperty("kv_offload_memory_tier_gb");
-    expect(estimateRequest({ ...state, placement: "host" }, new Map(), 16)).not.toHaveProperty(
+    // A host's tier too (its launcher starts LMCache), but never beside SGLang.
+    expect(estimateRequest({ ...state, placement: "host" }, new Map(), 16)).toMatchObject({
+      kv_offload_memory_tier_gb: 16,
+    });
+    expect(estimateRequest({ ...state, server: "sglang" }, new Map(), 16)).not.toHaveProperty(
       "kv_offload_memory_tier_gb",
     );
+    // A memory under 1Mi is a typo on the way to a size: the api would refuse it.
+    for (const typing of ["64", "100k", "1048575"]) {
+      expect(estimateRequest({ ...state, fields: { ...state.fields, memory: typing } })).not.toHaveProperty("memory");
+    }
+    expect(estimateRequest({ ...state, fields: { ...state.fields, memory: "1Mi" } })).toMatchObject({ memory: "1Mi" });
   });
 
   it("warns when the container's memory fits no node, beside the GPU fit", async () => {

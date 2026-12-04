@@ -159,7 +159,7 @@ func TestBootProbeNeedsSGLangsKVPool(t *testing.T) {
 // before it evicts, with the watermark the server reports; a frontend it cannot
 // read in full leaves the figure out and the GPU's capacity standing.
 func TestBootProbeReadsTheMemoryTier(t *testing.T) {
-	var failConfig atomic.Bool
+	var failConfig, dropWatermark atomic.Bool
 	pages := map[string]string{"/version": "version", "/config": "config", "/config/adapters": "config-adapters", "/status": "status"}
 	frontend := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer lmcache-key" {
@@ -180,7 +180,11 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 			t.Error(err)
 		}
 		if r.URL.Path == "/config" { // a deployed watermark, not LMCache's default of 0.8
-			body = []byte(strings.ReplaceAll(string(body), `"trigger_watermark": 0.8`, `"trigger_watermark": 0.5`))
+			watermark := `"trigger_watermark": 0.5`
+			if dropWatermark.Load() { // another version's config, without the key
+				watermark = `"trigger_watermark_renamed": 0.5`
+			}
+			body = []byte(strings.ReplaceAll(string(body), `"trigger_watermark": 0.8`, watermark))
 		}
 		_, _ = w.Write(body)
 	}))
@@ -219,6 +223,16 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 	}
 	if partial.MemoryTierTokens != nil {
 		t.Errorf("a partial read: memory_tier_tokens = %v, want none", *partial.MemoryTierTokens)
+	}
+	// A config that does not report the watermark is no figure either.
+	failConfig.Store(false)
+	dropWatermark.Store(true)
+	unreported, err := BootProbe(context.Background(), secrets, withOffload(frontend.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unreported.MemoryTierTokens != nil {
+		t.Errorf("no watermark reported: memory_tier_tokens = %v, want none", *unreported.MemoryTierTokens)
 	}
 	unread, err := BootProbe(context.Background(), secrets, withOffload(vllm.URL+"/nothing"))
 	if err != nil {

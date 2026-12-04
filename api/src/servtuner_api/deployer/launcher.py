@@ -29,13 +29,18 @@ from servtuner_api.managed_targets.spec import HostTargetSpec, lmcache_port_clas
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
-LAUNCHER_TIMEOUT_SECONDS = (
-    60.0  # a PUT waits for the previous vLLM to stop (bench's StopGrace: 30 s)
+LAUNCHER_TIMEOUT_SECONDS = 60.0  # a request that starts or stops nothing
+# The launcher's StopGrace: how long it waits for a process to stop before it kills it.
+LAUNCHER_STOP_GRACE_SECONDS = 30.0
+# A PUT or DELETE stops whatever runs first: vLLM, then the LMCache beside it, each up to the stop
+# grace, plus a margin for the reply.
+LAUNCHER_STOP_TIMEOUT_SECONDS = 2 * LAUNCHER_STOP_GRACE_SECONDS + 30.0
+# A PUT with kv_offload also waits for the new LMCache's frontend to answer, up to the launcher's
+# kvOffloadBootTimeout (3 min: LMCache pins its memory tier first, seconds per GB), and on a failed
+# boot stops it again before it answers.
+LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS = (
+    LAUNCHER_STOP_TIMEOUT_SECONDS + 180.0 + LAUNCHER_STOP_GRACE_SECONDS
 )
-# A PUT with kv_offload also waits for the previous LMCache to stop (another 30 s) and for the new
-# one's frontend to answer, which takes up to the launcher's kvOffloadBootTimeout (3 min): LMCache
-# pins its memory tier first, seconds per GB.
-LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS = 30.0 + 30.0 + 180.0 + 30.0
 
 
 class LauncherError(RuntimeError):
@@ -125,7 +130,7 @@ class LauncherDeployer(BootProbes):
         timeout = (
             LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS
             if "kv_offload" in body
-            else LAUNCHER_TIMEOUT_SECONDS
+            else LAUNCHER_STOP_TIMEOUT_SECONDS
         )
         response = self._call(spec, "PUT", "/server", json=body, timeout=timeout)
         if response.status_code == HTTP_BAD_REQUEST:
@@ -267,7 +272,9 @@ class LauncherDeployer(BootProbes):
         """Free the GPU: stop the host's vLLM."""
         if spec is None:
             raise TypeError("a host target's scale-down needs its spec (the launcher's address)")
-        self._expect_ok(self._call(host_spec(spec), "DELETE", "/server"))
+        self._expect_ok(
+            self._call(host_spec(spec), "DELETE", "/server", timeout=LAUNCHER_STOP_TIMEOUT_SECONDS)
+        )
 
     def teardown(self, name: str, namespace: str, any_spec: AnySpec, **_: Any) -> None:
         self.scale_to_zero(name, namespace, any_spec)

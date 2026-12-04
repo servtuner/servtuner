@@ -118,9 +118,8 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	if err := checkedKVOffloadArgs(request.Args); err != nil {
 		return nil, err
 	}
-	if err := l.checkKVOffloadMemory(request.Args); err != nil {
-		return nil, err
-	}
+	// The memory tier is checked against free memory in StartWithKVOffload, once the pair this
+	// one replaces has stopped and released its own tier.
 	var problems []string
 	env := make([]string, 0, len(request.Env))
 	for name, value := range request.Env {
@@ -161,6 +160,13 @@ func checkedKVOffloadArgs(args []string) error {
 	}
 	return nil
 }
+
+// refused is a start the request itself makes impossible (a memory tier larger than the host has
+// free, a port another process holds), found only once the old pair has stopped: PUT /server
+// answers it 400, as it does the checks made before anything stops.
+type refused struct{ error }
+
+func (r refused) Unwrap() error { return r.error }
 
 // checkKVOffloadMemory refuses a memory tier (--l1-size-gb) larger than the memory the host has available:
 // LMCache pins it, and pinning more than is free fails the server (or the host) only after a long boot.
@@ -241,7 +247,7 @@ func frontendURL(args []string) string {
 func (l *Launcher) startKVOffload(ctx context.Context, args, env []string) (*kvOffloadProcessState, error) {
 	frontend := frontendURL(args)
 	if answers(ctx, frontend) {
-		return nil, fmt.Errorf("another process already answers at %s: stop it, or give LMCache another --http-port", frontend)
+		return nil, refused{fmt.Errorf("another process already answers at %s: stop it, or give LMCache another --http-port", frontend)}
 	}
 	logFile, err := os.OpenFile(filepath.Join(l.options.LogDir, kvOffloadLogFileName), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {

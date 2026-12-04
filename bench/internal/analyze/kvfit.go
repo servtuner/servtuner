@@ -49,8 +49,8 @@ func reusedPool(runWorkload spec.Workload) (spec.KvCacheFitReuse, float64) {
 // the share of its memory tier in use at which it starts evicting.
 const lmcacheDefaultWatermark = 0.8
 
-// lmcacheWatermarkKey is where the snapshot's server config holds the watermark.
-const lmcacheWatermarkKey = "storage_manager.eviction_config.trigger_watermark"
+// LMCacheWatermarkKey is where the snapshot's server config holds the watermark.
+const LMCacheWatermarkKey = "storage_manager.eviction_config.trigger_watermark"
 
 // memoryTierCapacityTokens is MemoryTierTokens of the first snapshot whose
 // LMCache server has the figures.
@@ -81,7 +81,7 @@ func MemoryTierTokens(server *spec.KvOffloadServer, model string) (float64, bool
 		return 0, false
 	}
 	watermark := lmcacheDefaultWatermark
-	if configured, isNumber := server.Config[lmcacheWatermarkKey].(float64); isNumber && configured > 0 && configured <= 1 {
+	if configured, isNumber := server.Config[LMCacheWatermarkKey].(float64); isNumber && configured > 0 && configured <= 1 {
 		watermark = configured
 	}
 	return math.Floor(float64(server.MemoryTier.CapacityBytes) * watermark / float64(perToken)), true
