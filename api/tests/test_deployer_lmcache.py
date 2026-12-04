@@ -360,6 +360,29 @@ def test_a_tier_no_node_can_hold_is_an_infeasible_boot(tmp_path: Path) -> None:
     knobs = {"vllm.max_num_seqs": 128, "lmcache.l1_size_gb": 64}
     assert infeasible_knobs(knobs, readiness.failure) == {"lmcache.l1_size_gb": 64}
     assert infeasible_knobs(knobs, None) == knobs
-    # Without LMCache, a pod short of memory is still pending: the tier is not the cause.
+    # Deployed without LMCache, a pod short of memory is still pending: no tier is the cause.
+    plain_args = [arg for arg in args if not arg.startswith("--kv-transfer-config")]
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, plain_args).state == "pending"
+
+
+def test_kv_offload_none_deploys_the_server_without_lmcache(tmp_path: Path) -> None:
+    from servtuner_api.deployer.lmcache import with_offload_choice
+
+    cluster = FakeCluster()
+    deployed, renderer = deployer(cluster, tmp_path)
+    knobs = {"kv_offload": "none", "vllm.max_num_seqs": 64, "lmcache.chunk_size": 128}
+    args = deployed.deploy(NAME, NAMESPACE, OFFLOADED, knobs)
+    container = applied(cluster)["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+    # Plain vLLM: no LMCache process, no connector, vLLM's own memory, and only vLLM's knobs.
+    assert "command" not in container or "lmcache server" not in " ".join(container["command"])
+    assert not any(arg.startswith("--kv-transfer-config") for arg in args)
+    assert container["resources"]["limits"]["memory"] == "16Gi"
+    assert renderer.calls == [{"vllm.max_num_seqs": 64}]
+    # On as the spec has it, or refused on a target without kv_offload.
+    spec, rest = with_offload_choice(OFFLOADED, {"kv_offload": "lmcache", "lmcache.chunk_size": 64})
+    assert spec.kv_offload is not None and rest == {"lmcache.chunk_size": 64}
     plain = ManagedTargetSpec.model_validate(BASE | {"memory": "16Gi"})
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, plain, args).state == "pending"
+    with pytest.raises(DeployInputError, match="has no kv_offload"):
+        with_offload_choice(plain, {"kv_offload": "lmcache"})
+    with pytest.raises(DeployInputError, match="lmcache or none"):
+        with_offload_choice(OFFLOADED, {"kv_offload": "mooncake"})

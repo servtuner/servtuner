@@ -6,8 +6,9 @@ description: >-
   For a vLLM server with kv_offload, on a workload whose reused KV cache outgrows the GPU's. The
   scheduler bounds, then LMCache's levers as its advisor finds them: K2 raises the memory tier to
   hold the reuse, K4 lowers the chunk size to fit the shared prefix, K5 turns lazy offload on when
-  storing costs throughput. The memory tier is host memory: keep its max within what the node
-  can give the server's container.
+  storing costs throughput. kv_offload none A/Bs the same server without LMCache, which answers
+  whether offload helps this workload at all. The memory tier is host memory: keep its max within
+  what the node can give the server's container.
 fits:
   placements: [kubernetes]
   min_gpus: 1
@@ -16,6 +17,7 @@ fits:
 space:
   min_concurrency: 16
   knobs:
+    - {name: kv_offload, tier: structural, values: [lmcache, none], default: lmcache}
     - {name: vllm.max_num_seqs, tier: scheduler, min: 16, max: 512, default: 128}
     - {name: vllm.max_num_batched_tokens, tier: scheduler, min: 2048, max: 16384, default: 8192}
     - {name: lmcache.l1_size_gb, tier: scheduler, min: 4, max: 64, default: 16}

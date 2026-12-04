@@ -91,6 +91,15 @@ const (
 	KnobLMCacheL1SizeGB          = "lmcache.l1_size_gb"
 	KnobLMCacheEagerPrefetch     = "lmcache.mp.eager_prefetch"
 	KnobLMCacheTransferMode      = "lmcache.mp.mp_transfer_mode"
+	// KnobKVOffload turns a target's KV offload on (lmcache, as its spec has it) or off (none)
+	// for one configuration: a tuning session's A/B of LMCache against plain vLLM.
+	KnobKVOffload = "kv_offload"
+)
+
+// The values of KnobKVOffload.
+const (
+	KVOffloadOn  = "lmcache"
+	KVOffloadOff = "none"
 )
 
 // knobKind says how a captured text value is typed.

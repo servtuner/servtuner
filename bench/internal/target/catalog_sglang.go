@@ -168,7 +168,7 @@ func KnobCatalogFor(server spec.KnobCatalogServer) (spec.KnobCatalog, error) {
 // knobs are vLLM's: LMCache runs beside vLLM only.
 func ServerOfKnob(name string) spec.KnobCatalogServer {
 	switch {
-	case IsVLLMKnob(name), IsLMCacheKnob(name):
+	case IsVLLMKnob(name), IsLMCacheKnob(name), name == KnobKVOffload:
 		return spec.KnobCatalogServerVllm
 	case IsSGLangKnob(name):
 		return spec.KnobCatalogServerSglang

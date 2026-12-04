@@ -156,3 +156,26 @@ func TestAFractionalTierStaysInsideItsBounds(t *testing.T) {
 		t.Errorf("chunk stepped to %v, want 250", got)
 	}
 }
+
+// TestKVOffloadIsAStructuralQuestion: the starting space A/Bs the server
+// without LMCache, kv_offload takes lmcache or none only, and with it off,
+// LMCache's settings cannot rule a configuration out.
+func TestKVOffloadIsAStructuralQuestion(t *testing.T) {
+	space := parseSpace(t, lmcacheSpace(t))
+	knob, found := space.knob(target.KnobKVOffload)
+	if !found || knob.Tier != TierStructural {
+		t.Fatalf("kv_offload in the starting space: %+v %v", knob, found)
+	}
+	if _, err := ParseSearchSpace([]byte(`{"knobs": [{"name": "kv_offload", "tier": "structural", "values": ["lmcache", "mooncake"]}]}`)); err == nil || !strings.Contains(err.Error(), "mooncake is not lmcache or none") {
+		t.Errorf("err = %v", err)
+	}
+	s := lmcacheState(t, lmcacheSpace(t), Knobs{}, nil)
+	refused := Knobs{target.KnobLMCacheLazyOffload: true, target.KnobLMCacheSaveUnfullChunk: true}
+	if _, unviable := s.whyNotViable(refused); !unviable {
+		t.Error("lazy offload with partial chunks is viable with LMCache on")
+	}
+	refused[target.KnobKVOffload] = target.KVOffloadOff
+	if why, unviable := s.whyNotViable(refused); unviable {
+		t.Errorf("with LMCache off, its settings ruled it out: %s", why)
+	}
+}

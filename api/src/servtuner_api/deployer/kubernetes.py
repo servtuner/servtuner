@@ -30,7 +30,13 @@ from servtuner_api.deployer.boot import (
     BootFailure,
     classify_boot_failure,
 )
-from servtuner_api.deployer.lmcache import KvOffloadPod, render_kv_offload, split_knobs
+from servtuner_api.deployer.lmcache import (
+    KvOffloadPod,
+    deployed_with_offload,
+    render_kv_offload,
+    split_knobs,
+    with_offload_choice,
+)
 from servtuner_api.deployer.manifests import (
     CONTAINER,
     MANAGED_BY,
@@ -80,7 +86,7 @@ class Deployer(BootProbes):
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
         """Apply the target with these knobs; returns the container args it rendered."""
-        spec = kubernetes_spec(any_spec)
+        spec, knobs = with_offload_choice(kubernetes_spec(any_spec), knobs)
         server_knobs, lmcache_knobs = split_knobs(knobs)
         kv_offload: KvOffloadPod | None = None
         connector_args: list[str] = []
@@ -158,7 +164,7 @@ class Deployer(BootProbes):
             and status.get("readyReplicas") == 1
         )
         if not rolled_out:
-            if spec.kv_offload is not None and (unfit := _unschedulable_for_memory(pods)):
+            if deployed_with_offload(args) and (unfit := _unschedulable_for_memory(pods)):
                 # The container holds LMCache's memory tier, which the tuning loop moves: a tier
                 # no node can give is a result about that configuration, not a defect.
                 return Readiness(

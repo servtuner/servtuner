@@ -23,7 +23,12 @@ from servtuner_api.deployer.base import (
     offline_env,
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
-from servtuner_api.deployer.lmcache import render_host_kv_offload, split_knobs
+from servtuner_api.deployer.lmcache import (
+    deployed_with_offload,
+    render_host_kv_offload,
+    split_knobs,
+    with_offload_choice,
+)
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import HostTargetSpec, lmcache_port_clash
 from servtuner_api.models.generated.host_machine_schema import HostMachine
@@ -107,7 +112,7 @@ class LauncherDeployer(BootProbes):
     def deploy(
         self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
     ) -> list[str]:
-        spec = host_spec(any_spec)
+        spec, knobs = with_offload_choice(host_spec(any_spec), knobs)
         server_knobs, lmcache_knobs = split_knobs(knobs)
         if lmcache_knobs and spec.kv_offload is None:
             raise DeployInputError(
@@ -243,7 +248,7 @@ class LauncherDeployer(BootProbes):
             return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
         if state != "running":
             return Readiness("failed", f"{server_name} is {state} on the host")
-        if spec.kv_offload is not None:
+        if deployed_with_offload(args):
             lmcache = status.get("kv_offload") or {}
             if lmcache.get("state") != "running":
                 exit_code = lmcache.get("exit_code")

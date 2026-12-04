@@ -17,6 +17,10 @@ from typing import Any
 
 from servtuner_api.deployer.base import DeployInputError, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
+    KV_OFFLOAD_KNOB,
+    KV_OFFLOAD_OFF,
+    KV_OFFLOAD_ON,
+    KV_TRANSFER_CONFIG_FLAG,
     LMCACHE_HTTP_PORT,
     LMCACHE_KNOB_PREFIX,
     LMCACHE_PORT,
@@ -179,6 +183,37 @@ class KvOffloadPod:
             health_url=shlex.quote(f"http://127.0.0.1:{LMCACHE_HTTP_PORT}/healthcheck"),
         )
         return ["bash", "-c", script, ENTRYPOINT_NAME]
+
+
+def with_offload_choice[AnySpecT: (ManagedTargetSpec, HostTargetSpec)](
+    spec: AnySpecT, knobs: Mapping[str, Any]
+) -> tuple[AnySpecT, dict[str, Any]]:
+    """The spec and knobs one deploy uses, after the kv_offload knob: none deploys the target
+    without KV offload (its LMCache knobs dropped), lmcache as its spec has it. Without the knob,
+    both are unchanged."""
+    rest = {name: value for name, value in knobs.items() if name != KV_OFFLOAD_KNOB}
+    choice = knobs.get(KV_OFFLOAD_KNOB)
+    if choice is None or choice == KV_OFFLOAD_ON:
+        if choice == KV_OFFLOAD_ON and spec.kv_offload is None:
+            raise DeployInputError(
+                [
+                    f"knob {KV_OFFLOAD_KNOB}={KV_OFFLOAD_ON}: this target has no kv_offload in its"
+                    " spec"
+                ]
+            )
+        return spec, rest
+    if choice != KV_OFFLOAD_OFF:
+        raise DeployInputError(
+            [f"knob {KV_OFFLOAD_KNOB} is {KV_OFFLOAD_ON} or {KV_OFFLOAD_OFF}, not {choice!r}"]
+        )
+    rest = {name: value for name, value in rest.items() if not name.startswith(LMCACHE_KNOB_PREFIX)}
+    return spec.model_copy(update={"kv_offload": None}), rest
+
+
+def deployed_with_offload(args: list[str]) -> bool:
+    """Whether a deployment's vLLM args connect it to LMCache: what was deployed, which the
+    kv_offload knob may have turned off whatever the spec says."""
+    return any(arg.split("=", 1)[0] == KV_TRANSFER_CONFIG_FLAG for arg in args)
 
 
 def split_knobs(knobs: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
