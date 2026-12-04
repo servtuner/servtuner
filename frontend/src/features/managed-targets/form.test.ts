@@ -119,6 +119,42 @@ describe("managed target form body", () => {
     expect(withKvOffload(host, true, images).fields.image).toBe(host.fields.image);
   });
 
+  it("moves the LMCache image to SGLang's when the server changes, as it does vLLM's", () => {
+    const images = { registry: "reg:5000", lmcacheImage: "reg:5000/servtuner/servtuner-vllm-lmcache:0.4.0" };
+    const on = withKvOffload(initialState(undefined, "kubernetes", "reg:5000"), true, images);
+    expect(withServer(on, "sglang", "reg:5000", images.lmcacheImage).fields.image).toBe(
+      "reg:5000/lmsysorg/sglang:v0.5.23-runtime",
+    );
+  });
+
+  it("names a host's LMCache key Secret in the spec, and shows only a Secret the user named on edit", () => {
+    const state = initialState(undefined, "host");
+    state.fields = { ...state.fields, name: "h", model: "m", kvOffload: "lmcache", memoryTierGb: "8" };
+    state.fields.lmcacheHostKeySecret = "lmcache-key";
+    expect((buildBody(state).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
+      api_key: { name: "lmcache-key", key: "token" },
+    });
+    const offload = { kind: "lmcache" as const, memory_tier_gb: 8, api_key: { name: "lmcache-key", key: "token" } };
+    const named: ManagedTarget = {
+      ...hostTarget,
+      spec: { ...hostTarget.spec, kv_offload: offload },
+      credentials: { lmcache_api_key: { is_set: true, source: "external", secret_name: "lmcache-key" } },
+    };
+    expect(initialState(named).fields.lmcacheHostKeySecret).toBe("lmcache-key");
+    const pasted: ManagedTarget = {
+      ...named,
+      credentials: { lmcache_api_key: { is_set: true, source: "managed", secret_name: "servtuner-managed-x" } },
+    };
+    const edited = initialState(pasted);
+    expect(edited.fields.lmcacheHostKeySecret).toBe("");
+    // An edit that names no Secret keeps the stored reference, servtuner's own included.
+    expect((buildBody(edited, pasted).spec as Record<string, unknown>).kv_offload).toMatchObject({
+      api_key: offload.api_key,
+    });
+  });
+
   it("moves a stored KV offload between placements, dropping what the other placement refuses", () => {
     const kubernetesOffload = {
       ...managedTarget,

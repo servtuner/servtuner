@@ -377,6 +377,32 @@ describe("managed target page", () => {
     );
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
+
+  it("says a host's LMCache key is set on edit, and drops the note that it cannot be tuned", async () => {
+    const user = userEvent.setup();
+    serveTarget({
+      ...managedTarget,
+      spec: {
+        placement: "host",
+        server: "vllm",
+        launcher_url: "http://gpu-host.localtest.me:9123",
+        endpoint: "http://gpu-host.localtest.me:8000/v1",
+        port: 8000,
+        model: "Qwen/Qwen2.5-0.5B-Instruct",
+        base_flags: [],
+        env: {},
+        metrics: { job: "servtuner-external", pod: "qwen" },
+        kv_offload: { kind: "lmcache", memory_tier_gb: 8, api_key: { name: "servtuner-managed-x", key: "token" } },
+      },
+      credentials: { lmcache_api_key: { is_set: true, source: "managed", secret_name: "servtuner-managed-x" } },
+    } as ManagedTarget);
+    renderApp(PAGE);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(await screen.findByLabelText(/^LMCache key$/)).toHaveAccessibleDescription(/^Set\. Paste a new one/);
+    expect(screen.getByLabelText(/^LMCache key Secret/)).toHaveValue(""); // servtuner's own Secret stays hidden
+    expect(screen.queryByText(/cannot be tuned with KV offload/)).toBeNull();
+  });
 });
 
 describe("managed server list", () => {

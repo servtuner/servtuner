@@ -55,8 +55,10 @@ export type FormFields = {
   memoryTierGb: string;
   // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
   lmcacheKeySecret: string;
-  /** A host's copy of its launcher's LMCache key, pasted: the lmcache_api_key credential. */
+  /** A host's copy of its launcher's LMCache key, pasted, or a Secret the user names: the lmcache_api_key
+   * credential. Apart from lmcacheKeySecret, a Kubernetes Secret in another namespace. */
   lmcacheKey: string;
+  lmcacheHostKeySecret: string;
   // A host: LMCache's request and frontend ports when its defaults are taken there; empty keeps them.
   lmcachePort: string;
   lmcacheHttpPort: string;
@@ -86,11 +88,18 @@ export const VLLM_CPU_IMAGE = "vllm/vllm-openai-cpu:v0.34.0-x86_64";
 export const SGLANG_IMAGE = "lmsysorg/sglang:v0.5.23-runtime";
 
 /** The state with another server: a blank or default image follows it to that server's image. */
-export function withServer(state: FormState, server: ModelServer, registry?: string | null): FormState {
+export function withServer(
+  state: FormState,
+  server: ModelServer,
+  registry?: string | null,
+  lmcacheImage?: string | null,
+): FormState {
   const defaults = [VLLM_GPU_IMAGE, VLLM_CPU_IMAGE, SGLANG_IMAGE].flatMap((image) => [
     image,
     withRegistry(image, registry),
   ]);
+  // KV offload's image too: SGLang has no KV offload, so a server switched to it leaves LMCache's image.
+  if (lmcacheImage) defaults.push(lmcacheImage);
   const image = state.fields.image.trim();
   const followsServer = image === "" || defaults.includes(image);
   const next = server === "sglang" ? SGLANG_IMAGE : VLLM_GPU_IMAGE;
@@ -188,6 +197,7 @@ const BLANK: FormFields = {
   memoryTierGb: String(DEFAULT_MEMORY_TIER_GB),
   lmcacheKeySecret: "",
   lmcacheKey: "",
+  lmcacheHostKeySecret: "",
   lmcachePort: "",
   lmcacheHttpPort: "",
 };
@@ -275,7 +285,10 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
     kvOffload: KV_OFFLOAD_ON,
     memoryTierGb: String(offload.memory_tier_gb),
     // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential.
+    // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential,
+    // of which only a Secret the user named shows (servtuner's own, from a pasted key, stays hidden).
     lmcacheKeySecret: existing.spec.placement === "host" ? "" : (offload.api_key?.name ?? ""),
+    lmcacheHostKeySecret: existing.spec.placement === "host" ? externalSecret(existing, "lmcache_api_key") : "",
     lmcachePort: "port" in offload && offload.port ? String(offload.port) : "",
     lmcacheHttpPort: "http_port" in offload && offload.http_port ? String(offload.http_port) : "",
   };
@@ -349,7 +362,13 @@ function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> |
     memory_tier_gb: Number(fields.memoryTierGb.trim()),
     ...(state.placement === "kubernetes"
       ? { api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key) }
-      : { port: port(fields.lmcachePort), http_port: port(fields.lmcacheHttpPort) }),
+      : {
+          port: port(fields.lmcachePort),
+          http_port: port(fields.lmcacheHttpPort),
+          // A Secret the user named instead of pasting; an edit keeps the stored one (a pasted key goes
+          // through the credentials route after the save).
+          api_key: optionalSecretRef(fields.lmcacheHostKeySecret, stored.api_key) ?? stored.api_key,
+        }),
   });
 }
 
@@ -475,6 +494,9 @@ export function withLauncherUrl(fields: FormFields, launcherUrl: string): FormFi
   const isSuggested = !fields.endpoint || fields.endpoint === suggestedEndpoint(fields.launcherUrl);
   return { ...fields, launcherUrl, endpoint: isSuggested ? suggestedEndpoint(launcherUrl) : fields.endpoint };
 }
+
+/** What a write-only credential's field says once one is set. */
+export const CREDENTIAL_SET_HINT = "Set. Paste a new one to replace it; servtuner never shows it.";
 
 /** The host credentials the user pasted, for the write-only route. */
 export function pastedCredentials(state: FormState): Partial<Record<HostCredentialSlot, string>> {
