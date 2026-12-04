@@ -768,6 +768,20 @@ def test_a_hosts_lmcache_ports_can_move(tmp_path: Path) -> None:
     assert args[-1].startswith("--kv-transfer-config=") and "tcp://127.0.0.1:6555" in args[-1]
 
 
+def test_a_hosts_disk_tier_is_the_launchers_to_place(tmp_path: Path) -> None:
+    # The request carries the disk tier's size only: the launcher keeps it in a directory of its
+    # own and adds the adapter itself, so no path on the host comes from servtuner.
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    host.deploy("rtx3070", "servtuner-external", offloaded(disk_tier_gb=20), {})
+    _, _, body = launcher.requests[-1]
+    assert body["kv_offload"]["disk_tier_gb"] == 20
+    assert not any(arg.startswith("--l2-adapter") for arg in body["kv_offload"]["args"])
+    host.deploy("rtx3070", "servtuner-external", offloaded(), {})
+    _, _, body = launcher.requests[-1]
+    assert "disk_tier_gb" not in body["kv_offload"]
+
+
 def test_a_keyed_hosts_lmcache_frontend_opens_on_the_hosts_network(tmp_path: Path) -> None:
     # servtuner has the key the launcher gives LMCache: the frontend listens on every address, so
     # bench and Prometheus read it from off the host. The request port stays on loopback.

@@ -150,16 +150,34 @@ class LMCacheArgs:
     vllm_args: list[str]
 
 
-# Renders LMCache knobs for a server at a URL (tcp://host:port).
-LMCacheRenderer = Callable[[Mapping[str, Any], str], LMCacheArgs]
+@dataclass(frozen=True)
+class LMCacheDisk:
+    """A disk tier for ``servtuner lmcache-args`` to add: its directory, which the caller owns, and
+    its size in GB (GiB)."""
+
+    path: str
+    gigabytes: float
+
+
+class LMCacheRenderer(Protocol):
+    """Renders LMCache knobs for a server at a URL (tcp://host:port), with a disk tier or none."""
+
+    def __call__(
+        self, knobs: Mapping[str, Any], server_url: str, disk: LMCacheDisk | None = None
+    ) -> LMCacheArgs: ...
 
 
 def bench_lmcache_args(bench_binary: Path) -> LMCacheRenderer:
     """Render LMCache knobs through ``servtuner lmcache-args``: bench's LMCache catalog, which
     refuses the combinations LMCache refuses at boot."""
 
-    def render(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
-        rendered = _bench_json(bench_binary, ["lmcache-args", "--server-url", server_url], knobs)
+    def render(
+        knobs: Mapping[str, Any], server_url: str, disk: LMCacheDisk | None = None
+    ) -> LMCacheArgs:
+        args = ["lmcache-args", "--server-url", server_url]
+        if disk is not None:
+            args += ["--disk-tier-gb", repr(disk.gigabytes), "--disk-path", disk.path]
+        rendered = _bench_json(bench_binary, args, knobs)
         # Go writes an empty list as null.
         return LMCacheArgs(rendered["server_args"] or [], rendered["vllm_args"] or [])
 

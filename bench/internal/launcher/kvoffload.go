@@ -89,10 +89,12 @@ var kvOffloadEnv = map[string]bool{"LMCACHE_LOG_LEVEL": true}
 // kvOffloadPrivacyEnv turns LMCache's anonymous usage statistics off.
 var kvOffloadPrivacyEnv = []string{"DO_NOT_TRACK=1", "LMCACHE_TRACK_USAGE=false"}
 
-// KVOffloadRequest is PUT /server's kv_offload: the LMCache server's args and LMCACHE_ environment.
+// KVOffloadRequest is PUT /server's kv_offload: the LMCache server's args and LMCACHE_ environment, and
+// the size of its disk tier in GB (GiB), which the launcher keeps in a directory of its own (0: none).
 type KVOffloadRequest struct {
-	Args []string          `json:"args"`
-	Env  map[string]string `json:"env"`
+	Args       []string          `json:"args"`
+	Env        map[string]string `json:"env"`
+	DiskTierGB float64           `json:"disk_tier_gb,omitempty"`
 }
 
 // ProcessStatus is GET /server's kv_offload: the LMCache process.
@@ -126,6 +128,9 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 		return nil, err
 	}
 	if err := l.checkKVOffloadTier(request.Args); err != nil {
+		return nil, err
+	}
+	if err := l.checkKVOffloadDisk(request.DiskTierGB); err != nil {
 		return nil, err
 	}
 	// The memory tier is checked against free memory in StartWithKVOffload, once the pair this

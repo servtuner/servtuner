@@ -364,6 +364,10 @@ class KvOffloadSpec(BaseModel):
     # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob
     # (lmcache.l1_size_gb) overrides it for one deploy.
     memory_tier_gb: float = Field(gt=0, le=MAX_KV_OFFLOAD_GB)
+    # An optional disk tier behind it, in GB (GiB) of disk LMCache keeps (its fs_native adapter,
+    # capped, with LRU eviction). Kubernetes: an emptyDir on the node's disk; a host: a directory
+    # the launcher owns. Either starts empty at every deployment, as the memory tier does.
+    disk_tier_gb: float | None = Field(default=None, gt=0, le=MAX_KV_OFFLOAD_GB)
     # The key of LMCache's HTTP frontend (lmcache server --api-key-file). Kubernetes: a Secret in
     # the managed namespace, required: the frontend listens on the pod's network for Prometheus
     # and bench, and without a key anyone who reaches the pod could change the cache. A host: a

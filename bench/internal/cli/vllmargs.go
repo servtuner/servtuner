@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -82,16 +83,19 @@ func newServerArgsCommand(streams streams) *cobra.Command {
 }
 
 func newLMCacheArgsCommand(streams streams) *cobra.Command {
-	var knobsPath, serverURL string
+	var knobsPath, serverURL, diskPath string
 	var sharedMemoryPool bool
+	var diskTierGB float64
 	command := &cobra.Command{
-		Use:   "lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool]",
+		Use:   "lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool] [--disk-tier-gb G --disk-path DIR]",
 		Short: "Print a managed LMCache's server args and vLLM's connector arg, as JSON",
 		Long: "Reads a JSON object of LMCache knobs (lmcache.l1_size_gb: 20, lmcache.mp.lazy_offload: true) " +
 			"and prints {server_args, vllm_args}: the lmcache server flags that set the lmcache.* knobs, and " +
 			"the one --kv-transfer-config vLLM connects with, LMCache's own connector reaching --server-url " +
 			"with the lmcache.mp.* knobs. --shared-memory-pool says the server gets a shared-memory segment " +
-			"for engine-driven transfer, so lazy memory allocation is turned off. The api's deployer uses it " +
+			"for engine-driven transfer, so lazy memory allocation is turned off. --disk-tier-gb with --disk-path " +
+			"adds a disk tier of that many GB in that directory (LMCache's fs_native adapter, capped, with LRU " +
+			"eviction). The api's deployer uses it " +
 			"for managed targets. Exits 2 listing every knob it cannot spell and every combination LMCache refuses.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -103,12 +107,24 @@ func newLMCacheArgsCommand(streams streams) *cobra.Command {
 			if err != nil {
 				return usageError(err)
 			}
+			if (diskTierGB != 0) != (diskPath != "") {
+				return usageError(errors.New("--disk-tier-gb and --disk-path go together"))
+			}
+			if diskPath != "" {
+				adapter, err := target.LMCacheDiskAdapterArg(diskPath, diskTierGB)
+				if err != nil {
+					return usageError(err)
+				}
+				rendered.ServerArgs = append(rendered.ServerArgs, adapter)
+			}
 			return printJSON(streams, rendered)
 		},
 	}
 	command.Flags().StringVar(&knobsPath, "knobs", "", "path to a JSON object of LMCache knobs")
 	command.Flags().StringVar(&serverURL, "server-url", "", "where vLLM's connector reaches the LMCache server, for example tcp://127.0.0.1:6555")
 	command.Flags().BoolVar(&sharedMemoryPool, "shared-memory-pool", false, "the server gets a shared-memory segment for engine-driven transfer")
+	command.Flags().Float64Var(&diskTierGB, "disk-tier-gb", 0, "a disk tier of this many GB (GiB), with --disk-path")
+	command.Flags().StringVar(&diskPath, "disk-path", "", "the absolute directory the disk tier writes to, with --disk-tier-gb")
 	_ = command.MarkFlagRequired("knobs")
 	_ = command.MarkFlagRequired("server-url")
 	return command

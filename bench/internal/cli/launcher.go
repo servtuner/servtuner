@@ -69,7 +69,7 @@ func newLauncherCommand(streams streams) *cobra.Command {
 			}
 			supervisor := launcher.New(launcher.Options{
 				VLLM: config.VLLM, SGLangPython: config.SGLang, LogDir: config.LogDir, Token: token, APIKey: apiKey,
-				LMCache: config.LMCache, LMCacheKeyFile: config.LMCacheAPIKeyFile,
+				LMCache: config.LMCache, LMCacheKeyFile: config.LMCacheAPIKeyFile, LMCacheDiskDir: config.LMCacheDiskDir,
 				BaseEnv: os.Environ(),
 			})
 			return serveLauncher(streams, config.Listen, tlsConfig, supervisor)
@@ -87,6 +87,8 @@ func newLauncherCommand(streams streams) *cobra.Command {
 	set.StringVar(&flags.LMCache, "lmcache", "", "the lmcache executable, for a KV offload layer beside vLLM; empty runs none (lmcache)")
 	set.StringVar(&flags.LMCacheAPIKeyFile, "lmcache-api-key-file", "",
 		"file holding LMCache's frontend key, given to it as --api-key-file (lmcache_api_key_file)")
+	set.StringVar(&flags.LMCacheDiskDir, "lmcache-disk-dir", "",
+		"where LMCache's disk tier gets a directory of its own (servtuner-lmcache-disk), emptied at every start; default: the log dir (lmcache_disk_dir)")
 	set.StringVar(&flags.LogDir, "log-dir", launcherDefaults.LogDir, "directory for server.log and lmcache.log (log_dir)")
 	set.StringVar(&flags.TLS, "tls", "", "serve over TLS: true or false; required (tls)")
 	set.StringVar(&flags.ClientAuth, "client-auth", "", "client certificates with --tls true: required, optional or none (client_auth)")
@@ -112,7 +114,8 @@ func launcherConfig(command *cobra.Command) (launcher.Config, error) {
 	for flag, value := range map[string]*string{
 		"listen": &config.Listen, "token-file": &config.TokenFile, "api-key-file": &config.APIKeyFile,
 		"vllm": &config.VLLM, "sglang": &config.SGLang, "lmcache": &config.LMCache, "lmcache-api-key-file": &config.LMCacheAPIKeyFile,
-		"log-dir": &config.LogDir, "tls": &config.TLS, "client-auth": &config.ClientAuth,
+		"lmcache-disk-dir": &config.LMCacheDiskDir,
+		"log-dir":          &config.LogDir, "tls": &config.TLS, "client-auth": &config.ClientAuth,
 		"tls-cert-file": &config.TLSCertFile, "tls-key-file": &config.TLSKeyFile, "tls-client-ca-file": &config.TLSClientCAFile,
 	} {
 		// A flag's own default is the fallback, so the file wins over it but not over a typed flag.

@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from servtuner_api.deployer.base import offline_env
 from servtuner_api.deployer.lmcache import (
+    LMCACHE_DISK_MOUNT,
+    LMCACHE_DISK_VOLUME,
     LMCACHE_KEY_FILE,
     LMCACHE_KEY_MOUNT,
     LMCACHE_PORT_NAME,
@@ -287,6 +289,11 @@ def render_manifests(
             {"name": LMCACHE_PORT_NAME, "port": LMCACHE_HTTP_PORT, "targetPort": LMCACHE_PORT_NAME}
         )
         memory = kv_offload.memory
+        if kv_offload.disk_size_limit is not None:
+            mounts.append({"name": LMCACHE_DISK_VOLUME, "mountPath": LMCACHE_DISK_MOUNT})
+            volumes.append(
+                {"name": LMCACHE_DISK_VOLUME, "emptyDir": {"sizeLimit": kv_offload.disk_size_limit}}
+            )
     requests: dict[str, str] = {"cpu": spec.cpu, "memory": memory}
     limits: dict[str, str] = {"memory": memory}
     if spec.gpus:

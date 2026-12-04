@@ -105,6 +105,10 @@ type Options struct {
 	LMCache string
 	// LMCacheKeyFile is the file of LMCache's frontend key, passed as --api-key-file; empty: no key.
 	LMCacheKeyFile string
+	// LMCacheDiskDir holds the disk tier's own directory (kvOffloadDiskDirName); empty: LogDir.
+	LMCacheDiskDir string
+	// DiskSpace reads a filesystem's size and free space; nil: statfs.
+	DiskSpace DiskSpace
 	// KVOffloadBootTimeout replaces kvOffloadBootTimeout when set (tests).
 	KVOffloadBootTimeout time.Duration
 }
@@ -236,7 +240,7 @@ func (l *Launcher) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.KVOffload != nil {
-		err = l.StartWithKVOffload(request.Server, request.Args, env, request.KVOffload.Args, kvEnv)
+		err = l.StartWithKVOffload(request.Server, request.Args, env, request.KVOffload.Args, kvEnv, request.KVOffload.DiskTierGB)
 	} else {
 		err = l.Start(request.Server, request.Args, env)
 	}
@@ -306,14 +310,22 @@ func checkedEnv(env map[string]string) ([]string, error) {
 	return result, nil
 }
 
-// StartWithKVOffload stops whatever the launcher started, starts LMCache with kvArgs and waits for its
-// frontend, then starts vLLM; a vLLM that fails to start stops LMCache again.
-func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []string) error {
+// StartWithKVOffload stops whatever the launcher started, starts LMCache with kvArgs (and an empty disk
+// tier of diskTierGB, unless 0) and waits for its frontend, then starts vLLM; a vLLM that fails to start
+// stops LMCache again.
+func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []string, diskTierGB float64) error {
 	ctx, done := l.beginStart()
 	defer done()
 	l.stopAll()
 	if err := l.checkKVOffloadMemory(kvArgs); err != nil {
 		return refused{fmt.Errorf("%w; the server that ran before was stopped", err)}
+	}
+	if diskTierGB != 0 {
+		adapter, err := l.prepareKVOffloadDisk(diskTierGB)
+		if err != nil {
+			return fmt.Errorf("%w; the server that ran before was stopped", err)
+		}
+		kvArgs = append(append([]string{}, kvArgs...), adapter)
 	}
 	process, err := l.startKVOffload(ctx, kvArgs, kvEnv)
 	if err != nil {
