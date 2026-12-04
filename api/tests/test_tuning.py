@@ -706,10 +706,11 @@ def test_lmcache_knobs_in_base_count_and_a_malformed_space_is_not_a_crash() -> N
         assert kv_offload_session_problem(plain, malformed) is None
 
 
-def test_a_host_target_with_kv_offload_is_not_tuned_yet() -> None:
+def test_a_host_target_with_kv_offload_is_tuned_only_with_lmcaches_key() -> None:
     from servtuner_api.managed_targets.spec import (
         KV_OFFLOAD_NOT_TUNED_ON_HOST,
         HostTargetSpec,
+        SecretKeyRef,
         kv_offload_session_problem,
     )
 
@@ -725,6 +726,12 @@ def test_a_host_target_with_kv_offload_is_not_tuned_yet() -> None:
     )
     assert kv_offload_session_problem(host, SPACE) == KV_OFFLOAD_NOT_TUNED_ON_HOST
     assert kv_offload_session_problem(host.model_copy(update={"kv_offload": None}), SPACE) is None
+    # With the key, the frontend opens on the host's network and the runs can read it.
+    assert host.kv_offload is not None
+    keyed = host.kv_offload.model_copy(
+        update={"api_key": SecretKeyRef(name="servtuner-managed-01t-lmcache-api-key", key="token")}
+    )
+    assert kv_offload_session_problem(host.model_copy(update={"kv_offload": keyed}), SPACE) is None
 
 
 def test_a_run_with_kv_offload_off_names_no_frontend() -> None:

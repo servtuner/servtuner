@@ -14,8 +14,10 @@ from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
     HOST_CREDENTIAL_FIELDS,
     credential_statuses,
+    host_credential,
     managed_credential_name,
     run_target,
+    with_host_credential,
 )
 from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
@@ -290,12 +292,16 @@ class ManagedTargetService:
             raise TargetInputError(
                 [f"a host target has the slots {', '.join(HOST_CREDENTIAL_FIELDS)}"]
             )
+        if slot == "lmcache_api_key" and spec.kv_offload is None:
+            raise TargetInputError(
+                ["lmcache_api_key is LMCache's key: give the target kv_offload first"]
+            )
         return row, spec
 
     def _save_ref(
         self, row: ManagedTargetRow, spec: HostTargetSpec, slot: str, ref: SecretKeyRef | None
     ) -> ManagedTargetRow:
-        changed = spec.model_copy(update={HOST_CREDENTIAL_FIELDS[slot]: ref})
+        changed = with_host_credential(spec, slot, ref)
         updated = self._repository.update_managed_target(
             row.id,
             spec=changed.model_dump(mode="json", exclude_none=True),
@@ -308,8 +314,8 @@ class ManagedTargetService:
         self, target_id: str, slot: str, spec: ManagedTargetSpec | HostTargetSpec
     ) -> None:
         """Delete the Secret servtuner made for this slot, if the spec still points at it."""
-        field = HOST_CREDENTIAL_FIELDS.get(slot)
-        ref = getattr(spec, field, None) if field else None
+        is_host_slot = isinstance(spec, HostTargetSpec) and slot in HOST_CREDENTIAL_FIELDS
+        ref = host_credential(spec, slot) if is_host_slot else None
         if ref is not None and ref.name == managed_credential_name(target_id, slot):
             if self._secret_store is not None:
                 self._secret_store.delete(ref.name)

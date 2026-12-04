@@ -150,10 +150,11 @@ func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
 
 // TestKVOffloadRequestsAreChecked: LMCache only beside vLLM, only on a host
 // that runs it, only allowlisted flags spelled in full, the frontend on
-// loopback, only the log level in its environment, and a memory tier the host
-// has room for.
+// loopback without a key, only the log level in its environment, and a memory
+// tier the host has room for.
 func TestKVOffloadRequestsAreChecked(t *testing.T) {
-	_, server, dir := newKVOffloadLauncher(t, "")
+	l, server, dir := newKVOffloadLauncher(t, "")
+	l.options.LMCacheKeyFile = "" // a launcher without LMCache's key, before any request
 	host, port := frontend(t, dir, http.StatusOK, false)
 	sglang := withKVOffload(host, port)
 	sglang["server"] = ServerSGLang
@@ -168,7 +169,7 @@ func TestKVOffloadRequestsAreChecked(t *testing.T) {
 		"abbreviated remote scripts":    {withKVOffload(host, port, "--run-script-api"), "--run-script-api is not a flag"},
 		"a storage adapter":             {withKVOffload(host, port, "--l2-adapter", `{"type":"plugin"}`), "--l2-adapter is not a flag"},
 		"a path to write":               {withKVOffload(host, port, "--trace-output", "/etc/x"), "--trace-output is not a flag"},
-		"a frontend off loopback":       {withKVOffload(host, port, "--http-host", "0.0.0.0"), "loopback only"},
+		"a frontend off loopback":       {withKVOffload(host, port, "--http-host", "0.0.0.0"), "without a key LMCache's frontend listens on loopback only"},
 		"a switch given a value":        {withKVOffload(host, port, "--no-l1-use-lazy=yes"), "--no-l1-use-lazy takes no value"},
 		"usage statistics on":           {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_TRACK_USAGE": "true"}), "LMCACHE_TRACK_USAGE is not one a request may set"},
 		"a key in the environment":      {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_HTTP_API_KEY": "mine"}), "LMCACHE_HTTP_API_KEY is not one a request may set"},
@@ -188,6 +189,29 @@ func TestKVOffloadRequestsAreChecked(t *testing.T) {
 	if response, body := call(t, plainServer, http.MethodPut, "/server", withKVOffload(host, port)); response.StatusCode != http.StatusBadRequest ||
 		!strings.Contains(string(body), "runs no LMCache") {
 		t.Errorf("a host without LMCache: %d %s", response.StatusCode, body)
+	}
+}
+
+// TestKeyedKVOffloadOpensOnTheNetwork: with LMCache's key, the frontend may
+// listen on every address (servtuner reads it from off the host), and the
+// launcher still polls it on loopback.
+func TestKeyedKVOffloadOpensOnTheNetwork(t *testing.T) {
+	// The test frontend listens on 127.0.0.1, where the launcher must poll 0.0.0.0.
+	_, server, dir := newKVOffloadLauncher(t, "")
+	_, port := frontend(t, dir, http.StatusOK, false)
+	response, body := call(t, server, http.MethodPut, "/server", withKVOffload("0.0.0.0", port))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("--http-host 0.0.0.0 with a key: %d %s", response.StatusCode, body)
+	}
+	if log := readLog(t, server, kvOffloadProcess); !strings.Contains(log, "--http-host 0.0.0.0") || !strings.Contains(log, "--api-key-file") {
+		t.Errorf("LMCache's log lacks the host or the key:\n%s", log)
+	}
+	call(t, server, http.MethodDelete, "/server", nil)
+	if got := frontendURL([]string{"--http-host", "0.0.0.0", "--http-port", "9000"}); got != "http://127.0.0.1:9000" {
+		t.Errorf("frontendURL for 0.0.0.0 = %s, want loopback", got)
+	}
+	if got := frontendURL([]string{"--http-host=::", "--http-port=9000"}); got != "http://[::1]:9000" {
+		t.Errorf("frontendURL for :: = %s, want loopback", got)
 	}
 }
 

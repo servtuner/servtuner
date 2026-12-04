@@ -247,8 +247,10 @@ def render_host_kv_offload(
     spec: HostTargetSpec, lmcache_knobs: Mapping[str, Any], render: LMCacheRenderer | None
 ) -> tuple[dict[str, Any], list[str]]:
     """LMCache's part of a host deploy: the launcher's kv_offload request, and the vLLM args for
-    its connector. Both of LMCache's ports are on the host's loopback: vLLM is its only client,
-    and the launcher keeps the frontend's key itself."""
+    its connector. LMCache's request port is on the host's loopback (vLLM is its only client).
+    Its frontend opens on the host's network when servtuner has the key the launcher gives it
+    (kv_offload api_key), so bench and Prometheus read it from off the host; the launcher refuses
+    that without its own key. Otherwise the frontend stays on loopback."""
     assert spec.kv_offload is not None
     if render is None:
         raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
@@ -258,7 +260,7 @@ def render_host_kv_offload(
     owned = [
         "--host=127.0.0.1",
         f"--port={port}",
-        "--http-host=127.0.0.1",
+        f"--http-host={'0.0.0.0' if spec.kv_offload.api_key is not None else '127.0.0.1'}",
         f"--http-port={http_port}",
     ]
     return {"args": [*owned, *rendered.server_args], "env": {}}, rendered.vllm_args

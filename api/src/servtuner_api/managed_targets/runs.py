@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
@@ -81,6 +82,29 @@ def lmcache_key_secret_name(name: str) -> str:
 LMCACHE_KEY_FIELD = "token"
 
 
+def host_kv_offload(
+    spec: HostTargetSpec, deployed_args: Sequence[str] | None
+) -> dict[str, Any] | None:
+    """A host target's RunSpec kv_offload: LMCache's frontend on the vLLM endpoint's host, with
+    the key, when LMCache runs and servtuner has its key. Without the key the frontend is on the
+    host's loopback (render_host_kv_offload), where bench cannot reach it."""
+    offloaded = deployed_args is None or deployed_with_offload(deployed_args)
+    if spec.kv_offload is None or spec.kv_offload.api_key is None or not offloaded:
+        return None
+    host = urlsplit(spec.endpoint).hostname
+    if not host:
+        return None
+    address = f"[{host}]" if ":" in host else host
+    key = spec.kv_offload.api_key
+    return {
+        "type": spec.kv_offload.kind,
+        # Plain HTTP, as LMCache serves it: the launcher's TLS does not cover it.
+        "endpoint": f"http://{address}:{spec.kv_offload.http_port or LMCACHE_HTTP_PORT}",
+        "auth": {"secretRef": {"name": key.name, "key": key.key}},
+        "tls": {"enabled": False},
+    }
+
+
 def run_target(
     name: str,
     namespace: str,
@@ -114,6 +138,9 @@ def run_target(
             target["auth"] = {"secretRef": {"name": spec.auth.name, "key": spec.auth.key}}
         if hardware is not None:
             target["hardware"] = dict(hardware)
+        offload = host_kv_offload(spec, deployed_args)
+        if offload is not None:
+            target["kv_offload"] = offload
         return target
     is_tls = isinstance(spec.transport, TlsTransport)
     scheme = "https" if is_tls else "http"
@@ -147,8 +174,37 @@ def run_target(
 
 
 # A host target's write-only credentials (as saved targets keep keys), by
-# slot, and the spec field each one fills.
-HOST_CREDENTIAL_FIELDS = {"launcher_token": "launcher_token", "api_key": "auth"}
+# slot, and the spec field each one fills: lmcache_api_key is kv_offload's api_key, a copy of the
+# key the host's launcher gives LMCache (--lmcache-api-key-file).
+HOST_CREDENTIAL_FIELDS = {
+    "launcher_token": "launcher_token",
+    "api_key": "auth",
+    "lmcache_api_key": "kv_offload.api_key",
+}
+
+
+def host_credential(spec: HostTargetSpec, slot: str) -> SecretKeyRef | None:
+    """The Secret a host credential slot points at, if any."""
+    holder: object = spec
+    for part in HOST_CREDENTIAL_FIELDS[slot].split("."):
+        holder = getattr(holder, part, None)
+        if holder is None:
+            return None
+    assert isinstance(holder, SecretKeyRef)
+    return holder
+
+
+def with_host_credential(
+    spec: HostTargetSpec, slot: str, ref: SecretKeyRef | None
+) -> HostTargetSpec:
+    """The spec with a host credential slot pointing at ``ref`` (None clears it)."""
+    field = HOST_CREDENTIAL_FIELDS[slot]
+    if field == "kv_offload.api_key":
+        if spec.kv_offload is None:
+            raise ValueError("lmcache_api_key is for a host target with kv_offload")
+        offload = spec.kv_offload.model_copy(update={"api_key": ref})
+        return spec.model_copy(update={"kv_offload": offload})
+    return spec.model_copy(update={field: ref})
 
 
 def managed_credential_name(target_id: str, slot: str) -> str:
@@ -164,8 +220,10 @@ def credential_statuses(
     if not isinstance(spec, HostTargetSpec):
         return {}
     statuses: dict[str, CredentialStatus] = {}
-    for slot, field in HOST_CREDENTIAL_FIELDS.items():
-        ref: SecretKeyRef | None = getattr(spec, field)
+    for slot in HOST_CREDENTIAL_FIELDS:
+        if slot == "lmcache_api_key" and spec.kv_offload is None:
+            continue  # only a host with kv_offload has the slot
+        ref = host_credential(spec, slot)
         if ref is None:
             statuses[slot] = CredentialStatus(is_set=False)
             continue

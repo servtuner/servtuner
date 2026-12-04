@@ -43,7 +43,7 @@ const (
 )
 
 // kvOffloadFlags are the LMCache server flags a request may pass, spelled in full, and whether each takes a
-// value: where it listens (its frontend on loopback only, kvOffloadLoopback), the memory tier, eviction,
+// value: where it listens (its frontend off loopback only behind a key, kvOffloadLoopback), the memory tier, eviction,
 // chunking, transfer and worker settings, the observability that writes no file, and every other server
 // knob of servtuner's LMCache catalog (TestEveryLMCacheKnobPassesTheLauncher). Anything else, an
 // abbreviation included, is refused: storage adapters (--l2-adapter can import a module), paths
@@ -70,9 +70,15 @@ var kvOffloadFlags = map[string]bool{
 	"--rocm-host-event-wait": false, "--l1-mlock": false,
 }
 
-// kvOffloadLoopback are the --http-host values allowed: the launcher polls the frontend there, and nothing
-// beyond the host needs it (servtuner reads it through Prometheus and the snapshot from the same host).
+// kvOffloadLoopback are the --http-host values a launcher without LMCache's key allows. LMCache's frontend
+// answers /config, /status and /metrics, and runs admin routes, to whoever reaches it, so it opens on the
+// host's network (servtuner's snapshot and Prometheus read it from off the host) only behind the key the
+// launcher gives it (--lmcache-api-key-file).
 var kvOffloadLoopback = map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true}
+
+// kvOffloadWildcard maps an --http-host that listens on every address to the loopback address the launcher
+// polls it at.
+var kvOffloadWildcard = map[string]string{"0.0.0.0": "127.0.0.1", "::": "::1", "[::]": "::1"}
 
 // kvOffloadEnv are the variables a request may set in LMCache's environment. LMCache reads keys
 // (LMCACHE_API_KEY, the legacy LMCACHE_HTTP_API_KEY) and its usage statistics' destination from the
@@ -115,7 +121,7 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	if l.options.LMCache == "" {
 		return nil, errors.New("this launcher runs no LMCache: start it with --lmcache <the lmcache executable>")
 	}
-	if err := checkedKVOffloadArgs(request.Args); err != nil {
+	if err := checkedKVOffloadArgs(request.Args, l.options.LMCacheKeyFile != ""); err != nil {
 		return nil, err
 	}
 	if err := l.checkKVOffloadTier(request.Args); err != nil {
@@ -139,8 +145,8 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 }
 
 // checkedKVOffloadArgs accepts only kvOffloadFlags, spelled in full as --flag value or --flag=value, and
-// an --http-host on loopback.
-func checkedKVOffloadArgs(args []string) error {
+// an --http-host on loopback unless the frontend has a key (keyed).
+func checkedKVOffloadArgs(args []string, keyed bool) error {
 	for i := 0; i < len(args); i++ {
 		argument := args[i]
 		flag, value, inline := strings.Cut(argument, "=")
@@ -157,8 +163,9 @@ func checkedKVOffloadArgs(args []string) error {
 			i++
 			value = args[i]
 		}
-		if flag == "--http-host" && !kvOffloadLoopback[value] {
-			return fmt.Errorf("kv_offload: --http-host %q: LMCache's frontend listens on loopback only (127.0.0.1, localhost, ::1)", value)
+		if flag == "--http-host" && !kvOffloadLoopback[value] && !keyed {
+			return fmt.Errorf("kv_offload: --http-host %q: without a key LMCache's frontend listens on loopback only (127.0.0.1, localhost, ::1); "+
+				"start the launcher with --lmcache-api-key-file to open it on the host's network", value)
 		}
 	}
 	return nil
@@ -245,11 +252,15 @@ func flagValue(args []string, flag string) (string, bool) {
 	return value, found
 }
 
-// frontendURL is where LMCache's frontend answers, from its --http-host and --http-port.
+// frontendURL is where the launcher reaches LMCache's frontend, from its --http-host and --http-port: on
+// loopback when it listens on every address.
 func frontendURL(args []string) string {
 	host, port := lmcacheDefaultHTTPHost, lmcacheDefaultHTTPPort
 	if value, found := flagValue(args, "--http-host"); found {
 		host = value
+		if loopback, wildcard := kvOffloadWildcard[value]; wildcard {
+			host = loopback
+		}
 	}
 	if value, found := flagValue(args, "--http-port"); found {
 		port = value
