@@ -11,6 +11,7 @@ import {
   parseKeyValues,
   parseTolerations,
   pastedCredentials,
+  withKvOffload,
   withServer,
 } from "./form";
 
@@ -101,6 +102,21 @@ describe("managed target form body", () => {
     expect(pastedCredentials(state)).toEqual({ launcher_token: "t", lmcache_api_key: "lmcache-secret" });
     expect(pastedCredentials(withServer(state, "sglang"))).toEqual({ launcher_token: "t" });
     expect(pastedCredentials({ ...state, placement: "kubernetes" })).toEqual({}); // there it names a Secret
+  });
+
+  it("moves a default vLLM image to the LMCache image with KV offload on Kubernetes, and back", () => {
+    const images = { registry: "reg:5000", lmcacheImage: "reg:5000/servtuner/servtuner-vllm-lmcache:0.4.0" };
+    const state = initialState(undefined, "kubernetes", "reg:5000");
+    const on = withKvOffload(state, true, images);
+    expect(on.fields).toMatchObject({ kvOffload: "lmcache", image: images.lmcacheImage });
+    expect(withKvOffload(on, false, images).fields).toMatchObject({
+      kvOffload: "off",
+      image: "reg:5000/vllm/vllm-openai:v0.34.0",
+    });
+    // A dev build names no image, and a host has none to change.
+    expect(withKvOffload(state, true, { registry: "reg:5000" }).fields.image).toBe(state.fields.image);
+    const host = initialState(undefined, "host");
+    expect(withKvOffload(host, true, images).fields.image).toBe(host.fields.image);
   });
 
   it("moves a stored KV offload between placements, dropping what the other placement refuses", () => {

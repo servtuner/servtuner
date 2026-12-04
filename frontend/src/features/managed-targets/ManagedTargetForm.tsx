@@ -128,12 +128,18 @@ export function ManagedTargetForm(props: FormProps) {
   const defaults = useRunDefaults();
   if (defaults.isPending) return <Loader size="sm" aria-label="Loading" />;
   return (
-    <FormBody {...props} registry={defaults.data?.image_registry} managedNamespace={defaults.data?.managed_namespace} />
+    <FormBody
+      {...props}
+      registry={defaults.data?.image_registry}
+      lmcacheImage={defaults.data?.lmcache_image}
+      managedNamespace={defaults.data?.managed_namespace}
+    />
   );
 }
 
 function FormBody({
   registry,
+  lmcacheImage,
   managedNamespace,
   existing,
   initialPlacement,
@@ -142,7 +148,11 @@ function FormBody({
   error,
   onSubmit,
   onCancel,
-}: FormProps & { registry: string | null | undefined; managedNamespace: string | null | undefined }) {
+}: FormProps & {
+  registry: string | null | undefined;
+  lmcacheImage: string | null | undefined;
+  managedNamespace: string | null | undefined;
+}) {
   const saveGate = useGate("targets.write");
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
   // A refused save's errors go stale once the user changes the form; required fields left empty are
@@ -260,7 +270,15 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      {state.server === "vllm" && <KvOffloadFields field={field} state={state} update={update} existing={existing} />}
+      {state.server === "vllm" && (
+        <KvOffloadFields
+          field={field}
+          state={state}
+          update={update}
+          existing={existing}
+          images={{ registry, lmcacheImage }}
+        />
+      )}
       <FitEstimateLine state={state} memoryTierGb={memoryTierOf(state) ?? undefined} />
       <Accordion
         variant="contained"

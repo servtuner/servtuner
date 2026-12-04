@@ -30,6 +30,7 @@ from servtuner_api.managed_targets.spec import (
     memory_quantity,
     quantity_value,
 )
+from servtuner_api.version import DEV_VERSION
 
 # LMCache's request port is bound to the pod's loopback: only vLLM, in the same container,
 # connects to it.
@@ -163,6 +164,21 @@ exit "$status"
 
 # $0 of the entrypoint, as ps and the log show it.
 ENTRYPOINT_NAME = "servtuner-vllm-lmcache"
+
+# vLLM with LMCache as each release publishes it, tagged with the release's version
+# (docker-bake.hcl vllm-lmcache, .github/workflows/release.yml); a site registry keeps the path.
+RELEASED_IMAGE_REGISTRY = "ghcr.io"
+RELEASED_IMAGE_PATH = "servtuner/servtuner-vllm-lmcache"
+
+
+def released_image(version: str, registry: str | None) -> str | None:
+    """This release's vLLM with LMCache image, under the install's registry when it has one (as
+    global.imageRegistry names images: it replaces ghcr.io); None for a build no release stamped,
+    which has no published image."""
+    if version == DEV_VERSION:
+        return None
+    host = registry.rstrip("/") if registry else RELEASED_IMAGE_REGISTRY
+    return f"{host}/{RELEASED_IMAGE_PATH}:{version}"
 
 
 @dataclass(frozen=True)
