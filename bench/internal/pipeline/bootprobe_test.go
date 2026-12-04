@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -155,9 +156,10 @@ func TestBootProbeNeedsSGLangsKVPool(t *testing.T) {
 
 // TestBootProbeReadsTheMemoryTier: with KV offload, the probe asks LMCache's
 // frontend with its own key and reports the tokens its memory tier holds
-// before it evicts; a frontend it cannot read leaves the figure out and the
-// GPU's capacity standing.
+// before it evicts, with the watermark the server reports; a frontend it cannot
+// read in full leaves the figure out and the GPU's capacity standing.
 func TestBootProbeReadsTheMemoryTier(t *testing.T) {
+	var failConfig atomic.Bool
 	pages := map[string]string{"/version": "version", "/config": "config", "/config/adapters": "config-adapters", "/status": "status"}
 	frontend := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer lmcache-key" {
@@ -169,9 +171,16 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if r.URL.Path == "/config" && failConfig.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		body, err := os.ReadFile(filepath.Join("..", "target", "testdata", "lmcache", name+".json"))
 		if err != nil {
 			t.Error(err)
+		}
+		if r.URL.Path == "/config" { // a deployed watermark, not LMCache's default of 0.8
+			body = []byte(strings.ReplaceAll(string(body), `"trigger_watermark": 0.8`, `"trigger_watermark": 0.5`))
 		}
 		_, _ = w.Write(body)
 	}))
@@ -198,9 +207,18 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1 GiB below the 0.8 watermark, at 12288 bytes a token.
-	if result.MemoryTierTokens == nil || *result.MemoryTierTokens != 69905 {
-		t.Errorf("memory_tier_tokens = %v, want 69905", result.MemoryTierTokens)
+	// 1 GiB below the deployed 0.5 watermark, at 12288 bytes a token.
+	if result.MemoryTierTokens == nil || *result.MemoryTierTokens != 43690 {
+		t.Errorf("memory_tier_tokens = %v, want 43690", result.MemoryTierTokens)
+	}
+	// Without /config the watermark is unknown: no figure rather than the default's.
+	failConfig.Store(true)
+	partial, err := BootProbe(context.Background(), secrets, withOffload(frontend.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partial.MemoryTierTokens != nil {
+		t.Errorf("a partial read: memory_tier_tokens = %v, want none", *partial.MemoryTierTokens)
 	}
 	unread, err := BootProbe(context.Background(), secrets, withOffload(vllm.URL+"/nothing"))
 	if err != nil {

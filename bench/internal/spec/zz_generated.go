@@ -12910,7 +12910,7 @@ type TuningBootResult struct {
 	// With KV offload (LMCache): the tokens its memory tier holds before it starts
 	// evicting (capacity x eviction watermark / KV bytes per token, as the server's
 	// frontend reports them), beside the GPU's KV capacity. Absent without KV
-	// offload, or when the frontend could not be read.
+	// offload, or when the frontend could not be read in full.
 	MemoryTierTokens *float64 `json:"memory_tier_tokens,omitempty,omitzero"`
 
 	// The KV cache's size in vLLM blocks, or SGLang's KV pool in pages
