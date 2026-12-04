@@ -55,6 +55,8 @@ export type FormFields = {
   memoryTierGb: string;
   // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
   lmcacheKeySecret: string;
+  /** A host's copy of its launcher's LMCache key, pasted: the lmcache_api_key credential. */
+  lmcacheKey: string;
   // A host: LMCache's request and frontend ports when its defaults are taken there; empty keeps them.
   lmcachePort: string;
   lmcacheHttpPort: string;
@@ -167,6 +169,7 @@ const BLANK: FormFields = {
   kvOffload: "off",
   memoryTierGb: String(DEFAULT_MEMORY_TIER_GB),
   lmcacheKeySecret: "",
+  lmcacheKey: "",
   lmcachePort: "",
   lmcacheHttpPort: "",
 };
@@ -461,6 +464,9 @@ export function pastedCredentials(state: FormState): Partial<Record<HostCredenti
   const pasted: Partial<Record<HostCredentialSlot, string>> = {};
   if (state.fields.launcherToken.trim()) pasted.launcher_token = state.fields.launcherToken.trim();
   if (state.fields.apiKey.trim()) pasted.api_key = state.fields.apiKey.trim();
+  // The api keeps LMCache's key only on a target with kv_offload, which the save before this gives it.
+  if (state.fields.lmcacheKey.trim() && memoryTierOf(state) !== null)
+    pasted.lmcache_api_key = state.fields.lmcacheKey.trim();
   return pasted;
 }
 
