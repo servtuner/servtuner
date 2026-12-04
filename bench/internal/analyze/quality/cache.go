@@ -1,6 +1,6 @@
 package quality
 
-// The steady-state check for prefix caches. A shared-prefix workload is
+// The steady-state check for prefix caches (vLLM's own, and LMCache's beside it). A shared-prefix workload is
 // measured at steady state only when the cache already holds what it will hold:
 // with an LRU cache and a fixed prefix pool, the hit share depends on the pool
 // against the cache, not on the request rate, so every stage of a rate ladder
@@ -89,13 +89,18 @@ func stageShares(quality *spec.RunQuality, in RunInput) ([]stageShare, error) {
 	if !in.SharedPrefix || in.Series == nil {
 		return nil, nil
 	}
-	hits, foundHits, err := in.Series.Signal(input.PrefixCacheHits)
-	if err != nil || !foundHits {
+	hits, queries, found, err := offloadedShareSignals(in.Series)
+	if err != nil {
 		return nil, err
 	}
-	queries, foundQueries, err := in.Series.Signal(input.PrefixCacheQueries)
-	if err != nil || !foundQueries {
-		return nil, err
+	if !found {
+		var foundHits, foundQueries bool
+		if hits, foundHits, err = in.Series.Signal(input.PrefixCacheHits); err != nil || !foundHits {
+			return nil, err
+		}
+		if queries, foundQueries, err = in.Series.Signal(input.PrefixCacheQueries); err != nil || !foundQueries {
+			return nil, err
+		}
 	}
 	var shares []stageShare
 	for position, stage := range in.Stages {
@@ -115,6 +120,60 @@ func stageShares(quality *spec.RunQuality, in RunInput) ([]stageShare, error) {
 		shares = append(shares, stageShare{position: position, index: window.Index, share: hit / asked})
 	}
 	return shares, nil
+}
+
+// offloadedShareSignals are a run's cached prompt tokens and all its prompt tokens, from vLLM's
+// prompt tokens by source, when a KV connector (LMCache) served some: a cache that fills in
+// LMCache's memory tier is then filling too, which vLLM's own prefix-cache counters never see.
+// Cached is vLLM's own prefix cache plus what the connector loaded. found is false without a
+// connector's tokens, and the check reads the prefix-cache counters as before.
+func offloadedShareSignals(series input.SignalSource) (cached, prompt []input.Sample, found bool, err error) {
+	offloaded, hasOffloaded, err := series.Signal(input.PromptTokensKVOffload)
+	if err != nil || !hasOffloaded || len(offloaded) == 0 || offloaded[len(offloaded)-1].Value <= 0 {
+		return nil, nil, false, err
+	}
+	gpu, hasGPU, err := series.Signal(input.PromptTokensGPUCache)
+	if err != nil || !hasGPU {
+		return nil, nil, false, err
+	}
+	computed, hasComputed, err := series.Signal(input.PromptTokensComputed)
+	if err != nil || !hasComputed {
+		return nil, nil, false, err
+	}
+	return sumSamples(gpu, offloaded), sumSamples(gpu, offloaded, computed), true, nil
+}
+
+// sumSamples adds cumulative series sample by sample, each carried forward to the others' times.
+func sumSamples(series ...[]input.Sample) []input.Sample {
+	var times []time.Time
+	for _, one := range series {
+		for _, sample := range one {
+			times = append(times, sample.At)
+		}
+	}
+	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
+	times = slices.CompactFunc(times, func(a, b time.Time) bool { return a.Equal(b) })
+	summed := make([]input.Sample, 0, len(times))
+	for _, at := range times {
+		total := 0.0
+		for _, one := range series {
+			total += valueAt(one, at)
+		}
+		summed = append(summed, input.Sample{At: at, Value: total})
+	}
+	return summed
+}
+
+// valueAt is the last value of a cumulative series at or before at, 0 before its first sample.
+func valueAt(samples []input.Sample, at time.Time) float64 {
+	value := 0.0
+	for _, sample := range samples {
+		if sample.At.After(at) {
+			break
+		}
+		value = sample.Value
+	}
+	return value
 }
 
 func median(values []float64) float64 {
