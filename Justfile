@@ -118,6 +118,12 @@ verify-release version *flags:
 e2e-tuning-sglang:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server sglang --image-tag {{image_tag}}
 
+# The tuning loop against the mock as a managed vLLM with LMCache (kv_offload) on kind, from the kind-only
+# mock image with bash (needs kube-prometheus-stack): the pair deploys in one container, runs are primed,
+# K2 raises the memory tier, and the answer beats the same server without LMCache by a wide margin.
+e2e-tuning-lmcache:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server vllm-lmcache --image-tag {{image_tag}}
+
 # The managed vLLM from the UI on kind (Playwright, needs node and Chrome): add the mock as a
 # managed vLLM, deploy, read its log, redeploy, benchmark, tune and delete it. About 30 minutes.
 # Needs `just kind-up` and `just kind-prometheus` first (its PodMonitors need the Prometheus Operator).
@@ -179,6 +185,9 @@ _image-frontend: (_bake "frontend")
 
 [private]
 _image-mock: (_bake "mock")
+
+[private]
+_image-mock-kind: (_bake "mock-kind")
 
 [private]
 _e2e-cluster mode:

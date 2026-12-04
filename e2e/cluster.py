@@ -74,6 +74,7 @@ from tuning import (
     exercise_managed_ui,
     exercise_tuning,
     exercise_tuning_host,
+    exercise_tuning_kv_offload,
     host_ui_target,
     kubernetes_ui_target,
 )
@@ -98,6 +99,11 @@ TUNING_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-tuning-values.yaml"
 PODMONITOR_CRD = "podmonitors.monitoring.coreos.com"
 TUNING_IMAGE_NAME = "servtuner-mock"
 TUNING_IMAGE_RECIPE = "_image-mock"
+# --tuning-server vllm-lmcache: the mock with bash (the Dockerfile's kind stage, never released),
+# since a managed vLLM with kv_offload runs the deployer's bash entrypoint around `lmcache server`
+# and `vllm serve`.
+KV_OFFLOAD_IMAGE_NAME = "servtuner-mock-kind"
+KV_OFFLOAD_IMAGE_RECIPE = "_image-mock-kind"
 # --sglang: the mock as SGLang (--emulate sglang) in the release namespace, and one null-engine run
 # against it, so bench's SGLang adapter reads /server_info on a real cluster. No load is offered.
 MOCK_CHART = REPOSITORY / "deploy" / "mocks" / "chart"
@@ -210,6 +216,7 @@ class Deployment:
         suffix = ("-load" if self.load else "") + ("-jobs" if self.runs_jobs else "")
         suffix += "-tuning" if self.tuning else ""
         suffix += "-sgl" if self.tuning and self.tuning_server == "sglang" else ""
+        suffix += "-lmc" if self.tuning and self.tuning_server == "vllm-lmcache" else ""
         suffix += "-ui" if self.ui else ""
         suffix += "-tuning-host" if self.tuning_host else ""
         suffix += "-fwd" if self.forward_header else ""
@@ -243,16 +250,27 @@ class Deployment:
     def images(self) -> list[str]:
         """The images loaded into kind; bench's too when it runs as a Job."""
         names = (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES) if self.runs_jobs else IMAGE_NAMES
-        if self.tuning or self.sglang:
-            names = (*names, TUNING_IMAGE_NAME)
-        return [f"{name}:{self.image_tag}" for name in names]
+        return [f"{name}:{self.image_tag}" for name in (*names, *self.mock_images)]
+
+    @property
+    def mock_images(self) -> tuple[str, ...]:
+        """The mock images this run builds and loads: the managed target's or the SGLang mock's."""
+        if self.tuning and self.tuning_server == "vllm-lmcache":
+            return (KV_OFFLOAD_IMAGE_NAME,)
+        return (TUNING_IMAGE_NAME,) if self.tuning or self.sglang else ()
+
+    @property
+    def tuning_image(self) -> str:
+        """The image the --tuning session's managed target runs."""
+        name = KV_OFFLOAD_IMAGE_NAME if self.tuning_server == "vllm-lmcache" else TUNING_IMAGE_NAME
+        return f"{name}:{self.image_tag}"
 
     @property
     def built_images(self) -> list[str]:
         """Every local tag this run builds, so local cleanup removes all of them."""
-        extra = (TUNING_IMAGE_NAME,) if self.tuning or self.sglang else ()
         return [
-            f"{name}:{self.image_tag}" for name in (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES, *extra)
+            f"{name}:{self.image_tag}"
+            for name in (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES, *self.mock_images)
         ]
 
     @property
@@ -370,7 +388,10 @@ def build_and_load_images(deployment: Deployment, stack: ExitStack) -> None:
             str(REPOSITORY / "Justfile"),
             f"image_tag={deployment.image_tag}",
             *IMAGE_RECIPES,
-            *((TUNING_IMAGE_RECIPE,) if deployment.tuning or deployment.sglang else ()),
+            *(
+                (KV_OFFLOAD_IMAGE_RECIPE if name == KV_OFFLOAD_IMAGE_NAME else TUNING_IMAGE_RECIPE)
+                for name in deployment.mock_images
+            ),
         ]
     )
     run_command(
@@ -1354,19 +1375,32 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         vllm_key_secret=VLLM_KEY_SECRET,
                     )
                 elif deployment.tuning:
-                    server_name = "SGLang" if deployment.tuning_server == "sglang" else "vLLM"
-                    step(
-                        6,
-                        f"tune the mock as a managed {server_name}: boot probes, runs,"
-                        " a recommendation",
-                    )
-                    run_id = exercise_tuning(
-                        api,
-                        image=f"{TUNING_IMAGE_NAME}:{deployment.image_tag}",
-                        target_namespace=deployment.target_namespace,
-                        kubectl_output=partial(kubectl_stdout, deployment),
-                        server=deployment.tuning_server,
-                    )
+                    if deployment.tuning_server == "vllm-lmcache":
+                        step(
+                            6,
+                            "tune the mock as a managed vLLM with LMCache: primed runs, an"
+                            " LMCache knob moved, ranked against no offload",
+                        )
+                        run_id = exercise_tuning_kv_offload(
+                            api,
+                            image=deployment.tuning_image,
+                            target_namespace=deployment.target_namespace,
+                            kubectl_output=partial(kubectl_stdout, deployment),
+                        )
+                    else:
+                        server_name = "SGLang" if deployment.tuning_server == "sglang" else "vLLM"
+                        step(
+                            6,
+                            f"tune the mock as a managed {server_name}: boot probes, runs,"
+                            " a recommendation",
+                        )
+                        run_id = exercise_tuning(
+                            api,
+                            image=deployment.tuning_image,
+                            target_namespace=deployment.target_namespace,
+                            kubectl_output=partial(kubectl_stdout, deployment),
+                            server=deployment.tuning_server,
+                        )
                 elif deployment.calibrate:
                     step(6, "run the calibration ladders against the mock")
                     run_ids = [
@@ -1501,9 +1535,10 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--tuning-server",
-        choices=["vllm", "sglang"],
+        choices=["vllm", "sglang", "vllm-lmcache"],
         default="vllm",
-        help="with --tuning: the mock runs as a managed vLLM (the default) or SGLang",
+        help="with --tuning: the mock runs as a managed vLLM (the default), SGLang, or vLLM with"
+        " LMCache (kv_offload; the kind-only mock image)",
     )
     parser.add_argument(
         "--tuning-host",

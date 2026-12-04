@@ -72,3 +72,11 @@ target "mock" {
   inherits = ["_version", "meta-mock"]
   context  = "deploy/mocks/openai-mock"
 }
+
+# The mock with bash, for kind's managed vLLM with kv_offload: in no group, never released.
+target "mock-kind" {
+  inherits = ["_version"]
+  context  = "deploy/mocks/openai-mock"
+  target   = "kind"
+  tags     = ["servtuner-mock-kind:${TAG}"]
+}

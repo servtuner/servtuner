@@ -25,7 +25,12 @@ const (
 	CatalogLiteLLM    = "litellm"
 	CatalogBifrost    = "bifrost"
 	CatalogSGLang     = "sglang"
+	CatalogLMCache    = "lmcache"
 )
+
+// KVOffloadCatalog is the catalog of a KV offload layer, by target.kv_offload.type:
+// each layer's catalog is named after it (lmcache).
+func KVOffloadCatalog(kind string) string { return kind }
 
 // Knobs maps a RunSpec knob name (for example "vllm.max_num_seqs") to the value
 // captured from the target. A knob that could not be captured is absent, and

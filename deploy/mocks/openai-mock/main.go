@@ -25,6 +25,12 @@ func main() {
 	if filepath.Base(os.Args[0]) == vllmCommand {
 		os.Exit(runVLLM(os.Args[1:], osEnvironment, os.Stdout, os.Stderr, time.Sleep))
 	}
+	if filepath.Base(os.Args[0]) == lmcacheCommand {
+		os.Exit(runLMCacheServer(os.Args[1:], osEnvironment, os.Stderr))
+	}
+	if filepath.Base(os.Args[0]) == sglangPython && len(os.Args) > 1 && os.Args[1] == "-c" {
+		os.Exit(pythonHealthCheck(os.Args[2:], os.Stderr))
+	}
 	if filepath.Base(os.Args[0]) == sglangPython {
 		os.Exit(runSGLang(os.Args[1:], osEnvironment, os.Stdout, os.Stderr, time.Sleep))
 	}

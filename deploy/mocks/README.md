@@ -85,6 +85,27 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   each to TTFT. The tier's size is `LMCACHE_MOCK_L1_SIZE_GB` (default 1) at `LMCACHE_MOCK_BYTES_PER_TOKEN`
   (default 12288), its chunk `LMCACHE_MOCK_CHUNK_SIZE`; `LMCACHE_MOCK_API_KEY_FILE` puts a bearer key on every
   route but `/healthcheck`, `/metrics` included. The running requests' own KV is not modelled.
+- when that `--kv-transfer-config` names the server (`lmcache.mp.server_urls`, as servtuner's deployer renders
+  it), the memory tier is that server's instead: the mock vLLM registers with it at startup (and fails to
+  boot when it cannot), then asks it for each prompt. The server is the same binary run as `lmcache server`.
+
+#### As `lmcache server` (kind only)
+
+A managed vLLM with `kv_offload` runs the deployer's bash entrypoint: `lmcache server`, a `python3 -c` health
+check of its frontend, then `vllm serve`. The mock's kind-only image (the Dockerfile's `kind` stage,
+`just _image-mock-kind`, never released) has bash and the binary as `lmcache`, `vllm` and `python3`, so
+`just e2e-tuning-lmcache` tunes that pair on kind. Run as `lmcache server`, the mock:
+
+- keeps the memory tier: `--l1-size-gb` and `--chunk-size`, at `LMCACHE_MOCK_BYTES_PER_TOKEN` and
+  `LMCACHE_MOCK_LOAD_PER_TOKEN`; LMCache's other flags are accepted and ignored;
+- serves LMCache's frontend on `--http-host`:`--http-port` (default `0.0.0.0:8080`), behind the key in
+  `--api-key-file`. Until a vLLM registers, `/status` shows no engine and `/metrics` has no `lmcache_mp_`
+  series;
+- answers the mock vLLM on `--host`:`--port` (default `localhost:5555`) in JSON over HTTP, a protocol of its
+  own (the real server speaks ZMQ there).
+
+Run as `python3 -c <code> <url>`, it GETs the URL with no proxy and fails on an error status or no answer,
+as the health check's `urlopen` does.
 
 Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 
