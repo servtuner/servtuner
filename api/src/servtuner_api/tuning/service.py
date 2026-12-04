@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from servtuner_api.database import TuningSessionRow
+from servtuner_api.deployer.boot import LMCACHE_TIER_RULES
+from servtuner_api.deployer.lmcache import MEMORY_TIER_KNOB
 from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.spec import kv_offload_session_problem, parse_spec
 from servtuner_api.records.base import (
@@ -233,7 +235,7 @@ class TuningService:
                 )
             if readiness.state == "infeasible":
                 result = {
-                    "knobs": proposed["knobs"],
+                    "knobs": infeasible_knobs(proposed["knobs"], readiness.failure),
                     "outcome": "infeasible",
                     "reason": readiness.reason,
                 }
@@ -383,3 +385,12 @@ class TuningService:
 
     def _elapsed_hours(self, row: TuningSessionRow) -> float:
         return (self._clock() - row.created_at).total_seconds() / 3600
+
+
+def infeasible_knobs(knobs: dict[str, Any], failure: Any) -> dict[str, Any]:
+    """The knobs an infeasible boot is recorded against: all of them, or, when it failed on
+    LMCache's memory tier, the tier alone, so propose rules out that tier and larger ones whatever
+    the other knobs (it would otherwise propose the same tier again beside a new leader)."""
+    if failure is not None and failure.rule in LMCACHE_TIER_RULES and MEMORY_TIER_KNOB in knobs:
+        return {MEMORY_TIER_KNOB: knobs[MEMORY_TIER_KNOB]}
+    return knobs

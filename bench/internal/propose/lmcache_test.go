@@ -131,3 +131,28 @@ func TestLMCachesWholeNumberKnobsRefuseFractions(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestAnUnpinnableTierRulesOutLargerOnes: a probe that failed on its memory
+// tier alone rules out that tier and larger ones, whatever the other knobs.
+func TestAnUnpinnableTierRulesOutLargerOnes(t *testing.T) {
+	boots := readBootsValue(t, `{"results": [{"knobs": {"lmcache.l1_size_gb": 32}, "outcome": "infeasible", "reason": "could not pin"}]}`)
+	for tier, ruled := range map[float64]bool{16: false, 32: true, 64: true} {
+		knobs := Knobs{target.KnobVLLMMaxNumSeqs: 256.0, target.KnobLMCacheL1SizeGB: tier}
+		if _, infeasible := boots.infeasibleReason(knobs); infeasible != ruled {
+			t.Errorf("tier %v: infeasible %v, want %v", tier, infeasible, ruled)
+		}
+	}
+}
+
+// TestAFractionalTierStaysInsideItsBounds: a number knob is not rounded past
+// the space's bounds; a whole-number knob is rounded within them.
+func TestAFractionalTierStaysInsideItsBounds(t *testing.T) {
+	tier := KnobSpec{spec.TuningKnobSpec{Name: target.KnobLMCacheL1SizeGB, Min: ptr(0.5), Max: ptr(7.5)}}
+	if got, ok := tier.step(4, +1, ptr(9.0), nil); !ok || got != 7.5 {
+		t.Errorf("tier stepped to %v, want 7.5", got)
+	}
+	chunk := KnobSpec{spec.TuningKnobSpec{Name: target.KnobLMCacheChunkSize, Min: ptr(64.0), Max: ptr(250.0)}}
+	if got, ok := chunk.step(128, +1, ptr(250.4), nil); !ok || got != 250 {
+		t.Errorf("chunk stepped to %v, want 250", got)
+	}
+}

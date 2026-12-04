@@ -23,7 +23,13 @@ from servtuner_api.deployer.base import (
     VllmLog,
     kubernetes_spec,
 )
-from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
+from servtuner_api.deployer.boot import (
+    LMCACHE_TIER_UNSCHEDULABLE,
+    LOG_TAIL_LINES,
+    SIZING_LOG_TAIL_LINES,
+    BootFailure,
+    classify_boot_failure,
+)
 from servtuner_api.deployer.lmcache import KvOffloadPod, render_kv_offload, split_knobs
 from servtuner_api.deployer.manifests import (
     CONTAINER,
@@ -152,6 +158,19 @@ class Deployer(BootProbes):
             and status.get("readyReplicas") == 1
         )
         if not rolled_out:
+            if spec.kv_offload is not None and (unfit := _unschedulable_for_memory(pods)):
+                # The container holds LMCache's memory tier, which the tuning loop moves: a tier
+                # no node can give is a result about that configuration, not a defect.
+                return Readiness(
+                    "infeasible",
+                    f"no node has the memory for the container with its LMCache tier: {unfit}",
+                    failure=BootFailure(
+                        kind="infeasible",
+                        rule=LMCACHE_TIER_UNSCHEDULABLE,
+                        message="no node can give the container's memory with LMCache's tier",
+                        excerpt=[unfit],
+                    ),
+                )
             return Readiness("pending", _pending_reason(pods))
         running = [pod for pod in pods if _is_ready(pod)]
         if len(running) != 1:
@@ -361,6 +380,20 @@ def _is_ready(pod: Mapping[str, Any]) -> bool:
         return False
     status = _container_status(pod)
     return bool(status and status.get("ready"))
+
+
+def _unschedulable_for_memory(pods: list[dict[str, Any]]) -> str | None:
+    """The scheduler's message when a pod cannot be placed for lack of memory, else None."""
+    for pod in pods:
+        for condition in (pod.get("status") or {}).get("conditions") or []:
+            message = str(condition.get("message", ""))
+            if (
+                condition.get("type") == "PodScheduled"
+                and condition.get("status") == "False"
+                and "Insufficient memory" in message
+            ):
+                return message
+    return None
 
 
 def _pending_reason(pods: list[dict[str, Any]]) -> str:

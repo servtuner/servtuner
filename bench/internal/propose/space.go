@@ -277,22 +277,26 @@ func (k KnobSpec) orderedValues() []KnobValue {
 // on the right side of current, or the adjacent one without a target); with
 // bounds it moves to the target, or doubles or halves, clamped and rounded.
 // It returns false when there is nowhere to go.
-func (k KnobSpec) step(current float64, direction int, target, ceiling *float64) (float64, bool) {
+func (k KnobSpec) step(current float64, direction int, advised, ceiling *float64) (float64, bool) {
 	if len(k.Values) > 0 {
-		return k.stepAmongValues(current, direction, target, ceiling)
+		return k.stepAmongValues(current, direction, advised, ceiling)
 	}
 	desired := current * 2
 	if direction < 0 {
 		desired = current / 2
 	}
-	if target != nil {
-		desired = *target
+	if advised != nil {
+		desired = *advised
 	}
 	desired = math.Min(math.Max(desired, *k.Min), *k.Max)
 	if ceiling != nil && direction > 0 {
 		desired = math.Min(desired, math.Floor(*ceiling))
 	}
-	desired = math.Round(desired)
+	// A whole-number knob takes the nearest whole value inside the bounds; a number knob (an
+	// LMCache tier in GB) keeps its value, so rounding never steps outside the space.
+	if target.IsWholeNumberKnob(k.Name) {
+		desired = math.Min(math.Max(math.Round(desired), math.Ceil(*k.Min)), math.Floor(*k.Max))
+	}
 	if float64(direction)*(desired-current) <= 0 {
 		return 0, false
 	}

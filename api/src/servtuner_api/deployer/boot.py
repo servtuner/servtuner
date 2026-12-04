@@ -51,6 +51,14 @@ class BootRule:
 
 # vLLM 0.34's boot-failure messages, matched anywhere in the window. The order
 # matters only for messages that could match two rules; the specific ones come first.
+# The boot results about LMCache's memory tier: one the host cannot pin, and one no node has the
+# memory for (the Kubernetes deployer's). They depend on the tier alone, so the tuning loop records
+# them against lmcache.l1_size_gb only, which rules out that tier and larger ones.
+LMCACHE_TIER_UNPINNABLE = "lmcache-memory-tier-unpinnable"
+LMCACHE_TIER_UNSCHEDULABLE = "lmcache-memory-tier-unschedulable"
+LMCACHE_TIER_RULES = frozenset({LMCACHE_TIER_UNPINNABLE, LMCACHE_TIER_UNSCHEDULABLE})
+
+
 BOOT_RULES: tuple[BootRule, ...] = (
     BootRule(
         "unknown-flag",
@@ -178,7 +186,7 @@ BOOT_RULES: tuple[BootRule, ...] = (
     # knob the tuning loop moves (K2), so it is a result about that configuration. The rest are
     # deploy defects: servtuner renders those settings itself.
     BootRule(
-        "lmcache-memory-tier-unpinnable",
+        LMCACHE_TIER_UNPINNABLE,
         "infeasible",
         re.compile(r"cudaHost(Alloc|Register) failed: (2\b|out of memory)"),
         "the LMCache server could not pin its memory tier: lower --l1-size-gb to what this host"
