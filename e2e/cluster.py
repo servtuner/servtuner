@@ -1793,6 +1793,10 @@ def main(argv: list[str]) -> int:
     if deployment.ui and not (deployment.tuning or deployment.tuning_host):
         print("e2e-cluster: --ui needs --tuning or --tuning-host", file=sys.stderr)
         return 2
+    if deployment.ui and deployment.tuning_server == "vllm-lmcache":
+        # The UI walk-through deploys the plain mock; the LMCache session is the api's alone.
+        print("e2e-cluster: --ui does not take --tuning-server vllm-lmcache", file=sys.stderr)
+        return 2
     install_signal_handlers()
     stack = ExitStack()
     exit_code = 0

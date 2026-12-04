@@ -7,7 +7,7 @@ COPY *.go ./
 ARG SERVTUNER_VERSION=0.0.0-dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${SERVTUNER_VERSION}" -o /openai-mock .
 
-# kind only, never released (docker-bake.hcl's mock-kind, e2e/cluster.py --tuning --kv-offload): the mock
+# kind only, never released (docker-bake.hcl's mock-kind, e2e/cluster.py --tuning --tuning-server vllm-lmcache): the mock
 # as a managed vLLM with kv_offload, whose container runs the deployer's bash entrypoint: `lmcache server`
 # (lmcache_server.go), `python3 -c` for its health check, then `vllm serve`. Slim Debian for bash; the
 # released image below stays distroless, and stays the default target by being last.

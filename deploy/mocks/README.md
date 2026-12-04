@@ -89,6 +89,8 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   it), the memory tier is that server's instead: the mock vLLM registers with it at startup (and fails to
   boot when it cannot), then asks it for each prompt. The server is the same binary run as `lmcache server`.
 
+Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
+
 #### As `lmcache server` (kind only)
 
 A managed vLLM with `kv_offload` runs the deployer's bash entrypoint: `lmcache server`, a `python3 -c` health
@@ -106,8 +108,6 @@ check of its frontend, then `vllm serve`. The mock's kind-only image (the Docker
 
 Run as `python3 -c <code> <url>`, it GETs the URL with no proxy and fails on an error status or no answer,
 as the health check's `urlopen` does.
-
-Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 
 #### LMCache
 
