@@ -9,6 +9,6 @@ spec:
   ports:
     - {name: openai, port: {{ .Values.service.port }}, targetPort: openai}
     - {name: metrics, port: {{ .Values.service.metricsPort }}, targetPort: metrics}
-    {{- if .Values.lmcache.enabled }}
-    - {name: lmcache, port: {{ .Values.lmcache.port }}, targetPort: lmcache}
+    {{- if include "openaiMock.lmcacheEnabled" . }}
+    - {name: lmcache, port: {{ include "openaiMock.lmcachePort" . }}, targetPort: lmcache}
     {{- end }}

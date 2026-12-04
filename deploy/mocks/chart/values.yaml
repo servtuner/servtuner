@@ -33,7 +33,9 @@ mock:
 
 # The mock as vLLM with LMCache beside it (deploy/mocks/README.md "LMCache"): it runs as `vllm serve` with a
 # --kv-transfer-config naming LMCache's connector, adds LMCache's memory tier behind its prefix cache, and serves
-# LMCache's HTTP frontend (/version, /config, /status, /metrics) on lmcache.port. Plain HTTP only.
+# LMCache's HTTP frontend (/version, /config, /status, /metrics) on lmcache.port. Plain HTTP only, and not
+# with mock.emulate. As vLLM the mock runs its own scheduler (256 running requests, the rest queued), in place of
+# mock.faults.maxConcurrency and overCapacity.
 lmcache:
   enabled: false
   port: 8090
@@ -43,7 +45,8 @@ lmcache:
 
 # A PodMonitor for the Prometheus Operator, scraping /metrics (and LMCache's frontend with lmcache.enabled) under the
 # servtuner-targets job, as servtuner's catalogs select. Off by default: the community chart's servtuner-targets job
-# finds the pod by its label and annotations instead.
+# finds the pod by its label and annotations instead. On, the pod drops that label and those annotations, so a
+# cluster that runs both never scrapes it twice.
 podMonitor:
   enabled: false
   interval: 5s

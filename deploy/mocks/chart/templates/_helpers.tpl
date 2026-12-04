@@ -19,3 +19,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "openaiMock.tlsSecretName" -}}{{ include "openaiMock.name" . }}-tls{{- end }}
 
 {{- define "openaiMock.serviceHost" -}}{{ include "openaiMock.name" . }}.{{ .Release.Namespace }}.svc{{- end }}
+
+{{- /* LMCache and the PodMonitor, read with defaults: a release upgraded with --reuse-values from a chart before
+       them has neither key, and keeps its old values without the new defaults. */ -}}
+{{- define "openaiMock.lmcacheEnabled" -}}{{ if (.Values.lmcache | default dict).enabled }}true{{ end }}{{- end }}
+{{- define "openaiMock.lmcachePort" -}}{{ (.Values.lmcache | default dict).port | default 8090 | int }}{{- end }}
+{{- define "openaiMock.podMonitorEnabled" -}}{{ if (.Values.podMonitor | default dict).enabled }}true{{ end }}{{- end }}

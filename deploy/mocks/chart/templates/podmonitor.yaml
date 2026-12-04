@@ -1,4 +1,4 @@
-{{- if .Values.podMonitor.enabled }}
+{{- if include "openaiMock.podMonitorEnabled" . }}
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -11,9 +11,9 @@ spec:
   # The series' job: servtuner-targets, as servtuner's catalogs select, from the pod's label.
   jobLabel: servtuner.dev/scrape-job
   podMetricsEndpoints:
-    - {port: metrics, path: /metrics, interval: {{ .Values.podMonitor.interval }}, scheme: http}
-    {{- if .Values.lmcache.enabled }}
+    - {port: metrics, path: /metrics, interval: {{ .Values.podMonitor.interval | default "5s" }}, scheme: http}
+    {{- if include "openaiMock.lmcacheEnabled" . }}
     # LMCache's frontend, under the same job and pod labels as vLLM's series, as the lmcache catalog selects it.
-    - {port: lmcache, path: /metrics, interval: {{ .Values.podMonitor.interval }}, scheme: http}
+    - {port: lmcache, path: /metrics, interval: {{ .Values.podMonitor.interval | default "5s" }}, scheme: http}
     {{- end }}
 {{- end }}

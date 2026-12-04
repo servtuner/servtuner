@@ -13,6 +13,9 @@ review it and apply it yourself; cert-manager must already be installed.
 - `e2e/cluster.py` runs only on the kube context `SERVTUNER_KUBE_CONTEXT` (default `kind-kind`), installs into
   its own namespace `servtuner-e2e-<mode>`, and removes that namespace on exit (`--keep` skips this). With
   `mutual-tls` the `servtuner-ca` ClusterIssuer above must already be Ready; the script checks and never applies it.
+- `e2e-lmcache-values.yaml`: `just e2e-lmcache` (`e2e/cluster.py tls-off --lmcache`, local only) on top of
+  `e2e-values.yaml`: the real loadgen engine and kube-prometheus-stack's Prometheus (below). It installs the mock
+  as vLLM with LMCache (the mock chart's `lmcache.enabled`) with a PodMonitor, and needs `just kind-prometheus`.
 - `kind-up.sh` (`just kind-up`, CI only) creates a fresh cluster from `kind-config.yaml` with cert-manager,
   CloudNativePG, ingress-nginx and the ClusterIssuer. It refuses to run if a cluster of that name exists.
 
