@@ -100,3 +100,52 @@ func TestKVOffloadDiskTierTheHostCannotHold(t *testing.T) {
 		t.Errorf("a request's own adapter: %d %s, want 400", response.StatusCode, body)
 	}
 }
+
+// TestKVOffloadDiskTierUnderARelativeLogDir: the launcher's default log dir is relative; the tier's
+// directory is made absolute against where the launcher runs, since LMCache needs an absolute path.
+func TestKVOffloadDiskTierUnderARelativeLogDir(t *testing.T) {
+	l, server, dir := newKVOffloadLauncher(t, "")
+	l.options.DiskSpace = fakeDisk(100, 50)
+	t.Chdir(dir)
+	l.options.LMCacheDiskDir = "relative-cache"
+	_, port := frontend(t, dir, http.StatusOK, false)
+	if response, body := call(t, server, http.MethodPut, "/server", withDiskTier(withKVOffload("127.0.0.1", port), 1)); response.StatusCode != http.StatusOK {
+		t.Fatalf("a disk tier under a relative directory: %d %s", response.StatusCode, body)
+	}
+	cwd, err := os.Getwd() // dir as the OS spells it, symlinks resolved or not
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(cwd, "relative-cache", kvOffloadDiskDirName)
+	if log := readLog(t, server, kvOffloadProcess); !strings.Contains(log, `"base_path":"`+want+`"`) {
+		t.Errorf("the tier is not at %s:\n%s", want, log)
+	}
+}
+
+// TestKVOffloadDiskTierGoesWithItsServer: a stop, or a start without a tier, removes the tier's
+// directory, so no cache stays on the host's disk once LMCache is gone.
+func TestKVOffloadDiskTierGoesWithItsServer(t *testing.T) {
+	l, server, dir := newKVOffloadLauncher(t, "")
+	l.options.DiskSpace = fakeDisk(100, 50)
+	tier := filepath.Join(dir, kvOffloadDiskDirName)
+	_, port := frontend(t, dir, http.StatusOK, false)
+	for name, next := range map[string]func(){
+		"a stop": func() { call(t, server, http.MethodDelete, "/server", nil) },
+		"a start without a tier": func() {
+			if response, body := call(t, server, http.MethodPut, "/server", withKVOffload("127.0.0.1", port)); response.StatusCode != http.StatusOK {
+				t.Fatalf("a start without a tier: %d %s", response.StatusCode, body)
+			}
+		},
+	} {
+		if response, body := call(t, server, http.MethodPut, "/server", withDiskTier(withKVOffload("127.0.0.1", port), 1)); response.StatusCode != http.StatusOK {
+			t.Fatalf("a disk tier: %d %s", response.StatusCode, body)
+		}
+		if err := os.WriteFile(filepath.Join(tier, "chunk.data"), []byte("kv"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		next()
+		if _, err := os.Stat(tier); !os.IsNotExist(err) {
+			t.Errorf("after %s the tier's directory remains: %v", name, err)
+		}
+	}
+}

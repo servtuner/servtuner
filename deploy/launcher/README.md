@@ -22,9 +22,10 @@ refused, as are abbreviations, which argparse would accept; the only variable a 
 `LMCACHE_LOG_LEVEL`. A memory tier (`--l1-size-gb`) larger than the host's available memory is refused, and so is
 a frontend port another process already answers on. A request's `disk_tier_gb` gives LMCache a disk tier of that
 many GiB (its `fs_native` adapter, capped, with LRU eviction) in `servtuner-lmcache-disk` under `lmcache_disk_dir`
-(`--lmcache-disk-dir`, the log dir by default). The launcher names that directory and empties it at every start, so
-a request never names a path; a tier larger than its filesystem, or than the space free there once the old tier is
-gone, is refused. Starts are serialised, and a `DELETE` cancels a start still
+(`--lmcache-disk-dir`, the log dir by default). The launcher names that directory, empties it at every start and removes
+it when LMCache stops, so a request never names a path and no cache outlives its server. A tier larger than its
+filesystem, or than the space free there once the old tier is gone, is refused. A `lmcache_disk_dir` must exist and be
+writable by the launcher's user (the system unit's `StateDirectory`, the default log dir, is). Starts are serialised, and a `DELETE` cancels a start still
 waiting for LMCache. `lmcache_api_key_file` (`--lmcache-api-key-file`, or the `lmcache-api-key` credential under
 systemd) gives its frontend a key, passed as `--api-key-file`. Without a key the frontend listens on loopback only
 (`--http-host` 127.0.0.1, localhost or ::1): it answers its configuration, status and admin routes to whoever

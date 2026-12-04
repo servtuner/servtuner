@@ -29,13 +29,27 @@ func statfsSpace(dir string) (uint64, uint64, error) {
 	return stat.Blocks * blockSize, stat.Bavail * blockSize, nil
 }
 
-// kvOffloadDiskDir is where the disk tier lives.
+// kvOffloadDiskDir is where the disk tier lives, made absolute: LMCache needs an absolute path, and the
+// launcher's default log dir is relative to where it was started (it never changes directory).
 func (l *Launcher) kvOffloadDiskDir() string {
 	parent := l.options.LMCacheDiskDir
 	if parent == "" {
 		parent = l.options.LogDir
 	}
-	return filepath.Join(parent, kvOffloadDiskDirName)
+	dir := filepath.Join(parent, kvOffloadDiskDirName)
+	if absolute, err := filepath.Abs(dir); err == nil {
+		return absolute
+	}
+	return dir
+}
+
+// clearKVOffloadDisk removes the disk tier once LMCache has stopped, so a stop, or a start without a
+// tier, leaves no cache on the host's disk, as a Kubernetes pod's emptyDir goes with the pod. Best
+// effort: a directory that cannot be removed now is emptied again at the next start with a tier.
+func (l *Launcher) clearKVOffloadDisk() {
+	if dir := l.kvOffloadDiskDir(); filepath.IsAbs(dir) {
+		_ = os.RemoveAll(dir)
+	}
 }
 
 func (l *Launcher) diskSpace() DiskSpace {
@@ -70,6 +84,9 @@ func (l *Launcher) checkKVOffloadDisk(gigabytes float64) error {
 // files are gone. It answers the --l2-adapter argument that gives LMCache the tier.
 func (l *Launcher) prepareKVOffloadDisk(gigabytes float64) (string, error) {
 	dir := l.kvOffloadDiskDir()
+	if _, err := target.LMCacheDiskAdapterArg(dir, gigabytes); err != nil {
+		return "", refused{fmt.Errorf("kv_offload: %w", err)}
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return "", fmt.Errorf("empty LMCache's disk tier %s: %w", dir, err)
 	}

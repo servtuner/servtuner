@@ -84,6 +84,9 @@ func TestLMCacheArgsAddsADiskTier(t *testing.T) {
 	if len(rendered.ServerArgs) != 3 || !strings.HasPrefix(rendered.ServerArgs[2], `--l2-adapter={"type":"fs_native","base_path":"/var/cache/lmcache","max_capacity_gb":8,`) {
 		t.Errorf("server args %q", rendered.ServerArgs)
 	}
+	if zero := run("lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:5555", "--disk-tier-gb", "0", "--disk-path", "/d"); zero.code != ExitInvalidSpec || !strings.Contains(zero.stderr, "not a size") {
+		t.Errorf("--disk-tier-gb 0: exit %d, stderr %q", zero.code, zero.stderr)
+	}
 	for _, half := range [][]string{{"--disk-tier-gb", "8"}, {"--disk-path", "/var/cache/lmcache"}} {
 		args := append([]string{"lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:5555"}, half...)
 		if alone := run(args...); alone.code != ExitInvalidSpec || !strings.Contains(alone.stderr, "go together") {
