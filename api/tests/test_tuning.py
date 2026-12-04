@@ -697,6 +697,10 @@ def test_lmcache_knobs_in_base_count_and_a_malformed_space_is_not_a_crash() -> N
     plain = ManagedTargetSpec.model_validate(TARGET["spec"])
     in_base = {**SPACE, "base": {"lmcache.chunk_size": 128}}
     assert "lmcache.chunk_size" in (kv_offload_session_problem(plain, in_base) or "")
+    offload_ab = {
+        "knobs": [{"name": "kv_offload", "tier": "structural", "values": ["lmcache", "none"]}]
+    }
+    assert "kv_offload" in (kv_offload_session_problem(plain, offload_ab) or "")
     # servtuner propose refuses these later, with its reason; here they are no LMCache knobs.
     for malformed in ({"base": ["x"]}, {"base": "x"}, {"knobs": 5}, {"knobs": ["x", 5]}):
         assert kv_offload_session_problem(plain, malformed) is None
@@ -721,3 +725,12 @@ def test_a_host_target_with_kv_offload_is_not_tuned_yet() -> None:
     )
     assert kv_offload_session_problem(host, SPACE) == KV_OFFLOAD_NOT_TUNED_ON_HOST
     assert kv_offload_session_problem(host.model_copy(update={"kv_offload": None}), SPACE) is None
+
+
+def test_a_run_with_kv_offload_off_names_no_frontend() -> None:
+    from servtuner_api.tuning.run_specs import _target_for
+
+    target = {"type": "vllm", "kv_offload": {"type": "lmcache", "endpoint": "http://x:8080"}}
+    assert "kv_offload" not in _target_for(target, {"knobs": {"kv_offload": "none"}})
+    assert _target_for(target, {"knobs": {"kv_offload": "lmcache"}}) == target
+    assert _target_for(target, {"knobs": {}}) == target

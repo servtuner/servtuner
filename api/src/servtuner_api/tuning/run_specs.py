@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from servtuner_api.managed_targets.runs import run_labels
+from servtuner_api.managed_targets.spec import KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF
 from servtuner_api.tuning.models import SESSION_LABEL, SessionCreate
 
 
@@ -39,7 +40,7 @@ def build_run_spec(
             SESSION_LABEL: session_id.lower(),
         },
         "knobs": dict(proposed["knobs"]),
-        "target": dict(run_target),
+        "target": _target_for(run_target, proposed),
         "engine": {"type": "loadgen"},
         "workload": {"preset": request.preset, "streaming": request.streaming},
         "load": {
@@ -57,3 +58,12 @@ def build_run_spec(
     if analysis is not None:
         spec["analysis"] = dict(analysis)  # a host's prices
     return spec
+
+
+def _target_for(run_target: Mapping[str, Any], proposed: Mapping[str, Any]) -> dict[str, Any]:
+    """The run's target block: with kv_offload turned off for this configuration (the kv_offload
+    knob), the target runs no LMCache, so the run names no frontend."""
+    target = dict(run_target)
+    if (proposed.get("knobs") or {}).get(KV_OFFLOAD_KNOB) == KV_OFFLOAD_OFF:
+        target.pop("kv_offload", None)
+    return target

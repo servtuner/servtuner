@@ -196,6 +196,13 @@ func (k KnobSpec) problems() []string {
 	if target.ServerOfKnob(k.Name) == "" {
 		problems = append(problems, "not a vLLM or SGLang knob")
 	}
+	if k.Name == target.KnobKVOffload {
+		for _, value := range k.Values {
+			if value != target.KVOffloadOn && value != target.KVOffloadOff {
+				problems = append(problems, fmt.Sprintf("%v is not %s or %s", value, target.KVOffloadOn, target.KVOffloadOff))
+			}
+		}
+	}
 	if k.Tier == TierFeasibility && len(k.Values) == 0 {
 		problems = append(problems, "a feasibility knob needs values: the boot probes enumerate them")
 	}

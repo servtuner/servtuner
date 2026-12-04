@@ -730,3 +730,14 @@ def test_saving_a_host_target_whose_lmcache_ports_clash_is_refused(
     assert "must differ" in refused.text
     moved = {**HOST["spec"], "kv_offload": {"memory_tier_gb": 2, "http_port": 8090}}
     assert api.post("/managed-targets", json={**HOST, "spec": moved}).status_code == 201
+
+
+def test_a_host_target_with_kv_offload_none_runs_plain_vllm(tmp_path: Path) -> None:
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    args = host.deploy("rtx3070", "servtuner-external", offloaded(), {"kv_offload": "none"})
+    _, _, body = launcher.requests[-1]
+    assert "kv_offload" not in body
+    assert not any(arg.startswith("--kv-transfer-config") for arg in args)
+    # Readiness asks nothing of an LMCache that was not started.
+    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args).state == "ready"

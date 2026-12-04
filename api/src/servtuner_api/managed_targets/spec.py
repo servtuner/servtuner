@@ -343,7 +343,8 @@ MAX_KV_OFFLOAD_GB = 4096
 # With a KV offload layer, servtuner renders vLLM's connector (--kv-transfer-config) itself, and
 # vLLM refuses --num-gpu-blocks-override beside it (LMCache needs the KV cache sized from measured
 # memory).
-KV_OFFLOAD_OWNED_FLAGS = frozenset({"--kv-transfer-config", "--num-gpu-blocks-override"})
+KV_TRANSFER_CONFIG_FLAG = "--kv-transfer-config"
+KV_OFFLOAD_OWNED_FLAGS = frozenset({KV_TRANSFER_CONFIG_FLAG, "--num-gpu-blocks-override"})
 
 
 # LMCache reports anonymous usage statistics unless this is set; the deployer sets it to 1.
@@ -386,6 +387,11 @@ KV_OFFLOAD_NOT_TUNED_ON_HOST = (
 # The prefix of LMCache's knobs: its server's lmcache.<flag> and its connector's lmcache.mp.<key>.
 LMCACHE_KNOB_PREFIX = "lmcache."
 
+# The knob that turns a target's KV offload on or off for one deploy (a tuning session's A/B),
+# and its values: on as the spec has it, or off.
+KV_OFFLOAD_KNOB = "kv_offload"
+KV_OFFLOAD_ON, KV_OFFLOAD_OFF = "lmcache", "none"
+
 
 def kv_offload_session_problem(
     spec: ManagedTargetSpec | HostTargetSpec, space: Mapping[str, Any]
@@ -402,7 +408,9 @@ def kv_offload_session_problem(
         else []
     )
     names += [str(name) for name in base] if isinstance(base, dict) else []
-    lmcache = sorted({name for name in names if str(name).startswith(LMCACHE_KNOB_PREFIX)})
+    lmcache = sorted(
+        {name for name in names if name.startswith(LMCACHE_KNOB_PREFIX) or name == KV_OFFLOAD_KNOB}
+    )
     if lmcache and spec.kv_offload is None:
         return (
             f"the search space tunes LMCache ({', '.join(lmcache)}), but the target has no"

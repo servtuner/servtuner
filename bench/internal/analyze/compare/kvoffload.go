@@ -6,6 +6,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // KV offload as a compared dimension. A run with LMCache and one without, on
@@ -16,9 +17,9 @@ import (
 // configurations even when the RunSpecs declared no knobs.
 const (
 	// KVOffloadKnob names a run's KV offload layer ("lmcache"), or kvOffloadNone.
-	KVOffloadKnob = "kv_offload"
+	KVOffloadKnob = target.KnobKVOffload
 	// kvOffloadNone is KVOffloadKnob's value for a run without one.
-	kvOffloadNone = "none"
+	kvOffloadNone = target.KVOffloadOff
 	// The settings LMCache's frontend reports, under the names of the knobs that
 	// set them, so a RunSpec that declares the knob keeps its own value.
 	kvOffloadMemoryTierKnob = "lmcache.l1_size_gb"

@@ -123,8 +123,11 @@ func (s *state) viable(knobs Knobs) bool {
 
 // whyNotViable says why a knob set cannot be run, or false when it can.
 func (s *state) whyNotViable(knobs Knobs) (string, bool) {
-	if err := target.LMCacheCombinationProblem(target.Knobs(knobs)); err != nil {
-		return err.Error(), true // LMCache would refuse to start it
+	// With KV offload off, LMCache's settings are not deployed, so nothing of theirs can refuse.
+	if knobs[target.KnobKVOffload] != target.KVOffloadOff {
+		if err := target.LMCacheCombinationProblem(target.Knobs(knobs)); err != nil {
+			return err.Error(), true // LMCache would refuse to start it
+		}
 	}
 	if reason, infeasible := s.boots.infeasibleReason(knobs); infeasible {
 		return reason, true
