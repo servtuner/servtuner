@@ -1,9 +1,0 @@
-# The optional LMCache archive: vLLM with LMCache, for a managed vLLM with kv_offload.
-# Generated from deploy/release/images.lock by `just images-lock`; never edit by hand.
-apiVersion: content.hauler.cattle.io/v1
-kind: Images
-metadata:
-  name: servtuner-lmcache
-spec:
-  images:
-    - name: docker.io/lmcache/vllm-openai:v0.5.8@sha256:065f3dcf559a6d65d9bece45b30fc9525856d3c03b5c42b810ab4791f6f6296e

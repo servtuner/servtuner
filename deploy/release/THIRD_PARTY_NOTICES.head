@@ -1,9 +1,11 @@
 THIRD-PARTY NOTICES for the servtuner release archive
 
 The archive carries these third-party works, unmodified, each under its own licence. Licences
-were read from each project's repository on 2026-11-26.
-Container images also hold operating-system packages under their own licences; each image's
-/usr/share/doc (or the project's image build) lists them.
+were read from each project's repository on 2026-11-26 (SGLang's and LMCache's on 2026-12-04).
+The one exception is the optional LMCache archive's servtuner-vllm-lmcache: vLLM's image with
+LMCache's Python package and its dependencies added (deploy/images/vllm-lmcache/Dockerfile).
+Container images also hold operating-system and Python packages under their own licences; each
+image's /usr/share/doc, its Python site-packages (or the project's image build) lists them.
 
 The archive carries no price data: operators supply the token-price datasheet themselves.
 

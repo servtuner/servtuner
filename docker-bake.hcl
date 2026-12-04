@@ -44,6 +44,10 @@ target "meta-mock" {
   tags = ["servtuner-mock:${TAG}"]
 }
 
+target "meta-vllm-lmcache" {
+  tags = ["servtuner-vllm-lmcache:${TAG}"]
+}
+
 target "_version" {
   args = { SERVTUNER_VERSION = VERSION, SERVTUNER_COMMIT = COMMIT }
 }
@@ -71,4 +75,13 @@ target "frontend" {
 target "mock" {
   inherits = ["_version", "meta-mock"]
   context  = "deploy/mocks/openai-mock"
+}
+
+# vLLM with LMCache, for a managed vLLM with kv_offload: about 10 GB, so in neither group above; the release
+# workflow builds and publishes it in its own job, and `just release --with-lmcache` archives it. linux/amd64
+# only, as vLLM's image it starts from is pinned for that platform (deploy/release/images.lock).
+target "vllm-lmcache" {
+  inherits  = ["meta-vllm-lmcache"]
+  context   = "deploy/images/vllm-lmcache"
+  platforms = ["linux/amd64"]
 }

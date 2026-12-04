@@ -15,7 +15,8 @@
 #                                   deploy/release/images.lock [core], the deploy bundle and bench
 #   servtuner-vllm-VERSION.tar.zst     with --with-vllm: the managed vLLM images ([vllm])
 #   servtuner-sglang-VERSION.tar.zst   with --with-sglang: the managed SGLang image ([sglang])
-#   servtuner-lmcache-VERSION.tar.zst  with --with-lmcache: vLLM with LMCache, for kv_offload ([lmcache])
+#   servtuner-lmcache-VERSION.tar.zst  with --with-lmcache: servtuner-vllm-lmcache, vLLM's image with LMCache,
+#                                   for a managed vLLM's kv_offload ([lmcache]; built here unless --from-registry)
 #   servtuner-flashinfer-*.tar.zst     with --with-flashinfer: FlashInfer's GPU kernels as wheels, for a
 #                                   host's vLLM or a custom image (flashinfer.sh; --sm narrows it)
 #   servtuner-deploy-VERSION.tar.gz   the deploy bundle (also inside the core archive)
@@ -137,8 +138,19 @@ fi
 
 if [ "$with_lmcache" = "--with-lmcache" ]; then
   step "the LMCache archive"
-  hauler store -s "$work/lmcache-store" sync -f "$deploy/hauler/lmcache.yaml"
-  hauler store -s "$work/lmcache-store" save -f "$out/servtuner-lmcache-$version.tar.zst"
+  lmcache_store="$work/lmcache-store"
+  if [ -n "$from_registry" ]; then
+    verify=()
+    [ -z "$verify_identity" ] || verify=(--certificate-identity-regexp "$verify_identity"
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com)
+    hauler store -s "$lmcache_store" add image "$from_registry/servtuner-vllm-lmcache:$version" --platform "$platform" \
+      "${verify[@]}" --rewrite "servtuner/servtuner-vllm-lmcache:$version"
+  else
+    (cd "$root" && SERVTUNER_IMAGE_TAG="$version" SERVTUNER_VERSION="$version" just _image-vllm-lmcache)
+    hauler store -s "$lmcache_store" add image "servtuner-vllm-lmcache:$version" --local \
+      --rewrite "servtuner/servtuner-vllm-lmcache:$version"
+  fi
+  hauler store -s "$lmcache_store" save -f "$out/servtuner-lmcache-$version.tar.zst"
 fi
 
 if [ -n "$with_flashinfer" ]; then
@@ -153,7 +165,12 @@ step "notices, install guide and checksums"
   images core | sed 's/^/  /'
   [ "$with_vllm" = "--with-vllm" ] && images vllm | sed 's/^/  /'
   [ "$with_sglang" = "--with-sglang" ] && images sglang | sed 's/^/  /'
-  [ "$with_lmcache" = "--with-lmcache" ] && images lmcache | sed 's/^/  /'
+  # servtuner's own build of vLLM's image: what it starts from and the LMCache it adds.
+  if [ "$with_lmcache" = "--with-lmcache" ]; then
+    dockerfile="$deploy/images/vllm-lmcache/Dockerfile"
+    echo "  servtuner/servtuner-vllm-lmcache:$version: $(awk -F= '/^ARG VLLM_IMAGE=/ {print $2}' "$dockerfile")" \
+      "with LMCache $(awk -F= '/^ARG LMCACHE_VERSION=/ {print $2}' "$dockerfile")"
+  fi
   if [ -n "$with_flashinfer" ]; then
     echo
     echo "FlashInfer kernel wheels (the optional kernel archive)"

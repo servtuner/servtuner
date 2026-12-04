@@ -1,7 +1,7 @@
 # Every image servtuner's releases render, pinned by digest (deploy/release/images.py).
 # Generated: run `just images-lock` after changing a chart version or a value that names an image.
 # [core] goes in the core archive, [servtuner] is built by `just release`, [vllm], [sglang] and
-# [lmcache] are the optional archives.
+# [lmcache] are the optional archives ([lmcache] is built too: vLLM's image with LMCache).
 # Platform: linux/amd64 (each digest is that platform's manifest).
 [core]
 docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:16e0d4dac937ffa34103aa6ba1013dc2030b9de2a249273c8d23c7c5c2989664
@@ -35,4 +35,4 @@ docker.io/vllm/vllm-openai:v0.34.0@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd2
 docker.io/lmsysorg/sglang:v0.5.23-runtime@sha256:354700f4404ab0b8dcb493bc61d5d11e7c2a91f3a7babb4efe741cb75d4b51c0
 
 [lmcache]
-docker.io/lmcache/vllm-openai:v0.5.8@sha256:065f3dcf559a6d65d9bece45b30fc9525856d3c03b5c42b810ab4791f6f6296e
+servtuner/servtuner-vllm-lmcache:0.1.0

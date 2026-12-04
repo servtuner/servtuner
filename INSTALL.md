@@ -84,7 +84,7 @@ helmfile -f deploy/helmfile.yaml.gotmpl -e eks sync     # or -e kind for a local
 
 You receive `servtuner-<version>.tar.zst` (and optionally `servtuner-vllm-<version>.tar.zst`,
 `servtuner-sglang-<version>.tar.zst` for a managed SGLang, `servtuner-lmcache-<version>.tar.zst` for a managed vLLM
-with KV offload, and `servtuner-model-<name>.tar.zst`), `SHA256SUMS`, `THIRD_PARTY_NOTICES` and this guide.
+with KV offload (`servtuner/servtuner-vllm-lmcache:<version>`, vLLM's image with LMCache), and `servtuner-model-<name>.tar.zst`), `SHA256SUMS`, `THIRD_PARTY_NOTICES` and this guide.
 The archive holds linux/amd64 images only: nodes of another architecture (arm64, such as AWS Graviton) can't
 run them.
 

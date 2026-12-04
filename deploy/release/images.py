@@ -8,8 +8,9 @@ The releases are deploy/helmfile.yaml.gotmpl's, rendered in the kind environment
 every prerequisite on). Images reach the lock three ways: an `image:` or `imageName:` field (including
 the ones inside an operator's config and CNPG's Cluster), a flag that names one (prometheus-operator's config reloader, cert-manager's
 ACME solver), or EXTRA below (images a controller creates that no chart renders). servtuner's own images
-are built by the release, so the lock names them without a digest. The vLLM images are the optional
-vLLM archive's, never the core one's.
+are built by the release, so the lock names them without a digest. The vLLM, SGLang and LMCache images
+are the optional archives', never the core one's; the LMCache one is servtuner's own build of vLLM's image
+(deploy/images/vllm-lmcache), and `check` fails when its base is not the locked vLLM image.
 
 Needs helm, helmfile and network access to the chart repositories; `lock` also needs docker buildx to
 read digests. Standard library only.
@@ -46,10 +47,9 @@ SERVTUNER_OWN = re.compile(r"^(?:(?:ghcr\.io/)?servtuner/)?servtuner-(api|bench|
 VLLM = ("docker.io/vllm/vllm-openai:v0.34.0", "docker.io/vllm/vllm-openai-cpu:v0.34.0-x86_64")
 # The optional SGLang archive: the managed SGLang image (its slimmer runtime variant, for serving).
 SGLANG = ("docker.io/lmsysorg/sglang:v0.5.23-runtime",)
-# The optional LMCache archive: LMCache's own build of vLLM with LMCache installed after it, the image a
-# managed vLLM with kv_offload runs on Kubernetes (LMCache's server runs as a second process in vLLM's
-# container, so the image carries both). Its tag is LMCache's version.
-LMCACHE = ("docker.io/lmcache/vllm-openai:v0.5.8",)
+# The optional LMCache archive's image, built by the release from vLLM's (the Dockerfile's VLLM_IMAGE).
+LMCACHE_DOCKERFILE = DEPLOY / "images" / "vllm-lmcache" / "Dockerfile"
+LMCACHE_BASE = re.compile(r"^ARG VLLM_IMAGE=(\S+)$", re.MULTILINE)
 EXTRA: tuple[str, ...] = ()
 
 
@@ -152,11 +152,6 @@ def manifests(sections: dict[str, list[str]]) -> dict[Path, str]:
         HAULER / "sglang.yaml": hauler_manifest(
             "servtuner-sglang", "The optional SGLang archive: the managed SGLang image.", sections["sglang"]
         ),
-        HAULER / "lmcache.yaml": hauler_manifest(
-            "servtuner-lmcache",
-            "The optional LMCache archive: vLLM with LMCache, for a managed vLLM with kv_offload.",
-            sections["lmcache"],
-        ),
     }
 
 
@@ -165,13 +160,13 @@ def lock(platform: str) -> None:
     pinned = sorted(f"{without_digest(image)}@{digest_of(image, platform)}" for image in third_party)
     vllm = sorted(f"{image}@{digest_of(image, platform)}" for image in VLLM)
     sglang = sorted(f"{image}@{digest_of(image, platform)}" for image in SGLANG)
-    lmcache = sorted(f"{image}@{digest_of(image, platform)}" for image in LMCACHE)
     own = [f"servtuner/servtuner-{name}:{app_version()}" for name in ("api", "bench", "frontend")]
+    lmcache = [f"servtuner/servtuner-vllm-lmcache:{app_version()}"]
     LOCK.write_text(
         "# Every image servtuner's releases render, pinned by digest (deploy/release/images.py).\n"
         "# Generated: run `just images-lock` after changing a chart version or a value that names an image.\n"
         "# [core] goes in the core archive, [servtuner] is built by `just release`, [vllm], [sglang] and\n"
-        "# [lmcache] are the optional archives.\n"
+        "# [lmcache] are the optional archives ([lmcache] is built too: vLLM's image with LMCache).\n"
         f"# Platform: {platform} (each digest is that platform's manifest).\n"
         "[core]\n" + "\n".join(pinned) + "\n\n"
         "[servtuner]\n" + "\n".join(own) + "\n\n"
@@ -184,8 +179,21 @@ def lock(platform: str) -> None:
         path.write_text(text)
     print(
         f"wrote {LOCK}: {len(pinned)} images, {len(own)} of servtuner's, {len(vllm)} vLLM,"
-        f" {len(sglang)} SGLang, {len(lmcache)} LMCache; and {HAULER}/"
+        f" {len(sglang)} SGLang; and {HAULER}/"
     )
+
+
+def lmcache_base_problem(sections: dict[str, list[str]]) -> str | None:
+    """Why the LMCache image's Dockerfile does not start from a locked vLLM image, or None."""
+    match = LMCACHE_BASE.search(LMCACHE_DOCKERFILE.read_text())
+    if match is None:
+        return f"{LMCACHE_DOCKERFILE.relative_to(DEPLOY)} has no ARG VLLM_IMAGE=<image>@<digest>"
+    if match.group(1) not in sections.get("vllm", []):
+        return (
+            f"{LMCACHE_DOCKERFILE.relative_to(DEPLOY)} starts from {match.group(1)}, which is not in"
+            f" {LOCK.name} [vllm]: set VLLM_IMAGE to the locked vllm/vllm-openai image"
+        )
+    return None
 
 
 def check() -> int:
@@ -198,6 +206,9 @@ def check() -> int:
     for image in stale:
         print(f"images-check: in {LOCK.name} but no release renders it: {image}")
     sections = read_lock()
+    if problem := lmcache_base_problem(sections):
+        print(f"images-check: {problem}")
+        missing.append(str(LMCACHE_DOCKERFILE))
     for path, text in manifests(sections).items():
         if not path.exists() or path.read_text() != text:
             print(f"images-check: {path.relative_to(DEPLOY)} does not match {LOCK.name}")
