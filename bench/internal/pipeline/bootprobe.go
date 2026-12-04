@@ -95,8 +95,12 @@ func memoryTierTokens(ctx context.Context, stored secrets, runTarget spec.Target
 	if err != nil {
 		return nil
 	}
-	// Only /version is required: a partial read (its other errors joined) still has what it read.
-	server, _ := target.FetchKVOffloadServer(ctx, target.Endpoint{Client: client, BaseURL: offload.Endpoint, Authorization: authorization})
+	// A partial read is no figure: without /config the watermark would be LMCache's default, not
+	// the deployed one (a knob), and the figure would look measured.
+	server, err := target.FetchKVOffloadServer(ctx, target.Endpoint{Client: client, BaseURL: offload.Endpoint, Authorization: authorization})
+	if err != nil {
+		return nil
+	}
 	tokens, ok := analyze.MemoryTierTokens(server, runTarget.Model)
 	if !ok {
 		return nil
