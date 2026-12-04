@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // BootResults is the --infeasible file (schema boot-results.schema.json): the
@@ -34,7 +35,7 @@ func ParseBootResults(document []byte) (BootResults, error) {
 // subset of its knobs failed to boot.
 func (b BootResults) infeasibleReason(knobs Knobs) (string, bool) {
 	for _, result := range b.Results {
-		if result.Outcome == spec.TuningBootOutcomeInfeasible && knobs.contains(Knobs(result.Knobs)) {
+		if result.Outcome == spec.TuningBootOutcomeInfeasible && (knobs.contains(Knobs(result.Knobs)) || atLeastTier(knobs, Knobs(result.Knobs))) {
 			probe := Knobs(result.Knobs).key()
 			if result.Reason == nil || *result.Reason == "" {
 				return "a boot probe of " + probe + " failed", true
@@ -43,6 +44,17 @@ func (b BootResults) infeasibleReason(knobs Knobs) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// atLeastTier reports whether a probe that failed on its LMCache memory tier alone (its only knob)
+// rules the knob set out by a tier at least as large: a host that cannot hold N GB cannot hold more.
+func atLeastTier(knobs, failed Knobs) bool {
+	if len(failed) != 1 {
+		return false
+	}
+	limit, isTier := failed.number(target.KnobLMCacheL1SizeGB)
+	tier, set := knobs.number(target.KnobLMCacheL1SizeGB)
+	return isTier && set && tier >= limit
 }
 
 // ckv is the smallest c_kv of the feasible probes whose knobs the set

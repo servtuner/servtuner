@@ -328,3 +328,38 @@ def test_the_entrypoint_never_starts_vllm_when_lmcache_fails_to_boot(tmp_path: P
     assert status == 7
     assert "vllm serve" not in log
     assert "the LMCache server exited (status 7) before its frontend answered" in log
+
+
+def test_a_tier_no_node_can_hold_is_an_infeasible_boot(tmp_path: Path) -> None:
+    from servtuner_api.deployer.boot import LMCACHE_TIER_UNSCHEDULABLE
+    from servtuner_api.tuning.service import infeasible_knobs
+
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    args = deployed.deploy(NAME, NAMESPACE, OFFLOADED, {"lmcache.l1_size_gb": 64})
+    from servtuner_api.deployer.kubernetes import ObjectRef
+
+    ref = ObjectRef("apps/v1", "Deployment", NAMESPACE, NAME)
+    cluster.objects[ref] = {"metadata": {"name": NAME, "generation": 2}, "status": {}}
+    unschedulable = "0/3 nodes are available: 3 Insufficient memory."
+    cluster.pod_list = [
+        {
+            "metadata": {"name": "qwen-1"},
+            "status": {
+                "phase": "Pending",
+                "conditions": [
+                    {"type": "PodScheduled", "status": "False", "message": unschedulable}
+                ],
+            },
+        }
+    ]
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, args)
+    assert readiness.state == "infeasible" and unschedulable in readiness.reason
+    assert readiness.failure is not None and readiness.failure.rule == LMCACHE_TIER_UNSCHEDULABLE
+    # The tuning loop records it against the tier alone, ruling out that tier and larger ones.
+    knobs = {"vllm.max_num_seqs": 128, "lmcache.l1_size_gb": 64}
+    assert infeasible_knobs(knobs, readiness.failure) == {"lmcache.l1_size_gb": 64}
+    assert infeasible_knobs(knobs, None) == knobs
+    # Without LMCache, a pod short of memory is still pending: the tier is not the cause.
+    plain = ManagedTargetSpec.model_validate(BASE | {"memory": "16Gi"})
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, plain, args).state == "pending"
