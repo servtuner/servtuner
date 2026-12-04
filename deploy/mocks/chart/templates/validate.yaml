@@ -10,6 +10,15 @@
 {{- if and .Values.tls.enabled (not .Values.tls.certManager.issuerRef.name) }}
 {{- fail "tls.enabled needs tls.certManager.issuerRef.name" }}
 {{- end }}
-{{- if and .Values.lmcache.enabled .Values.tls.enabled }}
+{{- if include "openaiMock.lmcacheEnabled" . }}
+{{- if .Values.tls.enabled }}
 {{- fail "lmcache.enabled serves plain HTTP only: set tls.enabled false" }}
+{{- end }}
+{{- if .Values.mock.emulate }}
+{{- fail (printf "lmcache.enabled runs the mock as vLLM: unset mock.emulate (%q)" (toString .Values.mock.emulate)) }}
+{{- end }}
+{{- $port := include "openaiMock.lmcachePort" . | int }}
+{{- if or (eq $port (int .Values.service.port)) (eq $port (int .Values.service.metricsPort)) }}
+{{- fail (printf "lmcache.port %d is already service.port or service.metricsPort" $port) }}
+{{- end }}
 {{- end }}
