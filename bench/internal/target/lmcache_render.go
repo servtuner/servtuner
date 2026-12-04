@@ -113,6 +113,16 @@ var lmcacheKnobsByName = sync.OnceValue(func() map[string]vllmCatalogFlag {
 	return knobs
 })
 
+// IsLMCacheKnob reports whether name is an LMCache knob: a server flag of the
+// catalog (lmcache.<flag>) or a connector setting (lmcache.mp.<key>).
+func IsLMCacheKnob(name string) bool {
+	if _, server := lmcacheKnobsByName()[name]; server {
+		return true
+	}
+	_, connector := lmcacheConnectorSettings[name]
+	return connector
+}
+
 // renderLMCacheServerArgs spells server knobs as flags, in name order. A
 // boolean false is the flag's negative spelling; a switch (store_true, off by
 // default) is its flag when true and nothing when false. Choices, text and

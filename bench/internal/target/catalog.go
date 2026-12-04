@@ -139,9 +139,12 @@ var servtunerOwnedFields = map[string]bool{
 	"ssl_cert_reqs": true, "ssl_ciphers": true, "enable_ssl_refresh": true,
 }
 
-// rangeTunedKnobs are the knobs the tuning advisors (vLLM's V1 to V5, SGLang's S2 and S3) move and
-// the coordinate step varies, so a search space may give them as bounds (servtuner propose).
+// rangeTunedKnobs are the knobs the tuning advisors (vLLM's V1 to V5, SGLang's S2 and S3, LMCache's
+// K2 and K4) move and the coordinate step varies, so a search space may give them as bounds
+// (servtuner propose).
 var rangeTunedKnobs = map[string]bool{
+	KnobLMCacheL1SizeGB:          true,
+	KnobLMCacheChunkSize:         true,
 	KnobVLLMMaxNumSeqs:           true,
 	KnobVLLMMaxNumBatchedTokens:  true,
 	KnobVLLMMaxModelLen:          true,

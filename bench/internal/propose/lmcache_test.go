@@ -1,0 +1,110 @@
+package propose
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/lmcache"
+	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
+	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
+)
+
+// lmcacheSpace is the embedded lmcache-offload starting space, as JSON.
+func lmcacheSpace(t *testing.T) string {
+	t.Helper()
+	templates, err := spec.SearchSpaceTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, template := range templates {
+		if template.Name == "lmcache-offload" {
+			document, err := json.Marshal(template.Space)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(document)
+		}
+	}
+	t.Fatal("no lmcache-offload starting space")
+	return ""
+}
+
+// lmcacheState is a state with one screened leader whose run carried the given advice.
+func lmcacheState(t *testing.T, space string, knobs Knobs, advice []Advice) *state {
+	t.Helper()
+	leader := &configuration{
+		id: "c-leader", knobs: knobs, screening: []compare.Run{{ID: "run-1"}}, hasSLOMax: true, score: 10, sloMaxRPS: 10,
+	}
+	return &state{
+		space: parseSpace(t, space), boots: BootResults{}, leader: leader, screened: []*configuration{leader},
+		byKey: map[string]*configuration{leader.knobs.key(): leader}, advice: map[string][]Advice{"run-1": advice},
+	}
+}
+
+// TestLMCacheAdviceMovesItsKnobs: K2 raises the memory tier to the size it
+// names, K4 lowers the chunk to the one it names, K5 turns lazy offload on.
+func TestLMCacheAdviceMovesItsKnobs(t *testing.T) {
+	base := Knobs{target.KnobVLLMMaxNumSeqs: 128.0, target.KnobLMCacheL1SizeGB: 8.0, target.KnobLMCacheChunkSize: 256.0}
+	cases := map[string]struct {
+		advice Advice
+		knob   string
+		want   any
+	}{
+		"K2 raises the memory tier": {Advice{Rule: lmcache.RuleMemoryTierSmall, Knob: target.KnobLMCacheL1SizeGB, Recommended: ptr(24.0)}, target.KnobLMCacheL1SizeGB, 24.0},
+		"K2 within the space":       {Advice{Rule: lmcache.RuleMemoryTierSmall, Knob: target.KnobLMCacheL1SizeGB, Recommended: ptr(200.0)}, target.KnobLMCacheL1SizeGB, 64.0},
+		"K4 lowers the chunk":       {Advice{Rule: lmcache.RuleChunkWaste, Knob: target.KnobLMCacheChunkSize, Recommended: ptr(128.0)}, target.KnobLMCacheChunkSize, 128.0},
+		"K5 turns lazy offload on":  {Advice{Rule: lmcache.RuleStoreCost, Knob: target.KnobLMCacheLazyOffload}, target.KnobLMCacheLazyOffload, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := lmcacheState(t, lmcacheSpace(t), base, []Advice{c.advice})
+			b := newBatch(s)
+			s.followAdvisors(b)
+			if len(b.proposals) != 1 {
+				t.Fatalf("proposals %+v, notes %v", b.proposals, b.notes)
+			}
+			if got := b.proposals[0].Knobs[c.knob]; got != c.want || !strings.Contains(b.proposals[0].Rationale.Text, c.advice.Rule) {
+				t.Errorf("%s = %v, want %v (%s)", c.knob, got, c.want, b.proposals[0].Rationale.Text)
+			}
+		})
+	}
+}
+
+// TestK5DoesNothingWhereItCannot: lazy offload already on, or a space that
+// does not allow it on, proposes nothing (the latter with a note).
+func TestK5DoesNothingWhereItCannot(t *testing.T) {
+	k5 := []Advice{{Rule: lmcache.RuleStoreCost, Knob: target.KnobLMCacheLazyOffload}}
+	on := lmcacheState(t, lmcacheSpace(t), Knobs{target.KnobLMCacheLazyOffload: true}, k5)
+	b := newBatch(on)
+	on.followAdvisors(b)
+	if len(b.proposals) != 0 {
+		t.Errorf("lazy offload already on: proposals %+v", b.proposals)
+	}
+	offOnly := strings.Replace(lmcacheSpace(t), `"values":[false,true]`, `"values":[false]`, 1)
+	off := lmcacheState(t, offOnly, Knobs{}, k5)
+	b = newBatch(off)
+	off.followAdvisors(b)
+	if len(b.proposals) != 0 || len(b.notes) != 1 || !strings.Contains(b.notes[0], "does not allow lmcache.mp.lazy_offload true") {
+		t.Errorf("a space without true: proposals %+v, notes %v", b.proposals, b.notes)
+	}
+}
+
+// TestTheLMCacheSpaceIsAVLLMSpace: the starting space holds LMCache's knobs as
+// vLLM's, and suits only a target with KV offload.
+func TestTheLMCacheSpaceIsAVLLMSpace(t *testing.T) {
+	if space := parseSpace(t, lmcacheSpace(t)); space.Server() != "vllm" {
+		t.Errorf("server = %s, want vllm", space.Server())
+	}
+	templates, err := spec.SearchSpaceTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, template := range templates {
+		wants := template.Name == "lmcache-offload"
+		if offload := template.Fits.KvOffload; offload != wants {
+			t.Errorf("%s: fits.kv_offload %v", template.Name, offload)
+		}
+	}
+}

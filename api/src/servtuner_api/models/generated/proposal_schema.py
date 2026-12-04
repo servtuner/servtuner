@@ -148,7 +148,9 @@ class ProposalRationale(BaseModel):
     ] = None
     advisor: Annotated[
         str | None,
-        Field(description="The advisor rule that fired: vLLM V1 to V7, or SGLang S1 to S3."),
+        Field(
+            description="The advisor rule that fired: vLLM V1 to V7, SGLang S1 to S3, or LMCache K2, K4 and K5."
+        ),
     ] = None
     grid_cell: ProposalGridCell | None = None
     against: Annotated[

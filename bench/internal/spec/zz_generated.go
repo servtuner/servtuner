@@ -8504,7 +8504,8 @@ func (j *ProposalProposed) UnmarshalJSON(value []byte) error {
 }
 
 type ProposalRationale struct {
-	// The advisor rule that fired: vLLM V1 to V7, or SGLang S1 to S3.
+	// The advisor rule that fired: vLLM V1 to V7, SGLang S1 to S3, or LMCache K2, K4
+	// and K5.
 	Advisor *string `json:"advisor,omitempty,omitzero"`
 
 	// The leader's config_id, for a step that is an A/B against it.
@@ -10388,6 +10389,11 @@ type SearchSpaceTemplate struct {
 // The managed targets it suits: their placement, and for Kubernetes their GPU
 // count.
 type SearchSpaceTemplateFits struct {
+	// Whether it suits only a target with KV offload (its knobs include LMCache's),
+	// or only one without: servtuner does not offer a KV offload space to a target
+	// without it, or the reverse.
+	KvOffload bool `json:"kv_offload,omitempty,omitzero"`
+
 	// The most GPUs a Kubernetes target may request.
 	MaxGpus *int `json:"max_gpus,omitempty,omitzero"`
 
@@ -10475,6 +10481,9 @@ func (j *SearchSpaceTemplateFits) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if v, ok := raw["kv_offload"]; !ok || v == nil {
+		plain.KvOffload = false
 	}
 	if plain.MaxGpus != nil && 0 > *plain.MaxGpus {
 		return fmt.Errorf("field %s: must be >= %v", "max_gpus", 0)

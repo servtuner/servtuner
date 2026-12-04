@@ -26,6 +26,17 @@ describe("starting search spaces", () => {
     expect(fitsTarget(oneGpu, sglangTarget)).toBe(false);
   });
 
+  it("fit by KV offload: an LMCache space suits a target with kv_offload only, and the others one without", () => {
+    const lmcacheSpace = { ...oneGpu, fits: { ...oneGpu.fits, kv_offload: true } };
+    const offloaded = {
+      ...withGpus(1),
+      spec: { ...withGpus(1).spec, kv_offload: { kind: "lmcache", memory_tier_gb: 16 } },
+    } as ManagedTarget;
+    expect(fitsTarget(lmcacheSpace, offloaded)).toBe(true);
+    expect(fitsTarget(lmcacheSpace, withGpus(1))).toBe(false);
+    expect(fitsTarget(oneGpu, offloaded)).toBe(false);
+  });
+
   it("list the fitting ones first", () => {
     expect(rankForTarget(searchSpaces, host)).toEqual({ fitting: [oneGpu, hostOnly], others: [] });
     expect(rankForTarget(searchSpaces, withGpus(1))).toEqual({ fitting: [oneGpu], others: [hostOnly] });

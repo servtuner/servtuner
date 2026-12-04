@@ -129,6 +129,7 @@ def test_search_spaces_come_from_bench(validate_client: TestClient) -> None:
     assert response.status_code == 200
     spaces = {space["name"]: space for space in response.json()}
     assert set(spaces) == {
+        "lmcache-offload",
         "single-gpu",
         "memory-bound",
         "two-gpu-tensor-parallel",
@@ -142,7 +143,9 @@ def test_search_spaces_come_from_bench(validate_client: TestClient) -> None:
         "min_gpus": 0,
         "max_gpus": 0,
         "servers": ["vllm"],
+        "kv_offload": False,
     }
+    assert spaces["lmcache-offload"]["fits"]["kv_offload"] is True
     assert spaces["no-gpu"]["space"]["objective"] == "slo_max_rps"
     assert "host" in spaces["memory-bound"]["fits"]["placements"]
 

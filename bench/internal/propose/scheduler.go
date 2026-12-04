@@ -2,7 +2,9 @@ package propose
 
 import (
 	"fmt"
+	"slices"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/lmcache"
 	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/sglang"
 	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/vllm"
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -25,13 +27,17 @@ type advisorMove struct {
 	useAdvised bool
 	// capByCKV: the move up is bounded by the KV cache (C_kv).
 	capByCKV bool
+	// turnOn: the rule turns a boolean knob on (direction and useAdvised do not apply).
+	turnOn bool
 	// finding is what the rule saw on the leader, in plain words for the session page.
 	finding string
 }
 
 // advisorMoves are the rules the scheduler tier follows:
 // V1 raises max_num_seqs, V2 lowers it, V3 lowers max_model_len, V4 raises
-// max_num_batched_tokens and V5 lowers it.
+// max_num_batched_tokens and V5 lowers it; with LMCache, K2 raises the memory
+// tier to the size it names, K4 lowers the chunk size to the one it names and
+// K5 turns lazy offload on.
 var advisorMoves = map[string]advisorMove{
 	vllm.RuleSeqCapBound: {knob: target.KnobVLLMMaxNumSeqs, direction: +1, useAdvised: true, capByCKV: true,
 		finding: "Requests queued at the max_num_seqs cap while the KV cache had room"},
@@ -43,6 +49,12 @@ var advisorMoves = map[string]advisorMove{
 		finding: "Time to first token broke its SLO while inter-token latency held"},
 	vllm.RuleDecodeHeavy: {knob: target.KnobVLLMMaxNumBatchedTokens, direction: -1,
 		finding: "Inter-token latency broke its SLO while time to first token held"},
+	lmcache.RuleMemoryTierSmall: {knob: target.KnobLMCacheL1SizeGB, direction: +1, useAdvised: true,
+		finding: "LMCache evicted reused prefixes from a memory tier too small for the workload's reuse"},
+	lmcache.RuleChunkWaste: {knob: target.KnobLMCacheChunkSize, direction: -1, useAdvised: true,
+		finding: "LMCache's chunks were too long for the shared prefix, so part of it was never served"},
+	lmcache.RuleStoreCost: {knob: target.KnobLMCacheLazyOffload, turnOn: true,
+		finding: "LMCache stored far more than it read back on a run that reached its knee"},
 }
 
 // sglangAdvisorMoves are the SGLang rules the scheduler tier follows: S3 raises
@@ -121,6 +133,10 @@ func (s *state) followAdvisors(b *batch) {
 			b.note("%s (advisor rule %s), but %s is not in the search space: add it to tune it", move.finding, advice.Rule, move.knob)
 			continue
 		}
+		if move.turnOn {
+			s.turnOn(b, leader, knob, advice.Rule, move)
+			continue
+		}
 		current, ok := s.currentValue(leader, knob)
 		if !ok {
 			b.note("%s (advisor rule %s), but %s has no current value: set it in base or give it a default", move.finding, advice.Rule, move.knob)
@@ -149,6 +165,31 @@ func (s *state) followAdvisors(b *batch) {
 			Text: fmt.Sprintf("%s on the leader (advisor rule %s): move %s from %s to %s", move.finding, advice.Rule, move.knob, formatValue(current), formatValue(next)),
 		})
 	}
+}
+
+// turnOn follows a rule that turns a boolean knob on: when the space allows true
+// and the leader runs it off.
+func (s *state) turnOn(b *batch, leader *configuration, knob KnobSpec, rule string, move advisorMove) {
+	current, set := leader.knobs[knob.Name]
+	if !set {
+		current = knob.Default
+	}
+	if current == true {
+		return // already on: the rule fired on a leader whose setting the snapshot did not show
+	}
+	if !slices.Contains(knob.Values, KnobValue(true)) {
+		b.note("%s (advisor rule %s), but the search space does not allow %s true", move.finding, rule, knob.Name)
+		return
+	}
+	moved := leader.knobs.with(knob.Name, true)
+	if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
+		b.note("%s (advisor rule %s): %s on would follow, but %s", move.finding, rule, knob.Name, why)
+		return
+	}
+	b.admit(moved, Rationale{
+		Kind: KindAdvisor, Tier: ptr(TierScheduler), Advisor: ptr(rule), Against: ptr(leader.id), BasedOnRuns: screeningIDs(leader),
+		Text: fmt.Sprintf("%s on the leader (advisor rule %s): turn %s on", move.finding, rule, knob.Name),
+	})
 }
 
 // currentValue is the knob's value on the configuration, or its default.

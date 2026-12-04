@@ -220,7 +220,7 @@ func (k KnobSpec) problems() []string {
 	case len(k.Values) == 0 && !hasBounds:
 		problems = append(problems, "needs values or bounds")
 	case len(k.Values) == 0 && !target.IsRangeTunedKnob(k.Name):
-		problems = append(problems, "needs values: only max_num_seqs, max_num_batched_tokens and max_model_len take bounds")
+		problems = append(problems, "needs values: only the knobs the advisors move take bounds")
 	case len(k.Values) > 0 && hasBounds:
 		problems = append(problems, "give values or bounds, not both")
 	case hasBounds && (k.Min == nil || k.Max == nil || *k.Min > *k.Max):
