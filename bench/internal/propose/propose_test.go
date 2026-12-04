@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -966,5 +967,26 @@ func TestNoRankingSaysWhichContenderMissedTheLadder(t *testing.T) {
 	}
 	if got := belowTheLadder([]*configuration{{id: "c-b", full: []compare.Run{unjudged, excluded}}}, factors); got != "" {
 		t.Errorf("no run missed a judged stage, hint = %q", got)
+	}
+}
+
+// TestAConfigurationLeftOutOfComparisonSaysWhy: a configuration whose runs the
+// quality gate left out (a cache still filling) is not ranked, and the
+// proposal says so with the gate's reason, rather than ending on another
+// configuration without a word.
+func TestAConfigurationLeftOutOfComparisonSaysWhy(t *testing.T) {
+	met := true
+	filling := ladderRun("r1", &met)
+	filling.Analysis.AnalyzerVersion = analyze.AnalyzerVersion
+	filling.Analysis.Capacity.SloMax = &spec.SloMaxRps{Rps: 1}
+	filling.Analysis.Quality.IsExcludedFromComparison = true
+	filling.Analysis.Quality.Issues = []spec.QualityIssue{{Code: spec.QualityIssueCodeCacheNotSteady}}
+	config := &configuration{id: "c-offload", knobs: Knobs{}, screening: []compare.Run{filling}}
+	s := &state{space: parseSpace(t, "knobs:\n  - {name: vllm.max_num_seqs, tier: scheduler, min: 16, max: 64}\n"), screened: []*configuration{config}}
+	if err := s.score(map[string]*configuration{"r1": config}); err != nil {
+		t.Fatal(err)
+	}
+	if !config.excluded || len(s.notes) != 1 || !strings.Contains(s.notes[0], "c-offload is not ranked: run r1") || !strings.Contains(s.notes[0], "cache_not_steady") {
+		t.Errorf("excluded %v, notes %q", config.excluded, s.notes)
 	}
 }
