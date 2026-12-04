@@ -394,8 +394,14 @@ def kv_offload_session_problem(
     a host's LMCache is not tuned yet, and LMCache knobs need a target that runs LMCache."""
     if spec.kv_offload is not None and isinstance(spec, HostTargetSpec):
         return KV_OFFLOAD_NOT_TUNED_ON_HOST
-    names = [knob.get("name", "") for knob in space.get("knobs") or [] if isinstance(knob, dict)]
-    names += list((space.get("base") or {}).keys())
+    # The space is checked by servtuner propose later; here only its names count.
+    knobs, base = space.get("knobs"), space.get("base")
+    names = (
+        [str(knob.get("name", "")) for knob in knobs if isinstance(knob, dict)]
+        if isinstance(knobs, list)
+        else []
+    )
+    names += [str(name) for name in base] if isinstance(base, dict) else []
     lmcache = sorted({name for name in names if str(name).startswith(LMCACHE_KNOB_PREFIX)})
     if lmcache and spec.kv_offload is None:
         return (

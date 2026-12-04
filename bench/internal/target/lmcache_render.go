@@ -123,6 +123,26 @@ func IsLMCacheKnob(name string) bool {
 	return connector
 }
 
+// LMCacheCombinationProblem is why LMCache refuses a knob set's combination of
+// its settings (lazy offload with partial chunks, mismatched transfer modes or
+// isolated IPC), or nil. Other servers' knobs are ignored, so a tuning loop can
+// rule a configuration out before it deploys one LMCache will not start.
+func LMCacheCombinationProblem(knobs Knobs) error {
+	server, connector := Knobs{}, Knobs{}
+	for name, value := range knobs {
+		switch {
+		case strings.HasPrefix(name, lmcacheConnectorPrefix):
+			connector[name] = value
+		case strings.HasPrefix(name, lmcachePrefix):
+			server[name] = value
+		}
+	}
+	if len(server)+len(connector) == 0 {
+		return nil
+	}
+	return errors.Join(lmcacheCombinationProblems(server, connector, false)...)
+}
+
 // renderLMCacheServerArgs spells server knobs as flags, in name order. A
 // boolean false is the flag's negative spelling; a switch (store_true, off by
 // default) is its flag when true and nothing when false. Choices, text and

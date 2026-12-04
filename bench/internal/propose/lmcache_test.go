@@ -108,3 +108,26 @@ func TestTheLMCacheSpaceIsAVLLMSpace(t *testing.T) {
 		}
 	}
 }
+
+// TestACombinationLMCacheRefusesIsNotProposed: lazy offload with partial
+// chunks, which LMCache refuses at boot, is never proposed (with a note).
+func TestACombinationLMCacheRefusesIsNotProposed(t *testing.T) {
+	k5 := []Advice{{Rule: lmcache.RuleStoreCost, Knob: target.KnobLMCacheLazyOffload}}
+	s := lmcacheState(t, lmcacheSpace(t), Knobs{target.KnobLMCacheSaveUnfullChunk: true}, k5)
+	b := newBatch(s)
+	s.followAdvisors(b)
+	if len(b.proposals) != 0 || len(b.notes) != 1 || !strings.Contains(b.notes[0], "partial chunks") {
+		t.Errorf("proposals %+v, notes %v", b.proposals, b.notes)
+	}
+}
+
+// TestLMCachesWholeNumberKnobsRefuseFractions: a chunk size of 64.5 fails the
+// space, not the deploy.
+func TestLMCachesWholeNumberKnobsRefuseFractions(t *testing.T) {
+	if !target.IsWholeNumberKnob(target.KnobLMCacheChunkSize) || target.IsWholeNumberKnob(target.KnobLMCacheL1SizeGB) {
+		t.Errorf("chunk size whole %t, memory tier whole %t", target.IsWholeNumberKnob(target.KnobLMCacheChunkSize), target.IsWholeNumberKnob(target.KnobLMCacheL1SizeGB))
+	}
+	if _, err := ParseSearchSpace([]byte(`{"knobs": [{"name": "lmcache.chunk_size", "tier": "scheduler", "values": [64.5, 128]}]}`)); err == nil || !strings.Contains(err.Error(), "64.5 is not a whole number") {
+		t.Errorf("err = %v", err)
+	}
+}

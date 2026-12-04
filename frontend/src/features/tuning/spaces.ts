@@ -34,6 +34,13 @@ export function rankForTarget(templates: SearchSpaceTemplate[], target: SpaceFit
   };
 }
 
+/** The space to start from when none fits the target: the first of the others whose KV offload
+ * matches it, since the api refuses LMCache's knobs on a target without kv_offload. */
+export function fallbackSpace(others: SearchSpaceTemplate[], target: SpaceFit | undefined) {
+  const offloaded = Boolean(target?.spec.kv_offload);
+  return others.find((template) => Boolean(template.fits.kv_offload) === offloaded);
+}
+
 export const templateKey = (template: SearchSpaceTemplate) => `${template.name}@${template.version}`;
 
 /** The search space box's text for a template: where it came from, then its space as YAML. */

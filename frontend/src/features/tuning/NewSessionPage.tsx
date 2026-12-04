@@ -35,7 +35,7 @@ import { ProbeRates } from "./ProbeRates";
 import { ReuseSessions } from "./ReuseSessions";
 import { SpaceKnobEditor } from "./SpaceKnobEditor";
 import { baseOf, tunedKnobsOf, tunedProblem, withBase, withTunedKnobs } from "./spaceKnobs";
-import { rankForTarget, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
+import { rankForTarget, fallbackSpace, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import type { ObjectiveName } from "../../api/types";
 import { PageIntro } from "../../components/PageIntro";
@@ -66,7 +66,9 @@ export function NewSessionPage() {
   const target = targets.data?.find((candidate) => candidate.id === targetId);
   const { fitting, others } = rankForTarget(spaces.data ?? [], target);
   const template =
-    [...fitting, ...others].find((candidate) => templateKey(candidate) === pickedTemplate) ?? fitting[0] ?? others[0];
+    [...fitting, ...others].find((candidate) => templateKey(candidate) === pickedTemplate) ??
+    fitting[0] ??
+    fallbackSpace(others, target);
   const space = editedSpace ?? (template ? templateText(template) : "");
   const [reused, setReused] = useState<string[]>([]);
   const [maxRuns, setMaxRuns] = useState<number>(DEFAULT_MAX_RUNS);

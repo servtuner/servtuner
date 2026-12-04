@@ -38,9 +38,9 @@ const (
 // has the same layer, or none, is unchanged. kv_offload varies when some runs
 // have a layer and some another or none. An LMCache setting varies when the
 // LMCache runs that reported it reported different values. An LMCache run
-// that did not report a setting that varies ran an unknown configuration: it
-// is returned in unknown, for the caller to exclude, rather than merged with
-// runs it may not repeat.
+// that did not report a setting that varies, and did not declare it as a knob,
+// ran an unknown configuration: it is returned in unknown, for the caller to
+// exclude, rather than merged with runs it may not repeat.
 func kvOffloadKnobs(runs []Run) (knobs map[string]spec.RunSpecKnobs, unknown []Run) {
 	candidates := make([]spec.RunSpecKnobs, len(runs))
 	for i, run := range runs {
@@ -66,8 +66,10 @@ func kvOffloadKnobs(runs []Run) (knobs map[string]spec.RunSpecKnobs, unknown []R
 			continue
 		}
 		names = append(names, name)
-		for i := range candidates {
-			if _, ok := candidates[i][name]; isLMCache(i) && !ok {
+		for i, run := range runs {
+			// A run that declared the knob in its RunSpec is known by it, read or not.
+			_, declared := run.Spec.Knobs[name]
+			if _, ok := candidates[i][name]; isLMCache(i) && !ok && !declared {
 				isUnknown[i] = true
 			}
 		}

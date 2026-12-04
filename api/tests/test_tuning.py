@@ -671,7 +671,7 @@ def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
 
 
 def test_kv_offload_and_lmcache_knobs_go_together(service: RunService) -> None:
-    engine, _ = tuning(service, ScriptedProposer(propose(BOOT)))
+    engine, _ = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT)))
     offload = {"memory_tier_gb": 2, "api_key": {"name": "lmcache-key", "key": "token"}}
     with_offload = service.managed_targets.create(
         json.dumps({**TARGET, "spec": {**TARGET["spec"], "kv_offload": offload}}).encode()
@@ -680,13 +680,26 @@ def test_kv_offload_and_lmcache_knobs_go_together(service: RunService) -> None:
     tuning_lmcache = {**SPACE, "knobs": [*SPACE["knobs"], lmcache_knob]}
     # A Kubernetes target with kv_offload is tuned, with LMCache's knobs or without them.
     body = new_session_body(with_offload.id)
-    assert engine.create(SessionCreate.model_validate({**body, "space": tuning_lmcache})).id
+    first = engine.create(SessionCreate.model_validate({**body, "space": tuning_lmcache}))
+    engine.cancel(first.id)
+    assert engine.create(SessionCreate.model_validate(body)).id  # without them
     # LMCache's knobs need a target that runs LMCache.
     plain = service.managed_targets.create(json.dumps({**TARGET, "name": "plain"}).encode())
     with pytest.raises(SessionConflictError, match=r"tunes LMCache \(lmcache.l1_size_gb\)"):
         engine.create(
             SessionCreate.model_validate({**new_session_body(plain.id), "space": tuning_lmcache})
         )
+
+
+def test_lmcache_knobs_in_base_count_and_a_malformed_space_is_not_a_crash() -> None:
+    from servtuner_api.managed_targets.spec import ManagedTargetSpec, kv_offload_session_problem
+
+    plain = ManagedTargetSpec.model_validate(TARGET["spec"])
+    in_base = {**SPACE, "base": {"lmcache.chunk_size": 128}}
+    assert "lmcache.chunk_size" in (kv_offload_session_problem(plain, in_base) or "")
+    # servtuner propose refuses these later, with its reason; here they are no LMCache knobs.
+    for malformed in ({"base": ["x"]}, {"base": "x"}, {"knobs": 5}, {"knobs": ["x", 5]}):
+        assert kv_offload_session_problem(plain, malformed) is None
 
 
 def test_a_host_target_with_kv_offload_is_not_tuned_yet() -> None:

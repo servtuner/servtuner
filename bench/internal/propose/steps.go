@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // batch collects the proposals of one step, never twice and never a
@@ -122,6 +123,9 @@ func (s *state) viable(knobs Knobs) bool {
 
 // whyNotViable says why a knob set cannot be run, or false when it can.
 func (s *state) whyNotViable(knobs Knobs) (string, bool) {
+	if err := target.LMCacheCombinationProblem(target.Knobs(knobs)); err != nil {
+		return err.Error(), true // LMCache would refuse to start it
+	}
 	if reason, infeasible := s.boots.infeasibleReason(knobs); infeasible {
 		return reason, true
 	}

@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import type { ManagedTarget } from "../../api/types";
 import { searchSpaces } from "../../test/bundles";
 import { managedTarget } from "../../test/fixtures";
-import { fitsTarget, hintProbeRates, measuredProbeRates, rankForTarget, templateText, withProbeRates } from "./spaces";
+import {
+  fallbackSpace,
+  fitsTarget,
+  hintProbeRates,
+  measuredProbeRates,
+  rankForTarget,
+  templateText,
+  withProbeRates,
+} from "./spaces";
 
 const [oneGpu, hostOnly] = searchSpaces as [(typeof searchSpaces)[0], (typeof searchSpaces)[0]];
 const withGpus = (gpus: number) => ({ ...managedTarget, spec: { ...managedTarget.spec, gpus } }) as ManagedTarget;
@@ -35,6 +43,17 @@ describe("starting search spaces", () => {
     expect(fitsTarget(lmcacheSpace, offloaded)).toBe(true);
     expect(fitsTarget(lmcacheSpace, withGpus(1))).toBe(false);
     expect(fitsTarget(oneGpu, offloaded)).toBe(false);
+  });
+
+  it("fall back, when none fits, to the first whose KV offload matches the target's", () => {
+    const lmcacheSpace = { ...oneGpu, name: "lmcache-offload", fits: { ...oneGpu.fits, kv_offload: true } };
+    const plain = withGpus(4); // three GPUs or more: no template fits
+    expect(fallbackSpace([lmcacheSpace, hostOnly], plain)).toBe(hostOnly);
+    const offloaded = {
+      ...plain,
+      spec: { ...plain.spec, kv_offload: { kind: "lmcache", memory_tier_gb: 16 } },
+    } as ManagedTarget;
+    expect(fallbackSpace([lmcacheSpace, hostOnly], offloaded)).toBe(lmcacheSpace);
   });
 
   it("list the fitting ones first", () => {

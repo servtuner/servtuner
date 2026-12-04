@@ -46,7 +46,7 @@ import {
 import { FitEstimateLine } from "../managed-targets/FitEstimateLine";
 import { presetReference } from "../new-run/presets";
 import { DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
-import { rankForTarget, templateText } from "./spaces";
+import { rankForTarget, fallbackSpace, templateText } from "./spaces";
 import { useGate } from "../../api/auth";
 
 /** Four questions, then servtuner adds the managed server and starts a session on it with the
@@ -98,10 +98,9 @@ function TuneModelForm({
   const [added, setAdded] = useState<ManagedTarget | null>(null);
   const isHost = state.placement === "host";
   const template = (() => {
-    const { fitting, others } = rankForTarget(spaces.data ?? [], {
-      spec: { placement: state.placement, server: state.server, gpus: state.gpus },
-    });
-    return fitting[0] ?? others[0];
+    const target = { spec: { placement: state.placement, server: state.server, gpus: state.gpus } };
+    const { fitting, others } = rankForTarget(spaces.data ?? [], target);
+    return fitting[0] ?? fallbackSpace(others, target);
   })();
   const missing = isChecked ? missingRequired(state) : {};
   const refused = save.error instanceof ApiError ? save.error.fields : {};

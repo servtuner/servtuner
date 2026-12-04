@@ -106,6 +106,21 @@ func TestAnUnreadRunAmongDifferentSettingsIsExcluded(t *testing.T) {
 	}
 }
 
+// TestADeclaredLMCacheKnobKeepsAnUnreadRun: a run whose frontend was not read
+// but whose RunSpec declared the memory tier as a knob is known by it: it is
+// compared, not excluded.
+func TestADeclaredLMCacheKnobKeepsAnUnreadRun(t *testing.T) {
+	declared := lmcacheRun("C", 110, 0, 0)
+	declared.Spec.Knobs = spec.RunSpecKnobs{kvOffloadMemoryTierKnob: 10.0}
+	result := mustExperiment(t, []Run{lmcacheRun("A", 100, 5, 256), lmcacheRun("B", 120, 10, 256), declared}, "")
+	if len(result.ExcludedRuns) != 0 {
+		t.Fatalf("excluded %+v", result.ExcludedRuns)
+	}
+	if knobs := configurationOf(t, result, "C").Knobs; knobs[kvOffloadMemoryTierKnob] != 10.0 {
+		t.Errorf("C's knobs %v, want the declared memory tier", knobs)
+	}
+}
+
 // TestOtherLayersDoNotHideLMCacheSettings: a layer that is not LMCache has no
 // LMCache settings, which is not an unknown setting.
 func TestOtherLayersDoNotHideLMCacheSettings(t *testing.T) {
