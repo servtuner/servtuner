@@ -364,24 +364,27 @@ class KvOffloadSpec(BaseModel):
     # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob
     # (lmcache.l1_size_gb) overrides it for one deploy.
     memory_tier_gb: float = Field(gt=0, le=MAX_KV_OFFLOAD_GB)
-    # Kubernetes: the key of LMCache's HTTP frontend (lmcache server --api-key-file), a Secret in
-    # the managed namespace. The frontend listens on the pod's network for Prometheus and bench,
-    # and without a key anyone who reaches the pod could change the cache. A host's launcher
-    # keeps its own key (servtuner launcher --lmcache-api-key-file).
+    # The key of LMCache's HTTP frontend (lmcache server --api-key-file). Kubernetes: a Secret in
+    # the managed namespace, required: the frontend listens on the pod's network for Prometheus
+    # and bench, and without a key anyone who reaches the pod could change the cache. A host: a
+    # copy of the key its launcher gives LMCache (servtuner launcher --lmcache-api-key-file; the
+    # lmcache_api_key credential). With it the frontend opens on the host's network, so bench reads
+    # it and runs can be tuned; without it the frontend stays on the host's loopback.
     api_key: SecretKeyRef | None = None
-    # A host: the ports LMCache listens on, both on loopback (its request port, which vLLM's
-    # connector reaches, and its HTTP frontend), when the defaults (5555, 8080) are taken there.
+    # A host: the ports LMCache listens on (its request port on loopback, which vLLM's connector
+    # reaches, and its HTTP frontend), when the defaults (5555, 8080) are taken there.
     # On Kubernetes they are the pod's own and fixed.
     port: int | None = Field(default=None, ge=1, le=65535)
     http_port: int | None = Field(default=None, ge=1, le=65535)
 
 
-# Why a host target with kv_offload cannot be tuned yet: LMCache's frontend listens on the host's
-# loopback, so its runs carry no LMCache series and its advisor has nothing to read.
+# Why a host target with kv_offload and no LMCache key cannot be tuned: its frontend stays on the
+# host's loopback, so its runs carry no LMCache series and its advisor has nothing to read.
 KV_OFFLOAD_NOT_TUNED_ON_HOST = (
-    "a host target with kv_offload cannot be tuned yet: LMCache's frontend on a host is not"
-    " reachable, so the runs give its advisor nothing to read; tune a Kubernetes target, or"
-    " remove kv_offload from the target's spec (PUT /managed-targets/{id})"
+    "a host target with kv_offload needs LMCache's key to be tuned: without it LMCache's"
+    " frontend stays on the host's loopback, so the runs give its advisor nothing to read."
+    " Start the launcher with --lmcache-api-key-file and give servtuner the same key"
+    " (PUT /managed-targets/{id}/credentials/lmcache_api_key)"
 )
 
 # The prefix of LMCache's knobs: its server's lmcache.<flag> and its connector's lmcache.mp.<key>.
@@ -397,8 +400,12 @@ def kv_offload_session_problem(
     spec: ManagedTargetSpec | HostTargetSpec, space: Mapping[str, Any]
 ) -> str | None:
     """Why a tuning session cannot tune this target with this space, as far as KV offload goes:
-    a host's LMCache is not tuned yet, and LMCache knobs need a target that runs LMCache."""
-    if spec.kv_offload is not None and isinstance(spec, HostTargetSpec):
+    a host's LMCache needs its key, and LMCache knobs need a target that runs LMCache."""
+    if (
+        isinstance(spec, HostTargetSpec)
+        and spec.kv_offload is not None
+        and spec.kv_offload.api_key is None
+    ):
         return KV_OFFLOAD_NOT_TUNED_ON_HOST
     # The space is checked by servtuner propose later; here only its names count.
     knobs, base = space.get("knobs"), space.get("base")
@@ -643,11 +650,6 @@ class HostTargetSpec(BaseModel):
     @model_validator(mode="after")
     def _kv_offload(self) -> HostTargetSpec:
         checked_kv_offload(self.server, self.kv_offload, self.base_flags)
-        if self.kv_offload is not None and self.kv_offload.api_key is not None:
-            raise ValueError(
-                "a host's launcher keeps LMCache's key itself (--lmcache-api-key-file):"
-                " drop kv_offload api_key"
-            )
         return self
 
 

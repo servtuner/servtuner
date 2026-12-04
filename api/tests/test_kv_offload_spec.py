@@ -46,6 +46,13 @@ def test_a_host_target_takes_lmcache_without_a_key() -> None:
     assert spec.kv_offload.memory_tier_gb == 1.5
 
 
+def test_a_host_target_takes_a_copy_of_its_launchers_lmcache_key() -> None:
+    spec = parse_spec({**HOST, "kv_offload": KEYED})
+    assert isinstance(spec, HostTargetSpec)
+    assert spec.kv_offload is not None and spec.kv_offload.api_key is not None
+    assert spec.kv_offload.api_key.name == "lmcache-key"
+
+
 @pytest.mark.parametrize(
     ("stored", "reason"),
     [
@@ -63,7 +70,6 @@ def test_a_host_target_takes_lmcache_without_a_key() -> None:
             {**KUBERNETES, "base_flags": ["--kv-transfer-config", "{}"], "kv_offload": KEYED},
             "--kv-transfer-config",
         ),
-        ({**HOST, "kv_offload": KEYED}, "drop kv_offload api_key"),
         ({**KUBERNETES, "env": {"DO_NOT_TRACK": "0"}, "kv_offload": KEYED}, "sets DO_NOT_TRACK"),
         ({**KUBERNETES, "kv_offload": {**KEYED, "port": 6555}}, "are for hosts"),
         ({**HOST, "server": "sglang", "kv_offload": {"memory_tier_gb": 2}}, "beside vLLM only"),

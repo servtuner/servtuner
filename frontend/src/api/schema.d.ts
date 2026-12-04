@@ -525,8 +525,9 @@ export interface paths {
         get?: never;
         /**
          * Set Managed Target Credential
-         * @description A host target's launcher_token or api_key: a pasted value servtuner keeps in a Secret it
-         *     owns, or a Secret you name. Write-only: no route ever returns the value.
+         * @description A host target's launcher_token, api_key, or (with kv_offload) lmcache_api_key, a copy of
+         *     the key its launcher gives LMCache: a pasted value servtuner keeps in a Secret it owns, or a
+         *     Secret you name. Write-only: no route ever returns the value.
          */
         put: operations["set_managed_target_credential_managed_targets__target_id__credentials__slot__put"];
         post?: never;

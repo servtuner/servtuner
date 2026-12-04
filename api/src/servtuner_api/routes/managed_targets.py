@@ -144,8 +144,9 @@ def delete_managed_target(target_id: str, service: Service) -> Response:
 async def set_managed_target_credential(
     target_id: str, slot: str, request: Request, service: Service
 ) -> Response:
-    """A host target's launcher_token or api_key: a pasted value servtuner keeps in a Secret it
-    owns, or a Secret you name. Write-only: no route ever returns the value."""
+    """A host target's launcher_token, api_key, or (with kv_offload) lmcache_api_key, a copy of
+    the key its launcher gives LMCache: a pasted value servtuner keeps in a Secret it owns, or a
+    Secret you name. Write-only: no route ever returns the value."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors():

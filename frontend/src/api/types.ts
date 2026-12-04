@@ -142,7 +142,7 @@ export type PriceBookResource = components["schemas"]["PriceBookResource"];
 export type RunDeleteImpact = components["schemas"]["DeleteImpactResource"];
 export type ExperimentDeleteImpact = components["schemas"]["ExperimentDeleteImpactResource"];
 /** A host target's write-only credentials (api managed_targets.HOST_CREDENTIAL_FIELDS). */
-export type HostCredentialSlot = "launcher_token" | "api_key";
+export type HostCredentialSlot = "launcher_token" | "api_key" | "lmcache_api_key";
 /** vLLM knobs by name (bench's knob table), as POST /managed-targets/{id}/deploy takes them. */
 export type VllmKnobs = Record<string, string | number | boolean>;
 export type ManagedTargetCreate = {

@@ -359,6 +359,67 @@ def test_pasted_credentials_are_kept_write_only(
     assert store.read(token_secret) is None, "deleting the target deletes servtuner's Secrets"
 
 
+def test_a_host_keeps_lmcaches_key_and_its_runs_read_the_frontend(
+    client: tuple[TestClient, FakeLauncher], tmp_path: Path
+) -> None:
+    """lmcache_api_key is a copy of the key the launcher gives LMCache: with it the host's runs
+    name LMCache's frontend on the host, with the key; without it they name none."""
+    api, _ = client
+    offloading = copy.deepcopy(HOST)
+    offloading["spec"]["kv_offload"] = {"memory_tier_gb": 2, "http_port": 8090}
+    target = api.post("/managed-targets", json=offloading).json()
+    route = f"/managed-targets/{target['id']}"
+    assert target["credentials"]["lmcache_api_key"] == {"is_set": False}
+    assert "kv_offload" not in target["run_target"], "no key: the frontend is on loopback"
+
+    pasted = api.put(f"{route}/credentials/lmcache_api_key", json={"value": "lmcache-key-7f3a"})
+    assert pasted.status_code == 204
+    saved = api.get(route).json()
+    secret = f"servtuner-managed-{target['id'].lower()}-lmcache-api-key"
+    assert "lmcache-key-7f3a" not in json.dumps(saved)
+    assert saved["credentials"]["lmcache_api_key"] == {
+        "is_set": True,
+        "source": "managed",
+        "secret_name": secret,
+    }
+    assert saved["run_target"]["kv_offload"] == {
+        "type": "lmcache",
+        "endpoint": "http://vllm-host.example:8090",
+        "auth": {"secretRef": {"name": secret, "key": "token"}},
+        "tls": {"enabled": False},
+    }
+    assert saved["spec"]["kv_offload"]["memory_tier_gb"] == 2, "the rest of kv_offload is kept"
+
+    assert api.delete(f"{route}/credentials/lmcache_api_key").status_code == 204
+    assert "kv_offload" not in api.get(route).json()["run_target"]
+    assert FileSecretStore(tmp_path / "store").read(secret) is None
+
+    # Without kv_offload there is no LMCache key to keep.
+    plain = api.post("/managed-targets", json=HOST | {"name": "plain"}).json()
+    assert "lmcache_api_key" not in plain["credentials"]
+    refused = api.put(
+        f"/managed-targets/{plain['id']}/credentials/lmcache_api_key", json={"value": "x"}
+    )
+    assert refused.status_code == 422 and "give the target kv_offload first" in refused.text
+
+
+def test_a_hosts_run_target_names_lmcache_only_when_it_runs_with_its_key() -> None:
+    key = {"name": "lm", "key": "token"}
+    keyed = HostTargetSpec.model_validate(
+        {**SPEC.model_dump(), "kv_offload": {"memory_tier_gb": 2, "api_key": key}}
+    )
+    assert run_target("rtx3070", "servtuner-external", keyed)["kv_offload"]["endpoint"] == (
+        "http://vllm-host.example:8080"
+    )
+    # A deploy with the kv_offload knob off runs plain vLLM: no frontend to read.
+    plain_args = ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000"]
+    assert "kv_offload" not in run_target("rtx3070", "servtuner-external", keyed, None, plain_args)
+    ipv6 = keyed.model_copy(update={"endpoint": "http://[fd00::5]:8000/v1"})
+    assert run_target("rtx3070", "servtuner-external", ipv6)["kv_offload"]["endpoint"] == (
+        "http://[fd00::5]:8080"
+    )
+
+
 def test_check_launcher_explains_what_is_wrong(
     client: tuple[TestClient, FakeLauncher], tmp_path: Path
 ) -> None:
@@ -668,6 +729,23 @@ def test_a_hosts_lmcache_ports_can_move(tmp_path: Path) -> None:
         "--http-port=8090",
     ]
     assert args[-1].startswith("--kv-transfer-config=") and "tcp://127.0.0.1:6555" in args[-1]
+
+
+def test_a_keyed_hosts_lmcache_frontend_opens_on_the_hosts_network(tmp_path: Path) -> None:
+    # servtuner has the key the launcher gives LMCache: the frontend listens on every address, so
+    # bench and Prometheus read it from off the host. The request port stays on loopback.
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    keyed = offloaded(api_key={"name": "servtuner-managed-01t-lmcache-api-key", "key": "token"})
+    host.deploy("rtx3070", "servtuner-external", keyed, {})
+    _, _, body = launcher.requests[-1]
+    assert body["kv_offload"]["args"][:4] == [
+        "--host=127.0.0.1",
+        "--port=5555",
+        "--http-host=0.0.0.0",
+        "--http-port=8080",
+    ]
+    assert not any("api-key" in arg for arg in body["kv_offload"]["args"])  # the launcher's own
 
 
 def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
