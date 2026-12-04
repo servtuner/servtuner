@@ -46,6 +46,7 @@ import {
   MAX_GPUS,
   needsCpuImage,
   pastedCredentials,
+  CREDENTIAL_SET_HINT,
   formError,
   memoryTierOf,
   type Placement,
@@ -227,7 +228,7 @@ function FormBody({
           value={state.server}
           onChange={(value) => {
             touch();
-            setState((current) => withServer(current, value as ModelServer, registry));
+            setState((current) => withServer(current, value as ModelServer, registry, lmcacheImage));
           }}
           data={[
             { value: "vllm", label: "vLLM" },
@@ -570,8 +571,7 @@ function HostFields({
     ? `Same host as the launcher, port ${VLLM_DEFAULT_PORT}. Change it if a port proxy is between.`
     : `The base URL runs reach, ending in /v1: the launcher's host and ${serverName}'s port unless a port proxy is between`;
   const isSet = (slot: HostCredentialSlot) => existing?.credentials?.[slot]?.is_set ?? false;
-  const credentialHint = (slot: HostCredentialSlot, what: string) =>
-    isSet(slot) ? `Set. Paste a new one to replace it; servtuner never shows it.` : what;
+  const credentialHint = (slot: HostCredentialSlot, what: string) => (isSet(slot) ? CREDENTIAL_SET_HINT : what);
   return (
     <Stack gap="sm">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>

@@ -2,7 +2,13 @@ import { PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput } from "@mant
 import { KV_OFFLOAD_ON } from "../../api/kvOffload";
 import type { ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
-import { DEFAULT_MEMORY_TIER_GB, type FormState, LMCACHE_DEFAULT_PORTS, withKvOffload } from "./form";
+import {
+  CREDENTIAL_SET_HINT,
+  DEFAULT_MEMORY_TIER_GB,
+  type FormState,
+  LMCACHE_DEFAULT_PORTS,
+  withKvOffload,
+} from "./form";
 import type { Field } from "./ManagedTargetForm";
 
 /** KV offload beside vLLM: an LMCache server whose memory tier holds the KV cache the GPU cannot.
@@ -24,6 +30,7 @@ export function KvOffloadFields({
   const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;
   const isHost = state.placement === "host";
   const hasKey = existing?.credentials?.lmcache_api_key?.is_set ?? false;
+  const willHaveKey = hasKey || Boolean(state.fields.lmcacheKey.trim() || state.fields.lmcacheHostKeySecret.trim());
   return (
     <Stack gap="xs">
       <Switch
@@ -31,7 +38,7 @@ export function KvOffloadFields({
         description={
           isHost
             ? "The launcher starts an LMCache server before vLLM, and vLLM offloads KV cache to its memory tier in host RAM. The host needs LMCache installed (the launcher's lmcache setting)."
-            : `An LMCache server runs in vLLM's container, from the same image, which must carry LMCache${images.lmcacheImage ? " (turning this on sets servtuner's vLLM with LMCache image)" : ""}; vLLM offloads KV cache to its memory tier in the node's RAM.`
+            : `An LMCache server runs in vLLM's container, from the same image, which must carry LMCache${images.lmcacheImage ? " (turning this on sets servtuner's vLLM with LMCache image, unless you typed your own)" : ""}; vLLM offloads KV cache to its memory tier in the node's RAM.`
         }
         checked={isOn}
         onChange={(event) => {
@@ -71,11 +78,17 @@ export function KvOffloadFields({
                 label="LMCache key"
                 description={
                   hasKey
-                    ? "Set. Paste a new one to replace it; servtuner never shows it."
-                    : "Optional: the key the launcher gives LMCache (its lmcache-api-key-file). With it the frontend opens on the host's network, so runs read LMCache and the server can be tuned. Kept in a Secret servtuner owns, write-only."
+                    ? CREDENTIAL_SET_HINT
+                    : "Optional: the key the launcher gives LMCache (its lmcache-api-key-file). With it the next deploy opens the frontend on the host's network, so runs read LMCache and the server can be tuned. Kept in a Secret servtuner owns, write-only."
                 }
                 autoComplete="off"
                 {...field("lmcacheKey")}
+              />
+              <TextInput
+                label="LMCache key Secret"
+                description="Instead of pasting: a Secret in the runs namespace, key token"
+                spellCheck={false}
+                {...field("lmcacheHostKeySecret")}
               />
             </>
           ) : (
@@ -89,7 +102,7 @@ export function KvOffloadFields({
           )}
         </SimpleGrid>
       )}
-      {isOn && isHost && !hasKey && !state.fields.lmcacheKey.trim() && (
+      {isOn && isHost && !willHaveKey && (
         <Text size="xs" c="dimmed">
           Without LMCache&apos;s key, its frontend stays on the host&apos;s loopback: runs carry no LMCache series and
           the server cannot be tuned with KV offload.
