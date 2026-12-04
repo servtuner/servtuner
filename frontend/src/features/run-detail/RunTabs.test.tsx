@@ -380,12 +380,12 @@ describe("run detail tabs", () => {
     const sources = (await screen.findByRole("heading", { name: "Where prompt tokens came from" })).parentElement!;
     // Stage numbers as the chart bands below write them, from 0.
     const firstStage = within(sources).getByRole("row", { name: /^Stage 0/ });
-    // 200,000 prompt tokens: half prefilled, 37.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%).
-    for (const cell of ["200,000", "50%", "37.5%", "12.5%", "10% / 2.5%", "6 / 12"]) {
+    // 200,000 prompt tokens: a quarter prefilled, 62.5% from vLLM's prefix cache, 12.5% from LMCache (10% + 2.5%).
+    for (const cell of ["200,000", "25%", "62.5%", "12.5%", "10% / 2.5%", "6 / 12"]) {
       expect(within(firstStage).getByText(cell)).toBeInTheDocument();
     }
     const run = within(sources).getByRole("row", { name: /^Run/ });
-    for (const cell of ["600,000", "33.3%", "37.5%", "29.2%", "23.3% / 5.83%", "–"]) {
+    for (const cell of ["600,000", "25%", "45.8%", "29.2%", "23.3% / 5.83%", "–"]) {
       expect(within(run).getByText(cell)).toBeInTheDocument();
     }
     const fit = screen.getByRole("heading", { name: "Reused KV cache against the caches" }).parentElement!;
