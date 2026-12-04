@@ -375,12 +375,34 @@ class KvOffloadSpec(BaseModel):
     http_port: int | None = Field(default=None, ge=1, le=65535)
 
 
-# Why a target with kv_offload cannot be tuned yet: the search spaces, the boot probe and the
-# boot classifier do not know LMCache yet.
-KV_OFFLOAD_NOT_TUNED = (
-    "a target with kv_offload cannot be tuned yet: deploy it and run benchmarks against it, or"
-    " remove kv_offload from the target's spec (PUT /managed-targets/{id}) to tune it"
+# Why a host target with kv_offload cannot be tuned yet: LMCache's frontend listens on the host's
+# loopback, so its runs carry no LMCache series and its advisor has nothing to read.
+KV_OFFLOAD_NOT_TUNED_ON_HOST = (
+    "a host target with kv_offload cannot be tuned yet: LMCache's frontend on a host is not"
+    " reachable, so the runs give its advisor nothing to read; tune a Kubernetes target, or"
+    " remove kv_offload from the target's spec (PUT /managed-targets/{id})"
 )
+
+# The prefix of LMCache's knobs: its server's lmcache.<flag> and its connector's lmcache.mp.<key>.
+LMCACHE_KNOB_PREFIX = "lmcache."
+
+
+def kv_offload_session_problem(
+    spec: ManagedTargetSpec | HostTargetSpec, space: Mapping[str, Any]
+) -> str | None:
+    """Why a tuning session cannot tune this target with this space, as far as KV offload goes:
+    a host's LMCache is not tuned yet, and LMCache knobs need a target that runs LMCache."""
+    if spec.kv_offload is not None and isinstance(spec, HostTargetSpec):
+        return KV_OFFLOAD_NOT_TUNED_ON_HOST
+    names = [knob.get("name", "") for knob in space.get("knobs") or [] if isinstance(knob, dict)]
+    names += list((space.get("base") or {}).keys())
+    lmcache = sorted({name for name in names if str(name).startswith(LMCACHE_KNOB_PREFIX)})
+    if lmcache and spec.kv_offload is None:
+        return (
+            f"the search space tunes LMCache ({', '.join(lmcache)}), but the target has no"
+            " kv_offload: add one to its spec, or drop those knobs"
+        )
+    return None
 
 
 def lmcache_port_clash(spec: HostTargetSpec) -> str | None:

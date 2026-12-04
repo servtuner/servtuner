@@ -1,0 +1,24 @@
+# A starting search space (search-space-template.schema.json): edit it in New session as needed.
+name: lmcache-offload
+version: 1
+title: One GPU with LMCache KV offload
+description: >-
+  For a vLLM server with kv_offload, on a workload whose reused KV cache outgrows the GPU's. The
+  scheduler bounds, then LMCache's levers as its advisor finds them: K2 raises the memory tier to
+  hold the reuse, K4 lowers the chunk size to fit the shared prefix, K5 turns lazy offload on when
+  storing costs throughput. The memory tier is host memory: keep its max within what the node
+  can give the server's container.
+fits:
+  placements: [kubernetes]
+  min_gpus: 1
+  max_gpus: 1
+  kv_offload: true
+space:
+  min_concurrency: 16
+  knobs:
+    - {name: vllm.max_num_seqs, tier: scheduler, min: 16, max: 512, default: 128}
+    - {name: vllm.max_num_batched_tokens, tier: scheduler, min: 2048, max: 16384, default: 8192}
+    - {name: lmcache.l1_size_gb, tier: scheduler, min: 4, max: 64, default: 16}
+    - {name: lmcache.chunk_size, tier: scheduler, min: 64, max: 256, default: 256}
+    - {name: lmcache.mp.lazy_offload, tier: scheduler, values: [false, true], default: false}
+  confirm: {top: 2, repeats: 3}

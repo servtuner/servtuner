@@ -670,11 +670,41 @@ def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
     assert _progress(row, {"winner": winner}, comparison, "slo_rps_per_gpu") == {}  # type: ignore[arg-type]
 
 
-def test_a_target_with_kv_offload_cannot_be_tuned_yet(service: RunService) -> None:
+def test_kv_offload_and_lmcache_knobs_go_together(service: RunService) -> None:
     engine, _ = tuning(service, ScriptedProposer(propose(BOOT)))
     offload = {"memory_tier_gb": 2, "api_key": {"name": "lmcache-key", "key": "token"}}
-    target = service.managed_targets.create(
+    with_offload = service.managed_targets.create(
         json.dumps({**TARGET, "spec": {**TARGET["spec"], "kv_offload": offload}}).encode()
     )
-    with pytest.raises(SessionConflictError, match="cannot be tuned yet"):
-        engine.create(SessionCreate.model_validate(new_session_body(target.id)))
+    lmcache_knob = {"name": "lmcache.l1_size_gb", "tier": "scheduler", "min": 4, "max": 32}
+    tuning_lmcache = {**SPACE, "knobs": [*SPACE["knobs"], lmcache_knob]}
+    # A Kubernetes target with kv_offload is tuned, with LMCache's knobs or without them.
+    body = new_session_body(with_offload.id)
+    assert engine.create(SessionCreate.model_validate({**body, "space": tuning_lmcache})).id
+    # LMCache's knobs need a target that runs LMCache.
+    plain = service.managed_targets.create(json.dumps({**TARGET, "name": "plain"}).encode())
+    with pytest.raises(SessionConflictError, match=r"tunes LMCache \(lmcache.l1_size_gb\)"):
+        engine.create(
+            SessionCreate.model_validate({**new_session_body(plain.id), "space": tuning_lmcache})
+        )
+
+
+def test_a_host_target_with_kv_offload_is_not_tuned_yet() -> None:
+    from servtuner_api.managed_targets.spec import (
+        KV_OFFLOAD_NOT_TUNED_ON_HOST,
+        HostTargetSpec,
+        kv_offload_session_problem,
+    )
+
+    host = HostTargetSpec.model_validate(
+        {
+            "placement": "host",
+            "launcher_url": "http://gpu-host.example:9123",
+            "endpoint": "http://gpu-host.example:8000/v1",
+            "model": "m",
+            "metrics": {"job": "servtuner-external", "pod": "gpu-host"},
+            "kv_offload": {"memory_tier_gb": 2},
+        }
+    )
+    assert kv_offload_session_problem(host, SPACE) == KV_OFFLOAD_NOT_TUNED_ON_HOST
+    assert kv_offload_session_problem(host.model_copy(update={"kv_offload": None}), SPACE) is None

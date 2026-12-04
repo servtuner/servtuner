@@ -40,6 +40,12 @@ class Fits(BaseModel):
             min_length=1,
         ),
     ] = [Server.vllm]
+    kv_offload: Annotated[
+        bool,
+        Field(
+            description="Whether it suits only a target with KV offload (its knobs include LMCache's), or only one without: servtuner does not offer a KV offload space to a target without it, or the reverse."
+        ),
+    ] = False
 
 
 class SearchSpaceTemplate(BaseModel):
