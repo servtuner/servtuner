@@ -30,10 +30,11 @@ if [ "$LMCACHE_LOG_LEVEL" = "FAIL" ]; then
 fi
 marker="$(dirname "$0")/lmcache-running"
 meminfo="$(dirname "$0")/proc/meminfo"
+# The trap comes first: a stop that arrives as soon as the marker exists must still remove it.
+trap 'rm -f "$marker"; [ -f "$meminfo" ] && printf "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\n" > "$meminfo"; exit 0' TERM
 touch "$marker"
 # Pinning the memory tier takes memory from the host until the server stops.
 [ -f "$meminfo" ] && printf 'MemTotal: 16777216 kB\nMemAvailable: 3145728 kB\n' > "$meminfo"
-trap 'rm -f "$marker"; [ -f "$meminfo" ] && printf "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\n" > "$meminfo"; exit 0' TERM
 sleep 300 &
 wait
 `
