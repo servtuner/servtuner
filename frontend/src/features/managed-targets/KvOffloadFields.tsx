@@ -58,6 +58,17 @@ export function KvOffloadFields({
             inputMode="decimal"
             {...field("memoryTierGb")}
           />
+          <TextInput
+            label="Disk tier (GB)"
+            description={
+              isHost
+                ? "Optional: disk behind the memory tier, in a directory the launcher owns (its lmcache_disk_dir), emptied at every start"
+                : "Optional: disk behind the memory tier, a volume on the node's disk that starts empty with every pod"
+            }
+            placeholder="None"
+            inputMode="decimal"
+            {...field("diskTierGb")}
+          />
           {isHost ? (
             <>
               <TextInput
