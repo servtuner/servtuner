@@ -118,6 +118,9 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	if err := checkedKVOffloadArgs(request.Args); err != nil {
 		return nil, err
 	}
+	if err := l.checkKVOffloadTier(request.Args); err != nil {
+		return nil, err
+	}
 	// The memory tier is checked against free memory in StartWithKVOffload, once the pair this
 	// one replaces has stopped and released its own tier.
 	var problems []string
@@ -171,6 +174,20 @@ func (r refused) Unwrap() error { return r.error }
 // checkKVOffloadMemory refuses a memory tier (--l1-size-gb) larger than the memory the host has available:
 // LMCache pins it, and pinning more than is free fails the server (or the host) only after a long boot.
 func (l *Launcher) checkKVOffloadMemory(args []string) error {
+	return l.checkTierAgainst(args, "MemAvailable", "available")
+}
+
+// checkKVOffloadTier refuses, before anything stops, a memory tier that is not a positive number or
+// is larger than the host's whole memory (MemTotal): no stop would make room for it, so the server
+// running now keeps running.
+func (l *Launcher) checkKVOffloadTier(args []string) error {
+	return l.checkTierAgainst(args, "MemTotal", "in all")
+}
+
+// checkTierAgainst refuses a --l1-size-gb that is not a positive number or exceeds the meminfo field
+// named (MemTotal or MemAvailable); with no meminfo there is nothing to check against, and LMCache
+// reports a tier it cannot pin itself.
+func (l *Launcher) checkTierAgainst(args []string, field, said string) error {
 	value, found := flagValue(args, "--l1-size-gb")
 	if !found {
 		return nil
@@ -179,13 +196,13 @@ func (l *Launcher) checkKVOffloadMemory(args []string) error {
 	if err != nil || math.IsNaN(gigabytes) || math.IsInf(gigabytes, 0) || gigabytes <= 0 {
 		return fmt.Errorf("kv_offload: --l1-size-gb %q is not a positive number", value)
 	}
-	available, err := readAvailableMemory(filepath.Join(l.procDir(), "meminfo"))
+	memory, err := readMemInfo(filepath.Join(l.procDir(), "meminfo"), field)
 	if err != nil {
-		return nil // nothing to check against: LMCache reports it itself
+		return nil
 	}
-	if wanted := gigabytes * gibibyte; wanted > float64(available) {
-		return fmt.Errorf("kv_offload: --l1-size-gb %s asks for %.1f GiB, more than the %.1f GiB this host has available",
-			value, gigabytes, float64(available)/gibibyte)
+	if wanted := gigabytes * gibibyte; wanted > float64(memory) {
+		return fmt.Errorf("kv_offload: --l1-size-gb %s asks for %.1f GiB, more than the %.1f GiB this host has %s",
+			value, gigabytes, float64(memory)/gibibyte, said)
 	}
 	return nil
 }
@@ -197,22 +214,22 @@ func (l *Launcher) procDir() string {
 	return "/proc"
 }
 
-// readAvailableMemory reads MemAvailable from /proc/meminfo, in bytes.
-func readAvailableMemory(path string) (int, error) {
+// readMemInfo reads a field of /proc/meminfo (MemTotal, MemAvailable), in bytes.
+func readMemInfo(path, field string) (int, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
 	for _, line := range strings.Split(string(content), "\n") {
-		if value, found := strings.CutPrefix(line, "MemAvailable:"); found {
+		if value, found := strings.CutPrefix(line, field+":"); found {
 			kibibytes, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), " kB"))
 			if err != nil || kibibytes <= 0 {
-				return 0, fmt.Errorf("memory: unreadable MemAvailable %q", line)
+				return 0, fmt.Errorf("memory: unreadable %s %q", field, line)
 			}
 			return kibibytes * bytesPerKiB, nil
 		}
 	}
-	return 0, fmt.Errorf("memory: no MemAvailable in %s", path)
+	return 0, fmt.Errorf("memory: no %s in %s", field, path)
 }
 
 // flagValue is the value of a --flag value or --flag=value argument, the last one given.
