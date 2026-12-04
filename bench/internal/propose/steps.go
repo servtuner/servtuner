@@ -24,13 +24,22 @@ func newBatch(s *state) *batch { return &batch{state: s, seen: map[string]bool{}
 // admit adds a run of the knob set unless it ran already, is already in the
 // batch, or a boot probe rules it out.
 func (b *batch) admit(knobs Knobs, rationale Rationale) {
-	knobs = b.state.withOffloadDefaults(knobs.canonical()) // proposed as it deploys
+	knobs = b.state.asProposed(knobs)
 	key := knobs.key()
 	if b.seen[key] || b.state.tried(knobs) || !b.state.viable(knobs) {
 		return
 	}
 	b.seen[key] = true
 	b.proposals = append(b.proposals, Proposed{ConfigId: knobs.id(), Action: ActionRun, Knobs: spec.TuningKnobSet(knobs), Repeats: ptr(1), Rationale: rationale})
+}
+
+// asProposed is the knob set as a proposal would carry it, and as it deploys: canonical, with
+// LMCache's omitted knobs at the baseline's values when offload is on. A step checks whether a
+// set ran or is viable on this form, as admit does, so the two never disagree: a leader from
+// evidence without LMCache's knobs (an earlier session, or a run before they were filled in)
+// would otherwise look untried in a step and tried in admit.
+func (s *state) asProposed(knobs Knobs) Knobs {
+	return s.withOffloadDefaults(knobs.canonical())
 }
 
 func (b *batch) note(format string, args ...any) {
@@ -167,39 +176,47 @@ func (s *state) baseline(survivors []Knobs) Knobs {
 		knobs = survivors[0].clone()
 	}
 	for _, knob := range s.space.Knobs {
-		switch {
-		case knob.Tier == TierFeasibility:
-		case knob.Default != nil:
-			knobs[knob.Name] = knob.Default
-		case knob.Tier == TierStructural && len(knob.Values) > 0:
-			knobs[knob.Name] = knob.Values[0]
+		if value := knob.baselineValue(); value != nil {
+			knobs[knob.Name] = value
 		}
 	}
 	return knobs
 }
 
+// baselineValue is the value the baseline gives a knob: its default, or a structural knob's
+// first value; nil for a feasibility knob (the boot probes' combinations set it) and for a
+// scheduler or fine-tuning knob with no default (left to the server).
+func (k KnobSpec) baselineValue() KnobValue {
+	switch {
+	case k.Tier == TierFeasibility:
+		return nil
+	case k.Default != nil:
+		return k.Default
+	case k.Tier == TierStructural && len(k.Values) > 0:
+		return k.Values[0]
+	}
+	return nil
+}
+
 // withOffloadDefaults fills in, with KV offload on, each LMCache knob the set leaves out at the value
-// the baseline gives it: its default, or a structural knob's first value. A set with offload off
-// carries none of LMCache's knobs (canonical), so an A/B from it back to lmcache would otherwise
-// differ from the baseline only by omitted defaults: one deployment under two ids, screened and
-// confirmed twice. A feasibility knob is left to the boot probes' combinations.
+// the baseline gives it (baselineValue). A set with offload off carries none of LMCache's knobs
+// (canonical), so an A/B from it back to lmcache would otherwise differ from the baseline only by
+// omitted defaults: one deployment under two ids, screened and confirmed twice. The A/B returns to
+// LMCache's defaults, not to the best LMCache settings found earlier: those are the baseline's, and
+// the scheduler tier tunes them again from there.
 func (s *state) withOffloadDefaults(knobs Knobs) Knobs {
 	if knobs[target.KnobKVOffload] == target.KVOffloadOff {
 		return knobs
 	}
 	filled := knobs
 	for _, knob := range s.space.Knobs {
-		if !strings.HasPrefix(knob.Name, target.LMCacheKnobPrefix) || knob.Tier == TierFeasibility {
+		if !strings.HasPrefix(knob.Name, target.LMCacheKnobPrefix) {
 			continue
 		}
 		if _, set := knobs[knob.Name]; set {
 			continue
 		}
-		value := knob.Default
-		if value == nil && knob.Tier == TierStructural && len(knob.Values) > 0 {
-			value = knob.Values[0]
-		}
-		if value != nil {
+		if value := knob.baselineValue(); value != nil {
 			filled = filled.with(knob.Name, value)
 		}
 	}

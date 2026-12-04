@@ -155,7 +155,7 @@ func (s *state) followAdvisors(b *batch) {
 			b.note("%s (advisor rule %s), but %s is already at the edge of what the search space allows", move.finding, advice.Rule, move.knob)
 			continue
 		}
-		moved := leader.knobs.with(move.knob, next)
+		moved := s.asProposed(leader.knobs.with(move.knob, next))
 		if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
 			b.note("%s (advisor rule %s): %s to %s would follow, but %s", move.finding, advice.Rule, move.knob, formatValue(next), why)
 			continue
@@ -181,7 +181,7 @@ func (s *state) turnOn(b *batch, leader *configuration, knob KnobSpec, rule stri
 		b.note("%s (advisor rule %s), but the search space does not allow %s true", move.finding, rule, knob.Name)
 		return
 	}
-	moved := leader.knobs.with(knob.Name, true)
+	moved := s.asProposed(leader.knobs.with(knob.Name, true))
 	if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
 		b.note("%s (advisor rule %s): %s on would follow, but %s", move.finding, rule, knob.Name, why)
 		return
@@ -257,7 +257,7 @@ func (s *state) coordinateStep(b *batch) {
 			if !ok {
 				continue
 			}
-			moved := s.leader.knobs.with(name, next)
+			moved := s.asProposed(s.leader.knobs.with(name, next))
 			if s.tried(moved) {
 				continue
 			}
@@ -303,7 +303,7 @@ func (s *state) directions(knob KnobSpec, at float64) []int {
 // knob exist below and above its value.
 func (s *state) neighbours(knob KnobSpec, at float64) (below, above bool) {
 	for _, config := range s.screened {
-		if config == s.leader || !sameExcept(config.knobs, s.leader.knobs, knob.Name) {
+		if config == s.leader || !sameExcept(s.asProposed(config.knobs), s.asProposed(s.leader.knobs), knob.Name) {
 			continue
 		}
 		if value, ok := s.currentValue(config, knob); ok {
