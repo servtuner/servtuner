@@ -101,6 +101,24 @@ export function withServer(state: FormState, server: ModelServer, registry?: str
   };
 }
 
+/** The state with KV offload turned on or off. On Kubernetes LMCache runs in vLLM's container, so a
+ * default vLLM image moves to the release's vLLM with LMCache image (GET /run-defaults lmcache_image)
+ * and back; an image the user typed stays. */
+export function withKvOffload(
+  state: FormState,
+  isOn: boolean,
+  images: { registry?: string | null; lmcacheImage?: string | null },
+): FormState {
+  const fields: FormFields = { ...state.fields, kvOffload: isOn ? KV_OFFLOAD_ON : "off" };
+  const { lmcacheImage } = images;
+  if (state.placement !== "kubernetes" || !lmcacheImage) return { ...state, fields };
+  const vllmImage = withRegistry(VLLM_GPU_IMAGE, images.registry);
+  const image = state.fields.image.trim();
+  if (isOn && (image === "" || image === VLLM_GPU_IMAGE || image === vllmImage)) fields.image = lmcacheImage;
+  if (!isOn && image === lmcacheImage) fields.image = vllmImage;
+  return { ...state, fields };
+}
+
 /** An image under the install's registry (GET /run-defaults image_registry), named the way the
  * chart and `hauler store copy` name it: the registry replaces Docker Hub and the repository path is kept. */
 export function withRegistry(image: string, registry: string | null | undefined): string {

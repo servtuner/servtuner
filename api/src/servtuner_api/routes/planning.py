@@ -3,6 +3,7 @@ catalogs bench carries: presets, search spaces, knobs."""
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from servtuner_api.deployer.lmcache import released_image
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
 from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, WorkloadPreset
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
@@ -12,6 +13,7 @@ from servtuner_api.resources.runs import Capabilities, RunDefaults, SpecValidati
 from servtuner_api.routes.common import Service, json_body_schema, unprocessable
 from servtuner_api.service import RunService
 from servtuner_api.specs import ValidatorUnavailableError
+from servtuner_api.version import build_info
 
 router = APIRouter()
 
@@ -132,6 +134,7 @@ def run_defaults(service: Service) -> RunDefaults:
         token_pricing=service.price_book.token_pricing(),
         offline=service.offline,
         image_registry=service.image_registry,
+        lmcache_image=released_image(build_info().version, service.image_registry),
         managed_namespace=service.managed_targets.managed_namespace,
         capabilities=Capabilities(
             deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,

@@ -4,12 +4,15 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from servtuner_api.app import create_app
+from servtuner_api.routes import planning
 from servtuner_api.runner import RunnerState
+from servtuner_api.version import DEV_VERSION, BuildInfo
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import example_bytes, example_paths, run_spec_bytes
@@ -198,6 +201,28 @@ def test_run_defaults_name_the_installs_prometheus(engine: Engine, data_dir: Pat
         defaults = client.get("/run-defaults").json()
     assert "prometheus" not in defaults
     assert defaults["capabilities"]["prometheus"].startswith("no Prometheus")
+
+
+def test_run_defaults_name_the_releases_lmcache_image(
+    engine: Engine, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A managed server with KV offload runs servtuner's vLLM with LMCache image, the one this
+    release published, from the install's registry when it has one; a dev build has none."""
+    service = build_service(engine, FakeRunner(), data_dir)
+    monkeypatch.setattr(planning, "build_info", lambda: BuildInfo(version="0.4.0", commit="c"))
+    with TestClient(create_app(lambda: service)) as client:
+        assert (
+            client.get("/run-defaults").json()["lmcache_image"]
+            == "ghcr.io/servtuner/servtuner-vllm-lmcache:0.4.0"
+        )
+        service.image_registry = "registry.localtest.me/"
+        assert (
+            client.get("/run-defaults").json()["lmcache_image"]
+            == "registry.localtest.me/servtuner/servtuner-vllm-lmcache:0.4.0"
+        )
+    monkeypatch.setattr(planning, "build_info", lambda: BuildInfo(version=DEV_VERSION, commit="c"))
+    with TestClient(create_app(lambda: service)) as client:
+        assert "lmcache_image" not in client.get("/run-defaults").json()
 
 
 def test_run_defaults_say_what_this_install_cannot_do(engine: Engine, data_dir: Path) -> None:

@@ -447,6 +447,28 @@ describe("managed server list", () => {
     );
   });
 
+  it("offers the release's vLLM with LMCache image when KV offload is turned on, and keeps a typed image", async () => {
+    const user = userEvent.setup();
+    const lmcacheImage = "registry.example.internal:5000/servtuner/servtuner-vllm-lmcache:0.4.0";
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/run-defaults`, () =>
+        HttpResponse.json({ image_registry: "registry.example.internal:5000", lmcache_image: lmcacheImage }),
+      ),
+    );
+    renderApp("/managed-targets/new?placement=kubernetes");
+    const image = await screen.findByLabelText(/^Image/);
+    const offload = screen.getByRole("switch", { name: /KV offload with LMCache/ });
+    await user.click(offload);
+    expect(image).toHaveValue(lmcacheImage);
+    await user.click(offload);
+    expect(image).toHaveValue("registry.example.internal:5000/vllm/vllm-openai:v0.34.0");
+    await user.clear(image);
+    await user.type(image, "registry.example.internal:5000/team/vllm-lmcache:custom");
+    await user.click(offload);
+    expect(image).toHaveValue("registry.example.internal:5000/team/vllm-lmcache:custom");
+  });
+
   it("lists targets linking to their pages, and saves a Kubernetes target", async () => {
     let created: ManagedTargetCreate | undefined;
     server.use(

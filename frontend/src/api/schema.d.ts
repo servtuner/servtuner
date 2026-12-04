@@ -5351,6 +5351,8 @@ export interface components {
             infra_pricing?: {
                 [key: string]: unknown;
             } | null;
+            /** Lmcache Image */
+            lmcache_image?: string | null;
             /** Managed Namespace */
             managed_namespace?: string | null;
             /**

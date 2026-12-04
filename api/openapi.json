@@ -10357,6 +10357,17 @@
             ],
             "title": "Infra Pricing"
           },
+          "lmcache_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lmcache Image"
+          },
           "managed_namespace": {
             "anyOf": [
               {

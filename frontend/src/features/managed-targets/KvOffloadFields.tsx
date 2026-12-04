@@ -2,7 +2,7 @@ import { PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput } from "@mant
 import { KV_OFFLOAD_ON } from "../../api/kvOffload";
 import type { ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
-import { DEFAULT_MEMORY_TIER_GB, type FormState, LMCACHE_DEFAULT_PORTS } from "./form";
+import { DEFAULT_MEMORY_TIER_GB, type FormState, LMCACHE_DEFAULT_PORTS, withKvOffload } from "./form";
 import type { Field } from "./ManagedTargetForm";
 
 /** KV offload beside vLLM: an LMCache server whose memory tier holds the KV cache the GPU cannot.
@@ -12,11 +12,14 @@ export function KvOffloadFields({
   state,
   update,
   existing,
+  images,
 }: {
   field: Field;
   state: FormState;
   update: (change: Partial<FormState>) => void;
   existing?: ManagedTarget;
+  /** The install's registry and the release's vLLM with LMCache image, which turning it on offers. */
+  images: { registry?: string | null; lmcacheImage?: string | null };
 }) {
   const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;
   const isHost = state.placement === "host";
@@ -28,12 +31,11 @@ export function KvOffloadFields({
         description={
           isHost
             ? "The launcher starts an LMCache server before vLLM, and vLLM offloads KV cache to its memory tier in host RAM. The host needs LMCache installed (the launcher's lmcache setting)."
-            : "An LMCache server runs in vLLM's container, from the same image, which must carry LMCache; vLLM offloads KV cache to its memory tier in the node's RAM."
+            : `An LMCache server runs in vLLM's container, from the same image, which must carry LMCache${images.lmcacheImage ? " (turning this on sets servtuner's vLLM with LMCache image)" : ""}; vLLM offloads KV cache to its memory tier in the node's RAM.`
         }
         checked={isOn}
         onChange={(event) => {
-          const checked = event.currentTarget.checked;
-          update({ fields: { ...state.fields, kvOffload: checked ? KV_OFFLOAD_ON : "off" } });
+          update(withKvOffload(state, event.currentTarget.checked, images));
         }}
       />
       {isOn && (

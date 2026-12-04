@@ -146,9 +146,10 @@ GET    /experiments/{name}/delete-impact  and DELETE /experiments/{name}?delete_
 POST   /experiments/{name}/analyze  {objective?, run_ids?}: servtuner compare over the succeeded, analysed
                                   runs; kept in experiment_analyses
 POST   /specs/validate            dry-run of `servtuner validate`
-GET    /run-defaults              {prometheus?, infra_pricing?, token_pricing?, offline, image_registry?}: the install's
-                                  Prometheus and price book as RunSpec blocks (New run fills them in; tuning sessions use
-                                  them), whether it is offline and the registry its images come from
+GET    /run-defaults              {prometheus?, infra_pricing?, token_pricing?, offline, image_registry?, lmcache_image?}:
+                                  the install's Prometheus and price book as RunSpec blocks (New run fills them in; tuning
+                                  sessions use them), whether it is offline, the registry its images come from, and this
+                                  release's vLLM with LMCache image (absent on a dev build)
 GET    /price-book                and PUT: the install's price book: source none | static | aws, discount,
                                   node types, per-GPU prices, aws_region; the response carries the infra_pricing block
                                   new runs and Kubernetes managed targets' runs (run_analysis) get; hosts keep their own;
