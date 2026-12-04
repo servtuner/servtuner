@@ -140,9 +140,7 @@ def test_memory_on_nodes_matches_as_the_gpu_check_does() -> None:
     assert memory_on_nodes([sized("garbage")], {}, [], 1).unknown_nodes == 1
 
 
-def test_kv_offload_is_for_vllm_on_kubernetes_only() -> None:
-    with pytest.raises(ValidationError):
-        body(placement="host", host_id="01HOST", kv_offload_memory_tier_gb=4)
+def test_kv_offload_is_for_vllm_only() -> None:
     with pytest.raises(ValidationError):
         body(kv_offload_memory_tier_gb=0)
     with pytest.raises(ValidationError):
@@ -154,3 +152,15 @@ def test_a_milli_memory_is_a_typo() -> None:
         body(memory="64m")
     with pytest.raises(ValidationError):
         body(memory="0")
+
+
+def test_a_hosts_tier_says_what_it_holds_without_a_node_check() -> None:
+    host = estimate_fit(
+        body(placement="host", host_id="01HOST", kv_offload_memory_tier_gb=16),
+        Sizer(SIZE),
+        Hosts(24),
+        offline=False,
+        products=PRODUCTS,
+    )
+    assert host.memory_tier_tokens == int(16 * GIB * 0.8) // KV_BYTES_PER_TOKEN
+    assert host.memory_verdict is None and host.container_memory_bytes is None

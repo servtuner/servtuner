@@ -691,10 +691,10 @@ def test_a_hosts_lmcache_ports_must_not_clash(tmp_path: Path) -> None:
     assert offloaded(port=8000).kv_offload is not None
 
 
-def test_a_kv_offload_deploy_waits_for_lmcache_to_boot(tmp_path: Path) -> None:
+def test_launcher_calls_that_stop_or_boot_wait_long_enough(tmp_path: Path) -> None:
     from servtuner_api.deployer.launcher import (
         LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS,
-        LAUNCHER_TIMEOUT_SECONDS,
+        LAUNCHER_STOP_TIMEOUT_SECONDS,
     )
 
     timeouts: list[Any] = []
@@ -708,9 +708,16 @@ def test_a_kv_offload_deploy_waits_for_lmcache_to_boot(tmp_path: Path) -> None:
     host.transport = httpx2.MockTransport(handle)
     host.deploy("rtx3070", "servtuner-external", offloaded(), {})
     host.deploy("rtx3070", "servtuner-external", SPEC, {})
-    # Stopping both old processes and LMCache's boot (3 min) take longer than a plain start.
-    assert timeouts == [LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS, LAUNCHER_TIMEOUT_SECONDS]
-    assert LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS > 30 + 30 + 180
+    host.scale_to_zero("rtx3070", "servtuner-external", SPEC)
+    assert timeouts == [
+        LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS,
+        LAUNCHER_STOP_TIMEOUT_SECONDS,
+        LAUNCHER_STOP_TIMEOUT_SECONDS,
+    ]
+    # Stopping vLLM and LMCache (30 s each at most), then LMCache's boot (3 min) and, when it
+    # fails, stopping it again, all before the launcher answers.
+    assert LAUNCHER_STOP_TIMEOUT_SECONDS > 30 + 30
+    assert LAUNCHER_KV_OFFLOAD_TIMEOUT_SECONDS > 30 + 30 + 180 + 30
 
 
 def test_saving_a_host_target_whose_lmcache_ports_clash_is_refused(

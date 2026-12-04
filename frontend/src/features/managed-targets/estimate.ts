@@ -21,11 +21,36 @@ export function flagNumber(lines: string[], knob: KnobDescription | undefined): 
 
 // A memory quantity, as the api's managed-target spec takes one (spec.QUANTITY), without the
 // milli suffix: "64m" is a typo for 64M or 64Mi, never a memory size.
-const MEMORY_QUANTITY = /^[0-9]+(\.[0-9]+)?(k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
+const MEMORY_QUANTITY = /^([0-9]+(?:\.[0-9]+)?)(k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/;
+// The suffixes' factors, as Kubernetes reads them.
+const MEMORY_FACTORS: Record<string, number> = {
+  "": 1,
+  k: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  P: 1e15,
+  E: 1e18,
+  Ki: 2 ** 10,
+  Mi: 2 ** 20,
+  Gi: 2 ** 30,
+  Ti: 2 ** 40,
+  Pi: 2 ** 50,
+  Ei: 2 ** 60,
+};
+// The least memory the api's estimate believes (MIN_MEMORY_BYTES): below it is a typo, such as
+// "64" while typing "64Gi", and sending it would replace the whole estimate with a refusal.
+const MIN_MEMORY_BYTES = 2 ** 20;
+
+/** Whether a memory field holds a size the estimate takes. */
+function isMemorySize(text: string): boolean {
+  const match = MEMORY_QUANTITY.exec(text);
+  return match !== null && Number(match[1]) * MEMORY_FACTORS[match[2] ?? ""]! >= MIN_MEMORY_BYTES;
+}
 
 /** The estimate request for what the form holds: the model, where its weights come from, the GPUs,
  * and the tensor-parallel size and context its flags set (read with the knob catalog). On
- * Kubernetes also the container's memory and, for a target with KV offload, its memory tier. */
+ * Kubernetes also the container's memory; for a vLLM target with KV offload, its memory tier. */
 export function estimateRequest(
   state: FormState,
   catalog: Map<string, KnobDescription> = new Map(),
@@ -56,8 +81,9 @@ export function estimateRequest(
     ...(state.fields.hostId ? { host_id: state.fields.hostId } : {}),
     ...(tensorParallel ? { tensor_parallel_size: tensorParallel } : {}),
     ...(context ? { max_model_len: context } : {}),
-    ...(MEMORY_QUANTITY.test(memory) ? { memory } : {}),
-    ...(isKubernetes && memoryTierGb ? { kv_offload_memory_tier_gb: memoryTierGb } : {}),
+    ...(isMemorySize(memory) ? { memory } : {}),
+    // KV offload sits beside vLLM only: with another server the api would refuse the estimate.
+    ...(state.server === "vllm" && memoryTierGb ? { kv_offload_memory_tier_gb: memoryTierGb } : {}),
     ...(selector && "pairs" in selector && Object.keys(selector.pairs).length > 0
       ? { node_selector: selector.pairs }
       : {}),

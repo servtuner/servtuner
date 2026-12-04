@@ -100,7 +100,7 @@ func readLMCacheServer(in *lmcache.Input, offload *spec.KvOffloadInfo, model str
 	if perToken, ok := engineBytesPerToken(server.Engines, model); ok {
 		in.BytesPerToken = perToken
 	}
-	if watermark, ok := server.Config[lmcacheWatermarkKey].(float64); ok {
+	if watermark, ok := server.Config[LMCacheWatermarkKey].(float64); ok {
 		in.Watermark = watermark
 	}
 	in.LazyL1, _ = server.Config[lmcacheLazyL1Key].(bool)

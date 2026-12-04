@@ -54,7 +54,7 @@ func TestMemoryTierCapacityTokens(t *testing.T) {
 	}{
 		// 1000 tokens of capacity; eviction starts at 0.8 of it by default.
 		"default watermark":    {server(nil, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 800},
-		"configured watermark": {server(map[string]spec.KnobValue{lmcacheWatermarkKey: 0.5}, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 500},
+		"configured watermark": {server(map[string]spec.KnobValue{LMCacheWatermarkKey: 0.5}, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 500},
 		"the run's model wins": {server(nil, spec.KvOffloadEngine{Model: "other", KvBytesPerToken: &large}, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 800},
 		"engines that agree":   {server(nil, spec.KvOffloadEngine{Model: "a", KvBytesPerToken: &large}, spec.KvOffloadEngine{Model: "b", KvBytesPerToken: &large}), 400},
 	} {

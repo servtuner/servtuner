@@ -240,7 +240,12 @@ func (l *Launcher) start(w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = l.Start(request.Server, request.Args, env)
 	}
-	if err != nil {
+	var impossible refused
+	switch {
+	case errors.As(err, &impossible):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	case err != nil:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -307,6 +312,9 @@ func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []
 	ctx, done := l.beginStart()
 	defer done()
 	l.stopAll()
+	if err := l.checkKVOffloadMemory(kvArgs); err != nil {
+		return refused{err}
+	}
 	process, err := l.startKVOffload(ctx, kvArgs, kvEnv)
 	if err != nil {
 		return err

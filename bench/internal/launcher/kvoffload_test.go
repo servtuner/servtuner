@@ -17,7 +17,8 @@ import (
 
 // fakeLMCache logs its args and the environment the launcher gave it, exits
 // like a failed boot when LMCACHE_LOG_LEVEL is FAIL, and otherwise marks itself
-// running (a file beside it) and serves until stopped. Its frontend is a test
+// running (a file beside it) and serves until stopped, holding 5 GiB of the
+// fake host's 8 GiB available while it runs. Its frontend is a test
 // server that answers only while that file exists: the launcher polls
 // --http-host and --http-port.
 const fakeLMCache = `#!/bin/sh
@@ -28,8 +29,11 @@ if [ "$LMCACHE_LOG_LEVEL" = "FAIL" ]; then
   exit 1
 fi
 marker="$(dirname "$0")/lmcache-running"
+meminfo="$(dirname "$0")/proc/meminfo"
 touch "$marker"
-trap 'rm -f "$marker"; exit 0' TERM
+# Pinning the memory tier takes memory from the host until the server stops.
+[ -f "$meminfo" ] && printf 'MemTotal: 16777216 kB\nMemAvailable: 3145728 kB\n' > "$meminfo"
+trap 'rm -f "$marker"; [ -f "$meminfo" ] && printf "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\n" > "$meminfo"; exit 0' TERM
 sleep 300 &
 wait
 `
@@ -227,13 +231,13 @@ func TestAVLLMThatCannotStartStopsLMCache(t *testing.T) {
 }
 
 // TestAPortAnotherProcessAnswersIsRefused: a frontend that already answers
-// before LMCache starts is someone else's, so the start is refused rather than
-// taken for this LMCache.
+// before LMCache starts is someone else's, so the start is refused (400: the
+// request's port is the problem) rather than taken for this LMCache.
 func TestAPortAnotherProcessAnswersIsRefused(t *testing.T) {
 	_, server, dir := newKVOffloadLauncher(t, "")
 	host, port := frontend(t, dir, http.StatusOK, true)
 	response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port))
-	if response.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), "another process already answers") {
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "another process already answers") {
 		t.Fatalf("PUT /server: %d %s", response.StatusCode, body)
 	}
 	if got := status(t, server); got.State != StateNone || got.KVOffload != nil {
@@ -317,5 +321,22 @@ func TestEveryLMCacheKnobPassesTheLauncher(t *testing.T) {
 				t.Errorf("%s: %s is not allowed as a flag without a value", knob.Name, negative)
 			}
 		}
+	}
+}
+
+// TestARedeployCountsTheMemoryTheOldTierHeld: the memory tier is checked
+// once the pair it replaces has stopped, so a redeploy of a tier larger than
+// what is free while the old one runs still starts.
+func TestARedeployCountsTheMemoryTheOldTierHeld(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, false)
+	body := withKVOffload(host, port, "--l1-size-gb", "6") // 8 GiB free, 3 while it runs
+	for attempt := range 2 {
+		if response, answer := call(t, server, http.MethodPut, "/server", body); response.StatusCode != http.StatusOK {
+			t.Fatalf("deploy %d: %d %s", attempt+1, response.StatusCode, answer)
+		}
+	}
+	if got := status(t, server); got.KVOffload == nil || got.KVOffload.State != StateRunning {
+		t.Errorf("after the redeploy: %+v", got.KVOffload)
 	}
 }

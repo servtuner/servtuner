@@ -112,14 +112,9 @@ class EstimateRequest(BaseModel):
         # "64m" is milli: a typo for 64M or 64Mi, and far below what any server needs.
         if self.memory is not None and quantity_value(self.memory) < MIN_MEMORY_BYTES:
             raise ValueError(f"memory {self.memory} is under 1Mi: Mi or Gi was meant")
-        # The spec's own rules: KV offload sits beside vLLM, on Kubernetes only for now.
-        if self.kv_offload_memory_tier_gb is not None:
-            if self.placement != "kubernetes":
-                raise ValueError(
-                    "kv_offload_memory_tier_gb: KV offload is deployed on Kubernetes only"
-                )
-            if self.server != "vllm":
-                raise ValueError("kv_offload_memory_tier_gb: KV offload runs beside vLLM only")
+        # The spec's own rule: KV offload sits beside vLLM.
+        if self.kv_offload_memory_tier_gb is not None and self.server != "vllm":
+            raise ValueError("kv_offload_memory_tier_gb: KV offload runs beside vLLM only")
         return self
 
 
