@@ -340,3 +340,23 @@ func TestARedeployCountsTheMemoryTheOldTierHeld(t *testing.T) {
 		t.Errorf("after the redeploy: %+v", got.KVOffload)
 	}
 }
+
+// TestATierNoStopCouldFitLeavesTheRunningPair: a tier larger than the host's
+// whole memory, or not a number, is refused before anything stops, so the
+// pair already running keeps running.
+func TestATierNoStopCouldFitLeavesTheRunningPair(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	host, port := frontend(t, dir, http.StatusOK, false)
+	if response, answer := call(t, server, http.MethodPut, "/server", withKVOffload(host, port)); response.StatusCode != http.StatusOK {
+		t.Fatalf("first deploy: %d %s", response.StatusCode, answer)
+	}
+	for tier, want := range map[string]string{"20": "more than the 16.0 GiB this host has in all", "lots": "is not a positive number"} {
+		response, answer := call(t, server, http.MethodPut, "/server", withKVOffload(host, port, "--l1-size-gb", tier))
+		if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(answer), want) {
+			t.Errorf("tier %s: %d %s, want 400 with %q", tier, response.StatusCode, answer, want)
+		}
+	}
+	if got := status(t, server); got.State != StateRunning || got.KVOffload == nil || got.KVOffload.State != StateRunning {
+		t.Errorf("the running pair was stopped: %+v, kv_offload %+v", got, got.KVOffload)
+	}
+}

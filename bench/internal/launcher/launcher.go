@@ -313,7 +313,7 @@ func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []
 	defer done()
 	l.stopAll()
 	if err := l.checkKVOffloadMemory(kvArgs); err != nil {
-		return refused{err}
+		return refused{fmt.Errorf("%w; the server that ran before was stopped", err)}
 	}
 	process, err := l.startKVOffload(ctx, kvArgs, kvEnv)
 	if err != nil {
