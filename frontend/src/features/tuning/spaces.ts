@@ -4,12 +4,19 @@ import type { ManagedTarget, SearchSpaceTemplate } from "../../api/types";
 
 /** What a starting space is matched on: a saved managed server, or one about to be added. */
 export type SpaceFit = {
-  spec: { placement?: ManagedTarget["spec"]["placement"]; server?: ManagedTarget["spec"]["server"]; gpus?: number };
+  spec: {
+    placement?: ManagedTarget["spec"]["placement"];
+    server?: ManagedTarget["spec"]["server"];
+    gpus?: number;
+    kv_offload?: unknown;
+  };
 };
 
-/** Whether a starting space suits the target: its server, its placement, and a Kubernetes target's GPUs. */
+/** Whether a starting space suits the target: its server, its placement, KV offload (a space with
+ * LMCache's knobs for a target with it, only), and a Kubernetes target's GPUs. */
 export function fitsTarget(template: SearchSpaceTemplate, target: SpaceFit): boolean {
   const { fits } = template;
+  if (Boolean(fits.kv_offload) !== Boolean(target.spec.kv_offload)) return false;
   const server = target.spec.placement === "host" ? "vllm" : (target.spec.server ?? "vllm");
   if (!(fits.servers ?? ["vllm"]).includes(server)) return false;
   if (!fits.placements.includes(target.spec.placement ?? "kubernetes")) return false;

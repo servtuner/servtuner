@@ -2905,6 +2905,12 @@ export interface components {
         /** Fits */
         Fits: {
             /**
+             * Kv Offload
+             * @description Whether it suits only a target with KV offload (its knobs include LMCache's), or only one without: servtuner does not offer a KV offload space to a target without it, or the reverse.
+             * @default false
+             */
+            kv_offload: boolean;
+            /**
              * Max Gpus
              * @description The most GPUs a Kubernetes target may request.
              */

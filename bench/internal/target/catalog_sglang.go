@@ -164,10 +164,11 @@ func KnobCatalogFor(server spec.KnobCatalogServer) (spec.KnobCatalog, error) {
 	}
 }
 
-// ServerOfKnob is the model server a knob belongs to: vllm, sglang, or "" for neither.
+// ServerOfKnob is the model server a knob belongs to: vllm, sglang, or "" for neither. LMCache's
+// knobs are vLLM's: LMCache runs beside vLLM only.
 func ServerOfKnob(name string) spec.KnobCatalogServer {
 	switch {
-	case IsVLLMKnob(name):
+	case IsVLLMKnob(name), IsLMCacheKnob(name):
 		return spec.KnobCatalogServerVllm
 	case IsSGLangKnob(name):
 		return spec.KnobCatalogServerSglang

@@ -18,6 +18,7 @@ from typing import Any
 from servtuner_api.deployer.base import DeployInputError, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
+    LMCACHE_KNOB_PREFIX,
     LMCACHE_PORT,
     HostTargetSpec,
     KvOffloadSpec,
@@ -26,11 +27,6 @@ from servtuner_api.managed_targets.spec import (
     memory_quantity,
     quantity_value,
 )
-
-# Knobs for LMCache (its server's lmcache.<flag> and its connector's lmcache.mp.<key>); every
-# other knob is vLLM's.
-LMCACHE_KNOB_PREFIX = "lmcache."
-
 
 # LMCache's request port is bound to the pod's loopback: only vLLM, in the same container,
 # connects to it.
