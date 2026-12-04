@@ -288,7 +288,6 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
     kvOffload: KV_OFFLOAD_ON,
     memoryTierGb: String(offload.memory_tier_gb),
     diskTierGb: offload.disk_tier_gb ? String(offload.disk_tier_gb) : "",
-    // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential.
     // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential,
     // of which only a Secret the user named shows (servtuner's own, from a pasted key, stays hidden).
     lmcacheKeySecret: existing.spec.placement === "host" ? "" : (offload.api_key?.name ?? ""),
