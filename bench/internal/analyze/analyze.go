@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.30.0" // 1.30.0: LMCache rules renamed K1 to K8 (LiteLLM's are L1 to L5), with the memory tier, storage tier and transfer path rules
+const AnalyzerVersion = "1.31.0" // 1.31.0: the cache steady-state check counts tokens a KV connector (LMCache) loaded
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates

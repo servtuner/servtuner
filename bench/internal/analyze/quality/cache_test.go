@@ -133,3 +133,60 @@ func TestASteadyCacheIsNotFlagged(t *testing.T) {
 		}
 	}
 }
+
+// offloadStages is prefixStages for a vLLM with LMCache: each stage's prompt
+// tokens by source, vLLM's own cache serving gpu[i] and the connector
+// offload[i] of 1000 a stage, while vLLM's prefix-cache counters stay at a
+// steady 40% throughout (they never see LMCache's tier).
+func offloadStages(gpu, offload []float64) (RunInput, spec.RunQuality) {
+	in, quality := prefixStages(slices.Repeat([]float64{0.4}, len(gpu))...)
+	sources := map[input.Signal][]input.Sample{}
+	totals := map[input.Signal]float64{}
+	for index := range gpu {
+		start := testStart.Add(time.Duration(index) * time.Minute)
+		for second := 0; second < 60; second += 5 {
+			at := start.Add(time.Duration(second) * time.Second)
+			for signal, share := range map[input.Signal]float64{
+				input.PromptTokensGPUCache: gpu[index], input.PromptTokensKVOffload: offload[index],
+				input.PromptTokensComputed: 1 - gpu[index] - offload[index],
+			} {
+				sources[signal] = append(sources[signal], input.Sample{At: at, Value: totals[signal]})
+				totals[signal] += share * 1000 / 12
+			}
+		}
+	}
+	end := testStart.Add(time.Duration(len(gpu)) * time.Minute)
+	series := in.Series.(input.MapSignals)
+	for signal, samples := range sources {
+		series[signal] = append(samples, input.Sample{At: end, Value: totals[signal]})
+	}
+	return in, quality
+}
+
+// TestAFillingLMCacheTierIsNotSteady: with a KV connector serving tokens, the
+// check reads what vLLM's cache and the connector served together, so a
+// memory tier still filling excludes its stages though vLLM's own counters are
+// steady.
+func TestAFillingLMCacheTierIsNotSteady(t *testing.T) {
+	in, quality := offloadStages([]float64{0.4, 0.4, 0.4, 0.4}, []float64{0.05, 0.35, 0.36, 0.35})
+	issues, err := applyCacheSteadiness(&quality, in)
+	if err != nil || len(issues) != 1 {
+		t.Fatalf("issues %+v, err %v", issues, err)
+	}
+	if got := excludedStages(quality); !slices.Equal(got, []int{0}) {
+		t.Errorf("excluded stages %v, want 0", got)
+	}
+	steady, steadyQuality := offloadStages([]float64{0.6, 0.4, 0.4}, []float64{0.15, 0.35, 0.35})
+	if issues, _ := applyCacheSteadiness(&steadyQuality, steady); issues != nil {
+		t.Errorf("a steady total split differently between the caches: %+v", issues)
+	}
+}
+
+// TestWithoutConnectorTokensThePrefixCountersDecide: a run whose connector
+// served nothing is judged on vLLM's prefix-cache counters as before.
+func TestWithoutConnectorTokensThePrefixCountersDecide(t *testing.T) {
+	in, quality := offloadStages([]float64{0.1, 0.6, 0.6}, []float64{0, 0, 0})
+	if issues, _ := applyCacheSteadiness(&quality, in); issues != nil {
+		t.Errorf("the counters are steady at 40%%, yet %+v", issues)
+	}
+}
