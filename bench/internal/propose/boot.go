@@ -114,7 +114,13 @@ func (b BootResults) foldSameCapacity(combinations []Knobs, feasibilityNames []s
 				rest[name] = value
 			}
 		}
-		key := fmt.Sprintf("%s|%d", rest.key(), *result.NumGpuBlocks)
+		// Boots of equal GPU capacity are one configuration only when their LMCache memory tiers
+		// (when they have one) hold the same too: a larger tier is more cache, not the same boot.
+		tier := ""
+		if result.MemoryTierTokens != nil {
+			tier = fmt.Sprintf("%.0f", *result.MemoryTierTokens)
+		}
+		key := fmt.Sprintf("%s|%d|%s", rest.key(), *result.NumGpuBlocks, tier)
 		group, seen := groups[key]
 		if !seen {
 			bound := ""
