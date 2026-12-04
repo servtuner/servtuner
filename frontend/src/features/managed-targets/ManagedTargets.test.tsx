@@ -608,6 +608,42 @@ describe("managed server list", () => {
     });
   });
 
+  it("sends a host's LMCache key write-only after the target, once KV offload is on", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const pasted: Record<string, unknown> = {};
+    let created: ManagedTargetCreate | undefined;
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.post(`${API}/managed-targets`, async ({ request }) => {
+        calls.push("create");
+        created = (await request.json()) as ManagedTargetCreate;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+      http.put(`${API}/managed-targets/:id/credentials/:slot`, async ({ params, request }) => {
+        calls.push(`credential ${params.slot as string}`);
+        pasted[params.slot as string] = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderApp("/managed-targets/new?placement=host");
+    await user.type(await screen.findByLabelText(/^Model/), "Qwen/Qwen2.5-0.5B-Instruct");
+    await user.type(screen.getByLabelText(/^Launcher URL/), "http://gpu-host.localtest.me:9123");
+    await user.type(screen.getByLabelText(/^Launcher token$/), "launcher-secret-value");
+    await user.click(screen.getByRole("switch", { name: /KV offload with LMCache/ }));
+    const tier = screen.getByRole("textbox", { name: /Memory tier \(GB\)/ });
+    await user.clear(tier); // it starts at the default tier
+    await user.type(tier, "8");
+    expect(screen.getByText(/cannot be tuned with KV offload/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^LMCache key$/), "lmcache-secret-value");
+    expect(screen.queryByText(/cannot be tuned with KV offload/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    await waitFor(() => expect(calls).toEqual(["create", "credential launcher_token", "credential lmcache_api_key"]));
+    expect(JSON.stringify(created)).not.toMatch(/secret-value/);
+    expect(created?.spec).toMatchObject({ kv_offload: { kind: "lmcache", memory_tier_gb: 8 } });
+    expect(pasted.lmcache_api_key).toEqual({ value: "lmcache-secret-value" });
+  }, 15_000); // typed steps
+
   it("keeps a typed endpoint when the launcher URL changes (a port proxy)", () => {
     const fields = { ...initialState().fields, launcherUrl: "http://a:9123", endpoint: "http://a:8080/v1" };
     expect(withLauncherUrl(fields, "http://b:9123").endpoint).toBe("http://a:8080/v1");

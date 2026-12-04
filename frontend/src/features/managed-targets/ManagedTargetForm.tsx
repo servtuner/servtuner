@@ -260,7 +260,7 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      {state.server === "vllm" && <KvOffloadFields field={field} state={state} update={update} />}
+      {state.server === "vllm" && <KvOffloadFields field={field} state={state} update={update} existing={existing} />}
       <FitEstimateLine state={state} memoryTierGb={memoryTierOf(state) ?? undefined} />
       <Accordion
         variant="contained"

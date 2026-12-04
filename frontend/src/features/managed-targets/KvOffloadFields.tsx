@@ -1,5 +1,6 @@
-import { SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
+import { PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
 import { KV_OFFLOAD_ON } from "../../api/kvOffload";
+import type { ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { DEFAULT_MEMORY_TIER_GB, type FormState, LMCACHE_DEFAULT_PORTS } from "./form";
 import type { Field } from "./ManagedTargetForm";
@@ -10,13 +11,16 @@ export function KvOffloadFields({
   field,
   state,
   update,
+  existing,
 }: {
   field: Field;
   state: FormState;
   update: (change: Partial<FormState>) => void;
+  existing?: ManagedTarget;
 }) {
   const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;
   const isHost = state.placement === "host";
+  const hasKey = existing?.credentials?.lmcache_api_key?.is_set ?? false;
   return (
     <Stack gap="xs">
       <Switch
@@ -61,6 +65,16 @@ export function KvOffloadFields({
                 inputMode="numeric"
                 {...field("lmcacheHttpPort")}
               />
+              <PasswordInput
+                label="LMCache key"
+                description={
+                  hasKey
+                    ? "Set. Paste a new one to replace it; servtuner never shows it."
+                    : "Optional: the key the launcher gives LMCache (its lmcache-api-key-file). With it the frontend opens on the host's network, so runs read LMCache and the server can be tuned. Kept in a Secret servtuner owns, write-only."
+                }
+                autoComplete="off"
+                {...field("lmcacheKey")}
+              />
             </>
           ) : (
             <TextInput
@@ -73,10 +87,10 @@ export function KvOffloadFields({
           )}
         </SimpleGrid>
       )}
-      {isOn && isHost && (
+      {isOn && isHost && !hasKey && !state.fields.lmcacheKey.trim() && (
         <Text size="xs" c="dimmed">
-          On a host, LMCache&apos;s frontend stays on loopback, so runs carry no LMCache series and the server cannot be
-          tuned with KV offload yet.
+          Without LMCache&apos;s key, its frontend stays on the host&apos;s loopback: runs carry no LMCache series and
+          the server cannot be tuned with KV offload.
         </Text>
       )}
     </Stack>

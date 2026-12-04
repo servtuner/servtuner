@@ -10,6 +10,7 @@ import {
   memoryTierOf,
   parseKeyValues,
   parseTolerations,
+  pastedCredentials,
   withServer,
 } from "./form";
 
@@ -90,6 +91,16 @@ describe("managed target form body", () => {
       port: 5556,
       http_port: 8090,
     });
+  });
+
+  it("pastes a host's LMCache key only while KV offload is on beside vLLM", () => {
+    const state = initialState(undefined, "host");
+    state.fields = { ...state.fields, lmcacheKey: " lmcache-secret ", launcherToken: "t" };
+    expect(pastedCredentials(state)).toEqual({ launcher_token: "t" }); // offload off: the api would refuse the slot
+    state.fields = { ...state.fields, kvOffload: "lmcache", memoryTierGb: "8" };
+    expect(pastedCredentials(state)).toEqual({ launcher_token: "t", lmcache_api_key: "lmcache-secret" });
+    expect(pastedCredentials(withServer(state, "sglang"))).toEqual({ launcher_token: "t" });
+    expect(pastedCredentials({ ...state, placement: "kubernetes" })).toEqual({}); // there it names a Secret
   });
 
   it("moves a stored KV offload between placements, dropping what the other placement refuses", () => {
