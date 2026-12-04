@@ -53,6 +53,8 @@ export type FormFields = {
   // KV offload beside vLLM: an LMCache server and its memory tier (GB of host RAM, as typed).
   kvOffload: "off" | typeof KV_OFFLOAD_ON;
   memoryTierGb: string;
+  // An optional disk tier behind it, GB as typed; empty: none.
+  diskTierGb: string;
   // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
   lmcacheKeySecret: string;
   /** A host's copy of its launcher's LMCache key, pasted, or a Secret the user names: the lmcache_api_key
@@ -195,6 +197,7 @@ const BLANK: FormFields = {
   metricsNode: "",
   kvOffload: "off",
   memoryTierGb: String(DEFAULT_MEMORY_TIER_GB),
+  diskTierGb: "",
   lmcacheKeySecret: "",
   lmcacheKey: "",
   lmcacheHostKeySecret: "",
@@ -284,6 +287,7 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
   return {
     kvOffload: KV_OFFLOAD_ON,
     memoryTierGb: String(offload.memory_tier_gb),
+    diskTierGb: offload.disk_tier_gb ? String(offload.disk_tier_gb) : "",
     // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential.
     // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential,
     // of which only a Secret the user named shows (servtuner's own, from a pasted key, stays hidden).
@@ -360,6 +364,8 @@ function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> |
     ...stored,
     kind: KV_OFFLOAD_ON,
     memory_tier_gb: Number(fields.memoryTierGb.trim()),
+    // After the stored spec, so an emptied field drops a stored tier.
+    disk_tier_gb: fields.diskTierGb.trim() ? Number(fields.diskTierGb.trim()) : undefined,
     ...(state.placement === "kubernetes"
       ? { api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key) }
       : {
@@ -594,6 +600,8 @@ function kvOffloadError(state: FormState): string | undefined {
   if (fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return undefined;
   if (parsedTier(fields.memoryTierGb) === null)
     return `The memory tier is a size in GB, above 0 and at most ${MAX_MEMORY_TIER_GB}`;
+  if (fields.diskTierGb.trim() && parsedTier(fields.diskTierGb) === null)
+    return `The disk tier is a size in GB, above 0 and at most ${MAX_MEMORY_TIER_GB}, or empty for none`;
   if (state.placement === "kubernetes") {
     if (!fields.lmcacheKeySecret.trim())
       return "Name the Secret holding LMCache's key: its frontend listens on the pod's network";

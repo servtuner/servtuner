@@ -73,6 +73,35 @@ describe("managed target form body", () => {
     expect(memoryTierOf(state)).toBeNull();
   });
 
+  it("sends a disk tier only when one is typed, and an emptied field drops a stored one", () => {
+    const state = initialState(undefined, "host");
+    state.fields = { ...state.fields, name: "h", model: "m", kvOffload: "lmcache", memoryTierGb: "8", diskTierGb: "x" };
+    expect(formError(state)).toMatch(/disk tier is a size/);
+    state.fields = { ...state.fields, diskTierGb: "40" };
+    expect(formError(state)).toBeUndefined();
+    expect((buildBody(state).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
+      disk_tier_gb: 40,
+    });
+    const stored: ManagedTarget = {
+      ...managedTarget,
+      spec: {
+        ...managedTarget.spec,
+        kv_offload: {
+          kind: "lmcache",
+          memory_tier_gb: 8,
+          disk_tier_gb: 40,
+          api_key: { name: "lmcache-key", key: "token" },
+        },
+      } as ManagedTarget["spec"],
+    };
+    const edit = initialState(stored);
+    expect(edit.fields.diskTierGb).toBe("40");
+    edit.fields = { ...edit.fields, diskTierGb: "" };
+    expect((buildBody(edit, stored).spec as Record<string, unknown>).kv_offload).not.toHaveProperty("disk_tier_gb");
+  });
+
   it("gives a host's LMCache its ports, and checks they differ", () => {
     const state = initialState(undefined, "host");
     state.fields = { ...state.fields, name: "h", model: "m", kvOffload: "lmcache", memoryTierGb: "8" };

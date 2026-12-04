@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   node_selector: "Node selector",
   shm_size: "Shared memory size",
   memory_tier_gb: "Memory tier (GB)",
+  disk_tier_gb: "Disk tier (GB)",
   http_port: "LMCache frontend port",
   api_key: "API key",
   url: "URL",

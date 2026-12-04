@@ -79,6 +79,7 @@ const ESSENTIAL_API_FIELDS = new Set([
   "host_id",
   "kv_offload",
   "memory_tier_gb",
+  "disk_tier_gb",
   "api_key",
   "http_port",
 ]);
@@ -102,6 +103,7 @@ const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
   endpoint: "endpoint",
   hostId: "host_id",
   memoryTierGb: "memory_tier_gb",
+  diskTierGb: "disk_tier_gb",
   lmcacheKeySecret: "api_key",
   // Not lmcachePort: "port" is also the host spec's own, vLLM's, and its refusal must not land under LMCache's.
   lmcacheHttpPort: "http_port",
