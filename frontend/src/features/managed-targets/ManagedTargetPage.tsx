@@ -13,12 +13,13 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   useRunDefaults,
   useHosts,
-  useKnobsByName,
+  KV_OFFLOAD_KNOB,
+  useTargetKnobs,
   useManagedTarget,
   useManagedTargetActions,
   useManagedTargetReadiness,
@@ -282,7 +283,15 @@ function DeployForm({
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
   const deployGate = useGate("targets.write");
-  const { query: knobCatalog, catalog } = useKnobsByName(target.spec.server ?? "vllm");
+  // A deploy sets one configuration: LMCache's knobs, not kv_offload, which only a session varies.
+  const { query: knobCatalog, catalog: targetKnobs } = useTargetKnobs(
+    target.spec.server ?? "vllm",
+    Boolean(target.spec.kv_offload),
+  );
+  const catalog = useMemo(
+    () => new Map([...targetKnobs].filter(([name]) => name !== KV_OFFLOAD_KNOB.name)),
+    [targetKnobs],
+  );
   const serverName = serverLabel(target.spec.server ?? "vllm");
   const knobs = knobsOf(entries, catalog);
   return (

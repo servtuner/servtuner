@@ -283,6 +283,68 @@ describe("tuning", () => {
     expect((space as HTMLTextAreaElement).value).toContain("Starting space host-scheduler@1");
   });
 
+  it("offers LMCache's knobs, grouped apart from vLLM's, for a server with KV offload", async () => {
+    const user = userEvent.setup();
+    const offloaded = {
+      ...target,
+      spec: { ...target.spec, gpus: 1, kv_offload: { kind: "lmcache", memory_tier_gb: 16 } },
+    } as ManagedTarget;
+    // A slice of servtuner's LMCache starting space (schema/search-spaces/lmcache-offload.v1.yaml).
+    const lmcacheSpace = {
+      ...searchSpaces[0]!,
+      name: "lmcache-offload",
+      title: "One GPU with LMCache KV offload",
+      fits: { placements: ["kubernetes"], min_gpus: 1, max_gpus: 1, kv_offload: true },
+      space: {
+        min_concurrency: 16,
+        knobs: [
+          { name: "kv_offload", tier: "structural", values: ["lmcache", "none"], default: "lmcache" },
+          { name: "lmcache.l1_size_gb", tier: "scheduler", min: 4, max: 64, default: 16 },
+          { name: "lmcache.mp.lazy_offload", tier: "scheduler", values: [false, true], default: false },
+        ],
+      },
+    };
+    server.use(
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([offloaded])),
+      http.get(`${API}/search-spaces`, () => HttpResponse.json([...searchSpaces, lmcacheSpace])),
+    );
+    renderApp(`/tuning/new?target=${offloaded.id}`);
+    const startFrom = await screen.findByRole("combobox", { name: /^Start from/ });
+    await waitFor(() => expect(startFrom).toHaveValue("One GPU with LMCache KV offload"));
+    // LMCache's knobs read by their labels, as vLLM's do, and the A/B knob says what it switches.
+    const tuned = await screen.findByRole("list", { name: "Tuned knobs" });
+    await waitFor(() => expect(tuned).toHaveTextContent("Memory tier (GB) 4–64"));
+    expect(tuned).toHaveTextContent("KV offload lmcache or none");
+    expect(tuned).toHaveTextContent("Lazy offload off or on");
+    // The picker groups the two servers' knobs.
+    const fixed = screen.getByRole("list", { name: "Fixed knobs" });
+    const add = within(fixed).getByRole("combobox", { name: "Add a knob" });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    const listbox = await within(fixed).findByRole("listbox", { hidden: true });
+    expect(within(listbox).getByText("vLLM")).toBeInTheDocument();
+    expect(within(listbox).getByText("LMCache")).toBeInTheDocument();
+    expect(within(listbox).getByText("Chunk size (tokens)")).toBeInTheDocument();
+    // Search reaches into a group.
+    await user.type(add, "gpu memory");
+    expect(
+      await within(fixed).findByRole("option", { name: /GPU memory utilization/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(within(listbox).queryByText("LMCache")).toBeNull(); // a group with no match goes
+  }, 20_000); // typed steps
+
+  it("shows no LMCache knobs for a server without KV offload", async () => {
+    const user = userEvent.setup();
+    const oneGpu = { ...target, spec: { ...target.spec, gpus: 1 } } as ManagedTarget;
+    server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([oneGpu])));
+    renderApp(`/tuning/new?target=${oneGpu.id}`);
+    const fixed = await screen.findByRole("list", { name: "Fixed knobs" });
+    const add = within(fixed).getByRole("combobox", { name: "Add a knob" });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.type(add, "lazy");
+    expect(await within(fixed).findByText("No knob by that name or flag")).toBeInTheDocument();
+  });
+
   it("edits the space's knobs as chips and sends them in the space", async () => {
     const user = userEvent.setup();
     let created: TuningSessionCreate | undefined;
@@ -602,6 +664,35 @@ describe("tuning", () => {
     renderApp(`/tuning/${done.id}`);
     expect(await screen.findByText("Reached 24.4 RPS")).toBeInTheDocument();
     expect(screen.getByText(/from 4.68 RPS for the first configuration run \(5.2×\)/)).toBeInTheDocument();
+  });
+
+  it("marks the configurations run without LMCache as the no-offload baseline", async () => {
+    const offloadSession: TuningSession = {
+      ...done,
+      history: [
+        {
+          action: "run",
+          config_id: "c-0000cccc",
+          knobs: { kv_offload: "lmcache", "lmcache.l1_size_gb": 16 },
+          rationale: { kind: "baseline", text: "first run" },
+          run_ids: ["r1"],
+        },
+        {
+          action: "run",
+          config_id: "c-0000dddd",
+          knobs: { kv_offload: "none", "lmcache.l1_size_gb": 16 },
+          rationale: { kind: "grid", text: "the same server without LMCache" },
+          run_ids: ["r2"],
+        },
+      ],
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(offloadSession)));
+    renderApp(`/tuning/${session.id}`);
+    const offloaded = (await screen.findByText("c-0000cccc")).closest("tr")!;
+    const without = screen.getByText("c-0000dddd").closest("tr")!;
+    await waitFor(() => expect(offloaded).toHaveTextContent("KV offload lmcache, Memory tier (GB) 16"));
+    expect(within(offloaded).queryByText("No-offload baseline")).toBeNull();
+    expect(within(without).getByText("No-offload baseline")).toBeInTheDocument();
   });
 
   it("hedges a lower-bound baseline and gives no ratio over it", async () => {

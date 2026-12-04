@@ -88,6 +88,33 @@ describe("the fit estimate on the managed server form", () => {
     expect(screen.queryByText(/^Tight:/)).toBeNull(); // not tight: no line
   });
 
+  it("counts the KV offload tier as it is typed, and says when the memory does not fit", async () => {
+    const user = userEvent.setup();
+    const sent = answer({
+      ...estimate,
+      memory_verdict: "does_not_fit",
+      memory_reason: "64Gi of memory plus LMCache's 96 GB memory tier is more than any node can give.",
+    });
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).not.toHaveProperty("kv_offload_memory_tier_gb");
+    await user.click(screen.getByRole("switch", { name: /KV offload with LMCache/ }));
+    const tier = screen.getByRole("textbox", { name: /Memory tier \(GB\)/ });
+    await user.clear(tier);
+    await user.type(tier, "96");
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ kv_offload_memory_tier_gb: 96 }));
+    expect(await screen.findByText(/Memory does not fit: .*96 GB memory tier/)).toBeInTheDocument();
+    // Kubernetes needs the key's Secret before Save.
+    expect(screen.getByText(/Name the Secret holding LMCache's key/)).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /LMCache key Secret/ }), "lmcache-key");
+    expect(screen.queryByText(/Name the Secret holding LMCache's key/)).toBeNull();
+    // SGLang has no KV offload: the section goes, and so does the tier from the estimate.
+    await user.click(screen.getByRole("radio", { name: "SGLang" }));
+    expect(screen.queryByRole("switch", { name: /KV offload/ })).toBeNull();
+    await waitFor(() => expect(sent.at(-1)).not.toHaveProperty("kv_offload_memory_tier_gb"));
+  });
+
   it("warns when a host's GPUs are too small, without blocking Save", async () => {
     answer({
       ...estimate,

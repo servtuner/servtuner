@@ -5,6 +5,7 @@ import type { AuthStatus, ListRunEventsResponse, ListRunsResponse, ManagedTarget
 import {
   failedRun,
   knobCatalog,
+  lmcacheKnobCatalog,
   managedTarget,
   runningRun,
   runningRunDetail,
@@ -36,7 +37,9 @@ export const defaultHandlers = [
       : HttpResponse.json({ detail: "managed target not found" }, { status: 404 }),
   ),
   http.get(`${TEST_API_BASE_URL}/search-spaces`, () => HttpResponse.json(searchSpaces)),
-  http.get(`${TEST_API_BASE_URL}/knobs`, () => HttpResponse.json(knobCatalog)),
+  http.get(`${TEST_API_BASE_URL}/knobs`, ({ request }) =>
+    HttpResponse.json(new URL(request.url).searchParams.get("server") === "lmcache" ? lmcacheKnobCatalog : knobCatalog),
+  ),
   // No hosts unless a test says so.
   http.get(`${TEST_API_BASE_URL}/hosts`, () => HttpResponse.json([])),
   // No prices unless a test says so.

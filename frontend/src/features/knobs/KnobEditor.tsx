@@ -1,4 +1,6 @@
 import {
+  type ComboboxData,
+  type ComboboxItem,
   Anchor,
   Autocomplete,
   Button,
@@ -297,6 +299,20 @@ function KnobInput({
   );
 }
 
+// The knobs of a KV offload layer beside the server: LMCache's (lmcache.*) and kv_offload, which turns it on or off.
+const isLMCacheKnob = (name: string) => name === "kv_offload" || name.startsWith("lmcache.");
+
+/** The picker's options: one flat list, or the server's knobs and LMCache's as two groups when both are offered. */
+function pickerData(knobs: KnobDescription[]): ComboboxData {
+  const option = (knob: KnobDescription) => ({ value: knob.name, label: knob.label });
+  const lmcache = knobs.filter((knob) => isLMCacheKnob(knob.name));
+  if (lmcache.length === 0) return knobs.map(option);
+  return [
+    { group: "vLLM", items: knobs.filter((knob) => !isLMCacheKnob(knob.name)).map(option) },
+    { group: "LMCache", items: lmcache.map(option) },
+  ];
+}
+
 /** A searchable list of the catalog's knobs not yet set, servtuner's labelled ones first; picking one
  * adds it and opens it. Every vLLM flag with one value is a knob. */
 export function KnobPicker({
@@ -329,13 +345,18 @@ export function KnobPicker({
       onSearchChange={setSearch}
       nothingFoundMessage="No knob by that name or flag"
       comboboxProps={{ withinPortal: false }}
-      data={knobs.map((knob) => ({ value: knob.name, label: knob.label }))}
-      filter={({ options, search }) =>
-        options.filter((option) => {
-          const knob = "value" in option ? catalog.get(option.value) : undefined;
+      data={pickerData(knobs)}
+      filter={({ options, search }) => {
+        const matches = (option: ComboboxItem) => {
+          const knob = catalog.get(option.value);
           return knob !== undefined && matchesSearch(knob, search);
-        })
-      }
+        };
+        return options
+          .map((option) =>
+            "group" in option ? { ...option, items: option.items.filter(matches) } : matches(option) ? option : null,
+          )
+          .filter((option) => option !== null && (!("group" in option) || option.items.length > 0)) as typeof options;
+      }}
       renderOption={({ option }) => (
         <Stack gap={0}>
           <Text size="sm">{option.label}</Text>
