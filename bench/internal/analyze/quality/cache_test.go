@@ -176,6 +176,14 @@ func TestAFillingLMCacheTierIsNotSteady(t *testing.T) {
 	if got := excludedStages(quality); !slices.Equal(got, []int{0}) {
 		t.Errorf("excluded stages %v, want 0", got)
 	}
+	if quality.IsExcludedFromComparison {
+		t.Error("three steady stages remain, yet the run left comparisons")
+	}
+	// Left with one steady stage, the run leaves comparisons, so the tuning loop does not rank it.
+	short, shortQuality := offloadStages([]float64{0.4, 0.4}, []float64{0.05, 0.35})
+	if issues, _ := applyCacheSteadiness(&shortQuality, short); issues == nil || !shortQuality.IsExcludedFromComparison {
+		t.Errorf("one steady stage left: issues %+v, excluded from comparison %v", issues, shortQuality.IsExcludedFromComparison)
+	}
 	steady, steadyQuality := offloadStages([]float64{0.6, 0.4, 0.4}, []float64{0.15, 0.35, 0.35})
 	if issues, _ := applyCacheSteadiness(&steadyQuality, steady); issues != nil {
 		t.Errorf("a steady total split differently between the caches: %+v", issues)

@@ -121,6 +121,9 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	for _, run := range sorted {
 		if run.Analysis.Quality.IsExcludedFromComparison {
 			reason := fmt.Sprintf("quality grade %s: excluded from comparison by the quality gate", run.Analysis.Quality.Grade)
+			if codes := issueCodes(run.Analysis.Quality.Issues); codes != "" {
+				reason += " (" + codes + ")"
+			}
 			result.ExcludedRuns = append(result.ExcludedRuns, spec.ExcludedRun{RunId: run.ID, Reason: reason})
 			continue
 		}
@@ -571,4 +574,15 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// issueCodes lists a run's quality issue codes, once each, in order: why the gate left it out.
+func issueCodes(issues []spec.QualityIssue) string {
+	var codes []string
+	for _, issue := range issues {
+		if code := string(issue.Code); !slices.Contains(codes, code) {
+			codes = append(codes, code)
+		}
+	}
+	return strings.Join(codes, ", ")
 }

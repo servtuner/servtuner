@@ -233,6 +233,23 @@ func (s *state) score(configOf map[string]*configuration) error {
 	for _, config := range s.screened {
 		config.excluded = config.hasSLOMax && !scored[config]
 	}
+	// A configuration whose runs were all left out (a cache still filling, the quality gate) is not
+	// ranked: say why, so a session never ends on another one without telling.
+	reasons := map[string]string{}
+	for _, excluded := range result.ExcludedRuns {
+		reasons[excluded.RunId] = excluded.Reason
+	}
+	for _, config := range s.screened {
+		if !config.excluded {
+			continue
+		}
+		for _, run := range config.screening {
+			if reason, found := reasons[run.ID]; found {
+				s.notes = append(s.notes, fmt.Sprintf("configuration %s is not ranked: run %s is excluded from comparison (%s)", config.id, run.ID, reason))
+				break
+			}
+		}
+	}
 	return nil
 }
 
