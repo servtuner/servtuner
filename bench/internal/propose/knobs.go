@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // KnobValue is a knob's value: a string, a number or a boolean.
@@ -19,10 +21,27 @@ type Knobs map[string]KnobValue
 // negligible within one session.
 const configIDHexLength = 8
 
-// key is a canonical encoding: encoding/json sorts the keys.
+// key is a canonical encoding of the knob set as it deploys (canonical): encoding/json sorts the
+// keys.
 func (k Knobs) key() string {
-	encoded, _ := json.Marshal(map[string]KnobValue(k)) // knob values are strings, numbers or booleans
+	encoded, _ := json.Marshal(map[string]KnobValue(k.canonical())) // knob values are strings, numbers or booleans
 	return string(encoded)
+}
+
+// canonical is the knob set as it deploys: with KV offload off (kv_offload none) LMCache's knobs
+// are dropped, since the deploy drops them too, so two such sets that differ only in LMCache's
+// settings are one configuration, run once.
+func (k Knobs) canonical() Knobs {
+	if k[target.KnobKVOffload] != target.KVOffloadOff {
+		return k
+	}
+	deployed := make(Knobs, len(k))
+	for name, value := range k {
+		if !strings.HasPrefix(name, target.LMCacheKnobPrefix) {
+			deployed[name] = value
+		}
+	}
+	return deployed
 }
 
 // id is a short, stable name for the knob set.

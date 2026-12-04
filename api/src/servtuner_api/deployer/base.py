@@ -232,7 +232,7 @@ class BootProbes:
         readiness = self.poll(target_id, name, namespace, spec, list(deployment["args"]))
         if readiness.state == "ready":
             request = {
-                "target": run_target(name, namespace, spec),
+                "target": run_target(name, namespace, spec, deployed_args=deployment["args"]),
                 "knobs": knobs,
                 "tokens_per_request": tokens_per_request,
             }

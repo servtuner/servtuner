@@ -3,7 +3,7 @@ credentials, and the objectives they can rank by."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from servtuner_api.managed_targets.spec import (
@@ -15,6 +15,7 @@ from servtuner_api.managed_targets.spec import (
     ManagedTargetSpec,
     SecretKeyRef,
     TlsTransport,
+    deployed_with_offload,
 )
 from servtuner_api.resources.targets import CredentialStatus
 
@@ -85,11 +86,13 @@ def run_target(
     namespace: str,
     spec: ManagedTargetSpec | HostTargetSpec,
     hardware: Mapping[str, object] | None = None,
+    deployed_args: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """The RunSpec target block of a managed target's runs; a host target's carries its host's
     hardware (``hardware``) when the host's is known.
 
-    The mode is written out, never left to a default.
+    The mode is written out, never left to a default. ``deployed_args`` are the current
+    deployment's vLLM args, when there is one: they say whether LMCache runs.
     """
     if isinstance(spec, HostTargetSpec):
         # Off-cluster: Prometheus finds it by its scrape job's labels (RunSpec target.metrics).
@@ -126,7 +129,10 @@ def run_target(
         "workload": {"namespace": namespace, "selector": {MANAGED_TARGET_LABEL: name}},
         "tls": tls,
     }
-    if spec.kv_offload is not None:
+    # The frontend only when LMCache runs: a deploy with the kv_offload knob off (deployed_args
+    # without vLLM's connector) runs plain vLLM whatever the spec says.
+    offloaded = deployed_args is None or deployed_with_offload(deployed_args)
+    if spec.kv_offload is not None and offloaded:
         # LMCache's frontend is plain HTTP on the pod's network, with its key: vLLM's TLS does not
         # cover it.
         target["kv_offload"] = {

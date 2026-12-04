@@ -32,7 +32,6 @@ from servtuner_api.deployer.boot import (
 )
 from servtuner_api.deployer.lmcache import (
     KvOffloadPod,
-    deployed_with_offload,
     render_kv_offload,
     split_knobs,
     with_offload_choice,
@@ -60,6 +59,7 @@ from servtuner_api.managed_targets.spec import (
     ManagedTargetSpec,
     ObjectStoreModel,
     TlsTransport,
+    deployed_with_offload,
 )
 from servtuner_api.secret_store import SecretStore
 
@@ -164,7 +164,8 @@ class Deployer(BootProbes):
             and status.get("readyReplicas") == 1
         )
         if not rolled_out:
-            if deployed_with_offload(args) and (unfit := _unschedulable_for_memory(pods)):
+            offloaded = spec.kv_offload is not None and deployed_with_offload(args)
+            if offloaded and (unfit := _unschedulable_for_memory(pods)):
                 # The container holds LMCache's memory tier, which the tuning loop moves: a tier
                 # no node can give is a result about that configuration, not a defect.
                 return Readiness(
@@ -190,7 +191,7 @@ class Deployer(BootProbes):
             return Readiness("failed", problem)
         if (problem := self._copy_lmcache_key(target_id, name, namespace, spec)) is not None:
             return Readiness("failed", problem)
-        request: dict[str, Any] = {"target": run_target(name, namespace, spec)}
+        request: dict[str, Any] = {"target": run_target(name, namespace, spec, deployed_args=args)}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
         view = self.checker.check(request)

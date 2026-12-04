@@ -34,6 +34,7 @@ func ParseBootResults(document []byte) (BootResults, error) {
 // infeasibleReason is why a boot probe rules the knob set out: a probe of a
 // subset of its knobs failed to boot.
 func (b BootResults) infeasibleReason(knobs Knobs) (string, bool) {
+	knobs = knobs.canonical() // an LMCache result rules nothing out of a set that turns it off
 	for _, result := range b.Results {
 		if result.Outcome == spec.TuningBootOutcomeInfeasible && (knobs.contains(Knobs(result.Knobs)) || atLeastTier(knobs, Knobs(result.Knobs))) {
 			probe := Knobs(result.Knobs).key()
@@ -60,6 +61,7 @@ func atLeastTier(knobs, failed Knobs) bool {
 // ckv is the smallest c_kv of the feasible probes whose knobs the set
 // contains, or nil when none reported one.
 func (b BootResults) ckv(knobs Knobs) *float64 {
+	knobs = knobs.canonical()
 	var least *float64
 	for _, result := range b.Results {
 		if result.Outcome == spec.TuningBootOutcomeFeasible && result.CKv != nil && knobs.contains(Knobs(result.Knobs)) {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -436,6 +436,12 @@ def lmcache_port_clash(spec: HostTargetSpec) -> str | None:
         f"vLLM's port {spec.port} and LMCache's ports ({ports[1]} for requests, {ports[2]} for "
         "its frontend) must differ: set kv_offload port or http_port"
     )
+
+
+def deployed_with_offload(args: Sequence[str]) -> bool:
+    """Whether a deployment's vLLM args connect it to LMCache: what was deployed, which the
+    kv_offload knob may have turned off whatever the spec says."""
+    return any(arg.split("=", 1)[0] == KV_TRANSFER_CONFIG_FLAG for arg in args)
 
 
 def checked_kv_offload(server: str, kv_offload: KvOffloadSpec | None, flags: list[str]) -> None:

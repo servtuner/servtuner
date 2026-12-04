@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from servtuner_api.database import ManagedTargetRow
+from servtuner_api.deployer.lmcache import split_knobs, with_offload_choice
 from servtuner_api.deployer.redact import redact_secrets
 from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.node_gpus import NodeLister
@@ -317,7 +318,11 @@ class ManagedTargetService:
         """The flags of a knob set, from bench's knob table (for the recommendation)."""
         row = self.get(target_id)
         spec = parse_spec(row.spec)
-        return self._require_deployer(spec).render_knobs(knobs, spec.server)
+        # vLLM's flags only: the kv_offload knob picks whether LMCache runs, and LMCache's own
+        # knobs are its server's flags, not vLLM's.
+        spec, knobs = with_offload_choice(spec, knobs)
+        server_knobs, _ = split_knobs(knobs)
+        return self._require_deployer(spec).render_knobs(server_knobs, spec.server)
 
     @property
     def kubernetes_deploy_unavailable(self) -> str | None:

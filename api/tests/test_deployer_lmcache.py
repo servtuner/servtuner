@@ -386,3 +386,12 @@ def test_kv_offload_none_deploys_the_server_without_lmcache(tmp_path: Path) -> N
         with_offload_choice(plain, {"kv_offload": "lmcache"})
     with pytest.raises(DeployInputError, match="lmcache or none"):
         with_offload_choice(OFFLOADED, {"kv_offload": "mooncake"})
+
+
+def test_runs_name_the_frontend_only_while_lmcache_runs() -> None:
+    connected = ["m", "--kv-transfer-config={}"]
+    with_block = run_target(NAME, NAMESPACE, OFFLOADED, deployed_args=connected)
+    assert with_block["kv_offload"]["type"] == "lmcache"
+    assert "kv_offload" not in run_target(NAME, NAMESPACE, OFFLOADED, deployed_args=["m"])
+    # Not deployed yet: as the spec has it.
+    assert "kv_offload" in run_target(NAME, NAMESPACE, OFFLOADED)

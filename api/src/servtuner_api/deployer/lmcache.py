@@ -20,7 +20,6 @@ from servtuner_api.managed_targets.spec import (
     KV_OFFLOAD_KNOB,
     KV_OFFLOAD_OFF,
     KV_OFFLOAD_ON,
-    KV_TRANSFER_CONFIG_FLAG,
     LMCACHE_HTTP_PORT,
     LMCACHE_KNOB_PREFIX,
     LMCACHE_PORT,
@@ -208,12 +207,6 @@ def with_offload_choice[AnySpecT: (ManagedTargetSpec, HostTargetSpec)](
         )
     rest = {name: value for name, value in rest.items() if not name.startswith(LMCACHE_KNOB_PREFIX)}
     return spec.model_copy(update={"kv_offload": None}), rest
-
-
-def deployed_with_offload(args: list[str]) -> bool:
-    """Whether a deployment's vLLM args connect it to LMCache: what was deployed, which the
-    kv_offload knob may have turned off whatever the spec says."""
-    return any(arg.split("=", 1)[0] == KV_TRANSFER_CONFIG_FLAG for arg in args)
 
 
 def split_knobs(knobs: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
