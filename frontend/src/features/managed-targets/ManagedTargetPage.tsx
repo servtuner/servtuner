@@ -382,11 +382,12 @@ function Details({
   if (spec.kv_offload) {
     // A host's LMCache frontend stays on its loopback, so the api refuses tuning one with it: say so where it shows.
     const offload = spec.kv_offload;
+    const tiers = `${offload.memory_tier_gb} GB memory tier${offload.disk_tier_gb ? `, ${offload.disk_tier_gb} GB disk tier` : ""}`;
     rows.push([
       "KV offload",
       spec.placement === "host"
-        ? `LMCache, started by the launcher before vLLM, ${offload.memory_tier_gb} GB memory tier, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned on a host yet)`
-        : `LMCache in the server's container, ${offload.memory_tier_gb} GB memory tier, key from Secret ${offload.api_key?.name ?? "?"}`,
+        ? `LMCache, started by the launcher before vLLM, ${tiers}, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned on a host yet)`
+        : `LMCache in the server's container, ${tiers}, key from Secret ${offload.api_key?.name ?? "?"}`,
     ]);
   }
   return (
