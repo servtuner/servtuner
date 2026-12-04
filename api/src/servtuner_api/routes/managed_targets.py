@@ -145,8 +145,9 @@ async def set_managed_target_credential(
     target_id: str, slot: str, request: Request, service: Service
 ) -> Response:
     """A host target's launcher_token, api_key, or (with kv_offload) lmcache_api_key, a copy of
-    the key its launcher gives LMCache: a pasted value servtuner keeps in a Secret it owns, or a
-    Secret you name. Write-only: no route ever returns the value."""
+    the key its launcher gives LMCache, which opens LMCache's frontend on the host's network at the
+    next deploy: a pasted value servtuner keeps in a Secret it owns, or a Secret you name.
+    Write-only: no route ever returns the value."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors():

@@ -24,9 +24,14 @@ a frontend port another process already answers on. Starts are serialised, and a
 waiting for LMCache. `lmcache_api_key_file` (`--lmcache-api-key-file`, or the `lmcache-api-key` credential under
 systemd) gives its frontend a key, passed as `--api-key-file`. Without a key the frontend listens on loopback only
 (`--http-host` 127.0.0.1, localhost or ::1): it answers its configuration, status and admin routes to whoever
-reaches it. With a key it may listen on the host's network (`--http-host 0.0.0.0`), which servtuner asks for once it
-has a copy of the key (the managed target's `lmcache_api_key` credential): its runs then read the frontend, and
-Prometheus can scrape LMCache's metrics with the key. The launcher polls a frontend on every address over loopback.
+reaches it. With a key it may listen on the host's network (`--http-host 0.0.0.0`), which servtuner asks for at the next deploy
+once it has a copy of the key (the managed target's `lmcache_api_key` credential). Every route but `/` and
+`/healthcheck` then needs the key, admin routes included. servtuner reaches the frontend at the vLLM endpoint's host
+and `kv_offload.http_port` (8080 by default), so the host's firewall must open that port to servtuner and
+Prometheus; readiness reads the frontend with the key and fails on a key the launcher's file does not match. The
+frontend is plain HTTP, as the vLLM endpoint is: the key crosses the network unencrypted, so keep both on a trusted
+network or behind a mesh that encrypts. Prometheus scrapes LMCache's metrics with the key as a bearer token. The
+launcher polls a frontend on every address over loopback.
 
 Two systemd units keep it running: it starts at boot, restarts if it fails,
 and logs to the journal. A stop (or a reboot) stops vLLM first, so the GPU is

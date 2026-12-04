@@ -7,8 +7,9 @@ package launcher
 //
 // Unlike vLLM's, LMCache's flags are allowlisted (kvOffloadFlags): argparse accepts any unambiguous prefix
 // of a flag, and several LMCache flags take a path to write, a key, or a module to import, so a denylist
-// cannot hold. The frontend listens on loopback only, the environment is limited to the log level, the
-// frontend's key is read on the host, and LMCache's anonymous usage statistics are always off.
+// cannot hold. The frontend listens on loopback unless the launcher gives it a key, the environment is
+// limited to the log level, the frontend's key is read on the host, and LMCache's anonymous usage
+// statistics are always off.
 
 import (
 	"context"
@@ -78,7 +79,7 @@ var kvOffloadLoopback = map[string]bool{"127.0.0.1": true, "localhost": true, ":
 
 // kvOffloadWildcard maps an --http-host that listens on every address to the loopback address the launcher
 // polls it at.
-var kvOffloadWildcard = map[string]string{"0.0.0.0": "127.0.0.1", "::": "::1", "[::]": "::1"}
+var kvOffloadWildcard = map[string]string{"0.0.0.0": "127.0.0.1", "::": "::1"}
 
 // kvOffloadEnv are the variables a request may set in LMCache's environment. LMCache reads keys
 // (LMCACHE_API_KEY, the legacy LMCACHE_HTTP_API_KEY) and its usage statistics' destination from the
@@ -121,7 +122,7 @@ func (l *Launcher) checkKVOffload(server string, request *KVOffloadRequest) ([]s
 	if l.options.LMCache == "" {
 		return nil, errors.New("this launcher runs no LMCache: start it with --lmcache <the lmcache executable>")
 	}
-	if err := checkedKVOffloadArgs(request.Args, l.options.LMCacheKeyFile != ""); err != nil {
+	if err := checkedKVOffloadArgs(request.Args, l.keyed()); err != nil {
 		return nil, err
 	}
 	if err := l.checkKVOffloadTier(request.Args); err != nil {
@@ -162,6 +163,10 @@ func checkedKVOffloadArgs(args []string, keyed bool) error {
 			}
 			i++
 			value = args[i]
+			// A value that is itself a flag would hide that flag from these checks.
+			if strings.HasPrefix(value, "--") {
+				return fmt.Errorf("kv_offload: %s needs a value, not the flag %s", flag, value)
+			}
 		}
 		if flag == "--http-host" && !kvOffloadLoopback[value] && !keyed {
 			return fmt.Errorf("kv_offload: --http-host %q: without a key LMCache's frontend listens on loopback only (127.0.0.1, localhost, ::1); "+
@@ -169,6 +174,16 @@ func checkedKVOffloadArgs(args []string, keyed bool) error {
 		}
 	}
 	return nil
+}
+
+// keyed reports whether LMCache's frontend gets a key: the key file is read now, not only when the launcher
+// started, so a file emptied or removed since keeps the frontend on loopback.
+func (l *Launcher) keyed() bool {
+	if l.options.LMCacheKeyFile == "" {
+		return false
+	}
+	content, err := os.ReadFile(l.options.LMCacheKeyFile)
+	return err == nil && strings.TrimSpace(string(content)) != ""
 }
 
 // refused is a start the request itself makes impossible (a memory tier larger than the host has

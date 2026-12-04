@@ -61,6 +61,9 @@ class DeploymentView(BaseModel):
     deployed_at: datetime
     # Set by a scale-down (a user's, or a session's at its end); a deploy starts it over.
     scaled_down_at: datetime | None = None
+    # A host: true when this deploy opened LMCache's frontend on the host's network (servtuner had
+    # its key), so runs can read it; absent otherwise, as on deploys recorded before it was kept.
+    lmcache_frontend_open: bool | None = None
 
 
 class BootFailureView(BaseModel):
@@ -159,7 +162,8 @@ class ManagedTargetResource(BaseModel):
     session_objectives: list[str] = Field(default_factory=list)
     # The labels a run of this target carries (New run copies them; GET /runs?label= finds them).
     run_labels: dict[str, str]
-    # A host target's launcher token and vLLM key: set or not, and where; never a value.
+    # A host target's launcher token, vLLM key and (with kv_offload) LMCache key: set or not, and
+    # where; never a value.
     credentials: dict[str, CredentialStatus] = Field(default_factory=dict)
     deployment: DeploymentView | None = None
     created_at: datetime
@@ -195,6 +199,11 @@ class ManagedTargetResource(BaseModel):
                     hardware,
                     # What runs now: a deploy may have turned KV offload off (the kv_offload knob).
                     deployed_args=row.deployment["args"] if row.deployment else None,
+                    frontend_open=(
+                        bool(row.deployment.get("lmcache_frontend_open"))
+                        if row.deployment
+                        else None
+                    ),
                 )
             ),
             run_analysis=None if pricing is None else {"infra_pricing": pricing},

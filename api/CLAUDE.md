@@ -170,7 +170,7 @@ POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202);
                                   PUT, DELETE, deploy and scale-down answer 409 while an active session uses the target
 PUT    /managed-targets/{id}/credentials/{launcher_token|api_key|lmcache_api_key}  a host target's token, vLLM key or
                                   (with kv_offload) a copy of its launcher's LMCache key, which opens LMCache's frontend on
-                                  the host's network for its runs: {value}
+                                  the host's network at the next deploy (readiness reads it with the key): {value}
                                   (kept in a Secret servtuner owns, servtuner-managed-<id>-<slot>) or {external: {name}};
                                   204, write-only; DELETE clears; the resource shows only where each lives
 POST   /managed-targets/{id}/check-launcher  a host target's launcher with its token: ok (and what vLLM runs),

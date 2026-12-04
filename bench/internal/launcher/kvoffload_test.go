@@ -79,6 +79,9 @@ func newKVOffloadLauncher(t *testing.T, vllm string) (*Launcher, *httptest.Serve
 	if err := os.WriteFile(filepath.Join(proc, "meminfo"), []byte("MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "lmcache-key"), []byte("lmcache-test-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	l := New(Options{
 		VLLM: vllm, SGLangPython: filepath.Join(dir, "python"), LMCache: filepath.Join(dir, "lmcache"),
 		LMCacheKeyFile: filepath.Join(dir, "lmcache-key"), LogDir: dir, Token: token,
@@ -170,6 +173,10 @@ func TestKVOffloadRequestsAreChecked(t *testing.T) {
 		"a storage adapter":             {withKVOffload(host, port, "--l2-adapter", `{"type":"plugin"}`), "--l2-adapter is not a flag"},
 		"a path to write":               {withKVOffload(host, port, "--trace-output", "/etc/x"), "--trace-output is not a flag"},
 		"a frontend off loopback":       {withKVOffload(host, port, "--http-host", "0.0.0.0"), "without a key LMCache's frontend listens on loopback only"},
+		"off loopback, inline":          {withKVOffload(host, port, "--http-host=0.0.0.0"), "without a key"},
+		"off loopback, given last":      {withKVOffload(host, port, "--http-host", "127.0.0.1", "--http-host", "192.0.2.7"), "without a key"},
+		"an empty host":                 {withKVOffload(host, port, "--http-host="), "without a key"},
+		"a flag hidden as a value":      {withKVOffload(host, port, "--chunk-size", "--http-host=0.0.0.0"), "--chunk-size needs a value, not the flag"},
 		"a switch given a value":        {withKVOffload(host, port, "--no-l1-use-lazy=yes"), "--no-l1-use-lazy takes no value"},
 		"usage statistics on":           {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_TRACK_USAGE": "true"}), "LMCACHE_TRACK_USAGE is not one a request may set"},
 		"a key in the environment":      {withKVEnv(withKVOffload(host, port), map[string]string{"LMCACHE_HTTP_API_KEY": "mine"}), "LMCACHE_HTTP_API_KEY is not one a request may set"},
@@ -207,6 +214,20 @@ func TestKeyedKVOffloadOpensOnTheNetwork(t *testing.T) {
 		t.Errorf("LMCache's log lacks the host or the key:\n%s", log)
 	}
 	call(t, server, http.MethodDelete, "/server", nil)
+	// Loopback stays allowed with a key.
+	_, port = frontend(t, dir, http.StatusOK, false)
+	if response, body := call(t, server, http.MethodPut, "/server", withKVOffload("127.0.0.1", port)); response.StatusCode != http.StatusOK {
+		t.Errorf("--http-host 127.0.0.1 with a key: %d %s", response.StatusCode, body)
+	}
+	call(t, server, http.MethodDelete, "/server", nil)
+	// The key file is read at each request: emptied since the launcher started, it no longer opens the frontend.
+	if err := os.WriteFile(filepath.Join(dir, "lmcache-key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if response, body := call(t, server, http.MethodPut, "/server", withKVOffload("0.0.0.0", port)); response.StatusCode != http.StatusBadRequest ||
+		!strings.Contains(string(body), "without a key") {
+		t.Errorf("an emptied key file: %d %s, want 400", response.StatusCode, body)
+	}
 	if got := frontendURL([]string{"--http-host", "0.0.0.0", "--http-port", "9000"}); got != "http://127.0.0.1:9000" {
 		t.Errorf("frontendURL for 0.0.0.0 = %s, want loopback", got)
 	}
