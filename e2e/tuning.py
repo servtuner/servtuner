@@ -270,7 +270,8 @@ KV_OFFLOAD_TIER_GB, KV_OFFLOAD_MAX_TIER_GB = 0.25, 2.0
 # prefix, so only LMCache can serve the reuse; a computed token costs 200 µs of TTFT and a loaded
 # one 10 µs. agent-prefix's ~2048-token prompts then take about 0.4 s to prefill without LMCache
 # and about 0.1 s with the prefixes loaded, and --max-num-seqs=8 makes that time the capacity:
-# about 11 RPS without offload against about 18 with it, a margin no noise reaches.
+# about 11 RPS without offload against about 18 with it by this sum. On kind the session measured
+# 9.1 against 13.9, 1.5x, which clears KV_OFFLOAD_WIDE_MARGIN with room for noise.
 KV_OFFLOAD_ENV = {
     "VLLM_MOCK_BOOT_SECONDS": "5",
     "VLLM_MOCK_GPU_BLOCKS": "64",
@@ -298,7 +299,7 @@ KV_OFFLOAD_SPACE: dict[str, Any] = {
             "default": KV_OFFLOAD_TIER_GB,
         },
     ],
-    # Each stage sends at least 240 requests in 60 s: a p95 needs 200.
+    # Each stage sends at least 400 requests in KV_OFFLOAD_STAGE (100 s): a p95 needs 200.
     "ladder": {
         "probe_rps": [4, 8, 16],
         "screen_factors": [0.7, 1, 1.3],
@@ -416,6 +417,7 @@ def exercise_tuning_kv_offload(
 
     # Ranked against the same server without LMCache, by the session's own comparison.
     best = outcome.get("winner") or outcome.get("leader") or {}
+    check(bool(best), f"the session gave no answer: {outcome}")
     check(
         (best.get("knobs") or {}).get("kv_offload") != "none",
         f"the answer is the server without LMCache: {outcome}",
@@ -441,6 +443,7 @@ def exercise_tuning_kv_offload(
     )
     best_without = max(capacity(each) for each in without)
     best_with = max(capacity(each) for each in with_offload)
+    check(best_without > 0, f"the server without LMCache passed no stage at its SLOs: {without}")
     check(
         best_with >= KV_OFFLOAD_WIDE_MARGIN * best_without,
         f"with LMCache {best_with:.1f} RPS against {best_without:.1f} without: want at least"
