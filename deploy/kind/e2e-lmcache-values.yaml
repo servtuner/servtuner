@@ -1,0 +1,8 @@
+# e2e/cluster.py --lmcache: real load against the mock as vLLM with LMCache, scraped by kube-prometheus-stack's
+# Prometheus (deploy/kind/README.md "Prometheus"); bench snapshots the mock in the release namespace.
+api:
+  # The real loadgen engine (e2e-values.yaml sets the null one): token sources need real requests.
+  extraEnv: []
+
+prometheus:
+  url: http://kps-prometheus.monitoring.svc:9090

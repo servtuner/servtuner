@@ -98,6 +98,19 @@ TUNING_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-tuning-values.yaml"
 PODMONITOR_CRD = "podmonitors.monitoring.coreos.com"
 TUNING_IMAGE_NAME = "servtuner-mock"
 TUNING_IMAGE_RECIPE = "_image-mock"
+# --lmcache: the mock as vLLM with LMCache beside it (mock chart lmcache.enabled, with a PodMonitor)
+# in the release namespace, and one short real-load run that reads LMCache
+# (deploy/kind/e2e-lmcache-values.yaml).
+LMCACHE_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-lmcache-values.yaml"
+LMCACHE_MOCK_RELEASE = "openai-mock"  # the chart names its Service and labels after it
+LMCACHE_MOCK_PORT = 8000  # the mock chart's service.port
+LMCACHE_FRONTEND_PORT = 8090  # the mock chart's lmcache.port
+# vLLM's KV cache in 16-token blocks (256 tokens): far smaller than the run's shared prefixes
+# (8 x 256 tokens), so reuse overflows to LMCache's memory tier whatever the timing.
+LMCACHE_GPU_BLOCKS = 16
+KIND_PROMETHEUS_URL = "http://kps-prometheus.monitoring.svc:9090"
+# The run's five minutes of load, warmup, priming, collection and analysis, with room to spare.
+LMCACHE_RUN_TIMEOUT_SECONDS = 15 * 60
 # --sglang: the mock as SGLang (--emulate sglang) in the release namespace, and one null-engine run
 # against it, so bench's SGLang adapter reads /server_info on a real cluster. No load is offered.
 MOCK_CHART = REPOSITORY / "deploy" / "mocks" / "chart"
@@ -202,6 +215,8 @@ class Deployment:
     gateway: bool = False
     # An SGLang target: the mock as SGLang and one null-engine run against it (--sglang, tls-off).
     sglang: bool = False
+    # vLLM with LMCache: the mock as both, one short real-load run against it (--lmcache, tls-off).
+    lmcache: bool = False
     # Cleanup that did not fully work; reported loudly at the end and fails the run.
     problems: list[str] = field(default_factory=list)
 
@@ -215,6 +230,7 @@ class Deployment:
         suffix += "-fwd" if self.forward_header else ""
         suffix += "-gw" if self.gateway else ""
         suffix += "-sgl" if self.sglang else ""
+        suffix += "-lmc" if self.lmcache else ""
         namespace = f"servtuner-e2e-{self.mode.value}{suffix}"
         # The release is named like the namespace and the chart cuts its names to this length
         # (servtuner.fullname), so a longer one would name resources unlike the release.
@@ -243,14 +259,14 @@ class Deployment:
     def images(self) -> list[str]:
         """The images loaded into kind; bench's too when it runs as a Job."""
         names = (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES) if self.runs_jobs else IMAGE_NAMES
-        if self.tuning or self.sglang:
+        if self.tuning or self.sglang or self.lmcache:
             names = (*names, TUNING_IMAGE_NAME)
         return [f"{name}:{self.image_tag}" for name in names]
 
     @property
     def built_images(self) -> list[str]:
         """Every local tag this run builds, so local cleanup removes all of them."""
-        extra = (TUNING_IMAGE_NAME,) if self.tuning or self.sglang else ()
+        extra = (TUNING_IMAGE_NAME,) if self.tuning or self.sglang or self.lmcache else ()
         return [
             f"{name}:{self.image_tag}" for name in (*IMAGE_NAMES, *BUILD_ONLY_IMAGE_NAMES, *extra)
         ]
@@ -370,7 +386,11 @@ def build_and_load_images(deployment: Deployment, stack: ExitStack) -> None:
             str(REPOSITORY / "Justfile"),
             f"image_tag={deployment.image_tag}",
             *IMAGE_RECIPES,
-            *((TUNING_IMAGE_RECIPE,) if deployment.tuning or deployment.sglang else ()),
+            *(
+                (TUNING_IMAGE_RECIPE,)
+                if deployment.tuning or deployment.sglang or deployment.lmcache
+                else ()
+            ),
         ]
     )
     run_command(
@@ -475,7 +495,7 @@ def install_chart(
         settings["bench.image.tag"] = deployment.image_tag
     if deployment.tuning:
         settings["managedServers.namespace"] = deployment.target_namespace
-    if deployment.sglang:
+    if deployment.sglang or deployment.lmcache:
         # bench snapshots the mock, which runs in the release namespace.
         settings["rbac.bench.targetNamespaces[0]"] = deployment.namespace
     if deployment.mode is Security.MUTUAL_TLS:
@@ -510,6 +530,7 @@ def install_chart(
                 if deployment.tuning or deployment.tuning_host
                 else []
             ),
+            *(["--values", str(LMCACHE_VALUES)] if deployment.lmcache else []),
             *(argument for path in extra_values for argument in ("--values", str(path))),
             *set_arguments,
         ]
@@ -772,6 +793,125 @@ def install_sglang_mock(deployment: Deployment, stack: ExitStack) -> None:
             "--set-string=mock.emulate=sglang",
         ]
     )
+
+
+def install_lmcache_mock(deployment: Deployment, stack: ExitStack) -> None:
+    """--lmcache: the mock chart as vLLM with LMCache's connector, plain HTTP, its LMCache frontend
+    beside it and a PodMonitor for both, from the image just loaded."""
+    if not deployment.keep:
+        stack.callback(
+            lambda: run_command(
+                [
+                    "helm",
+                    "--kube-context",
+                    deployment.context,
+                    "uninstall",
+                    LMCACHE_MOCK_RELEASE,
+                    "--namespace",
+                    deployment.namespace,
+                ],
+                check_exit=False,
+            )
+        )
+    run_command(
+        [
+            "helm",
+            "--kube-context",
+            deployment.context,
+            "upgrade",
+            "--install",
+            LMCACHE_MOCK_RELEASE,
+            str(MOCK_CHART),
+            "--namespace",
+            deployment.namespace,
+            "--wait",
+            f"--timeout={CLEANUP_TIMEOUT}",
+            f"--set-string=image.repository={TUNING_IMAGE_NAME}",
+            f"--set-string=image.tag={deployment.image_tag}",
+            "--set=tls.enabled=false",
+            "--set=lmcache.enabled=true",
+            f"--set=lmcache.gpuBlocks={LMCACHE_GPU_BLOCKS}",
+            "--set=podMonitor.enabled=true",
+        ]
+    )
+
+
+def lmcache_runspec(deployment: Deployment) -> dict[str, Any]:
+    """A short real-load run against the mock as vLLM with LMCache: shared prefixes that overflow
+    the GPU cache, LMCache's frontend named in target.kv_offload and its catalog asked for. Two
+    150 s stages at 2 and 4 requests a second, so neither is low resolution (whose stages get no
+    server statistics, prompt tokens by source included): 15 scrapes of a 10 s job (kind's kubelet)
+    where 10 are needed, and 300 requests where a p95 needs 200."""
+    service = f"{LMCACHE_MOCK_RELEASE}.{deployment.namespace}.svc"
+    return {
+        "apiVersion": "servtuner.dev/v2",
+        "kind": "RunSpec",
+        "name": "e2e-lmcache",
+        "target": {
+            "type": "vllm",
+            "endpoint": f"http://{service}:{LMCACHE_MOCK_PORT}/v1",
+            "model": "mock-model",
+            "workload": {
+                "namespace": deployment.namespace,
+                "selector": {"app.kubernetes.io/name": LMCACHE_MOCK_RELEASE},
+            },
+            "tls": {"enabled": False},
+            "kv_offload": {
+                "type": "lmcache",
+                "endpoint": f"http://{service}:{LMCACHE_FRONTEND_PORT}",
+                "tls": {"enabled": False},
+            },
+        },
+        "engine": {"type": "loadgen"},
+        "workload": {
+            "streaming": True,
+            "dataset": {
+                "type": "synthetic",
+                "input_tokens": {"mean": 384},
+                "output_tokens": {"mean": 8},
+                "shared_prefix": {"tokens": 256, "groups": 8},
+            },
+        },
+        "load": {"stages": [{"rate": 2, "duration": "150s"}, {"rate": 4, "duration": "150s"}]},
+        "prometheus": {
+            "url": KIND_PROMETHEUS_URL,
+            "tls": {"enabled": False},
+            "catalogs": ["lmcache"],
+        },
+    }
+
+
+def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
+    """The snapshot read LMCache's connector and frontend, the analysis split prompt tokens by
+    source with some loaded through LMCache, and the LMCache advisor named the vendored connector
+    (K8). Each check has a wide margin: nothing depends on how fast the mock answered."""
+    snapshot = api.get(f"/runs/{run_id}/files/target/snapshot-pre.json").json()
+    offloads: list[dict[str, Any]] = [
+        info["kv_offload"]
+        for workload in snapshot["workloads"]
+        if (info := workload.get("target_info") or {}).get("kv_offload")
+    ]
+    check(bool(offloads), "the snapshot has the target's KV offload section")
+    offload = offloads[0]
+    check(
+        (offload.get("connector") or {}).get("name") == "LMCacheMPConnector",
+        f"it read LMCache's connector from vLLM's args ({offload.get('connector')})",
+    )
+    server = offload.get("server") or {}
+    check(
+        "mock" in server.get("version", "")
+        and (server.get("memory_tier") or {}).get("capacity_bytes", 0) > 0,
+        f"it read LMCache's frontend: version and memory tier ({server.get('version')})",
+    )
+    analysis = api.get(f"/runs/{run_id}/analysis").json()
+    sources = analysis.get("prompt_token_sources") or {}
+    check(
+        sources.get("prompt_tokens", 0) > 0 and sources.get("kv_offload_share", 0) > 0,
+        f"the analysis splits prompt tokens by source, some loaded through LMCache ({sources})",
+    )
+    recommendations = api.get(f"/runs/{run_id}/recommendations").json()["recommendations"]
+    rules = {item["rule"] for item in recommendations}
+    check("K8" in rules, f"the LMCache advisor names the vendored connector, K8 ({sorted(rules)})")
 
 
 def sglang_runspec(deployment: Deployment) -> dict[str, Any]:
@@ -1252,6 +1392,8 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
         install_chart(deployment, stack, extra_values)
         if deployment.sglang:
             install_sglang_mock(deployment, stack)
+        if deployment.lmcache:
+            install_lmcache_mock(deployment, stack)
 
         step(4, "wait for Postgres, the api and the frontend")
         wait_until_ready(deployment)
@@ -1404,6 +1546,22 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         )
                     # The UI check below looks for the last run.
                     run_id = run_ids[-1]
+                elif deployment.lmcache:
+                    # The real engine is on (e2e-lmcache-values.yaml), so this run takes the place
+                    # of the null-engine example runs, which would send load to an example target.
+                    step(6, "vLLM with LMCache: the mock as both, one short run that reads LMCache")
+
+                    def check_lmcache(run_id: str) -> None:
+                        check_bundle_in_pod(deployment, run_id)
+                        check_lmcache_bundle(api, run_id)
+
+                    run_id = exercise_run(
+                        api,
+                        mode,
+                        check_lmcache,
+                        document=json.dumps(lmcache_runspec(deployment)).encode(),
+                        timeout_seconds=LMCACHE_RUN_TIMEOUT_SECONDS,
+                    )
                 else:
                     step(6, "create a run through the api and wait for it")
 
@@ -1533,6 +1691,11 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         help="an SGLang target: the mock as SGLang and one null-engine run against it (tls-off)",
     )
     parser.add_argument(
+        "--lmcache",
+        action="store_true",
+        help="vLLM with LMCache: the mock as both, one short run reading LMCache (tls-off)",
+    )
+    parser.add_argument(
         "--keep",
         action="store_true",
         help="skip cleanup (helm release and namespace) for debugging",
@@ -1559,6 +1722,7 @@ def main(argv: list[str]) -> int:
         forward_header=arguments.forward_header,
         gateway=arguments.gateway,
         sglang=arguments.sglang,
+        lmcache=arguments.lmcache,
     )
     missing = [
         name for name in HOST_ENV_VARS if deployment.tuning_host and not os.environ.get(name)
@@ -1592,6 +1756,15 @@ def main(argv: list[str]) -> int:
     ):
         # The mock runs plain HTTP; the SGLang check is a null-engine run, not a load or tuning run.
         print("e2e-cluster: --sglang needs tls-off, without --load or --tuning", file=sys.stderr)
+        return 2
+    if deployment.lmcache and (
+        deployment.mode is not Security.TLS_OFF
+        or deployment.load
+        or deployment.tuning
+        or deployment.tuning_host
+    ):
+        # The mock runs plain HTTP, LMCache's frontend beside it; one short run, not a load suite.
+        print("e2e-cluster: --lmcache needs tls-off, without --load or --tuning", file=sys.stderr)
         return 2
     if deployment.ui and not (deployment.tuning or deployment.tuning_host):
         print("e2e-cluster: --ui needs --tuning or --tuning-host", file=sys.stderr)

@@ -95,6 +95,12 @@ e2e-forward-header:
 e2e-sglang:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --sglang --image-tag {{image_tag}}
 
+# vLLM with LMCache on kind (needs kube-prometheus-stack: `just kind-prometheus`): the mock as vLLM with LMCache's
+# connector and its frontend, scraped by a PodMonitor, and one five-minute run at 2 and 4 requests a second. The
+# snapshot reads the connector and the frontend, the analysis splits prompt tokens by source, the advisor fires K8.
+e2e-lmcache:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --lmcache --image-tag {{image_tag}}
+
 e2e-gateway-forward-header:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --gateway --forward-header --image-tag {{image_tag}}
 

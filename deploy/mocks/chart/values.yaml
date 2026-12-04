@@ -31,6 +31,23 @@ mock:
     memoryRampBytesPerSecond: 0  # a leak; needs memoryRampMaxBytes
     memoryRampMaxBytes: 0
 
+# The mock as vLLM with LMCache beside it (deploy/mocks/README.md "LMCache"): it runs as `vllm serve` with a
+# --kv-transfer-config naming LMCache's connector, adds LMCache's memory tier behind its prefix cache, and serves
+# LMCache's HTTP frontend (/version, /config, /status, /metrics) on lmcache.port. Plain HTTP only.
+lmcache:
+  enabled: false
+  port: 8090
+  l1SizeGb: 1          # the memory tier (lmcache server --l1-size-gb)
+  chunkSize: 256       # tokens a chunk holds (--chunk-size)
+  gpuBlocks: 0         # vLLM's KV cache in 16-token blocks; 0 keeps the mock's default. Small, so reuse overflows to LMCache.
+
+# A PodMonitor for the Prometheus Operator, scraping /metrics (and LMCache's frontend with lmcache.enabled) under the
+# servtuner-targets job, as servtuner's catalogs select. Off by default: the community chart's servtuner-targets job
+# finds the pod by its label and annotations instead.
+podMonitor:
+  enabled: false
+  interval: 5s
+
 service:
   port: 8000
   metricsPort: 9100   # plain-HTTP /metrics listener (--metrics-listen), with or without TLS
