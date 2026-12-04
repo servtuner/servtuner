@@ -181,6 +181,10 @@ _image-frontend: (_bake "frontend")
 [private]
 _image-mock: (_bake "mock")
 
+# vLLM with LMCache (deploy/images/vllm-lmcache): about 10 GB, built only for `just release --with-lmcache`.
+[private]
+_image-vllm-lmcache: (_bake "vllm-lmcache")
+
 [private]
 _e2e-cluster mode:
     PYTHONPATH=api uv run --project api python e2e/cluster.py {{mode}} --image-tag {{image_tag}}

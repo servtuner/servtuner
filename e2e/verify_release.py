@@ -8,8 +8,8 @@ ghcr.io/servtuner publish, never from this checkout's builds:
 
 1. downloads: checksums.txt and its cosign signature, then the CLI (this machine's OS and
    architecture), the mock and the deploy bundle against it; each binary reports VERSION;
-2. the registry, anonymously: every image (both platforms) and chart is signed by the release
-   workflow, and each chart's version is VERSION;
+2. the registry, anonymously: every image (both platforms; vLLM with LMCache, amd64 only) and
+   chart is signed by the release workflow, and each chart's version is VERSION;
 3. the quickstart: the downloaded mock and CLI run a benchmark, stamped bench_version VERSION;
 4. --cluster: a new kind cluster (servtuner-verify, its own kubeconfig; never another cluster), the
    deploy bundle's `helmfile -e kind sync`, the UI and the api through the Gateway, the first admin,
@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -61,6 +62,10 @@ SIGNER = r"^https://github.com/servtuner/servtuner/\.github/workflows/release\.y
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 IMAGES = ("servtuner-api", "servtuner-bench", "servtuner-frontend")
 MOCK_IMAGE = "servtuner-mock"
+# vLLM's image with LMCache (deploy/images/vllm-lmcache): linux/amd64 only, published from 0.4.0 on.
+VLLM_LMCACHE_IMAGE = "servtuner-vllm-lmcache"
+VLLM_LMCACHE_SINCE = (0, 4, 0)  # the first release that publishes it
+VLLM_LMCACHE_PLATFORMS = {"linux/amd64"}
 PLATFORMS = {"linux/amd64", "linux/arm64"}
 CLUSTER = "servtuner-verify"
 NAMESPACE = "servtuner"
@@ -122,6 +127,11 @@ class Release:
     @property
     def home(self) -> Path:
         return self.work / "home"
+
+    @property
+    def ships_vllm_lmcache(self) -> bool:
+        release = tuple(int(part) for part in re.split(r"[.-]", self.version)[:3])
+        return release >= VLLM_LMCACHE_SINCE
 
     @property
     def ships_mock(self) -> bool:
@@ -259,7 +269,11 @@ def cosign_verify(release: Release, reference: str) -> None:
 
 def verify_registry(release: Release) -> None:
     step(2, "the registry, anonymously: signed images on both platforms, signed charts")
-    images = (*IMAGES, *((MOCK_IMAGE,) if release.ships_mock else ()))
+    images = (
+        *IMAGES,
+        *((MOCK_IMAGE,) if release.ships_mock else ()),
+        *((VLLM_LMCACHE_IMAGE,) if release.ships_vllm_lmcache else ()),
+    )
     for image in images:
         reference = f"{REGISTRY}/{image}:{release.version}"
         manifest = json.loads(
@@ -279,14 +293,17 @@ def verify_registry(release: Release) -> None:
             for entry in manifest.get("manifests", [])
             if entry.get("platform", {}).get("os") != "unknown"
         }
+        wanted = VLLM_LMCACHE_PLATFORMS if image == VLLM_LMCACHE_IMAGE else PLATFORMS
         check(
-            PLATFORMS <= platforms,
+            wanted <= platforms,
             f"{image}:{release.version} pulls anonymously for {sorted(platforms)}",
         )
         cosign_verify(release, reference)
         check(True, f"{image}:{release.version} is signed by the release workflow")
     if not release.ships_mock:
         skip(f"{MOCK_IMAGE}: this release predates the published mock")
+    if not release.ships_vllm_lmcache:
+        skip(f"{VLLM_LMCACHE_IMAGE}: this release predates it")
     charts = ("servtuner", *((MOCK_IMAGE,) if release.ships_mock else ()))
     for chart in charts:
         reference = f"oci://{REGISTRY}/charts/{chart}"

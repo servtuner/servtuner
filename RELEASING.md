@@ -6,6 +6,7 @@ is built or uploaded by hand.
 | Published | Where |
 |---|---|
 | `servtuner-api`, `servtuner-bench`, `servtuner-frontend`, `servtuner-mock` (linux/amd64, linux/arm64; provenance and SBOM attached; cosign-signed) | `ghcr.io/servtuner/<image>:<version>`, also `:<major>.<minor>` and, for the newest stable release, `:latest` |
+| `servtuner-vllm-lmcache`, vLLM's image with LMCache for a managed vLLM with KV offload (linux/amd64; provenance and SBOM attached; cosign-signed) | `ghcr.io/servtuner/servtuner-vllm-lmcache:<version>`, the same tags |
 | The Helm charts (cosign-signed): servtuner, and the mock target | `oci://ghcr.io/servtuner/charts/servtuner` and `charts/servtuner-mock`, version = the release |
 | The `servtuner` CLI and the `servtuner-mock` target for linux and darwin, amd64 and arm64 | the GitHub Release |
 | The air-gapped archive, the deploy bundle, `SHA256SUMS`, `THIRD_PARTY_NOTICES`, `INSTALL.md` | the GitHub Release |

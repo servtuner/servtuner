@@ -6,6 +6,7 @@ name: release
 #   gates     every CI gate again, on the tagged commit (ci.yml)
 #   images    servtuner-{bench,api,frontend} for linux/amd64 and linux/arm64, pushed to ghcr.io/servtuner with
 #             provenance and an SBOM, then signed with cosign (keyless: this workflow's OIDC identity)
+#   vllm-lmcache  servtuner-vllm-lmcache (vLLM's image with LMCache) for linux/amd64, pushed and signed the same way
 #   chart     the Helm chart, pushed to oci://ghcr.io/servtuner/charts and signed
 #   archive   the air-gapped archive, built from the images just pushed, their signatures verified on the way in
 #   release   the CLI for linux and darwin, and the GitHub Release with every file, its checksums signed
@@ -207,6 +208,73 @@ jobs:
           cosign sign --yes "$REGISTRY/servtuner-frontend@$FRONTEND"
           cosign sign --yes "$REGISTRY/servtuner-mock@$MOCK"
 
+  # vLLM's image with LMCache (deploy/images/vllm-lmcache), for a managed vLLM with kv_offload: linux/amd64 only,
+  # and in its own job, as its base is about 10 GB compressed and more than a runner's free disk unpacked. A dry
+  # run builds it without pushing, which runs the Dockerfile's version checks.
+  vllm-lmcache:
+    needs: [prepare, gates]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # cosign keyless signing
+    env:
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # nothing here pushes with git
+      # Room for vLLM's image: toolchains this job never uses.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/servtuner-vllm-lmcache
+          bake-target: meta-vllm-lmcache
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=v${{ needs.prepare.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.prepare.outputs.version }},enable=${{ needs.prepare.outputs.prerelease == 'false' }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.latest == 'true' }}
+          labels: |
+            org.opencontainers.image.title=servtuner-vllm-lmcache
+            org.opencontainers.image.description=vLLM with LMCache, for a managed vLLM with KV offload
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: . # the checkout, so the metadata files written above are read
+          files: |
+            ./docker-bake.hcl
+            cwd://${{ steps.meta.outputs.bake-file-tags }}
+            cwd://${{ steps.meta.outputs.bake-file-labels }}
+          targets: vllm-lmcache
+          push: ${{ env.PUBLISH == 'true' }}
+          provenance: mode=max
+          sbom: true
+      - if: env.PUBLISH == 'true'
+        id: cosign-version
+        run: echo "version=v$(awk '$1 == "cosign" {print $2}' .tool-versions)" >> "$GITHUB_OUTPUT"
+      - if: env.PUBLISH == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ steps.cosign-version.outputs.version }}
+      - if: env.PUBLISH == 'true'
+        run: |
+          digest="$(docker buildx imagetools inspect "$REGISTRY/servtuner-vllm-lmcache:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          [[ "$digest" == sha256:* ]] || { echo "::error::no digest for servtuner-vllm-lmcache"; exit 1; }
+          cosign sign --yes "$REGISTRY/servtuner-vllm-lmcache@$digest"
+          echo "$REGISTRY/servtuner-vllm-lmcache@$digest" >> "$GITHUB_STEP_SUMMARY"
+
   chart:
     needs: [prepare, images]
     runs-on: ubuntu-24.04
@@ -288,9 +356,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [prepare, chart, archive]
+    needs: [prepare, chart, archive, vllm-lmcache]
     # The dry run has no archive (nothing was pushed to build it from); every real run needs all of it.
-    if: ${{ !cancelled() && needs.chart.result == 'success' && (needs.archive.result == 'success' || needs.prepare.outputs.publish == 'false') }}
+    if: ${{ !cancelled() && needs.chart.result == 'success' && needs.vllm-lmcache.result == 'success' && (needs.archive.result == 'success' || needs.prepare.outputs.publish == 'false') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write # create the GitHub Release
