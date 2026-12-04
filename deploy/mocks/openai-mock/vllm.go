@@ -67,6 +67,9 @@ type VLLMEmulation struct {
 	// Offload is set by a --kv-transfer-config naming LMCache: the mock also plays the LMCache server
 	// (lmcache.go), its memory tier behind the prefix cache.
 	Offload *offloadEmulation
+	// LMCacheServer is set instead when the config names the LMCache server (lmcache.mp.server_urls): the
+	// mock asks that server, an `lmcache server` mock in the same container (lmcache_server.go).
+	LMCacheServer string
 }
 
 type vllmArgs struct {
@@ -168,6 +171,15 @@ func runVLLM(args []string, environment func(string) string, stdout, stderr io.W
 		return vllmFailureExit
 	}
 	logKVSizing(stderr, cfg.VLLM)
+	if cfg.VLLM.LMCacheServer != "" {
+		engine := lmcacheEngine{Model: cfg.ModelName, GPUBlocks: cfg.VLLM.GPUBlocks, BlockSize: cfg.VLLM.BlockSize}
+		if err := newLMCacheClient(cfg.VLLM.LMCacheServer).register(engine); err != nil {
+			// As vLLM's connector fails the engine when it cannot reach the server.
+			fmt.Fprintln(stderr, "ERROR EngineCore failed to start.")
+			fmt.Fprintf(stderr, "RuntimeError: cannot reach the LMCache server at %s: %v\n", cfg.VLLM.LMCacheServer, err)
+			return vllmFailureExit
+		}
+	}
 	if err := runUntilSignal(cfg); err != nil {
 		fmt.Fprintln(stderr, "openai-mock as vllm:", err)
 		return vllmFailureExit
@@ -222,7 +234,7 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 		prefixOff = true
 	}
 	_, promptTokensDetails := parsed.flags["--enable-prompt-tokens-details"]
-	offload, err := offloadFromKVTransferConfig(parsed.flags["--kv-transfer-config"], environment)
+	offload, lmcacheServer, err := offloadFromKVTransferConfig(parsed.flags["--kv-transfer-config"], environment)
 	if err != nil {
 		return Config{}, err
 	}
@@ -235,6 +247,7 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 		PrefixCachingOn:     !prefixOff,
 		PromptTokensDetails: promptTokensDetails,
 		Offload:             offload,
+		LMCacheServer:       lmcacheServer,
 	}
 	return cfg, nil
 }

@@ -83,8 +83,10 @@ func (r *run) resolve(ctx context.Context) (string, error) {
 	return "", r.writeEnvironment(ctx)
 }
 
-// catalogNames are the catalogs the run collects: the target type's defaults
-// plus the RunSpec's, and separately the optional ones that are probed.
+// catalogNames are the catalogs the run collects: the target type's defaults,
+// the KV offload layer's (target.kv_offload names one, so its series are
+// expected), plus the RunSpec's, and separately the optional ones that are
+// probed.
 func (r *run) catalogNames() (required, optional []spec.CatalogName, err error) {
 	adapter, err := target.AdapterFor(r.runSpec.Target.Type)
 	if err != nil {
@@ -100,6 +102,9 @@ func (r *run) catalogNames() (required, optional []spec.CatalogName, err error) 
 	}
 	for _, name := range adapter.DefaultCatalogs() {
 		add(&required, name)
+	}
+	if offload := r.runSpec.Target.KvOffload; offload != nil {
+		add(&required, target.KVOffloadCatalog(string(offload.Type)))
 	}
 	if r.runSpec.Prometheus != nil {
 		for _, name := range r.runSpec.Prometheus.Catalogs {

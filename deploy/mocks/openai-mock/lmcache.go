@@ -18,6 +18,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -39,31 +41,49 @@ const (
 	lmcacheModeDefault      = "lmcache_driven"
 )
 
-// offloadFromKVTransferConfig reads vLLM's --kv-transfer-config. Nil when there is none or it names another
-// connector: the mock then has no offload tier, as vLLM with another connector would have none it can see.
-func offloadFromKVTransferConfig(raw string, environment func(string) string) (*offloadEmulation, error) {
+// lmcacheServerURLsKey is where LMCache's connector reads the server it reaches; servtuner's deployer
+// always sets it. The mock then asks that server (an `lmcache server` mock, lmcache_server.go) instead of
+// keeping the memory tier itself.
+const lmcacheServerURLsKey = "lmcache.mp.server_urls"
+
+// offloadFromKVTransferConfig reads vLLM's --kv-transfer-config: the memory tier this process keeps, or the
+// URL of the LMCache server that keeps it. Neither when there is none or it names another connector: the
+// mock then has no offload tier, as vLLM with another connector would have none it can see.
+func offloadFromKVTransferConfig(raw string, environment func(string) string) (*offloadEmulation, string, error) {
 	if raw == "" {
-		return nil, nil
+		return nil, "", nil
 	}
 	var config struct {
 		Connector   string         `json:"kv_connector"`
 		ExtraConfig map[string]any `json:"kv_connector_extra_config"`
 	}
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return nil, fmt.Errorf("--kv-transfer-config is not JSON: %w", err)
+		return nil, "", fmt.Errorf("--kv-transfer-config is not JSON: %w", err)
 	}
 	if !strings.Contains(config.Connector, lmcacheConnectorMarker) {
-		return nil, nil
+		return nil, "", nil
 	}
+	if url, ok := config.ExtraConfig[lmcacheServerURLsKey].(string); ok && url != "" {
+		return nil, url, nil
+	}
+	offload, err := offloadFromEnvironment(environment)
+	if err != nil {
+		return nil, "", err
+	}
+	if mode, ok := config.ExtraConfig["lmcache.mp.mp_transfer_mode"].(string); ok && mode != "auto" {
+		offload.TransferMode = mode
+	}
+	return offload, "", nil
+}
+
+// offloadFromEnvironment is the memory tier the LMCACHE_MOCK_* variables describe.
+func offloadFromEnvironment(environment func(string) string) (*offloadEmulation, error) {
 	offload := &offloadEmulation{
 		ChunkTokens:   lmcacheDefaultChunk,
 		MemoryBytes:   int64(lmcacheDefaultL1GB * lmcacheGiB),
 		BytesPerToken: lmcacheDefaultTokenSize,
 		ListenAddress: lmcacheDefaultListen,
 		TransferMode:  lmcacheModeDefault,
-	}
-	if mode, ok := config.ExtraConfig["lmcache.mp.mp_transfer_mode"].(string); ok && mode != "auto" {
-		offload.TransferMode = mode
 	}
 	if value := environment("LMCACHE_MOCK_LISTEN"); value != "" {
 		offload.ListenAddress = value
@@ -105,11 +125,41 @@ func (o offloadEmulation) transferGBps() float64 {
 	return float64(o.BytesPerToken) / o.LoadPerToken.Seconds() / 1e9
 }
 
-// lmcacheHandler is the LMCache frontend for the second listener.
+// lmcacheEngine is the vLLM engine registered with the LMCache server: what /status shows and the model
+// the metrics are labelled with.
+type lmcacheEngine struct {
+	Model     string `json:"model"`
+	GPUBlocks int    `json:"gpu_blocks"`
+	BlockSize int    `json:"block_size"`
+}
+
+// lmcacheFrontend is LMCache's HTTP frontend. Until an engine registers, /status shows none and /metrics
+// has no lmcache_mp_ series, as a server no vLLM has reached yet.
+type lmcacheFrontend struct {
+	handler  http.Handler
+	engine   atomic.Pointer[lmcacheEngine]
+	registry *prometheus.Registry
+	kv       *kvCacheModel
+	once     sync.Once
+}
+
+// register records the engine; the first one's model labels the metrics, as one server serves one model.
+func (f *lmcacheFrontend) register(engine lmcacheEngine) {
+	f.engine.Store(&engine)
+	f.once.Do(func() { registerLMCacheMetrics(f.registry, f.kv, engine.Model) })
+}
+
+// lmcacheHandler is the LMCache frontend of the memory tier in kv, with the engine already registered.
 func lmcacheHandler(kv *kvCacheModel, model string, gpuBlocks, blockSize int) http.Handler {
+	frontend := newLMCacheFrontend(kv)
+	frontend.register(lmcacheEngine{Model: model, GPUBlocks: gpuBlocks, BlockSize: blockSize})
+	return frontend.handler
+}
+
+func newLMCacheFrontend(kv *kvCacheModel) *lmcacheFrontend {
 	offload := kv.emulation
-	registry := prometheus.NewRegistry()
-	registerLMCacheMetrics(registry, kv, model)
+	frontend := &lmcacheFrontend{registry: prometheus.NewRegistry(), kv: kv}
+	registry := frontend.registry
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthcheck", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy"})
@@ -139,6 +189,17 @@ func lmcacheHandler(kv *kvCacheModel, model string, gpuBlocks, blockSize int) ht
 	})
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		_, chunks, _ := kv.snapshot()
+		gpuIDs, contexts := []string{}, map[string]any{}
+		if engine := frontend.engine.Load(); engine != nil {
+			gpuIDs = []string{lmcacheEngineID}
+			contexts[lmcacheEngineID] = map[string]any{
+				"model_name": engine.Model, "world_size": 1,
+				"kv_cache_layout": map[string]any{
+					"num_blocks": engine.GPUBlocks, "cache_size_per_token": offload.BytesPerToken,
+					"kernel_groups": []any{map[string]any{"tokens_per_block": engine.BlockSize}},
+				},
+			}
+		}
 		used := int64(chunks*offload.ChunkTokens) * offload.BytesPerToken
 		writeJSON(w, http.StatusOK, map[string]any{
 			"is_healthy": true, "engine_type": "MPCacheServer", "chunk_size": offload.ChunkTokens, "hash_algorithm": "blake3",
@@ -151,29 +212,25 @@ func lmcacheHandler(kv *kvCacheModel, model string, gpuBlocks, blockSize int) ht
 				"l2_adapters":                  []any{},
 				"l1_capacity_bytes_by_backend": map[string]any{"dram": offload.MemoryBytes},
 			},
-			"registered_gpu_ids": []string{lmcacheEngineID},
-			"cache_context_meta": map[string]any{lmcacheEngineID: map[string]any{
-				"model_name": model, "world_size": 1,
-				"kv_cache_layout": map[string]any{
-					"num_blocks": gpuBlocks, "cache_size_per_token": offload.BytesPerToken,
-					"kernel_groups": []any{map[string]any{"tokens_per_block": blockSize}},
-				},
-			}},
+			"registered_gpu_ids":   gpuIDs,
+			"cache_context_meta":   contexts,
 			"active_prefetch_jobs": 0,
 		})
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	frontend.handler = mux
 	if offload.APIKey == "" {
-		return mux
+		return frontend
 	}
 	want := []byte("Bearer " + offload.APIKey)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	frontend.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/healthcheck" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "Unauthorized"})
 			return
 		}
 		mux.ServeHTTP(w, r)
 	})
+	return frontend
 }
 
 // registerLMCacheMetrics adds the lmcache_mp_ series, read from the cache model's counters. The token and

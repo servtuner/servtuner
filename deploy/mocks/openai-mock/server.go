@@ -67,6 +67,9 @@ func newHandlers(cfg Config) (main, metricsOnly http.Handler, m *metrics) {
 	s := &server{cfg: cfg, faults: newFaults(cfg.Faults, m), metrics: m}
 	if cfg.VLLM != nil && cfg.VLLM.PrefixCachingOn {
 		s.kv = newKVCacheModel(cfg.VLLM.GPUBlocks, cfg.VLLM.BlockSize, cfg.PrefillPerToken, cfg.VLLM.Offload)
+		if cfg.VLLM.LMCacheServer != "" {
+			s.kv.remote = newLMCacheClient(cfg.VLLM.LMCacheServer)
+		}
 		if cfg.VLLM.Offload != nil {
 			m.lmcache = lmcacheHandler(s.kv, cfg.ModelName, cfg.VLLM.GPUBlocks, cfg.VLLM.BlockSize)
 		}
