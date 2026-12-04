@@ -174,12 +174,12 @@ BOOT_RULES: tuple[BootRule, ...] = (
     # before certificate-files: the fd-channel failure follows a FileNotFoundError in the same
     # traceback. The memory-tier and port lines are the LMCache server's own, for a log that holds
     # both processes' output; they are the root cause when vLLM then cannot reach the server, so
-    # they come first. All are deploy defects for now: servtuner renders none of these settings
-    # yet, so none is a configuration the tuning loop proposed. The memory tier becomes
-    # infeasible once --l1-size-gb is a knob.
+    # they come first. A memory tier the host cannot pin is infeasible: lmcache.l1_size_gb is a
+    # knob the tuning loop moves (K2), so it is a result about that configuration. The rest are
+    # deploy defects: servtuner renders those settings itself.
     BootRule(
         "lmcache-memory-tier-unpinnable",
-        "deploy_defect",
+        "infeasible",
         re.compile(r"cudaHost(Alloc|Register) failed: (2\b|out of memory)"),
         "the LMCache server could not pin its memory tier: lower --l1-size-gb to what this host"
         " can pin",

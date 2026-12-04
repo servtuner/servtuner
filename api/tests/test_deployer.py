@@ -463,12 +463,12 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
         (
             "RuntimeError: cudaHostAlloc failed: 2",
             "lmcache-memory-tier-unpinnable",
-            "deploy_defect",
+            "infeasible",
         ),
         (
             "RuntimeError: cudaHostRegister failed: out of memory",
             "lmcache-memory-tier-unpinnable",
-            "deploy_defect",
+            "infeasible",
         ),
         (
             "zmq.error.ZMQError: Address already in use (addr='tcp://127.0.0.1:6555')",

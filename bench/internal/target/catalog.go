@@ -157,13 +157,20 @@ var rangeTunedKnobs = map[string]bool{
 func IsRangeTunedKnob(name string) bool { return rangeTunedKnobs[name] }
 
 // IsWholeNumberKnob reports whether the server parses the knob as a whole number (an integer or a
-// size), from its catalog kind (vLLM's or SGLang's) or, for a vLLM knob without a flag, its table kind.
+// size), from its catalog kind (vLLM's, SGLang's or LMCache's) or, for a vLLM knob without a flag,
+// its table kind.
 func IsWholeNumberKnob(name string) bool {
 	if kind, listed := catalogKindsByName()[name]; listed {
 		return kind == spec.KnobKindInteger || kind == spec.KnobKindSize
 	}
 	if flag, listed := sglangKnobsByName()[name]; listed {
 		return flag.Kind == spec.KnobKindInteger || flag.Kind == spec.KnobKindSize
+	}
+	if flag, listed := lmcacheKnobsByName()[name]; listed {
+		return flag.Kind == spec.KnobKindInteger || flag.Kind == spec.KnobKindSize
+	}
+	if setting, listed := lmcacheConnectorSettings[name]; listed {
+		return setting.kind == spec.KnobKindInteger
 	}
 	for _, field := range compilationConfigKnobs {
 		if field.knob == name {
