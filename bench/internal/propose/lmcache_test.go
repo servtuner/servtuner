@@ -242,3 +242,60 @@ func TestTheABBackToLMCacheIsTheBaseline(t *testing.T) {
 		t.Errorf("proposals %+v", b.proposals)
 	}
 }
+
+// TestALeaderWithoutLMCachesKnobsKeepsStepping: a leader from evidence that lacks LMCache's knobs
+// (an earlier session, or a run before they were filled in) still gets its coordinate search. The
+// step that ran with the defaults filled in counts as tried, so the search moves on to the next
+// step instead of re-proposing it, which admit would drop and leave the tier stalled.
+func TestALeaderWithoutLMCachesKnobsKeepsStepping(t *testing.T) {
+	leaderKnobs := Knobs{target.KnobKVOffload: target.KVOffloadOn, target.KnobVLLMMaxNumSeqs: 128.0, target.KnobVLLMMaxNumBatchedTokens: 8192.0}
+	s := lmcacheState(t, lmcacheSpace(t), leaderKnobs, nil)
+
+	b := newBatch(s)
+	s.coordinateStep(b)
+	if len(b.proposals) != 1 {
+		t.Fatalf("first step: %+v, notes %v", b.proposals, b.notes)
+	}
+	first := Knobs(b.proposals[0].Knobs)
+	if first[target.KnobLMCacheL1SizeGB] != 16.0 {
+		t.Errorf("the step carries no LMCache defaults: %v", first)
+	}
+
+	// It ran and lost: the leader stays, and the step is a screened neighbour.
+	lost := &configuration{id: first.id(), knobs: first, screening: []compare.Run{{ID: "run-2"}}, hasSLOMax: true, score: 5}
+	s.byKey[first.key()] = lost
+	s.screened = append(s.screened, lost)
+
+	b = newBatch(s)
+	s.coordinateStep(b)
+	if len(b.proposals) != 1 {
+		t.Fatalf("second step: %+v, notes %v", b.proposals, b.notes)
+	}
+	if b.proposals[0].ConfigId == first.id() {
+		t.Errorf("re-proposed the step that ran: %s", first.id())
+	}
+	if text := b.proposals[0].Rationale.Text; !strings.Contains(text, "continuing down from a higher value the leader beat") {
+		t.Errorf("the losing step is not seen as the leader's neighbour: %s", text)
+	}
+}
+
+// TestOffloadDefaultsFollowTheBaseline: the fill gives each omitted LMCache knob what the baseline
+// gives it: the default, a structural knob's first value; a feasibility knob, and a scheduler knob
+// with no default, stay unset. With offload off nothing is filled.
+func TestOffloadDefaultsFollowTheBaseline(t *testing.T) {
+	space := `{"knobs": [
+		{"name": "kv_offload", "tier": "structural", "values": ["lmcache", "none"]},
+		{"name": "lmcache.l1_size_gb", "tier": "feasibility", "values": [8, 16]},
+		{"name": "lmcache.chunk_size", "tier": "scheduler", "min": 64, "max": 256},
+		{"name": "lmcache.mp.lazy_offload", "tier": "structural", "values": [true, false]}
+	]}`
+	s := lmcacheState(t, space, Knobs{}, nil)
+	filled := s.withOffloadDefaults(Knobs{target.KnobKVOffload: target.KVOffloadOn})
+	want := Knobs{target.KnobKVOffload: target.KVOffloadOn, target.KnobLMCacheLazyOffload: true}
+	if filled.key() != want.key() {
+		t.Errorf("filled %v, want %v", filled, want)
+	}
+	if off := (Knobs{target.KnobKVOffload: target.KVOffloadOff}); s.withOffloadDefaults(off).key() != off.key() {
+		t.Errorf("filled a set with offload off: %v", s.withOffloadDefaults(off))
+	}
+}
