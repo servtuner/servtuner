@@ -28,6 +28,8 @@ from tests.support.fake_runner import FakeRunner
 from tests.support.managed import FakeChecker, check_view, fake_lmcache_args
 
 TOKEN = "launcher-token-0123456789"
+LAUNCHER_PORT = 9123  # HOST's launcher_url port; the fake answers any other port as LMCache
+LMCACHE_KEY = "lmcache-key-7f3a"
 HOST: dict[str, Any] = {
     "name": "rtx3070",
     "namespace": "servtuner-external",
@@ -63,8 +65,14 @@ class FakeLauncher:
         self.machine: dict[str, Any] | None = MACHINE
         # A launcher from before servtuner 0.2: the token works, but it has no /server routes.
         self.legacy = False
+        # LMCache's frontend on the host (any port but the launcher's): its key, and whether the
+        # host's network lets servtuner reach it.
+        self.lmcache_key = LMCACHE_KEY
+        self.lmcache_reachable = True
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.port != LAUNCHER_PORT:
+            return self.handle_lmcache(request)
         if request.headers.get("Authorization") != f"Bearer {TOKEN}":
             return httpx2.Response(401, json={"error": "bad token"})
         body = json.loads(request.content) if request.content else None
@@ -95,12 +103,23 @@ class FakeLauncher:
             return httpx2.Response(200, json={"version": self.version})
         return httpx2.Response(200, json=self.status)
 
+    def handle_lmcache(self, request: httpx2.Request) -> httpx2.Response:
+        if not self.lmcache_reachable:
+            raise httpx2.ConnectError("connection refused", request=request)
+        self.requests.append(
+            (request.method, f"lmcache:{request.url.port}{request.url.path}", None)
+        )
+        if request.headers.get("Authorization") != f"Bearer {self.lmcache_key}":
+            return httpx2.Response(401, json={"detail": "Unauthorized"})
+        return httpx2.Response(200, json={"version": "0.5.8"})
+
 
 def deployer(
     tmp_path: Path, launcher: FakeLauncher, view: Any = None, render_lmcache: Any = None
 ) -> LauncherDeployer:
     store = FileSecretStore(tmp_path / "store")
     store.put("launcher-token", {"token": TOKEN}, "target")
+    store.put("lmcache-key", {"token": LMCACHE_KEY}, "target")
     return LauncherDeployer(
         render_knobs=lambda knobs, server: (
             [f"--max-num-seqs={knobs['vllm.max_num_seqs']}"] if knobs else []
@@ -265,7 +284,7 @@ def client(
 
     def service_with_hosts():  # type: ignore[no-untyped-def]
         service = build_service(engine, FakeRunner(), data_dir)
-        host_deployer = deployer(tmp_path, launcher)
+        host_deployer = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
         service.managed_targets = ManagedTargetService(
             service._repository,  # noqa: SLF001 - the test assembles the service by hand
             None,  # no managed namespace: host targets need none
@@ -394,6 +413,24 @@ def test_a_host_keeps_lmcaches_key_and_its_runs_read_the_frontend(
     assert "kv_offload" not in api.get(route).json()["run_target"]
     assert FileSecretStore(tmp_path / "store").read(secret) is None
 
+    # A deploy without the key keeps the frontend on loopback; a key given afterwards opens it only
+    # at the next deploy, so until then the runs name no frontend.
+    assert api.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+    api.put(f"{route}/credentials/lmcache_api_key", json={"value": "lmcache-key-7f3a"})
+    assert "kv_offload" not in api.get(route).json()["run_target"]
+    assert api.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+    redeployed = api.get(route).json()
+    assert redeployed["deployment"]["lmcache_frontend_open"] is True
+    assert redeployed["run_target"]["kv_offload"]["endpoint"] == "http://vllm-host.example:8090"
+
+    # A PUT whose spec drops kv_offload (or its key) deletes the Secret servtuner made for it.
+    assert FileSecretStore(tmp_path / "store").read(secret) is not None
+    dropped = copy.deepcopy(offloading)
+    del dropped["spec"]["kv_offload"]
+    assert api.put(route, json=dropped).status_code == 200
+    assert FileSecretStore(tmp_path / "store").read(secret) is None
+    assert "lmcache_api_key" not in api.get(route).json()["credentials"]
+
     # Without kv_offload there is no LMCache key to keep.
     plain = api.post("/managed-targets", json=HOST | {"name": "plain"}).json()
     assert "lmcache_api_key" not in plain["credentials"]
@@ -414,9 +451,9 @@ def test_a_hosts_run_target_names_lmcache_only_when_it_runs_with_its_key() -> No
     # A deploy with the kv_offload knob off runs plain vLLM: no frontend to read.
     plain_args = ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000"]
     assert "kv_offload" not in run_target("rtx3070", "servtuner-external", keyed, None, plain_args)
-    ipv6 = keyed.model_copy(update={"endpoint": "http://[fd00::5]:8000/v1"})
+    ipv6 = keyed.model_copy(update={"endpoint": "http://[2001:db8::5]:8000/v1"})
     assert run_target("rtx3070", "servtuner-external", ipv6)["kv_offload"]["endpoint"] == (
-        "http://[fd00::5]:8080"
+        "http://[2001:db8::5]:8080"
     )
 
 
@@ -746,6 +783,36 @@ def test_a_keyed_hosts_lmcache_frontend_opens_on_the_hosts_network(tmp_path: Pat
         "--http-port=8080",
     ]
     assert not any("api-key" in arg for arg in body["kv_offload"]["args"])  # the launcher's own
+
+
+def test_a_keyed_hosts_readiness_reads_lmcaches_frontend_with_the_key(tmp_path: Path) -> None:
+    # The deploy opened the frontend: readiness reads it with servtuner's copy of the key, so a
+    # key the launcher's file does not match, or a port the network does not reach, fails the
+    # deploy instead of leaving every run without LMCache.
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    keyed = offloaded(api_key={"name": "lmcache-key", "key": "token"}, http_port=8090)
+    args = host.deploy("rtx3070", "servtuner-external", keyed, {})
+    assert host.poll("01T", "rtx3070", "servtuner-external", keyed, args).state == "ready"
+    assert ("GET", "lmcache:8090/version", None) in launcher.requests
+
+    launcher.lmcache_key = "the-launchers-other-key"
+    refused = host.poll("01T", "rtx3070", "servtuner-external", keyed, args)
+    assert refused.state == "failed"
+    assert "http://vllm-host.example:8090 refused servtuner's key (401)" in refused.reason
+    assert "--lmcache-api-key-file" in refused.reason
+
+    launcher.lmcache_key, launcher.lmcache_reachable = LMCACHE_KEY, False
+    unreachable = host.poll("01T", "rtx3070", "servtuner-external", keyed, args)
+    assert unreachable.state == "failed" and "is not reachable from servtuner" in unreachable.reason
+
+    # Without the key the frontend stays on loopback, and readiness never asks it.
+    launcher.requests.clear()
+    keyless_args = host.deploy("rtx3070", "servtuner-external", offloaded(), {})
+    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), keyless_args).state == (
+        "ready"
+    )
+    assert not any(path.startswith("lmcache:") for _, path, _ in launcher.requests)
 
 
 def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:

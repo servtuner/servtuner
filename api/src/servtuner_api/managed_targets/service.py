@@ -13,8 +13,8 @@ from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
     HOST_CREDENTIAL_FIELDS,
-    credential_statuses,
     host_credential,
+    host_has_slot,
     managed_credential_name,
     run_target,
     with_host_credential,
@@ -23,6 +23,7 @@ from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
     ManagedTargetSpec,
     SecretKeyRef,
+    deployed_with_offload,
     lmcache_port_clash,
     parse_spec,
 )
@@ -127,8 +128,11 @@ class ManagedTargetService:
         return row
 
     def update(self, target_id: str, raw: bytes) -> ManagedTargetRow:
-        self.get(target_id)
+        row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
+        # A Secret servtuner made for a credential the new spec no longer points at (dropped, or
+        # replaced by one the user names) is servtuner's to delete: nothing else would.
+        self._forget_dropped_credentials(row.id, parse_spec(row.spec), body.spec)
         updated = self._repository.update_managed_target(
             target_id,
             name=body.name,
@@ -146,8 +150,10 @@ class ManagedTargetService:
         spec = parse_spec(row.spec)
         if row.deployment is not None:
             self._require_deployer(spec).teardown(row.name, row.namespace, spec)
-        for slot in credential_statuses(row.id, spec):
-            self._forget_credential(row.id, slot, spec)
+        # Every Secret servtuner may have made for it, whether or not the spec still names it.
+        if isinstance(spec, HostTargetSpec) and self._secret_store is not None:
+            for slot in HOST_CREDENTIAL_FIELDS:
+                self._secret_store.delete(managed_credential_name(row.id, slot))
         self._repository.delete_managed_target(target_id)
 
     def deploy(self, target_id: str, raw: bytes) -> ManagedTargetRow:
@@ -156,7 +162,20 @@ class ManagedTargetService:
         body = parse_body(raw, DeployRequest)
         spec = parse_spec(row.spec)
         args = self._require_deployer(spec).deploy(row.name, row.namespace, spec, body.knobs)
-        deployment = DeploymentView(knobs=body.knobs, args=args, deployed_at=self._clock())
+        # A host's deploy opens LMCache's frontend when servtuner has its key
+        # (render_host_kv_offload).
+        frontend_open = (
+            isinstance(spec, HostTargetSpec)
+            and spec.kv_offload is not None
+            and spec.kv_offload.api_key is not None
+            and deployed_with_offload(args)
+        )
+        deployment = DeploymentView(
+            knobs=body.knobs,
+            args=args,
+            deployed_at=self._clock(),
+            lmcache_frontend_open=frontend_open or None,
+        )
         updated = self._repository.update_managed_target(
             target_id, deployment=deployment.model_dump(mode="json")
         )
@@ -292,7 +311,7 @@ class ManagedTargetService:
             raise TargetInputError(
                 [f"a host target has the slots {', '.join(HOST_CREDENTIAL_FIELDS)}"]
             )
-        if slot == "lmcache_api_key" and spec.kv_offload is None:
+        if not host_has_slot(spec, slot):
             raise TargetInputError(
                 ["lmcache_api_key is LMCache's key: give the target kv_offload first"]
             )
@@ -309,6 +328,19 @@ class ManagedTargetService:
         )
         assert updated is not None
         return updated
+
+    def _forget_dropped_credentials(
+        self,
+        target_id: str,
+        old: ManagedTargetSpec | HostTargetSpec,
+        new: ManagedTargetSpec | HostTargetSpec,
+    ) -> None:
+        if not isinstance(old, HostTargetSpec):
+            return
+        for slot in HOST_CREDENTIAL_FIELDS:
+            kept = host_credential(new, slot) if isinstance(new, HostTargetSpec) else None
+            if kept is None or kept.name != managed_credential_name(target_id, slot):
+                self._forget_credential(target_id, slot, old)
 
     def _forget_credential(
         self, target_id: str, slot: str, spec: ManagedTargetSpec | HostTargetSpec

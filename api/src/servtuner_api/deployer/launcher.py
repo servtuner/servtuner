@@ -28,7 +28,7 @@ from servtuner_api.deployer.lmcache import (
     split_knobs,
     with_offload_choice,
 )
-from servtuner_api.managed_targets.runs import run_target
+from servtuner_api.managed_targets.runs import host_kv_offload, run_target
 from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
     deployed_with_offload,
@@ -261,6 +261,9 @@ class LauncherDeployer(BootProbes):
                     + (f" (exit code {exit_code})" if exit_code is not None else "")
                     + ": its log is GET /server/log?process=kv_offload on the launcher",
                 )
+        refused = self._lmcache_key_problem(spec, args)
+        if refused is not None:
+            return Readiness("failed", refused)
         if status.get("args") != args:
             ran = status.get("args")
             reason = f"{server_name} runs other args than rendered: {ran} != {args}"
@@ -307,6 +310,42 @@ class LauncherDeployer(BootProbes):
                 raise LauncherError(
                     f"the launcher at {launcher_url} is unreachable: {error}"
                 ) from None
+
+    def _lmcache_key_problem(self, spec: HostTargetSpec, args: list[str]) -> str | None:
+        """Why servtuner cannot read the host's LMCache frontend with its copy of the key, when the
+        deploy opened it: a key the launcher's file does not match, or a port the host's network
+        does not reach. Neither would end a boot, but every run would read nothing from LMCache."""
+        offload = host_kv_offload(spec, args)
+        if offload is None or spec.kv_offload is None or spec.kv_offload.api_key is None:
+            return None
+        ref = spec.kv_offload.api_key
+        key = ((self.store.read(ref.name) if self.store is not None else None) or {}).get(ref.key)
+        if not key:
+            return f"Secret {ref.name} has no key {ref.key} (lmcache_api_key)"
+        endpoint = offload["endpoint"]
+        with httpx2.Client(
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=LAUNCHER_TIMEOUT_SECONDS,
+            follow_redirects=False,  # a redirect could carry the key elsewhere
+            transport=self.transport,
+        ) as client:
+            try:
+                response = client.get(f"{endpoint}/version")
+            except httpx2.TransportError as error:
+                return (
+                    f"LMCache's frontend at {endpoint} is not reachable from servtuner ({error}):"
+                    " the host's firewall must let servtuner and Prometheus reach"
+                    " kv_offload.http_port at the vLLM endpoint's host"
+                )
+        if response.status_code in (401, 403):
+            return (
+                f"LMCache's frontend at {endpoint} refused servtuner's key"
+                f" ({response.status_code}): lmcache_api_key must hold the key in the launcher's"
+                " --lmcache-api-key-file"
+            )
+        if response.status_code != 200:
+            return f"LMCache's frontend at {endpoint} answered /version with {response.status_code}"
+        return None
 
     def _token(self, spec: HostTargetSpec) -> str:
         if self.store is None:

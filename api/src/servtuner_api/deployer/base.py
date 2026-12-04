@@ -232,7 +232,13 @@ class BootProbes:
         readiness = self.poll(target_id, name, namespace, spec, list(deployment["args"]))
         if readiness.state == "ready":
             request = {
-                "target": run_target(name, namespace, spec, deployed_args=deployment["args"]),
+                "target": run_target(
+                    name,
+                    namespace,
+                    spec,
+                    deployed_args=deployment["args"],
+                    frontend_open=bool(deployment.get("lmcache_frontend_open")),
+                ),
                 "knobs": knobs,
                 "tokens_per_request": tokens_per_request,
             }

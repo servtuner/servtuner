@@ -526,8 +526,9 @@ export interface paths {
         /**
          * Set Managed Target Credential
          * @description A host target's launcher_token, api_key, or (with kv_offload) lmcache_api_key, a copy of
-         *     the key its launcher gives LMCache: a pasted value servtuner keeps in a Secret it owns, or a
-         *     Secret you name. Write-only: no route ever returns the value.
+         *     the key its launcher gives LMCache, which opens LMCache's frontend on the host's network at the
+         *     next deploy: a pasted value servtuner keeps in a Secret it owns, or a Secret you name.
+         *     Write-only: no route ever returns the value.
          */
         put: operations["set_managed_target_credential_managed_targets__target_id__credentials__slot__put"];
         post?: never;
@@ -2373,6 +2374,8 @@ export interface components {
             knobs: {
                 [key: string]: string | number | boolean;
             };
+            /** Lmcache Frontend Open */
+            lmcache_frontend_open?: boolean | null;
             /** Scaled Down At */
             scaled_down_at?: string | null;
         };

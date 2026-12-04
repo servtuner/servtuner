@@ -83,13 +83,19 @@ LMCACHE_KEY_FIELD = "token"
 
 
 def host_kv_offload(
-    spec: HostTargetSpec, deployed_args: Sequence[str] | None
+    spec: HostTargetSpec, deployed_args: Sequence[str] | None, frontend_open: bool | None = None
 ) -> dict[str, Any] | None:
     """A host target's RunSpec kv_offload: LMCache's frontend on the vLLM endpoint's host, with
-    the key, when LMCache runs and servtuner has its key. Without the key the frontend is on the
-    host's loopback (render_host_kv_offload), where bench cannot reach it."""
+    the key, when LMCache runs and its frontend is open. Without the key the deploy keeps the
+    frontend on the host's loopback (render_host_kv_offload), where bench cannot reach it.
+
+    ``frontend_open`` is what the current deployment opened (its lmcache_frontend_open): a key
+    given after a keyless deploy opens nothing until the next deploy. None, with no deployment
+    recorded: what a deploy of this spec would open."""
     offloaded = deployed_args is None or deployed_with_offload(deployed_args)
     if spec.kv_offload is None or spec.kv_offload.api_key is None or not offloaded:
+        return None
+    if frontend_open is False:
         return None
     host = urlsplit(spec.endpoint).hostname
     if not host:
@@ -111,12 +117,14 @@ def run_target(
     spec: ManagedTargetSpec | HostTargetSpec,
     hardware: Mapping[str, object] | None = None,
     deployed_args: Sequence[str] | None = None,
+    frontend_open: bool | None = None,
 ) -> dict[str, Any]:
     """The RunSpec target block of a managed target's runs; a host target's carries its host's
     hardware (``hardware``) when the host's is known.
 
     The mode is written out, never left to a default. ``deployed_args`` are the current
-    deployment's vLLM args, when there is one: they say whether LMCache runs.
+    deployment's vLLM args, when there is one: they say whether LMCache runs. ``frontend_open``
+    is whether a host's deployment opened LMCache's frontend (host_kv_offload).
     """
     if isinstance(spec, HostTargetSpec):
         # Off-cluster: Prometheus finds it by its scrape job's labels (RunSpec target.metrics).
@@ -138,7 +146,7 @@ def run_target(
             target["auth"] = {"secretRef": {"name": spec.auth.name, "key": spec.auth.key}}
         if hardware is not None:
             target["hardware"] = dict(hardware)
-        offload = host_kv_offload(spec, deployed_args)
+        offload = host_kv_offload(spec, deployed_args, frontend_open)
         if offload is not None:
             target["kv_offload"] = offload
         return target
@@ -176,11 +184,19 @@ def run_target(
 # A host target's write-only credentials (as saved targets keep keys), by
 # slot, and the spec field each one fills: lmcache_api_key is kv_offload's api_key, a copy of the
 # key the host's launcher gives LMCache (--lmcache-api-key-file).
+LMCACHE_KEY_SLOT = "lmcache_api_key"
 HOST_CREDENTIAL_FIELDS = {
     "launcher_token": "launcher_token",
     "api_key": "auth",
-    "lmcache_api_key": "kv_offload.api_key",
+    LMCACHE_KEY_SLOT: "kv_offload.api_key",
 }
+
+
+def host_has_slot(spec: HostTargetSpec, slot: str) -> bool:
+    """Whether a host target has this credential slot: LMCache's key only with kv_offload."""
+    return slot in HOST_CREDENTIAL_FIELDS and (
+        slot != LMCACHE_KEY_SLOT or spec.kv_offload is not None
+    )
 
 
 def host_credential(spec: HostTargetSpec, slot: str) -> SecretKeyRef | None:
@@ -198,13 +214,12 @@ def with_host_credential(
     spec: HostTargetSpec, slot: str, ref: SecretKeyRef | None
 ) -> HostTargetSpec:
     """The spec with a host credential slot pointing at ``ref`` (None clears it)."""
-    field = HOST_CREDENTIAL_FIELDS[slot]
-    if field == "kv_offload.api_key":
+    if slot == LMCACHE_KEY_SLOT:
         if spec.kv_offload is None:
             raise ValueError("lmcache_api_key is for a host target with kv_offload")
         offload = spec.kv_offload.model_copy(update={"api_key": ref})
         return spec.model_copy(update={"kv_offload": offload})
-    return spec.model_copy(update={field: ref})
+    return spec.model_copy(update={HOST_CREDENTIAL_FIELDS[slot]: ref})
 
 
 def managed_credential_name(target_id: str, slot: str) -> str:
@@ -221,8 +236,8 @@ def credential_statuses(
         return {}
     statuses: dict[str, CredentialStatus] = {}
     for slot in HOST_CREDENTIAL_FIELDS:
-        if slot == "lmcache_api_key" and spec.kv_offload is None:
-            continue  # only a host with kv_offload has the slot
+        if not host_has_slot(spec, slot):
+            continue
         ref = host_credential(spec, slot)
         if ref is None:
             statuses[slot] = CredentialStatus(is_set=False)
