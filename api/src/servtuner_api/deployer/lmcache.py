@@ -184,7 +184,7 @@ class KvOffloadPod:
         return ["bash", "-c", script, ENTRYPOINT_NAME]
 
 
-def with_offload_choice[AnySpecT: (ManagedTargetSpec, HostTargetSpec)](
+def with_offload_choice[AnySpecT: ManagedTargetSpec | HostTargetSpec](
     spec: AnySpecT, knobs: Mapping[str, Any]
 ) -> tuple[AnySpecT, dict[str, Any]]:
     """The spec and knobs one deploy uses, after the kv_offload knob: none deploys the target
