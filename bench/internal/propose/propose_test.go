@@ -888,6 +888,24 @@ results:
 	}
 }
 
+// Equal GPU blocks with different LMCache memory tiers are two configurations: a larger tier is
+// more cache.
+func TestDifferentMemoryTiersAreNotFolded(t *testing.T) {
+	space := parseSpace(t, `
+knobs:
+  - {name: vllm.gpu_memory_utilization, tier: feasibility, values: [0.75, 0.95], default: 0.75}
+`)
+	boots := readBoots(t, `
+results:
+  - {knobs: {vllm.gpu_memory_utilization: 0.75}, outcome: feasible, num_gpu_blocks: 5312, memory_tier_tokens: 40000}
+  - {knobs: {vllm.gpu_memory_utilization: 0.95}, outcome: feasible, num_gpu_blocks: 5312, memory_tier_tokens: 80000}
+`)
+	proposal := mustPropose(t, space, boots, nil)
+	if len(proposal.Notes) != 0 || !strings.Contains(*proposal.Tiers[0].Reason, "2 of 2") {
+		t.Fatalf("notes %q, tiers %+v", proposal.Notes, proposal.Tiers[0])
+	}
+}
+
 func TestNoRankingNamesTheMissingObjective(t *testing.T) {
 	reason := "run r1: no stage is valid and meets the SLOs, so there is no SLO-max"
 	result := spec.Comparison{Configurations: []spec.KnobConfiguration{{
