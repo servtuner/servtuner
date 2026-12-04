@@ -20,7 +20,11 @@ allowlisted, spelled in full: where it listens, the memory tier, eviction,
 chunking, transfer and worker settings. Storage adapters, paths, keys, plugins, scripts and load policies are
 refused, as are abbreviations, which argparse would accept; the only variable a request may set is
 `LMCACHE_LOG_LEVEL`. A memory tier (`--l1-size-gb`) larger than the host's available memory is refused, and so is
-a frontend port another process already answers on. Starts are serialised, and a `DELETE` cancels a start still
+a frontend port another process already answers on. A request's `disk_tier_gb` gives LMCache a disk tier of that
+many GiB (its `fs_native` adapter, capped, with LRU eviction) in `servtuner-lmcache-disk` under `lmcache_disk_dir`
+(`--lmcache-disk-dir`, the log dir by default). The launcher names that directory and empties it at every start, so
+a request never names a path; a tier larger than its filesystem, or than the space free there once the old tier is
+gone, is refused. Starts are serialised, and a `DELETE` cancels a start still
 waiting for LMCache. `lmcache_api_key_file` (`--lmcache-api-key-file`, or the `lmcache-api-key` credential under
 systemd) gives its frontend a key, passed as `--api-key-file`. Without a key the frontend listens on loopback only
 (`--http-host` 127.0.0.1, localhost or ::1): it answers its configuration, status and admin routes to whoever
@@ -56,7 +60,8 @@ internet access, see INSTALL.md, "GPU kernels (FlashInfer)".
 
 `launcher.yaml` here is a commented example. Every key matches a flag
 (`listen`, `tls`, `client_auth`, `tls_cert_file`, `tls_key_file`, `tls_client_ca_file`, `token_file`,
-`api_key_file`, `vllm`, `sglang`, `lmcache`, `lmcache_api_key_file`, `log_dir`), and a flag on the command line wins.
+`api_key_file`, `vllm`, `sglang`, `lmcache`, `lmcache_api_key_file`, `lmcache_disk_dir`, `log_dir`), and a flag on the
+command line wins.
 Unknown keys are refused. The launcher reads the first of:
 
 1. `--config <file>`,

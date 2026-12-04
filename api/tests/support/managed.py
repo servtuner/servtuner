@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from servtuner_api.deployer.base import LMCacheArgs, ObjectRef
+from servtuner_api.deployer.base import LMCacheArgs, LMCacheDisk, ObjectRef
 from servtuner_api.resources.targets import TargetCheckView
 
 NAME, NAMESPACE = "qwen", "servtuner-tune-qwen"
@@ -33,10 +33,13 @@ def check_view(
     )
 
 
-def fake_lmcache_args(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
+def fake_lmcache_args(
+    knobs: Mapping[str, Any], server_url: str, disk: LMCacheDisk | None = None
+) -> LMCacheArgs:
     """As servtuner lmcache-args renders: server knobs as flags in name order (a whole number
-    plainly, as Go writes it), the connector's settings, LMCache's own connector and the server's
-    URL in one --kv-transfer-config=<json> argument."""
+    plainly, as Go writes it), then a disk tier as one marker argument (bench builds the real
+    adapter JSON; its tests check it), and the connector's settings,
+    LMCache's own connector and the server's URL in one --kv-transfer-config=<json> argument."""
 
     def plain(value: Any) -> Any:
         return int(value) if isinstance(value, float) and value.is_integer() else value
@@ -53,6 +56,8 @@ def fake_lmcache_args(knobs: Mapping[str, Any], server_url: str) -> LMCacheArgs:
         "kv_role": "kv_both",
         "kv_connector_extra_config": {**extra, "lmcache.mp.server_urls": server_url},
     }
+    if disk is not None:
+        server.append(f"--l2-adapter=fs_native:{disk.path}:{plain(disk.gigabytes)}")
     return LMCacheArgs(server, [f"--kv-transfer-config={json.dumps(connector, sort_keys=True)}"])
 
 

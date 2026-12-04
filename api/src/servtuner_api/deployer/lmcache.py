@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from servtuner_api.deployer.base import DeployInputError, LMCacheRenderer
+from servtuner_api.deployer.base import DeployInputError, LMCacheDisk, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
     KV_OFFLOAD_KNOB,
     KV_OFFLOAD_OFF,
@@ -70,6 +70,23 @@ GIB = 1024**3
 # The share of the memory tier in use at which LMCache starts evicting
 # (--eviction-trigger-watermark's default, which servtuner leaves as it is).
 LMCACHE_EVICTION_WATERMARK = 0.8
+
+
+# Where a Kubernetes server's disk tier lives: an emptyDir, so every pod starts with it empty.
+LMCACHE_DISK_MOUNT = "/var/cache/lmcache"
+LMCACHE_DISK_VOLUME = "lmcache-disk"
+
+
+# The emptyDir's size limit over the disk tier: LMCache evicts once a second after its usage passes
+# the watermark, and a live check under heavy reuse saw it reach 0.98 of the cap between passes;
+# writes in flight and the adapter's temporary files sit on top. A volume past its limit evicts the
+# pod, so the limit leaves a quarter more.
+LMCACHE_DISK_HEADROOM = 1.25
+
+
+def kv_offload_disk_limit(disk_tier_gb: float) -> str:
+    """The emptyDir sizeLimit of a disk tier of this many GB (GiB)."""
+    return memory_quantity(disk_tier_gb * GIB * LMCACHE_DISK_HEADROOM)
 
 
 def kv_offload_container_bytes(vllm_bytes: float, memory_tier_gb: float) -> float:
@@ -189,6 +206,8 @@ class KvOffloadPod:
     server_args: list[str]
     memory: str
     api_key: SecretKeyRef
+    # The disk tier's emptyDir sizeLimit; None without a disk tier.
+    disk_size_limit: str | None = None
 
     def command(self) -> list[str]:
         script = ENTRYPOINT.format(
@@ -242,11 +261,18 @@ def render_kv_offload(
     if render is None:
         raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
     knobs = _offload_knobs(spec.kv_offload, lmcache_knobs)
-    rendered = render(knobs, LMCACHE_SERVER_URL)
+    disk_gb = spec.kv_offload.disk_tier_gb
+    disk = LMCacheDisk(LMCACHE_DISK_MOUNT, disk_gb) if disk_gb is not None else None
+    rendered = render(knobs, LMCACHE_SERVER_URL, disk)
     # The catalog checked the tier's type and range.
     tier_gb = float(knobs[MEMORY_TIER_KNOB])
     memory = memory_quantity(kv_offload_container_bytes(quantity_value(spec.memory), tier_gb))
-    pod = KvOffloadPod([*OWNED_SERVER_ARGS, *rendered.server_args], memory, spec.kv_offload.api_key)
+    pod = KvOffloadPod(
+        [*OWNED_SERVER_ARGS, *rendered.server_args],
+        memory,
+        spec.kv_offload.api_key,
+        kv_offload_disk_limit(disk_gb) if disk_gb is not None else None,
+    )
     return pod, rendered.vllm_args
 
 
@@ -279,4 +305,9 @@ def render_host_kv_offload(
         f"--http-host={'0.0.0.0' if spec.kv_offload.api_key is not None else '127.0.0.1'}",
         f"--http-port={http_port}",
     ]
-    return {"args": [*owned, *rendered.server_args], "env": {}}, rendered.vllm_args
+    request: dict[str, Any] = {"args": [*owned, *rendered.server_args], "env": {}}
+    # The launcher keeps the disk tier in a directory of its own and adds the adapter itself: a
+    # request never names a path on the host.
+    if spec.kv_offload.disk_tier_gb is not None:
+        request["disk_tier_gb"] = spec.kv_offload.disk_tier_gb
+    return request, rendered.vllm_args

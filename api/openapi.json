@@ -6301,6 +6301,19 @@
               }
             ]
           },
+          "disk_tier_gb": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 4096.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Tier Gb"
+          },
           "http_port": {
             "anyOf": [
               {
@@ -6910,6 +6923,20 @@
               }
             ],
             "default": null
+          },
+          "disk_tier_gb": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 4096,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Disk Tier Gb"
           },
           "http_port": {
             "anyOf": [

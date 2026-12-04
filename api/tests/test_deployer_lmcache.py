@@ -123,6 +123,28 @@ def test_a_tier_knob_sizes_the_memory_and_connector_knobs_reach_vllm(tmp_path: P
     assert '"lmcache.mp.lazy_offload": true' in args[-1]
 
 
+def test_a_disk_tier_is_an_emptydir_with_headroom(tmp_path: Path) -> None:
+    # The disk tier lives in an emptyDir, so every pod starts with it empty; its limit leaves room
+    # over the cap LMCache evicts at, since a volume past its limit evicts the pod.
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    disk = ManagedTargetSpec.model_validate(
+        BASE
+        | {"memory": "16Gi", "kv_offload": {"memory_tier_gb": 4, "api_key": KEY, "disk_tier_gb": 8}}
+    )
+    deployed.deploy(NAME, NAMESPACE, disk, {})
+    pod = applied(cluster)["Deployment"]["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    assert container["command"][2].count("--l2-adapter=fs_native:/var/cache/lmcache:8") == 1
+    assert {"name": "lmcache-disk", "mountPath": "/var/cache/lmcache"} in container["volumeMounts"]
+    assert {"name": "lmcache-disk", "emptyDir": {"sizeLimit": "10Gi"}} in pod["volumes"]
+    # The disk is no memory: the container's stays vLLM's, the memory tier and the overhead.
+    assert container["resources"]["limits"]["memory"] == "22Gi"
+    deployed.deploy(NAME, NAMESPACE, OFFLOADED, {})
+    pod = applied(cluster)["Deployment"]["spec"]["template"]["spec"]
+    assert not any(volume["name"] == "lmcache-disk" for volume in pod["volumes"])
+
+
 @pytest.mark.parametrize(
     ("spec", "knobs", "monitor", "secrets", "reason"),
     [

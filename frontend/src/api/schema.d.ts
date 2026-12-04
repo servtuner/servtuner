@@ -3826,6 +3826,8 @@ export interface components {
          */
         KvOffloadSpec: {
             api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            /** Disk Tier Gb */
+            disk_tier_gb?: number | null;
             /** Http Port */
             http_port?: number | null;
             /**
@@ -4060,6 +4062,11 @@ export interface components {
         ManagedTargetCreate_KvOffloadSpec: {
             /** @default null */
             api_key: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
+            /**
+             * Disk Tier Gb
+             * @default null
+             */
+            disk_tier_gb: number | null;
             /**
              * Http Port
              * @default null

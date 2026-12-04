@@ -29,7 +29,10 @@ type Config struct {
 	LMCache string `yaml:"lmcache"`
 	// LMCacheAPIKeyFile holds LMCache's frontend key, passed to it as --api-key-file; empty: no key.
 	LMCacheAPIKeyFile string `yaml:"lmcache_api_key_file"`
-	LogDir            string `yaml:"log_dir"`
+	// LMCacheDiskDir is where LMCache's disk tier gets a directory of its own, emptied at every start;
+	// empty: log_dir.
+	LMCacheDiskDir string `yaml:"lmcache_disk_dir"`
+	LogDir         string `yaml:"log_dir"`
 }
 
 const (

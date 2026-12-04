@@ -66,3 +66,28 @@ func TestLMCacheArgsRendersBothSides(t *testing.T) {
 		t.Errorf("no --server-url: exit %d, stderr %q", noURL.code, noURL.stderr)
 	}
 }
+
+// TestLMCacheArgsAddsADiskTier: --disk-tier-gb with --disk-path ends the server's args with the
+// capped fs_native adapter; one without the other is a usage error.
+func TestLMCacheArgsAddsADiskTier(t *testing.T) {
+	knobs := writeKnobs(t, `{"lmcache.l1_size_gb": 4, "lmcache.eviction_policy": "LRU"}`)
+	got := run("lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:5555", "--disk-tier-gb", "8", "--disk-path", "/var/cache/lmcache")
+	if got.code != ExitOK {
+		t.Fatalf("exit %d: %s", got.code, got.stderr)
+	}
+	var rendered struct {
+		ServerArgs []string `json:"server_args"`
+	}
+	if err := json.Unmarshal([]byte(got.stdout), &rendered); err != nil {
+		t.Fatalf("not the JSON object: %v\n%s", err, got.stdout)
+	}
+	if len(rendered.ServerArgs) != 3 || !strings.HasPrefix(rendered.ServerArgs[2], `--l2-adapter={"type":"fs_native","base_path":"/var/cache/lmcache","max_capacity_gb":8,`) {
+		t.Errorf("server args %q", rendered.ServerArgs)
+	}
+	for _, half := range [][]string{{"--disk-tier-gb", "8"}, {"--disk-path", "/var/cache/lmcache"}} {
+		args := append([]string{"lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:5555"}, half...)
+		if alone := run(args...); alone.code != ExitInvalidSpec || !strings.Contains(alone.stderr, "go together") {
+			t.Errorf("%v alone: exit %d, stderr %q", half, alone.code, alone.stderr)
+		}
+	}
+}

@@ -36,7 +36,7 @@ servtuner knobs [--server sglang|lmcache]   # every vllm serve (or SGLang server
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)
 servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
 servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it
-servtuner lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool]  # a managed LMCache: {server_args, vllm_args}, the lmcache server
+servtuner lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool] [--disk-tier-gb G --disk-path DIR]  # a managed LMCache: {server_args, vllm_args}, the lmcache server
                                  # flags (lmcache.*) and vLLM's one --kv-transfer-config (lmcache.mp.*, LMCache's own connector), refusing
                                  # the combinations LMCache refuses
 servtuner boot-probe --input <boot-probe-request.json> [--secrets-dir DIR]  # a booted vLLM's num_gpu_blocks and c_kv (with KV offload, also its memory tier in tokens), as a tuningBootResult
@@ -44,7 +44,7 @@ servtuner model-size --input <model-size-request.json> [--secrets-dir DIR] [--tl
                                  # a model's weight bytes, parameter counts and KV cache per token, from config.json and the
                                  # safetensors headers only (internal/modelsize): Hugging Face, a mirror or an s3:// store, so it works
                                  # air-gapped; a claim, gs:// or az://, or a gated model without a token is a result with its reason
-servtuner launcher [--config F] [--listen ADDR --token-file F --tls true|false [--client-auth required|optional|none]] [--api-key-file F] [--vllm PATH] [--sglang PYTHON] [--lmcache PATH [--lmcache-api-key-file F]] [--log-dir D]
+servtuner launcher [--config F] [--listen ADDR --token-file F --tls true|false [--client-auth required|optional|none]] [--api-key-file F] [--vllm PATH] [--sglang PYTHON] [--lmcache PATH [--lmcache-api-key-file F] [--lmcache-disk-dir D]] [--log-dir D]
                                  # runs vllm serve, or SGLang (PUT /server {server, args, env}), for the tuning loop on a host outside Kubernetes (internal/launcher);
                                  # flags over a YAML config (--config, $SERVTUNER_LAUNCHER_CONFIG, $XDG_CONFIG_HOME/servtuner/launcher.yaml,
                                  # /etc/servtuner/launcher.yaml), secret files defaulting to $CREDENTIALS_DIRECTORY (deploy/launcher/)
