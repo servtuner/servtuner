@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -23,7 +24,7 @@ func newBatch(s *state) *batch { return &batch{state: s, seen: map[string]bool{}
 // admit adds a run of the knob set unless it ran already, is already in the
 // batch, or a boot probe rules it out.
 func (b *batch) admit(knobs Knobs, rationale Rationale) {
-	knobs = knobs.canonical() // proposed as it deploys
+	knobs = b.state.withOffloadDefaults(knobs.canonical()) // proposed as it deploys
 	key := knobs.key()
 	if b.seen[key] || b.state.tried(knobs) || !b.state.viable(knobs) {
 		return
@@ -175,6 +176,34 @@ func (s *state) baseline(survivors []Knobs) Knobs {
 		}
 	}
 	return knobs
+}
+
+// withOffloadDefaults fills in, with KV offload on, each LMCache knob the set leaves out at the value
+// the baseline gives it: its default, or a structural knob's first value. A set with offload off
+// carries none of LMCache's knobs (canonical), so an A/B from it back to lmcache would otherwise
+// differ from the baseline only by omitted defaults: one deployment under two ids, screened and
+// confirmed twice. A feasibility knob is left to the boot probes' combinations.
+func (s *state) withOffloadDefaults(knobs Knobs) Knobs {
+	if knobs[target.KnobKVOffload] == target.KVOffloadOff {
+		return knobs
+	}
+	filled := knobs
+	for _, knob := range s.space.Knobs {
+		if !strings.HasPrefix(knob.Name, target.LMCacheKnobPrefix) || knob.Tier == TierFeasibility {
+			continue
+		}
+		if _, set := knobs[knob.Name]; set {
+			continue
+		}
+		value := knob.Default
+		if value == nil && knob.Tier == TierStructural && len(knob.Values) > 0 {
+			value = knob.Values[0]
+		}
+		if value != nil {
+			filled = filled.with(knob.Name, value)
+		}
+	}
+	return filled
 }
 
 // abTest proposes every other allowed value of the knobs of the given tiers,

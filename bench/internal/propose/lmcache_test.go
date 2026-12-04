@@ -208,3 +208,37 @@ func TestOffloadOffIsOneConfigurationWhateverLMCacheSays(t *testing.T) {
 		t.Error("an LMCache tier ruled out a configuration without LMCache")
 	}
 }
+
+// TestTheABBackToLMCacheIsTheBaseline: a leader without offload carries none of LMCache's knobs,
+// so the structural A/B back to lmcache fills them in at their defaults, as the baseline has
+// them, and is recognised as the baseline that already ran instead of a new configuration.
+func TestTheABBackToLMCacheIsTheBaseline(t *testing.T) {
+	space := lmcacheSpace(t)
+	s := lmcacheState(t, space, Knobs{}, nil)
+	baseline := s.baseline(nil)
+	if baseline[target.KnobLMCacheL1SizeGB] != 16.0 {
+		t.Fatalf("baseline %v", baseline)
+	}
+	off := baseline.with(target.KnobKVOffload, target.KVOffloadOff).canonical()
+	s = lmcacheState(t, space, off, nil)
+
+	b := newBatch(s)
+	b.admit(off.with(target.KnobKVOffload, target.KVOffloadOn), Rationale{Kind: KindStructural})
+	if len(b.proposals) != 1 || b.proposals[0].ConfigId != baseline.id() {
+		t.Fatalf("A/B back to lmcache proposed %+v, want the baseline %s %v", b.proposals, baseline.id(), baseline)
+	}
+
+	s.byKey[baseline.key()] = &configuration{id: baseline.id(), knobs: baseline}
+	b = newBatch(s)
+	s.abTest(b, []Tier{TierStructural}, KindStructural, everyKnob)
+	if len(b.proposals) != 0 {
+		t.Errorf("the baseline ran, yet the A/B proposed %+v", b.proposals)
+	}
+
+	// A knob the set gives keeps its value: only omitted ones take the default.
+	b = newBatch(s)
+	b.admit(off.with(target.KnobKVOffload, target.KVOffloadOn).with(target.KnobLMCacheL1SizeGB, 32.0), Rationale{Kind: KindStructural})
+	if len(b.proposals) != 1 || b.proposals[0].Knobs[target.KnobLMCacheL1SizeGB] != 32.0 {
+		t.Errorf("proposals %+v", b.proposals)
+	}
+}
