@@ -24,13 +24,16 @@ from servtuner_api.deployer.base import (
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
 from servtuner_api.deployer.lmcache import (
-    deployed_with_offload,
     render_host_kv_offload,
     split_knobs,
     with_offload_choice,
 )
 from servtuner_api.managed_targets.runs import run_target
-from servtuner_api.managed_targets.spec import HostTargetSpec, lmcache_port_clash
+from servtuner_api.managed_targets.spec import (
+    HostTargetSpec,
+    deployed_with_offload,
+    lmcache_port_clash,
+)
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
@@ -248,7 +251,7 @@ class LauncherDeployer(BootProbes):
             return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
         if state != "running":
             return Readiness("failed", f"{server_name} is {state} on the host")
-        if deployed_with_offload(args):
+        if spec.kv_offload is not None and deployed_with_offload(args):
             lmcache = status.get("kv_offload") or {}
             if lmcache.get("state") != "running":
                 exit_code = lmcache.get("exit_code")
@@ -262,7 +265,7 @@ class LauncherDeployer(BootProbes):
             ran = status.get("args")
             reason = f"{server_name} runs other args than rendered: {ran} != {args}"
             return Readiness("failed", reason)
-        request: dict[str, Any] = {"target": run_target(name, namespace, spec)}
+        request: dict[str, Any] = {"target": run_target(name, namespace, spec, deployed_args=args)}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
         view = self.checker.check(request)

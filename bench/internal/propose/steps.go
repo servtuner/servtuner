@@ -23,6 +23,7 @@ func newBatch(s *state) *batch { return &batch{state: s, seen: map[string]bool{}
 // admit adds a run of the knob set unless it ran already, is already in the
 // batch, or a boot probe rules it out.
 func (b *batch) admit(knobs Knobs, rationale Rationale) {
+	knobs = knobs.canonical() // proposed as it deploys
 	key := knobs.key()
 	if b.seen[key] || b.state.tried(knobs) || !b.state.viable(knobs) {
 		return

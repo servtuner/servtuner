@@ -179,3 +179,32 @@ func TestKVOffloadIsAStructuralQuestion(t *testing.T) {
 		t.Errorf("with LMCache off, its settings ruled it out: %s", why)
 	}
 }
+
+// TestOffloadOffIsOneConfigurationWhateverLMCacheSays: with kv_offload none,
+// LMCache's knobs are dropped as the deploy drops them, so sets that differ
+// only in them are one configuration, proposed as it deploys, and an LMCache
+// tier's infeasible boot rules out none of them.
+func TestOffloadOffIsOneConfigurationWhateverLMCacheSays(t *testing.T) {
+	off16 := Knobs{target.KnobKVOffload: target.KVOffloadOff, target.KnobLMCacheL1SizeGB: 16.0, target.KnobVLLMMaxNumSeqs: 128.0}
+	off32 := off16.with(target.KnobLMCacheL1SizeGB, 32.0)
+	if off16.key() != off32.key() {
+		t.Errorf("keys differ: %s, %s", off16.key(), off32.key())
+	}
+	on16, on32 := off16.with(target.KnobKVOffload, target.KVOffloadOn), off32.with(target.KnobKVOffload, target.KVOffloadOn)
+	if on16.key() == on32.key() {
+		t.Error("with LMCache on, its tier is part of the configuration")
+	}
+	s := lmcacheState(t, lmcacheSpace(t), on16, nil)
+	b := newBatch(s)
+	b.admit(off32, Rationale{Kind: KindStructural})
+	if len(b.proposals) != 1 {
+		t.Fatalf("proposals %+v", b.proposals)
+	}
+	if _, kept := b.proposals[0].Knobs[target.KnobLMCacheL1SizeGB]; kept {
+		t.Errorf("proposed with LMCache's knobs although it is off: %v", b.proposals[0].Knobs)
+	}
+	boots := readBootsValue(t, `{"results": [{"knobs": {"lmcache.l1_size_gb": 16}, "outcome": "infeasible"}]}`)
+	if _, infeasible := boots.infeasibleReason(off16); infeasible {
+		t.Error("an LMCache tier ruled out a configuration without LMCache")
+	}
+}

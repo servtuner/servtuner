@@ -113,6 +113,10 @@ var lmcacheKnobsByName = sync.OnceValue(func() map[string]vllmCatalogFlag {
 	return knobs
 })
 
+// LMCacheKnobPrefix starts every LMCache knob: its server's lmcache.<flag> and its connector's
+// lmcache.mp.<key>.
+const LMCacheKnobPrefix = lmcachePrefix
+
 // IsLMCacheKnob reports whether name is an LMCache knob: a server flag of the
 // catalog (lmcache.<flag>) or a connector setting (lmcache.mp.<key>).
 func IsLMCacheKnob(name string) bool {

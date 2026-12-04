@@ -193,6 +193,8 @@ class ManagedTargetResource(BaseModel):
                     row.namespace,
                     spec,
                     hardware,
+                    # What runs now: a deploy may have turned KV offload off (the kv_offload knob).
+                    deployed_args=row.deployment["args"] if row.deployment else None,
                 )
             ),
             run_analysis=None if pricing is None else {"infra_pricing": pricing},

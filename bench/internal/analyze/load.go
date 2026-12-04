@@ -121,9 +121,20 @@ func capturedKnobs(runSpec spec.RunSpec, snapshot *spec.TargetSnapshot) (map[str
 		return nil, err
 	}
 	for _, workload := range snapshot.Workloads {
-		if workload.Role == spec.WorkloadRoleTarget {
-			return adapter.KnobsFromWorkload(workload), nil
+		if workload.Role != spec.WorkloadRoleTarget {
+			continue
 		}
+		knobs := adapter.KnobsFromWorkload(workload)
+		if runSpec.Target.Type == spec.TargetTypeVllm && len(knobs) > 0 {
+			// Whether vLLM ran with LMCache: its connector in the args the snapshot captured, so a
+			// declared kv_offload is verified, not merely named.
+			offload := target.KVOffloadOff
+			if info := workload.TargetInfo; info != nil && info.KvOffload != nil && info.KvOffload.Connector != nil {
+				offload = target.KVOffloadOn
+			}
+			knobs[target.KnobKVOffload] = offload
+		}
+		return knobs, nil
 	}
 	return nil, nil
 }

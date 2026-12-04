@@ -741,3 +741,34 @@ def test_a_host_target_with_kv_offload_none_runs_plain_vllm(tmp_path: Path) -> N
     assert not any(arg.startswith("--kv-transfer-config") for arg in args)
     # Readiness asks nothing of an LMCache that was not started.
     assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args).state == "ready"
+
+
+def test_a_target_with_its_own_connector_and_no_kv_offload_is_not_waited_on(
+    tmp_path: Path,
+) -> None:
+    # A user's own --kv-transfer-config in base flags, with no kv_offload in the spec: servtuner
+    # started no LMCache, so readiness asks nothing of one.
+    launcher = FakeLauncher()
+    own = HostTargetSpec.model_validate(
+        {**SPEC.model_dump(), "base_flags": ['--kv-transfer-config={"kv_connector":"X"}']}
+    )
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    args = host.deploy("rtx3070", "servtuner-external", own, {})
+    assert host.poll("01T", "rtx3070", "servtuner-external", own, args).state == "ready"
+
+
+def test_the_winners_command_line_has_vllms_flags_only(
+    engine: Engine, data_dir: Path, tmp_path: Path
+) -> None:
+    service = build_service(engine, FakeRunner(), data_dir)
+    host_deployer = deployer(tmp_path, FakeLauncher())
+    managed = ManagedTargetService(
+        service._repository,  # noqa: SLF001 - the test assembles the service by hand
+        None,
+        host_deployer=host_deployer,
+        secret_store=host_deployer.store,
+    )
+    spec = {**HOST["spec"], "kv_offload": {"memory_tier_gb": 2}}
+    target = managed.create(json.dumps({**HOST, "spec": spec}).encode())
+    knobs = {"kv_offload": "none", "vllm.max_num_seqs": 64, "lmcache.chunk_size": 128}
+    assert managed.knob_args(target.id, knobs) == ["--max-num-seqs=64"]
