@@ -98,7 +98,7 @@ func newLMCacheArgsCommand(streams streams) *cobra.Command {
 			"eviction). The api's deployer uses it " +
 			"for managed targets. Exits 2 listing every knob it cannot spell and every combination LMCache refuses.",
 		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			knobs, err := readKnobsFile(knobsPath)
 			if err != nil {
 				return err
@@ -107,7 +107,7 @@ func newLMCacheArgsCommand(streams streams) *cobra.Command {
 			if err != nil {
 				return usageError(err)
 			}
-			if (diskTierGB != 0) != (diskPath != "") {
+			if cmd.Flags().Changed("disk-tier-gb") != cmd.Flags().Changed("disk-path") {
 				return usageError(errors.New("--disk-tier-gb and --disk-path go together"))
 			}
 			if diskPath != "" {

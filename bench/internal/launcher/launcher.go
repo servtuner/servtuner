@@ -442,6 +442,7 @@ func (l *Launcher) Stop() {
 func (l *Launcher) stopAll() {
 	l.stopServer()
 	l.stopKVOffload()
+	l.clearKVOffloadDisk()
 }
 
 func (l *Launcher) stopServer() {
