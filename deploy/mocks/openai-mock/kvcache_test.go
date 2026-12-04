@@ -99,17 +99,17 @@ const lmcacheTransferConfig = `{"kv_connector":"LMCacheMPConnector","kv_connecto
 // another connector adds none; a malformed config fails like vLLM's argument checks.
 func TestKVTransferConfigTurnsOnTheOffloadTier(t *testing.T) {
 	env := envOf(map[string]string{"LMCACHE_MOCK_L1_SIZE_GB": "0.5", "LMCACHE_MOCK_CHUNK_SIZE": "128", "LMCACHE_MOCK_LOAD_PER_TOKEN": "2us"})
-	offload, err := offloadFromKVTransferConfig(lmcacheTransferConfig, env)
+	offload, _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, env)
 	if err != nil || offload == nil {
 		t.Fatalf("LMCache connector: %v, %v", offload, err)
 	}
 	if offload.MemoryBytes != 1<<29 || offload.ChunkTokens != 128 || offload.LoadPerToken != 2*time.Microsecond || offload.TransferMode != "lmcache_driven" {
 		t.Errorf("offload %+v", offload)
 	}
-	if other, err := offloadFromKVTransferConfig(`{"kv_connector":"NixlConnector","kv_role":"kv_both"}`, noEnv); err != nil || other != nil {
+	if other, _, err := offloadFromKVTransferConfig(`{"kv_connector":"NixlConnector","kv_role":"kv_both"}`, noEnv); err != nil || other != nil {
 		t.Errorf("another connector: %v, %v; want no tier", other, err)
 	}
-	if _, err := offloadFromKVTransferConfig(`{not json`, noEnv); err == nil {
+	if _, _, err := offloadFromKVTransferConfig(`{not json`, noEnv); err == nil {
 		t.Error("a malformed --kv-transfer-config was accepted")
 	}
 	parsed, err := parseVLLMArgs([]string{"serve", "m", "--kv-transfer-config", lmcacheTransferConfig, "--enable-prompt-tokens-details"})
@@ -186,7 +186,7 @@ func TestLMCacheFrontend(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte("secret-key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	offload, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile}))
+	offload, _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestEmptyLMCacheKeyFileIsRefused(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte(" \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile})); err == nil {
+	if _, _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(map[string]string{"LMCACHE_MOCK_API_KEY_FILE": keyFile})); err == nil {
 		t.Error("an empty key file was accepted")
 	}
 }
@@ -333,7 +333,7 @@ func bySource(t *testing.T, kv *kvCacheModel, m *metrics) map[string]string {
 // LMCache memory tier of 256-token chunks. The first time all 520 tokens are prefilled; the second time
 // the GPU holds the first 128, LMCache the rest of its two whole chunks (384), and 8 are prefilled.
 func TestPromptTokensBySourceWithLMCache(t *testing.T) {
-	offload, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(nil))
+	offload, _, err := offloadFromKVTransferConfig(lmcacheTransferConfig, envOf(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

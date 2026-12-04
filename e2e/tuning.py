@@ -12,6 +12,7 @@ and deleting the managed target must remove what servtuner deployed.
 
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -255,6 +256,219 @@ def exercise_tuning(
     return run_ids[-1]
 
 
+# --- the mock as a managed vLLM with LMCache (--tuning-server vllm-lmcache)
+
+KV_OFFLOAD_TARGET_NAME = "vllm-lmcache-mock"
+KV_OFFLOAD_KEY_SECRET = "vllm-lmcache-mock-key"
+# The memory tier the target starts with and the most the session may give it, in GB. At
+# LMCACHE_MOCK_BYTES_PER_TOKEN below, 0.25 GiB holds 16 chunks of 256 tokens, a third of
+# agent-prefix's eight 1536-token prefixes (48 chunks), while each prompt's own tail is stored
+# too: the tier serves about a fifth of the reuse (K2 fires below a half). 2 GiB (128 chunks)
+# serves all of it. The mock's cache model gives these shares for this workload.
+KV_OFFLOAD_TIER_GB, KV_OFFLOAD_MAX_TIER_GB = 0.25, 2.0
+# The mock as vLLM with LMCache: vLLM's GPU cache (64 blocks of 16 tokens) holds less than one
+# prefix, so only LMCache can serve the reuse; a computed token costs 200 µs of TTFT and a loaded
+# one 10 µs. agent-prefix's ~2048-token prompts then take about 0.4 s to prefill without LMCache
+# and about 0.1 s with the prefixes loaded, and --max-num-seqs=8 makes that time the capacity:
+# about 11 RPS without offload against about 18 with it, a margin no noise reaches.
+KV_OFFLOAD_ENV = {
+    "VLLM_MOCK_BOOT_SECONDS": "5",
+    "VLLM_MOCK_GPU_BLOCKS": "64",
+    "OPENAI_MOCK_TTFT": "50ms",
+    "OPENAI_MOCK_ITL": "2ms",
+    "OPENAI_MOCK_PREFILL_PER_TOKEN": "200us",
+    "LMCACHE_MOCK_BYTES_PER_TOKEN": "65536",
+    "LMCACHE_MOCK_LOAD_PER_TOKEN": "10us",
+}
+KV_OFFLOAD_SPACE: dict[str, Any] = {
+    "objective": "slo_max_rps",
+    "min_concurrency": 1,
+    "knobs": [
+        {
+            "name": "kv_offload",
+            "tier": "structural",
+            "values": ["lmcache", "none"],
+            "default": "lmcache",
+        },
+        {
+            "name": "lmcache.l1_size_gb",
+            "tier": "scheduler",
+            "min": KV_OFFLOAD_TIER_GB,
+            "max": KV_OFFLOAD_MAX_TIER_GB,
+            "default": KV_OFFLOAD_TIER_GB,
+        },
+    ],
+    # Each stage sends at least 240 requests in 60 s: a p95 needs 200.
+    "ladder": {
+        "probe_rps": [4, 8, 16],
+        "screen_factors": [0.7, 1, 1.3],
+        "full_factors": [0.7, 1, 1.3],
+    },
+    "confirm": {"top": 2, "repeats": 2},
+}
+# Stages long enough for the server's statistics, which LMCache's advisor reads (vLLM's prompt
+# tokens by source): ten scrapes of the slowest relevant job, kind's kubelet at 10 s.
+KV_OFFLOAD_STAGE = "100s"
+# About eight runs of about seven minutes, their deploys, and margin.
+KV_OFFLOAD_SESSION_TIMEOUT_SECONDS = 100 * 60
+# The best configuration with LMCache must beat the best without by this factor: the mock's
+# capacities differ by about 1.6x, so only a broken offload path misses it.
+KV_OFFLOAD_WIDE_MARGIN = 1.3
+
+
+def exercise_tuning_kv_offload(
+    api: httpx2.Client,
+    *,
+    image: str,
+    target_namespace: str,
+    kubectl_output: Callable[..., str],
+) -> str:
+    """A session on the mock as a managed vLLM with kv_offload: the pair deploys in one container,
+    runs are primed, K2 raises the memory tier, and the answer is ranked against the same server
+    without LMCache; returns a run id of the session."""
+    kubectl_output(
+        "create",
+        "secret",
+        "generic",
+        KV_OFFLOAD_KEY_SECRET,
+        "-n",
+        target_namespace,
+        # A throwaway key for this run's namespace, which the run deletes.
+        f"--from-literal=api-key={secrets.token_hex(16)}",
+    )
+    created = api.post(
+        "/managed-targets",
+        json={
+            "name": KV_OFFLOAD_TARGET_NAME,
+            "namespace": target_namespace,
+            "spec": {
+                "image": image,
+                "model": "mock/vllm",
+                "gpus": 0,
+                "cpu": "500m",
+                "memory": "256Mi",
+                "env": KV_OFFLOAD_ENV,
+                "base_flags": ["--max-num-seqs=8"],
+                "model_cache": {"size": "64Mi"},
+                "kv_offload": {
+                    "memory_tier_gb": KV_OFFLOAD_TIER_GB,
+                    "api_key": {"name": KV_OFFLOAD_KEY_SECRET, "key": "api-key"},
+                },
+            },
+        },
+    )
+    check(
+        created.status_code == 201,
+        f"managed target not created: {created.status_code} {created.text}",
+    )
+    target = created.json()
+    started = api.post(
+        "/tuning-sessions",
+        json={
+            "managed_target_id": target["id"],
+            "preset": "agent-prefix@1",
+            "slos": {"ttft_p95": "2s", "e2e_p95": "30s"},
+            "space": KV_OFFLOAD_SPACE,
+            "budget": {"max_runs": 10, "max_hours": 2},
+            "stage_duration": KV_OFFLOAD_STAGE,
+            "warmup": "30s",
+        },
+    )
+    check(
+        started.status_code == 201,
+        f"session not started: {started.status_code} {started.text}",
+    )
+    session = wait_for_session(
+        api, started.json()["id"], timeout_seconds=KV_OFFLOAD_SESSION_TIMEOUT_SECONDS
+    )
+    outcome = session.get("outcome") or {}
+    check(session["status"] == "done", f"session ended {session['status']}: {outcome}")
+    runs = [entry for entry in session["history"] if entry.get("run_ids")]
+    statuses = {
+        run_id: api.get(f"/runs/{run_id}").json()["status"]
+        for entry in runs
+        for run_id in entry["run_ids"]
+    }
+    succeeded = [run_id for run_id, status in statuses.items() if status == "succeeded"]
+    check(bool(succeeded), f"no run of the session succeeded: {statuses}")
+
+    # The pair deployed: a configuration with LMCache ran.
+    offloaded = [entry for entry in runs if entry["knobs"].get("kv_offload") != "none"]
+    check(bool(offloaded), f"no configuration ran with LMCache: {session['history']}")
+    # Every run was primed: each shared prefix sent once before the first stage.
+    for run_id in succeeded:
+        prime = api.get(f"/runs/{run_id}/files/phases.json").json().get("prime") or {}
+        check(
+            prime.get("groups", 0) > 0 and prime.get("primed") == prime.get("groups"),
+            f"run {run_id} was not primed: {prime}",
+        )
+    # An advisor step moved LMCache's memory tier above the start.
+    raised = [
+        entry
+        for entry in offloaded
+        if float(entry["knobs"].get("lmcache.l1_size_gb", KV_OFFLOAD_TIER_GB)) > KV_OFFLOAD_TIER_GB
+    ]
+    check(bool(raised), f"no step raised lmcache.l1_size_gb: {session['history']}")
+    print(
+        f"     raised the tier: {raised[0]['knobs']} ({raised[0].get('rationale', '')})",
+        flush=True,
+    )
+
+    # Ranked against the same server without LMCache, by the session's own comparison.
+    best = outcome.get("winner") or outcome.get("leader") or {}
+    check(
+        (best.get("knobs") or {}).get("kv_offload") != "none",
+        f"the answer is the server without LMCache: {outcome}",
+    )
+    detail = api.get(f"/experiments/{session['experiment']}").json()
+    analysis = detail.get("latest_analysis") or {}
+    configurations = (analysis.get("comparison") or {}).get("configurations", [])
+    objective = analysis.get("objective", "slo_max_rps")
+
+    def capacity(configuration: dict[str, Any]) -> float:
+        values = [
+            each["estimate"].get("value")
+            for each in configuration.get("objectives", [])
+            if each["objective"] == objective
+        ]
+        return float(values[0] or 0) if values else 0.0
+
+    without = [each for each in configurations if each["knobs"].get("kv_offload") == "none"]
+    with_offload = [each for each in configurations if each["knobs"].get("kv_offload") != "none"]
+    check(
+        bool(without) and bool(with_offload),
+        f"the comparison lacks one side of the A/B: {configurations}",
+    )
+    best_without = max(capacity(each) for each in without)
+    best_with = max(capacity(each) for each in with_offload)
+    check(
+        best_with >= KV_OFFLOAD_WIDE_MARGIN * best_without,
+        f"with LMCache {best_with:.1f} RPS against {best_without:.1f} without: want at least"
+        f" {KV_OFFLOAD_WIDE_MARGIN}x",
+    )
+    print(
+        f"     {objective}: {best_with:.1f} with LMCache, {best_without:.1f} without",
+        flush=True,
+    )
+
+    replicas = kubectl_output(
+        "get",
+        "deployment",
+        KV_OFFLOAD_TARGET_NAME,
+        "-n",
+        target_namespace,
+        "-o",
+        "jsonpath={.spec.replicas}",
+    )
+    check(replicas.strip() == "0", f"the managed vLLM was not scaled to zero: {replicas!r}")
+    deleted = api.delete(f"/managed-targets/{target['id']}")
+    check(
+        deleted.status_code == 204,
+        f"managed target not deleted: {deleted.status_code} {deleted.text}",
+    )
+    return succeeded[-1]
+
+
 # --- the deploy path from the UI (--ui): frontend/e2e/managed.pw.ts drives the browser
 
 UI_SPEC = "managed.pw.ts"
@@ -399,9 +613,11 @@ def exercise_managed_ui(
     return str(runs[0]["id"])
 
 
-def wait_for_session(api: httpx2.Client, session_id: str) -> dict[str, Any]:
+def wait_for_session(
+    api: httpx2.Client, session_id: str, timeout_seconds: int = SESSION_TIMEOUT_SECONDS
+) -> dict[str, Any]:
     """Poll until the session ends, printing each new step."""
-    deadline = time.monotonic() + SESSION_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout_seconds
     last = ""
     while True:
         session: dict[str, Any] = api.get(f"/tuning-sessions/{session_id}").json()
@@ -424,9 +640,7 @@ def wait_for_session(api: httpx2.Client, session_id: str) -> dict[str, Any]:
         if session["status"] in FINAL:
             return session
         if time.monotonic() > deadline:
-            raise TimeoutError(
-                f"the session did not end in {SESSION_TIMEOUT_SECONDS // 60} min: {line}"
-            )
+            raise TimeoutError(f"the session did not end in {timeout_seconds // 60} min: {line}")
         time.sleep(POLL_SECONDS)
 
 

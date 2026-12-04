@@ -102,6 +102,8 @@ type cacheLookup struct {
 	promptTokens  int
 	gpuHitTokens  int
 	offloadTokens int
+	// loadDelay is what loading offloadTokens from the memory tier adds to TTFT.
+	loadDelay time.Duration
 }
 
 func (c cacheLookup) cachedTokens() int   { return c.gpuHitTokens + c.offloadTokens }
@@ -117,11 +119,14 @@ type kvCacheCounters struct {
 
 // kvCacheModel is the mock's prefix caches; safe for concurrent use.
 type kvCacheModel struct {
-	mutex      sync.Mutex
-	blockSize  int
-	gpu        *lruBlocks
-	offload    *lruBlocks // nil without LMCache
-	emulation  *offloadEmulation
+	mutex     sync.Mutex
+	blockSize int
+	gpu       *lruBlocks
+	offload   *lruBlocks // nil without LMCache in this process
+	emulation *offloadEmulation
+	// remote is the LMCache server in another process (lmcache_server.go), nil when the memory tier
+	// is this process's own or there is none.
+	remote     *lmcacheClient
 	counters   kvCacheCounters
 	prefillPer time.Duration
 	// storeSpeed and loadSpeed are LMCache's transfer histograms (lmcache.go), nil until registered.
@@ -145,7 +150,6 @@ func (k *kvCacheModel) serve(tokens []string) cacheLookup {
 		chunks = blockHashes(tokens, k.emulation.ChunkTokens)
 	}
 	k.mutex.Lock()
-	defer k.mutex.Unlock()
 	lookup := cacheLookup{promptTokens: len(tokens)}
 	for _, hash := range blocks {
 		if !k.gpu.has(hash) {
@@ -155,65 +159,93 @@ func (k *kvCacheModel) serve(tokens []string) cacheLookup {
 	}
 	k.counters.queries += len(tokens)
 	k.counters.gpuHits += lookup.gpuHitTokens
-
-	if k.offload != nil {
-		chunkTokens := k.emulation.ChunkTokens
-		heldTokens := 0
-		for _, hash := range chunks {
-			if !k.offload.has(hash) {
-				break
-			}
-			heldTokens += chunkTokens
-		}
-		if heldTokens > lookup.gpuHitTokens {
-			lookup.offloadTokens = heldTokens - lookup.gpuHitTokens
-		}
-		k.counters.lookups++
-		k.counters.lookupPrompt += len(tokens)
-		// Asked for: the whole chunks past what the GPU cache held.
-		k.counters.lookupRequested += len(chunks)*chunkTokens - min(lookup.gpuHitTokens/chunkTokens*chunkTokens, len(chunks)*chunkTokens)
-		k.counters.lookupHit += lookup.offloadTokens
-		if lookup.offloadTokens > 0 {
-			if k.loadSpeed != nil {
-				k.loadSpeed.Observe(k.emulation.transferGBps())
-			}
-			k.counters.retrieves++
-			k.counters.chunksRead += (lookup.offloadTokens + chunkTokens - 1) / chunkTokens
-			k.counters.loadBytes += int64(lookup.offloadTokens) * k.emulation.BytesPerToken
-		}
-	}
-
+	k.offloadLocked(chunks, &lookup)
 	// Tail first, so a prompt's head is its most recently used part and the last to go: lookups stop at the
 	// first miss, so a cache that kept a tail without its head could never hit it (vLLM frees blocks this way).
 	for i := len(blocks) - 1; i >= 0; i-- {
 		k.gpu.touch(blocks[i])
 	}
-	if k.offload != nil {
-		written := 0
-		for i := len(chunks) - 1; i >= 0; i-- {
-			if k.offload.touch(chunks[i]) {
-				written++
-			}
+	k.mutex.Unlock()
+	if k.remote != nil {
+		// Outside the lock, as vLLM's connector asks the server while other requests go on.
+		served, err := k.remote.lookup(tokens, lookup.gpuHitTokens)
+		if err != nil {
+			k.remote.reportError(err) // a lookup that fails is a miss, as LMCache's connector treats it
+			return lookup
 		}
-		if written > 0 {
-			if k.storeSpeed != nil {
-				k.storeSpeed.Observe(k.emulation.transferGBps())
-			}
-			k.counters.stores++
-			k.counters.chunksWritten += written
-			k.counters.storeBytes += int64(written*k.emulation.ChunkTokens) * k.emulation.BytesPerToken
-		}
+		lookup.offloadTokens, lookup.loadDelay = served.OffloadTokens, time.Duration(served.LoadDelayNanos)
+		k.mutex.Lock()
+		k.counters.lookupHit += lookup.offloadTokens
+		k.mutex.Unlock()
 	}
 	return lookup
 }
 
+// serveOffload is the LMCache server's side of a lookup (lmcache_server.go): vLLM's GPU cache held
+// gpuHitTokens of the prompt; the memory tier serves whole chunks beyond them, then stores the prompt.
+func (k *kvCacheModel) serveOffload(tokens []string, gpuHitTokens int) cacheLookup {
+	chunks := blockHashes(tokens, k.emulation.ChunkTokens)
+	k.mutex.Lock()
+	defer k.mutex.Unlock()
+	lookup := cacheLookup{promptTokens: len(tokens), gpuHitTokens: min(gpuHitTokens, len(tokens))}
+	k.counters.queries += len(tokens)
+	k.counters.gpuHits += lookup.gpuHitTokens
+	k.offloadLocked(chunks, &lookup)
+	return lookup
+}
+
+// offloadLocked looks the prompt's chunks up in the memory tier, records the lookup, then stores them;
+// nothing without a memory tier in this process. The caller holds the mutex.
+func (k *kvCacheModel) offloadLocked(chunks []uint64, lookup *cacheLookup) {
+	if k.offload == nil {
+		return
+	}
+	chunkTokens := k.emulation.ChunkTokens
+	heldTokens := 0
+	for _, hash := range chunks {
+		if !k.offload.has(hash) {
+			break
+		}
+		heldTokens += chunkTokens
+	}
+	if heldTokens > lookup.gpuHitTokens {
+		lookup.offloadTokens = heldTokens - lookup.gpuHitTokens
+		lookup.loadDelay = time.Duration(lookup.offloadTokens) * k.emulation.LoadPerToken
+	}
+	k.counters.lookups++
+	k.counters.lookupPrompt += lookup.promptTokens
+	// Asked for: the whole chunks past what the GPU cache held.
+	k.counters.lookupRequested += len(chunks)*chunkTokens - min(lookup.gpuHitTokens/chunkTokens*chunkTokens, len(chunks)*chunkTokens)
+	k.counters.lookupHit += lookup.offloadTokens
+	if lookup.offloadTokens > 0 {
+		if k.loadSpeed != nil {
+			k.loadSpeed.Observe(k.emulation.transferGBps())
+		}
+		k.counters.retrieves++
+		k.counters.chunksRead += (lookup.offloadTokens + chunkTokens - 1) / chunkTokens
+		k.counters.loadBytes += int64(lookup.offloadTokens) * k.emulation.BytesPerToken
+	}
+
+	// Tail first, as for the GPU cache.
+	written := 0
+	for i := len(chunks) - 1; i >= 0; i-- {
+		if k.offload.touch(chunks[i]) {
+			written++
+		}
+	}
+	if written > 0 {
+		if k.storeSpeed != nil {
+			k.storeSpeed.Observe(k.emulation.transferGBps())
+		}
+		k.counters.stores++
+		k.counters.chunksWritten += written
+		k.counters.storeBytes += int64(written*k.emulation.ChunkTokens) * k.emulation.BytesPerToken
+	}
+}
+
 // prefillDelay is the TTFT a lookup adds: the tokens computed and the tokens loaded from LMCache.
 func (k *kvCacheModel) prefillDelay(lookup cacheLookup) time.Duration {
-	delay := time.Duration(lookup.computedTokens()) * k.prefillPer
-	if k.emulation != nil {
-		delay += time.Duration(lookup.offloadTokens) * k.emulation.LoadPerToken
-	}
-	return delay
+	return time.Duration(lookup.computedTokens())*k.prefillPer + lookup.loadDelay
 }
 
 // snapshot returns the counters and the occupancy for the metrics.

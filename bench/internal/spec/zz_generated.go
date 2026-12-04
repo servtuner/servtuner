@@ -4333,9 +4333,10 @@ func (j *KvConnector) UnmarshalJSON(value []byte) error {
 // A KV cache offload layer the target's vLLM attaches to (LMCache, through
 // --kv-transfer-config). servtuner reads the layer's version, configuration and
 // status from its HTTP frontend into the target snapshot; its metrics come from
-// Prometheus. Only on a vllm target (not on a vllm upstream behind a router).
-// servtuner never clears the layer's cache: runs salt their prompts, so one run
-// never hits another's entries.
+// Prometheus, through the catalog named after the layer (lmcache), which the run
+// collects without prometheus.catalogs naming it. Only on a vllm target (not on a
+// vllm upstream behind a router). servtuner never clears the layer's cache: runs
+// salt their prompts, so one run never hits another's entries.
 type KvOffload struct {
 	// The frontend's bearer key (lmcache server --api-key-file), when it has one. A
 	// reference by name; the value is never in the RunSpec.

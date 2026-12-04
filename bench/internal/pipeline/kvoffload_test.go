@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -136,5 +137,31 @@ func TestKVOffloadHopKey(t *testing.T) {
 	writeSecret(t, secretsDir, "lmcache-key", "token", []byte(lmcacheKey+"\r\nX-Injected: 1"))
 	if _, _, err := kvOffloadRun(t, secretsDir, frontend.URL, plain).targetRefs(); err == nil || strings.Contains(err.Error(), lmcacheKey) {
 		t.Errorf("control characters: err %v, want refused without the key", err)
+	}
+}
+
+// TestKVOffloadAddsItsCatalog: a target with kv_offload collects LMCache's
+// catalog without the RunSpec naming it, and once when it does; without
+// kv_offload it is not collected.
+func TestKVOffloadAddsItsCatalog(t *testing.T) {
+	r := kvOffloadRun(t, t.TempDir(), "http://lmcache.example:8080", map[string]any{"enabled": false})
+	required, _, err := r.catalogNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(catalogs []spec.CatalogName) int {
+		return len(slices.DeleteFunc(slices.Clone(catalogs), func(name spec.CatalogName) bool { return name != target.CatalogLMCache }))
+	}
+	if count := count(required); count != 1 {
+		t.Errorf("required catalogs %v: lmcache %d times, want once", required, count)
+	}
+	r.runSpec.Prometheus.Catalogs = append(r.runSpec.Prometheus.Catalogs, target.CatalogLMCache)
+	if required, _, _ = r.catalogNames(); count(required) != 1 {
+		t.Errorf("named in the RunSpec too: %v, want lmcache once", required)
+	}
+	r.runSpec.Target.KvOffload = nil
+	r.runSpec.Prometheus.Catalogs = nil
+	if required, _, _ = r.catalogNames(); slices.Contains(required, spec.CatalogName(target.CatalogLMCache)) {
+		t.Errorf("without kv_offload: %v, want no lmcache", required)
 	}
 }
