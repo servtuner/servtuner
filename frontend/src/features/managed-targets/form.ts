@@ -1,3 +1,4 @@
+import { KV_OFFLOAD_ON } from "../../api/kvOffload";
 import { generateName } from "./names";
 import { parseDocument, stringify } from "yaml";
 import type { HostCredentialSlot, ManagedTarget, ManagedTargetCreate } from "../../api/types";
@@ -50,7 +51,7 @@ export type FormFields = {
   metricsPod: string;
   metricsNode: string;
   // KV offload beside vLLM: an LMCache server and its memory tier (GB of host RAM, as typed).
-  kvOffload: "off" | "lmcache";
+  kvOffload: "off" | typeof KV_OFFLOAD_ON;
   memoryTierGb: string;
   // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
   lmcacheKeySecret: string;
@@ -124,9 +125,10 @@ export const HOST_METRICS_NAMESPACE = "servtuner-external";
 export const DEFAULT_MEMORY_TIER_GB = 16;
 // The largest memory tier the api accepts, in GB (managed_targets/spec.py MAX_KV_OFFLOAD_GB): a typo guard.
 const MAX_MEMORY_TIER_GB = 4096;
-// The ports a launcher's LMCache listens on unless told otherwise (its request port, its frontend).
+// The ports a launcher's LMCache listens on unless told otherwise, its request port and its frontend
+// (managed_targets/spec.py LMCACHE_PORT and LMCACHE_HTTP_PORT).
 export const LMCACHE_DEFAULT_PORTS = { port: 5555, http: 8080 };
-const MAX_PORT = 65535;
+const MAX_PORT = 65535; // the highest TCP port
 
 const BLANK: FormFields = {
   name: "",
@@ -249,7 +251,7 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
   const offload = existing.spec.kv_offload;
   if (!offload) return {};
   return {
-    kvOffload: "lmcache",
+    kvOffload: KV_OFFLOAD_ON,
     memoryTierGb: String(offload.memory_tier_gb),
     // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential.
     lmcacheKeySecret: existing.spec.placement === "host" ? "" : (offload.api_key?.name ?? ""),
@@ -260,11 +262,15 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
 
 /** The memory tier the form asks for, in GB; null while KV offload is off, beside SGLang, or not a size the api takes. */
 export function memoryTierOf(state: FormState): number | null {
-  if (state.fields.kvOffload !== "lmcache" || state.server !== "vllm") return null;
-  const value = Number(state.fields.memoryTierGb.trim());
-  return state.fields.memoryTierGb.trim() && Number.isFinite(value) && value > 0 && value <= MAX_MEMORY_TIER_GB
-    ? value
-    : null;
+  if (state.fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return null;
+  return parsedTier(state.fields.memoryTierGb);
+}
+
+/** A memory tier as typed: a decimal number of GB the api takes, else null. */
+function parsedTier(text: string): number | null {
+  if (!/^\d+(\.\d+)?$/.test(text.trim())) return null;
+  const value = Number(text.trim());
+  return value > 0 && value <= MAX_MEMORY_TIER_GB ? value : null;
 }
 
 const trimmed = (value: string) => value.trim();
@@ -308,16 +314,17 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
   };
 }
 
-/** The spec's kv_offload: null clears a stored one (an absent field would keep it). An edit keeps
- * what the form does not show, such as a host's key reference, while the placement stays. */
+/** The spec's kv_offload: null on an edit that turns it off, absent on a new target. An edit keeps
+ * what the form does not show, such as a host's key reference, while the placement stays. Only vLLM
+ * runs beside LMCache: with SGLang the layer goes. */
 function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> | null | undefined {
   const { fields } = state;
-  if (fields.kvOffload !== "lmcache" || state.server !== "vllm") return kept ? null : undefined;
+  if (fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return kept ? null : undefined;
   const stored = (kept ?? {}) as Record<string, unknown>;
   const port = (text: string) => (text.trim() ? Number(text.trim()) : undefined);
   return dropUndefined({
     ...stored,
-    kind: "lmcache",
+    kind: KV_OFFLOAD_ON,
     memory_tier_gb: Number(fields.memoryTierGb.trim()),
     ...(state.placement === "kubernetes"
       ? { api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key) }
@@ -537,10 +544,9 @@ export function missingRequired(state: FormState): MissingFields {
 /** What is wrong with the KV offload fields, if anything (the api checks the rest). */
 function kvOffloadError(state: FormState): string | undefined {
   const { fields } = state;
-  if (fields.kvOffload !== "lmcache") return undefined;
-  if (state.server !== "vllm") return "KV offload runs beside vLLM only: turn it off for SGLang";
-  const tier = Number(fields.memoryTierGb.trim());
-  if (!fields.memoryTierGb.trim() || !Number.isFinite(tier) || tier <= 0 || tier > MAX_MEMORY_TIER_GB)
+  // SGLang has no KV offload: the section hides and the save drops the layer, so nothing to check.
+  if (fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return undefined;
+  if (parsedTier(fields.memoryTierGb) === null)
     return `The memory tier is a size in GB, above 0 and at most ${MAX_MEMORY_TIER_GB}`;
   if (state.placement === "kubernetes") {
     if (!fields.lmcacheKeySecret.trim())

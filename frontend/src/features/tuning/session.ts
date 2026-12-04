@@ -1,4 +1,4 @@
-import { KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF } from "../../api/hooks";
+import { KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF } from "../../api/kvOffload";
 import type { TuningSession, WorkloadPreset } from "../../api/types";
 
 type Status = TuningSession["status"];

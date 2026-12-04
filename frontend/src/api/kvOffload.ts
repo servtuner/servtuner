@@ -1,0 +1,28 @@
+import type { KnobDescription } from "./types";
+
+// kv_offload's two values (the api's KV_OFFLOAD_ON and KV_OFFLOAD_OFF): LMCache, or none.
+export const KV_OFFLOAD_ON = "lmcache";
+export const KV_OFFLOAD_OFF = "none";
+
+// The structural knob that turns a configuration's KV offload layer on or off (bench target.KnobKVOffload,
+// the api's KV_OFFLOAD_KNOB): no server's catalog has it, as it picks whether LMCache runs at all.
+export const KV_OFFLOAD_KNOB: KnobDescription = {
+  name: "kv_offload",
+  label: "KV offload",
+  flag: "kv_offload",
+  kind: "choice",
+  choices: [KV_OFFLOAD_ON, KV_OFFLOAD_OFF],
+  default: KV_OFFLOAD_ON,
+  group: "LMCache",
+  help: "lmcache runs the target's LMCache server beside vLLM; none runs the same vLLM without it, the A/B that answers whether offload helps.",
+  built_in: true,
+  tuned_as_range: false,
+  aliases: [],
+  negative_flags: [],
+};
+
+// LMCache's knobs (servtuner knobs --server lmcache): its server flags and connector settings.
+const LMCACHE_KNOB_PREFIX = "lmcache.";
+
+/** A knob of the KV offload layer beside the server: LMCache's, or kv_offload, which turns it on or off. */
+export const isLMCacheKnob = (name: string) => name === KV_OFFLOAD_KNOB.name || name.startsWith(LMCACHE_KNOB_PREFIX);

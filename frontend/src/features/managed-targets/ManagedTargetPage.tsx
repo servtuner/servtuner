@@ -14,11 +14,11 @@ import {
   Title,
 } from "@mantine/core";
 import { useMemo, useState } from "react";
+import { KV_OFFLOAD_KNOB } from "../../api/kvOffload";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   useRunDefaults,
   useHosts,
-  KV_OFFLOAD_KNOB,
   useTargetKnobs,
   useManagedTarget,
   useManagedTargetActions,
@@ -380,13 +380,13 @@ function Details({
         ];
   rows.push(["Base flags", spec.base_flags?.length ? spec.base_flags.join(" ") : "–"]);
   if (spec.kv_offload) {
-    // Set through the api. No managed server tunes with it yet, so say so where it shows.
+    // A host's LMCache frontend stays on its loopback, so the api refuses tuning one with it: say so where it shows.
     const offload = spec.kv_offload;
     rows.push([
       "KV offload",
       spec.placement === "host"
-        ? `LMCache, started by the launcher before vLLM, ${offload.memory_tier_gb} GB memory tier, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned yet)`
-        : `LMCache in the server's container, ${offload.memory_tier_gb} GB memory tier, key from Secret ${offload.api_key?.name ?? "?"} (deployed, not tuned yet)`,
+        ? `LMCache, started by the launcher before vLLM, ${offload.memory_tier_gb} GB memory tier, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned on a host yet)`
+        : `LMCache in the server's container, ${offload.memory_tier_gb} GB memory tier, key from Secret ${offload.api_key?.name ?? "?"}`,
     ]);
   }
   return (

@@ -1,4 +1,5 @@
 import { SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
+import { KV_OFFLOAD_ON } from "../../api/kvOffload";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { DEFAULT_MEMORY_TIER_GB, type FormState, LMCACHE_DEFAULT_PORTS } from "./form";
 import type { Field } from "./ManagedTargetForm";
@@ -14,7 +15,7 @@ export function KvOffloadFields({
   state: FormState;
   update: (change: Partial<FormState>) => void;
 }) {
-  const isOn = state.fields.kvOffload === "lmcache";
+  const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;
   const isHost = state.placement === "host";
   return (
     <Stack gap="xs">
@@ -23,12 +24,12 @@ export function KvOffloadFields({
         description={
           isHost
             ? "The launcher starts an LMCache server before vLLM, and vLLM offloads KV cache to its memory tier in host RAM. The host needs LMCache installed (the launcher's lmcache setting)."
-            : "An LMCache server runs in vLLM's container, from the same image, which must carry LMCache; vLLM offloads KV cache to its memory tier in host RAM."
+            : "An LMCache server runs in vLLM's container, from the same image, which must carry LMCache; vLLM offloads KV cache to its memory tier in the node's RAM."
         }
         checked={isOn}
         onChange={(event) => {
           const checked = event.currentTarget.checked;
-          update({ fields: { ...state.fields, kvOffload: checked ? "lmcache" : "off" } });
+          update({ fields: { ...state.fields, kvOffload: checked ? KV_OFFLOAD_ON : "off" } });
         }}
       />
       {isOn && (
@@ -38,7 +39,7 @@ export function KvOffloadFields({
             description={
               isHost
                 ? "Host RAM LMCache pins; the launcher refuses more than the host has free"
-                : "Host RAM LMCache pins, inside the container's Memory"
+                : "RAM LMCache pins, counted inside the container's Memory"
             }
             placeholder={`e.g. ${DEFAULT_MEMORY_TIER_GB}`}
             inputMode="decimal"
@@ -64,7 +65,7 @@ export function KvOffloadFields({
           ) : (
             <TextInput
               label="LMCache key Secret"
-              description="In the managed namespace, under the key token: its frontend listens on the pod's network, so it needs a key"
+              description="A Secret in the managed namespace holding LMCache's key: its frontend listens on the pod's network"
               placeholder="e.g. lmcache-key"
               spellCheck={false}
               {...field("lmcacheKeySecret")}

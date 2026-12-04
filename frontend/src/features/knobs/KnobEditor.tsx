@@ -17,7 +17,9 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useState } from "react";
+import { isLMCacheKnob } from "../../api/kvOffload";
 import type { KnobDescription } from "../../api/types";
+import { serverLabel } from "../managed-targets/form";
 import {
   describeLimits,
   displayValue,
@@ -299,16 +301,14 @@ function KnobInput({
   );
 }
 
-// The knobs of a KV offload layer beside the server: LMCache's (lmcache.*) and kv_offload, which turns it on or off.
-const isLMCacheKnob = (name: string) => name === "kv_offload" || name.startsWith("lmcache.");
-
-/** The picker's options: one flat list, or the server's knobs and LMCache's as two groups when both are offered. */
+/** The picker's options: one flat list, or vLLM's knobs and LMCache's as two groups when both are offered
+ * (only vLLM runs beside LMCache). */
 function pickerData(knobs: KnobDescription[]): ComboboxData {
   const option = (knob: KnobDescription) => ({ value: knob.name, label: knob.label });
   const lmcache = knobs.filter((knob) => isLMCacheKnob(knob.name));
   if (lmcache.length === 0) return knobs.map(option);
   return [
-    { group: "vLLM", items: knobs.filter((knob) => !isLMCacheKnob(knob.name)).map(option) },
+    { group: serverLabel("vllm"), items: knobs.filter((knob) => !isLMCacheKnob(knob.name)).map(option) },
     { group: "LMCache", items: lmcache.map(option) },
   ];
 }
