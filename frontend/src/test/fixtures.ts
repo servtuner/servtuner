@@ -203,6 +203,53 @@ export const host: Host = {
   updated_at: "2026-11-25T18:00:00Z",
 };
 
+/** A slice of GET /knobs?server=lmcache: two server flags and a connector setting. */
+export const lmcacheKnobCatalog: KnobCatalog = {
+  server: "lmcache",
+  version: "v0.5.8",
+  commit: "0000000000000000000000000000000000000000", // a placeholder: the fixture is a slice
+  other_flags: [],
+  knobs: [
+    {
+      name: "lmcache.l1_size_gb",
+      label: "Memory tier (GB)",
+      flag: "--l1-size-gb",
+      aliases: [],
+      negative_flags: [],
+      group: "L1 Memory",
+      kind: "number",
+      help: "The size of the L1 memory tier in GB.",
+      limits: { gt: 0 },
+      built_in: true,
+      tuned_as_range: true,
+    },
+    {
+      name: "lmcache.chunk_size",
+      label: "Chunk size (tokens)",
+      flag: "--chunk-size",
+      aliases: [],
+      negative_flags: [],
+      group: "MP Server",
+      kind: "integer",
+      help: "Minimum chunk size for KV cache operations.",
+      built_in: true,
+      tuned_as_range: false,
+    },
+    {
+      name: "lmcache.mp.lazy_offload",
+      label: "Lazy offload",
+      flag: "lazy_offload",
+      aliases: [],
+      negative_flags: [],
+      group: "MP Connector",
+      kind: "boolean",
+      help: "Defer stores until the GPU's KV cache is under pressure.",
+      built_in: true,
+      tuned_as_range: false,
+    },
+  ],
+};
+
 /** A slice of GET /knobs: one knob of each kind the deploy form edits. */
 export const knobCatalog: KnobCatalog = {
   server: "vllm",

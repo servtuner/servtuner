@@ -1,3 +1,4 @@
+import { KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF } from "../../api/hooks";
 import type { TuningSession, WorkloadPreset } from "../../api/types";
 
 type Status = TuningSession["status"];
@@ -72,4 +73,9 @@ export function slosOf(preset: WorkloadPreset): Record<string, string> {
 /** The SLOs a session is sent: the fields the user filled. */
 export function filledSlos(slos: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(slos).filter(([, value]) => value.trim()));
+}
+
+/** A configuration whose kv_offload knob turned LMCache off: the A/B baseline of a KV offload session. */
+export function isWithoutOffload(knobs: Record<string, unknown>): boolean {
+  return knobs[KV_OFFLOAD_KNOB.name] === KV_OFFLOAD_OFF;
 }

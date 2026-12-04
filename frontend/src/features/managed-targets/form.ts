@@ -49,6 +49,14 @@ export type FormFields = {
   metricsJob: string;
   metricsPod: string;
   metricsNode: string;
+  // KV offload beside vLLM: an LMCache server and its memory tier (GB of host RAM, as typed).
+  kvOffload: "off" | "lmcache";
+  memoryTierGb: string;
+  // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
+  lmcacheKeySecret: string;
+  // A host: LMCache's request and frontend ports when its defaults are taken there; empty keeps them.
+  lmcachePort: string;
+  lmcacheHttpPort: string;
 };
 
 /** The model server a target runs, on Kubernetes or through a host's launcher. */
@@ -112,6 +120,14 @@ const TOKEN_KEY = "token";
 const HOST_METRICS_JOB = "servtuner-external";
 export const HOST_METRICS_NAMESPACE = "servtuner-external";
 
+// A starting memory tier, in GB: the LMCache search space's default (schema/search-spaces/lmcache-offload.v1.yaml).
+export const DEFAULT_MEMORY_TIER_GB = 16;
+// The largest memory tier the api accepts, in GB (managed_targets/spec.py MAX_KV_OFFLOAD_GB): a typo guard.
+const MAX_MEMORY_TIER_GB = 4096;
+// The ports a launcher's LMCache listens on unless told otherwise (its request port, its frontend).
+export const LMCACHE_DEFAULT_PORTS = { port: 5555, http: 8080 };
+const MAX_PORT = 65535;
+
 const BLANK: FormFields = {
   name: "",
   description: "",
@@ -146,6 +162,11 @@ const BLANK: FormFields = {
   metricsJob: HOST_METRICS_JOB,
   metricsPod: "",
   metricsNode: "",
+  kvOffload: "off",
+  memoryTierGb: String(DEFAULT_MEMORY_TIER_GB),
+  lmcacheKeySecret: "",
+  lmcachePort: "",
+  lmcacheHttpPort: "",
 };
 
 /** The form's starting state: blank for a new target (in a placement, its vLLM image under the install's
@@ -172,6 +193,7 @@ export function initialState(
     servedModelName: existing.spec.served_model_name ?? "",
     baseFlags: (existing.spec.base_flags ?? []).join("\n"),
     env: pairLines(existing.spec.env),
+    ...kvOffloadFields(existing),
   };
   const spec = existing.spec;
   if (spec.placement === "host")
@@ -222,6 +244,29 @@ export function initialState(
   };
 }
 
+/** A stored target's KV offload, as the form's fields; off when it has none. */
+function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
+  const offload = existing.spec.kv_offload;
+  if (!offload) return {};
+  return {
+    kvOffload: "lmcache",
+    memoryTierGb: String(offload.memory_tier_gb),
+    // Only a Kubernetes target names the Secret here; a host's copy of its launcher's key is a credential.
+    lmcacheKeySecret: existing.spec.placement === "host" ? "" : (offload.api_key?.name ?? ""),
+    lmcachePort: "port" in offload && offload.port ? String(offload.port) : "",
+    lmcacheHttpPort: "http_port" in offload && offload.http_port ? String(offload.http_port) : "",
+  };
+}
+
+/** The memory tier the form asks for, in GB; null while KV offload is off, beside SGLang, or not a size the api takes. */
+export function memoryTierOf(state: FormState): number | null {
+  if (state.fields.kvOffload !== "lmcache" || state.server !== "vllm") return null;
+  const value = Number(state.fields.memoryTierGb.trim());
+  return state.fields.memoryTierGb.trim() && Number.isFinite(value) && value > 0 && value <= MAX_MEMORY_TIER_GB
+    ? value
+    : null;
+}
+
 const trimmed = (value: string) => value.trim();
 type SecretRef = { name: string; key: string };
 
@@ -258,8 +303,26 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
       base_flags: baseFlags,
       // An edit sends {} to clear stored env; a new target leaves it out (the api's default).
       env: clearableOnEdit(env, kept.env),
+      kv_offload: kvOffloadOf(state, kept.kv_offload),
     }),
   };
+}
+
+/** The spec's kv_offload: null clears a stored one (an absent field would keep it). An edit keeps
+ * what the form does not show, such as a host's key reference, while the placement stays. */
+function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> | null | undefined {
+  const { fields } = state;
+  if (fields.kvOffload !== "lmcache" || state.server !== "vllm") return kept ? null : undefined;
+  const stored = (kept ?? {}) as Record<string, unknown>;
+  const port = (text: string) => (text.trim() ? Number(text.trim()) : undefined);
+  return dropUndefined({
+    ...stored,
+    kind: "lmcache",
+    memory_tier_gb: Number(fields.memoryTierGb.trim()),
+    ...(state.placement === "kubernetes"
+      ? { api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key) }
+      : { port: port(fields.lmcachePort), http_port: port(fields.lmcacheHttpPort) }),
+  });
 }
 
 /** Where a Kubernetes server's weights come from, as the form holds it; undefined for Hugging
@@ -471,7 +534,30 @@ export function missingRequired(state: FormState): MissingFields {
   return Object.fromEntries(required.filter(([key]) => !state.fields[key].trim()));
 }
 
+/** What is wrong with the KV offload fields, if anything (the api checks the rest). */
+function kvOffloadError(state: FormState): string | undefined {
+  const { fields } = state;
+  if (fields.kvOffload !== "lmcache") return undefined;
+  if (state.server !== "vllm") return "KV offload runs beside vLLM only: turn it off for SGLang";
+  const tier = Number(fields.memoryTierGb.trim());
+  if (!fields.memoryTierGb.trim() || !Number.isFinite(tier) || tier <= 0 || tier > MAX_MEMORY_TIER_GB)
+    return `The memory tier is a size in GB, above 0 and at most ${MAX_MEMORY_TIER_GB}`;
+  if (state.placement === "kubernetes") {
+    if (!fields.lmcacheKeySecret.trim())
+      return "Name the Secret holding LMCache's key: its frontend listens on the pod's network";
+    return undefined;
+  }
+  const ports = [fields.lmcachePort, fields.lmcacheHttpPort].map((text) => text.trim());
+  if (ports.some((text) => text && !(/^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_PORT)))
+    return `LMCache's ports are numbers from 1 to ${MAX_PORT}`;
+  const [port, http] = [Number(ports[0] || LMCACHE_DEFAULT_PORTS.port), Number(ports[1] || LMCACHE_DEFAULT_PORTS.http)];
+  if (port === http) return "LMCache's request port and frontend port must differ";
+  return undefined;
+}
+
 export function formError(state: FormState): string | undefined {
+  const offload = kvOffloadError(state);
+  if (offload) return offload;
   const checks: (ParsedPairs | ParsedTolerations)[] = [parseKeyValues(state.fields.env)];
   if (state.placement === "kubernetes") {
     const { modelSource, mirrorEndpoint, modelClaim } = state.fields;

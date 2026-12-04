@@ -7,6 +7,7 @@ import {
   hostNameFrom,
   initialState,
   isSuggestedEndpoint,
+  memoryTierOf,
   parseKeyValues,
   parseTolerations,
   withServer,
@@ -41,6 +42,67 @@ describe("managed target form body", () => {
     } as ManagedTarget;
     const state = initialState(withOffload, "host", "");
     expect((buildBody(state, withOffload).spec as Record<string, unknown>).kv_offload).toEqual(offload);
+  });
+
+  it("adds KV offload on Kubernetes with its tier and key Secret, and checks both", () => {
+    const state = initialState();
+    state.fields = { ...state.fields, name: "q", model: "m", kvOffload: "lmcache", memoryTierGb: "24" };
+    expect(formError(state)).toMatch(/Secret holding LMCache's key/);
+    state.fields.lmcacheKeySecret = "lmcache-key";
+    expect(formError(state)).toBeUndefined();
+    expect(memoryTierOf(state)).toBe(24);
+    expect((buildBody(state).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 24,
+      api_key: { name: "lmcache-key", key: "token" },
+    });
+    for (const tier of ["", "0", "-2", "lots", "5000"]) {
+      state.fields.memoryTierGb = tier;
+      expect(formError(state), tier).toMatch(/memory tier/);
+      expect(memoryTierOf(state), tier).toBeNull(); // the estimate counts no tier it cannot read
+    }
+    // Beside SGLang there is no KV offload: the form says so, and the estimate counts no tier.
+    state.fields.memoryTierGb = "24";
+    state.server = "sglang";
+    expect(formError(state)).toMatch(/beside vLLM only/);
+    expect(memoryTierOf(state)).toBeNull();
+  });
+
+  it("gives a host's LMCache its ports, and checks they differ", () => {
+    const state = initialState(undefined, "host");
+    state.fields = { ...state.fields, name: "h", model: "m", kvOffload: "lmcache", memoryTierGb: "8" };
+    expect((buildBody(state).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
+    });
+    state.fields = { ...state.fields, lmcachePort: "8080" };
+    expect(formError(state)).toMatch(/must differ/); // 8080 is the frontend's default
+    state.fields = { ...state.fields, lmcachePort: "70000" };
+    expect(formError(state)).toMatch(/1 to 65535/);
+    state.fields = { ...state.fields, lmcachePort: "5556", lmcacheHttpPort: "8090" };
+    expect(formError(state)).toBeUndefined();
+    expect((buildBody(state).spec as Record<string, unknown>).kv_offload).toEqual({
+      kind: "lmcache",
+      memory_tier_gb: 8,
+      port: 5556,
+      http_port: 8090,
+    });
+  });
+
+  it("round-trips a stored KV offload, and clears it when turned off", () => {
+    const offload = { kind: "lmcache" as const, memory_tier_gb: 2, http_port: 8090 };
+    const withOffload = { ...hostTarget, spec: { ...hostTarget.spec, kv_offload: offload } } as ManagedTarget;
+    const state = initialState(withOffload, "host", "");
+    expect([state.fields.kvOffload, state.fields.memoryTierGb, state.fields.lmcacheHttpPort]).toEqual([
+      "lmcache",
+      "2",
+      "8090",
+    ]);
+    state.fields = { ...state.fields, kvOffload: "off" };
+    // null, not absent: an absent field would keep the stored layer.
+    expect((buildBody(state, withOffload).spec as Record<string, unknown>).kv_offload).toBeNull();
+    // A target that never had one sends nothing.
+    expect(buildBody(initialState(hostTarget, "host", ""), hostTarget).spec).not.toHaveProperty("kv_offload");
   });
 
   it("reads the weights from a mirror or a seeded claim", () => {

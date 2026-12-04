@@ -18,7 +18,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
 import {
   useCreateTuningSession,
-  useKnobsByName,
+  useTargetKnobs,
   useManagedTargets,
   useSearchSpaces,
   useWorkloadPresets,
@@ -85,7 +85,7 @@ export function NewSessionPage() {
     spaceError = (error as Error).message;
   }
   const targetServer = target?.spec.server ?? "vllm";
-  const { query: knobCatalog, catalog } = useKnobsByName(targetServer);
+  const { query: knobCatalog, catalog } = useTargetKnobs(targetServer, Boolean(target?.spec.kv_offload));
   const tuned = tunedKnobsOf(parsedSpace);
   const base = entriesOf(baseOf(parsedSpace));
   const hasKnobProblem =

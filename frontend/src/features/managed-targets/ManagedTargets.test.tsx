@@ -122,6 +122,29 @@ describe("managed target page", () => {
     await waitFor(() => expect(state.deployedKnobs).toEqual({ "vllm.max_num_scheduled_tokens": 4096 }));
   });
 
+  it("deploys LMCache's knobs on a server with KV offload, but never kv_offload, which only a session varies", async () => {
+    const user = userEvent.setup();
+    const offloaded = {
+      ...managedTarget,
+      spec: {
+        ...managedTarget.spec,
+        kv_offload: { kind: "lmcache", memory_tier_gb: 16, api_key: { name: "lmcache-key", key: "token" } },
+      },
+    } as ManagedTarget;
+    const state = serveTarget(offloaded);
+    renderApp(PAGE);
+    const picker = await screen.findByRole("combobox", { name: "Add a knob" });
+    await waitFor(() => expect(picker).toBeEnabled());
+    await user.type(picker, "kv offload");
+    expect(await screen.findByText("No knob by that name or flag")).toBeInTheDocument();
+    await user.clear(picker);
+    await user.type(picker, "memory tier");
+    await user.click(await screen.findByRole("option", { name: /Memory tier \(GB\)/, hidden: true }));
+    await user.type(await screen.findByRole("textbox", { name: "Value" }), "32");
+    await user.click(screen.getByRole("button", { name: "Deploy" }));
+    await waitFor(() => expect(state.deployedKnobs).toEqual({ "lmcache.l1_size_gb": 32 }));
+  });
+
   it("starts from the last deployment's knobs, as chips, never as flags", async () => {
     const user = userEvent.setup();
     serveTarget(deployed);

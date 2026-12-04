@@ -197,6 +197,43 @@ export function useKnobsByName(server: KnobServer = "vllm") {
   return { query, catalog };
 }
 
+// kv_offload's two values (the api's KV_OFFLOAD_ON and KV_OFFLOAD_OFF): LMCache, or none.
+export const KV_OFFLOAD_ON = "lmcache";
+export const KV_OFFLOAD_OFF = "none";
+
+// The structural knob that turns a configuration's KV offload layer on or off (bench target.KnobKVOffload,
+// the api's KV_OFFLOAD_KNOB): no server's catalog has it, as it picks whether LMCache runs at all.
+export const KV_OFFLOAD_KNOB: KnobDescription = {
+  name: "kv_offload",
+  label: "KV offload",
+  flag: "kv_offload",
+  kind: "choice",
+  choices: [KV_OFFLOAD_ON, KV_OFFLOAD_OFF],
+  default: KV_OFFLOAD_ON,
+  group: "LMCache",
+  help: "lmcache runs the target's LMCache server beside vLLM; none runs the same vLLM without it, the A/B that answers whether offload helps.",
+  built_in: true,
+  tuned_as_range: false,
+  aliases: [],
+  negative_flags: [],
+};
+
+/** The knobs a target takes: its server's, and with KV offload beside vLLM, LMCache's too and the
+ * kv_offload knob. query carries the first catalog's error. */
+export function useTargetKnobs(server: KnobServer = "vllm", offloaded = false) {
+  const own = useKnobsByName(server);
+  const lmcache = useKnobsByName("lmcache");
+  const withLMCache = offloaded && server === "vllm";
+  const catalog = useMemo(
+    () =>
+      withLMCache && own.catalog.size > 0
+        ? new Map([...own.catalog, ...lmcache.catalog, [KV_OFFLOAD_KNOB.name, KV_OFFLOAD_KNOB]])
+        : own.catalog,
+    [withLMCache, own.catalog, lmcache.catalog],
+  );
+  return { query: withLMCache && lmcache.query.isError ? lmcache.query : own.query, catalog };
+}
+
 export function useWorkloadPresets() {
   const client = useApiClient();
   return useQuery({

@@ -7,7 +7,7 @@ import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
-import { STATUS_BADGE, describeStep, isActive } from "./session";
+import { STATUS_BADGE, describeStep, isActive, isWithoutOffload } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
@@ -166,6 +166,17 @@ function SessionView({ session }: { session: TuningSession }) {
                 <Table.Tr key={index}>
                   <Table.Td ff="monospace">{entry.config_id}</Table.Td>
                   <Table.Td fz="xs">
+                    {isWithoutOffload(entry.knobs) && (
+                      <Badge
+                        size="xs"
+                        variant="light"
+                        color="gray"
+                        mr={6}
+                        title="The same vLLM without LMCache: what the offloaded configurations are measured against"
+                      >
+                        No-offload baseline
+                      </Badge>
+                    )}
                     <KnobValues knobs={entry.knobs} />
                   </Table.Td>
                   <Table.Td fz="sm">{entry.rationale?.text ?? entry.rationale?.kind ?? "–"}</Table.Td>

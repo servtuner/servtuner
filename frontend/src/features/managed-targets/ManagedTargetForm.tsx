@@ -47,6 +47,7 @@ import {
   needsCpuImage,
   pastedCredentials,
   formError,
+  memoryTierOf,
   type Placement,
   VLLM_CPU_IMAGE,
   VLLM_DEFAULT_PORT,
@@ -55,9 +56,10 @@ import {
   withServer,
 } from "./form";
 import { FitEstimateLine } from "./FitEstimateLine";
+import { KvOffloadFields } from "./KvOffloadFields";
 import { useGate } from "../../api/auth";
 
-type FieldProps = {
+export type FieldProps = {
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   /** What the api refused about this field, shown under it. */
@@ -85,8 +87,12 @@ const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
   launcherUrl: "launcher_url",
   endpoint: "endpoint",
   hostId: "host_id",
+  memoryTierGb: "memory_tier_gb",
+  lmcacheKeySecret: "api_key",
+  lmcachePort: "port",
+  lmcacheHttpPort: "http_port",
 };
-type Field = (key: keyof FormFields) => FieldProps;
+export type Field = (key: keyof FormFields) => FieldProps;
 
 /**
  * Create or edit a managed server: on Kubernetes, in a namespace the chart granted, or on a
@@ -241,15 +247,8 @@ function FormBody({
       ) : (
         <KubernetesFields field={field} state={state} update={update} registry={registry} />
       )}
-      <FitEstimateLine
-        state={state}
-        // The stored tier counts only while the placement stays: the save keeps kv_offload then.
-        memoryTierGb={
-          (existing?.spec.placement ?? "kubernetes") === state.placement
-            ? existing?.spec.kv_offload?.memory_tier_gb
-            : undefined
-        }
-      />
+      {state.server === "vllm" && <KvOffloadFields field={field} state={state} update={update} />}
+      <FitEstimateLine state={state} memoryTierGb={memoryTierOf(state) ?? undefined} />
       <Accordion
         variant="contained"
         chevronPosition="left"
