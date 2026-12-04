@@ -28,5 +28,7 @@ Container images (the exact references and digests follow)
   Prometheus, Alertmanager, node_exporter              Apache-2.0   https://github.com/prometheus
   Prometheus Operator, config reloader                 Apache-2.0   https://github.com/prometheus-operator/prometheus-operator
   kube-state-metrics                                   Apache-2.0   https://github.com/kubernetes/kube-state-metrics
-  vLLM (the optional vLLM archive only)                Apache-2.0   https://github.com/vllm-project/vllm
+  vLLM (the optional vLLM and LMCache archives only)   Apache-2.0   https://github.com/vllm-project/vllm
+  SGLang (the optional SGLang archive only)            Apache-2.0   https://github.com/sgl-project/sglang
+  LMCache (the optional LMCache archive only)          Apache-2.0   https://github.com/LMCache/LMCache
 
