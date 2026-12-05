@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -506,6 +508,36 @@ func (c *checker) selectors() (prometheus.Selectors, error) {
 	return targetSelectors(c.target, c.snapshots, func(string) string { return "" }, nil)
 }
 
+// catalogProbe is one catalog's marker query under the target's selectors, or
+// why it did not run. Each step words and grades the outcome itself.
+type catalogProbe struct {
+	result  spec.OptionalCatalogResult // set when ran
+	ran     bool
+	skipped string // no Prometheus was given: the step's skip message
+	problem string // Prometheus or the selectors are not usable, without a full stop
+	noNode  bool   // requireNode, and no GPU host is known
+}
+
+// probeCatalog builds the Prometheus client and the target's selectors, then
+// asks for catalog's marker; requireNode needs a GPU host in the selectors.
+func (c *checker) probeCatalog(ctx context.Context, catalog spec.CatalogName, requireNode bool) catalogProbe {
+	client, reason, err := c.prometheusClient()
+	switch {
+	case err != nil:
+		return catalogProbe{problem: fmt.Sprintf("Prometheus is not usable: %v", err)}
+	case client == nil:
+		return catalogProbe{skipped: reason}
+	}
+	selectors, err := c.selectors()
+	switch {
+	case requireNode && (err != nil || selectors.NodeRegex == ""):
+		return catalogProbe{noNode: true}
+	case err != nil:
+		return catalogProbe{problem: fmt.Sprintf("Cannot select the target's series: %v", err)}
+	}
+	return catalogProbe{result: c.probe(ctx, client, catalog, selectors), ran: true}
+}
+
 // metrics checks that Prometheus holds the series of the target type's own
 // catalog, by that catalog's marker query.
 func (c *checker) metrics(ctx context.Context) {
@@ -515,21 +547,16 @@ func (c *checker) metrics(ctx context.Context) {
 		c.record(spec.CheckNameMetrics, spec.CheckStepStatusSkipped, time.Time{}, "servtuner has no metrics catalog for type %s; only client-side metrics are measured.", c.target.Type)
 		return
 	}
-	client, reason, err := c.prometheusClient()
+	probe := c.probeCatalog(ctx, catalog, false)
 	switch {
-	case err != nil:
-		c.record(spec.CheckNameMetrics, spec.CheckStepStatusFailed, started, "Prometheus is not usable: %v.", err)
+	case probe.problem != "":
+		c.record(spec.CheckNameMetrics, spec.CheckStepStatusFailed, started, "%s.", probe.problem)
 		return
-	case client == nil:
-		c.record(spec.CheckNameMetrics, spec.CheckStepStatusSkipped, time.Time{}, "%s", reason)
-		return
-	}
-	selectors, err := c.selectors()
-	if err != nil {
-		c.record(spec.CheckNameMetrics, spec.CheckStepStatusFailed, started, "Cannot select the target's series: %v.", err)
+	case !probe.ran:
+		c.record(spec.CheckNameMetrics, spec.CheckStepStatusSkipped, time.Time{}, "%s", probe.skipped)
 		return
 	}
-	result := c.probe(ctx, client, catalog, selectors)
+	result := probe.result
 	switch result.Result {
 	case spec.CatalogResultCollected:
 		c.record(spec.CheckNameMetrics, spec.CheckStepStatusOk, started, "Prometheus has the target's %s series.", catalog)
@@ -549,21 +576,19 @@ func (c *checker) gpuMetrics(ctx context.Context) {
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "Not a GPU server, and the dcgm catalog is not asked for.")
 		return
 	}
-	client, reason, err := c.prometheusClient()
+	probe := c.probeCatalog(ctx, spec.CatalogNameDcgm, true)
 	switch {
-	case err != nil:
-		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusWarning, started, "Prometheus is not usable: %v.", err)
+	case probe.problem != "":
+		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusWarning, started, "%s.", probe.problem)
 		return
-	case client == nil:
-		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "%s", reason)
-		return
-	}
-	selectors, err := c.selectors()
-	if err != nil || selectors.NodeRegex == "" {
+	case probe.noNode:
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusWarning, started, "No GPU host is known: set target.metrics.node for a target outside Kubernetes, or name a workload whose pods run on GPU nodes.")
 		return
+	case !probe.ran:
+		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "%s", probe.skipped)
+		return
 	}
-	result := c.probe(ctx, client, spec.CatalogNameDcgm, selectors)
+	result := probe.result
 	switch result.Result {
 	case spec.CatalogResultCollected:
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusOk, started, "Prometheus has DCGM series for the target's GPU host.")
@@ -597,6 +622,8 @@ func (c *checker) kvOffloadLayer(ctx context.Context) {
 	}
 	server, err := target.FetchKVOffloadServer(ctx, endpoint)
 	switch {
+	case server == nil && unavailable != nil:
+		// The missing Secret already says why nothing was read.
 	case server == nil:
 		problems = append(problems, fmt.Sprintf("the frontend at %s did not answer (%v)", offload.Endpoint, err))
 	case err != nil:
@@ -620,7 +647,7 @@ func kvOffloadSummary(offload *spec.KvOffload, server *spec.KvOffloadServer) str
 	}
 	summary := fmt.Sprintf("%s %s answered", offload.Type, server.Version)
 	if tier := server.MemoryTier; tier != nil {
-		summary += fmt.Sprintf(", memory tier %.3g GB", float64(tier.CapacityBytes)/analyze.LMCacheBytesPerGB)
+		summary += ", memory tier " + formatGB(float64(tier.CapacityBytes)/analyze.LMCacheBytesPerGB) + " GB"
 		if tier.UsedBytes != nil && tier.CapacityBytes > 0 {
 			summary += fmt.Sprintf(" (%.0f%% used)", 100*float64(*tier.UsedBytes)/float64(tier.CapacityBytes))
 		}
@@ -631,23 +658,27 @@ func kvOffloadSummary(offload *spec.KvOffload, server *spec.KvOffloadServer) str
 	return summary
 }
 
+// formatGB writes a size in GB with three significant digits, and whole GB from
+// 100 up, so a large tier never reads in exponent form.
+func formatGB(gb float64) string {
+	if gb >= wholeGBFrom {
+		return strconv.FormatFloat(math.Round(gb), 'f', -1, 64)
+	}
+	return strconv.FormatFloat(gb, 'g', 3, 64)
+}
+
+const wholeGBFrom = 100 // GB: from here the check prints whole GB, where %.3g would switch to exponent form at 1000
+
 // kvOffloadMetrics looks for the layer's catalog by its marker query, as the
 // metrics check does for the target type's own catalog; "" when its series are
 // there or there is no Prometheus to ask.
 func (c *checker) kvOffloadMetrics(ctx context.Context, offload *spec.KvOffload) string {
 	catalog := spec.CatalogName(target.KVOffloadCatalog(string(offload.Type)))
-	client, _, err := c.prometheusClient()
-	switch {
-	case err != nil:
-		return fmt.Sprintf("Prometheus is not usable (%v)", err)
-	case client == nil:
-		return ""
+	probe := c.probeCatalog(ctx, catalog, false)
+	if !probe.ran {
+		return probe.problem // "" with no Prometheus
 	}
-	selectors, err := c.selectors()
-	if err != nil {
-		return fmt.Sprintf("its series cannot be selected (%v)", err)
-	}
-	result := c.probe(ctx, client, catalog, selectors)
+	result := probe.result
 	switch result.Result {
 	case spec.CatalogResultCollected:
 		return ""
