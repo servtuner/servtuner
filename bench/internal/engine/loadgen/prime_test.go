@@ -273,3 +273,54 @@ func TestNoPrimingReportsNothing(t *testing.T) {
 		t.Error("PrimeOutcome says priming ran without a shared prefix")
 	}
 }
+
+// TestPrimingSendsAConversationCycleBeforeTheFirstStage: a conversation
+// workload primes one cycle, turns x concurrent one-token requests in sequence
+// order, as warmup rows, and the first stage starts only after the last of them
+// has been answered, with the next conversation of each slot.
+func TestPrimingSendsAConversationCycleBeforeTheFirstStage(t *testing.T) {
+	recorder := newPrimeRecorder()
+	runSpec := specFor(platformServer(t, recorder), plainTLS, false, 20, 300*time.Millisecond)
+	runSpec.Engine.Type = spec.EngineTypeLoadgen
+	runSpec.Workload.Conversation = &spec.Conversation{Turns: 2, Concurrent: 3}
+	recorder.releaseAfterPrimes(t, 6, 400*time.Millisecond)
+	e := prepare(t, Options{}, runSpec)
+	sink := &collectingSink{}
+	result, err := runAll(t, e, runSpec, sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Windows) != 2 || result.Windows[0].Phase.Name != engine.PhaseNamePrime {
+		t.Fatalf("windows %+v, want prime then stage-0", result.Windows)
+	}
+	arrivals, _ := recorder.snapshot()
+	firstMessages := map[string]bool{}
+	for i, arrival := range arrivals[:6] {
+		if arrival.maxTokens != 1 {
+			t.Fatalf("request %d has max_tokens %d: the six priming requests must come first", i, arrival.maxTokens)
+		}
+		firstMessages[arrival.prompt] = true
+	}
+	// Turn 1 repeats turn 0's first message, so the cycle opens three conversations.
+	if len(firstMessages) != 3 {
+		t.Errorf("priming opened %d conversations, want 3", len(firstMessages))
+	}
+	stage := arrivals[6:]
+	if len(stage) == 0 {
+		t.Fatal("no stage requests after priming")
+	}
+	for i, arrival := range stage {
+		if arrival.maxTokens == 1 || arrival.primesInFlight != 0 {
+			t.Fatalf("stage request %d: max_tokens %d, %d priming requests unanswered", i, arrival.maxTokens, arrival.primesInFlight)
+		}
+		if firstMessages[arrival.prompt] {
+			t.Fatalf("stage request %d replays a primed conversation: the cycle ended, each slot starts its next", i)
+		}
+	}
+	if groups, primed, ran := e.PrimeOutcome(); !ran || groups != 6 || primed != 6 {
+		t.Errorf("prime outcome %d of %d (ran %v), want 6 of 6", primed, groups, ran)
+	}
+	if e.Stats().WarmupRequests != 6 {
+		t.Errorf("%d warmup requests, want the 6 priming requests", e.Stats().WarmupRequests)
+	}
+}

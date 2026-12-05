@@ -225,6 +225,13 @@ func TestAColdStartIsNotComparedWithAPrimedRun(t *testing.T) {
 	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeAuto)}, ""); !result.Comparability.IsComparable {
 		t.Errorf("conversations, both primed: %+v", result.Comparability)
 	}
+	// A conversation run from before conversations were primed: its phases.json
+	// has no prime record, so it is a cold start beside a new, primed one.
+	old := conversation(plainRun("B", 140), spec.LoadPrimeAuto)
+	old.Primed = &didNot
+	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), old}, ""); !hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
+		t.Errorf("an old conversation run beside a primed one: %+v", result.Comparability)
+	}
 	// Without reuse, priming changes nothing.
 	if result := mustExperiment(t, []Run{plainRun("A", 100), plainRun("B", 140)}, ""); hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
 		t.Errorf("no reuse: %+v", result.Comparability)

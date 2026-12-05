@@ -111,7 +111,7 @@ func PlanPhases(runSpec spec.RunSpec) ([]Phase, error) {
 // PrimeCount is how many priming requests a run sends when load.prime is auto
 // (the default) and the engine is loadgen: one per shared prefix group for a
 // workload with dataset.shared_prefix, or one cycle of a conversation workload,
-// turns x concurrent (workload.PrimeRequests); otherwise 0. inference-perf builds its
+// turns x concurrent (workload.PrimeSource); otherwise 0. inference-perf builds its
 // own prompts, so it cannot send servtuner's prefixes. A sharded run does not
 // prime yet: each shard would end priming at its own time, and a shard that
 // started its first stage early would send prefixes another shard had not yet

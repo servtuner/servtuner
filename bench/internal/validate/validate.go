@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/tlsconfig"
+	"github.com/servtuner/servtuner/bench/internal/workload"
 )
 
 // ErrInvalidSpec marks every error caused by a bad RunSpec, whether from the
@@ -31,7 +34,8 @@ type Report struct {
 	// ScrapeWarnings is the missing-scrape-role entries of Warnings in
 	// structured form, in the same order and with the same Message, ready for
 	// phases.json's scrape_warnings. Warnings lists stage-length warnings
-	// first, then these.
+	// first, then these, then a long priming phase's (primeWarning), which
+	// has no structured form: it is about the run's length, not its data.
 	ScrapeWarnings []spec.ScrapeWarning
 }
 
@@ -95,6 +99,9 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 	report.ScrapeWarnings = missingRoleWarnings(runSpec, resolution.MissingRoles)
 	for _, warning := range report.ScrapeWarnings {
 		report.Warnings = append(report.Warnings, warning.Message)
+	}
+	if warning, long := primeWarning(runSpec); long {
+		report.Warnings = append(report.Warnings, warning)
 	}
 	report.Errors = append(report.Errors, stageErrors...)
 	report.Errors = append(report.Errors, conversationProblems(runSpec)...)
@@ -171,4 +178,30 @@ func conversationProblems(runSpec spec.RunSpec) []string {
 		problems = append(problems, fmt.Sprintf("workload.conversation is built by the loadgen engine; engine %s builds its own requests", runSpec.Engine.Type))
 	}
 	return problems
+}
+
+// primeWarning warns when the priming phase (engine.PlanPhases) would outlast
+// the first stage: one conversation cycle of many conversations, or many
+// prefix groups at a low first rate, adds that much time and prompt tokens to
+// every run. It says what shortens it.
+func primeWarning(runSpec spec.RunSpec) (string, bool) {
+	count := engine.PrimeCount(runSpec)
+	if count == 0 || len(runSpec.Load.Stages) == 0 || runSpec.Load.Stages[0].Rate <= 0 {
+		return "", false
+	}
+	first, err := runSpec.Load.Stages[0].Duration.Std()
+	if err != nil {
+		return "", false // a malformed duration is an error elsewhere
+	}
+	priming := time.Duration(float64(count) / runSpec.Load.Stages[0].Rate * float64(time.Second))
+	if priming <= first {
+		return "", false
+	}
+	what, lever := fmt.Sprintf("%d shared prefix groups", count), "fewer groups"
+	if conversation := runSpec.Workload.Conversation; conversation != nil {
+		what = fmt.Sprintf("one conversation cycle, %d requests (%d turns x %d conversations)", count, conversation.Turns, workload.ConcurrentConversations(conversation))
+		lever = "a lower workload.conversation.concurrent"
+	}
+	return fmt.Sprintf("priming sends %s at the first stage's rate, about %s before the first stage (%s): every run takes that much longer; load.prime off measures a cold start instead, or use %s or a higher first rate",
+		what, priming.Round(time.Second), first, lever), true
 }
