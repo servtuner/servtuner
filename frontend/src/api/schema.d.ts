@@ -2046,6 +2046,18 @@ export interface components {
             ci_high?: number | null;
             /** Ci Low */
             ci_low?: number | null;
+            /**
+             * Is Lower Bound
+             * @description True when the true change may be higher: a capacity the configuration's runs never reached the limit of.
+             * @default false
+             */
+            is_lower_bound: boolean;
+            /**
+             * Is Upper Bound
+             * @description True when the true change may be lower: a capacity the baseline's runs never reached the limit of.
+             * @default false
+             */
+            is_upper_bound: boolean;
             method: components["schemas"]["IntervalMethod"];
             /**
              * Samples
@@ -2068,6 +2080,18 @@ export interface components {
             ci_high?: number | null;
             /** Ci Low */
             ci_low?: number | null;
+            /**
+             * Is Lower Bound
+             * @description True when the true change may be higher: a capacity the configuration's runs never reached the limit of.
+             * @default false
+             */
+            is_lower_bound: boolean;
+            /**
+             * Is Upper Bound
+             * @description True when the true change may be lower: a capacity the baseline's runs never reached the limit of.
+             * @default false
+             */
+            is_upper_bound: boolean;
             method?: components["schemas"]["IntervalMethod"] | null;
             /**
              * Samples
@@ -3828,9 +3852,7 @@ export interface components {
             paired_ttft: components["schemas"]["PairedDifference"];
             prefill: components["schemas"]["ChangeInterval"];
             queue: components["schemas"]["ChangeInterval"];
-            /** @description The change in the highest concurrency that held the SLOs: each run's mean requests in flight at its highest valid stage where every SLO held (capacity.slo_max.valid_stage_index), by Little's law, the stage's achieved rate times its mean end-to-end time. The measured stage's, not the interpolated SLO-max rate's. Positive is more requests in flight within the SLOs with the layer. */
-            slo_max_concurrency: components["schemas"]["ChangeInterval"];
-            /** @description The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second, as a change of means. Positive is more capacity with the layer. */
+            /** @description The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did. */
             slo_max_rps: components["schemas"]["ChangeInterval"];
         };
         /** KvOffloadEngine */

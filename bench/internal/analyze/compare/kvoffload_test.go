@@ -500,60 +500,51 @@ func TestPairingNeedsNumberedRequests(t *testing.T) {
 	}
 }
 
-// atValidStage gives a run a mean end-to-end time at its SLO-max's valid stage.
-func atValidStage(run Run, e2e float64) Run {
-	run.Analysis.Stages[run.Analysis.Capacity.SloMax.ValidStageIndex].E2E = &spec.LatencySummary{MeanSeconds: &e2e}
+// censored makes a run's SLO-max the top stage's rate, a lower bound.
+func censored(run Run) Run {
+	sloMax := *run.Analysis.Capacity.SloMax // a copy: the run's own is shared with the caller's
+	sloMax.FailedStageIndex, sloMax.IsInterpolated = nil, false
+	run.Analysis.Capacity.SloMax = &sloMax
 	return run
 }
 
 // TestKVOffloadChangeInCapacity: SLO-max rates of 100 and 104 against 140 and
-// 144 change by +40; at the valid stage (50 rps), mean end-to-end times of 0.4s
-// against 0.3s are 20 and 15 requests in flight, a change of -5.
+// 144 change by +40, with an interval.
 func TestKVOffloadChangeInCapacity(t *testing.T) {
 	result := mustExperiment(t, []Run{
-		atValidStage(withE2E(plainRun("A1", 100), 1), 0.4), atValidStage(withE2E(plainRun("A2", 104), 1), 0.4),
-		atValidStage(withE2E(lmcacheRun("B1", 140, 20, 256), 1), 0.3), atValidStage(withE2E(lmcacheRun("B2", 144, 20, 256), 1), 0.3),
+		withE2E(plainRun("A1", 100), 1), withE2E(plainRun("A2", 104), 1),
+		withE2E(lmcacheRun("B1", 140, 20, 256), 1), withE2E(lmcacheRun("B2", 144, 20, 256), 1),
 	}, "")
-	change := changeOf(t, result, "B1")
-	if rps := change.SloMaxRps; rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.CiLow == nil || rps.Samples != 2 || rps.BaselineSamples != 2 {
-		t.Errorf("slo_max_rps %+v, want +40 with an interval over 2 and 2 runs", rps)
-	}
-	if concurrency := change.SloMaxConcurrency; concurrency.Value == nil || math.Abs(*concurrency.Value+5) > 1e-9 {
-		t.Errorf("slo_max_concurrency %+v (value %v), want -5", concurrency, deref(concurrency.Value))
+	rps := changeOf(t, result, "B1").SloMaxRps
+	if rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.CiLow == nil || rps.Samples != 2 || rps.BaselineSamples != 2 || rps.IsLowerBound || rps.IsUpperBound {
+		t.Errorf("slo_max_rps %+v, want +40 with an interval over 2 and 2 runs, not a bound", rps)
 	}
 }
 
-// TestKVOffloadCapacityNeedsAnUpperBound: a run that held its SLOs at every
-// stage has only a lower bound for its capacity, a run without an SLO-max has
-// none, and a valid stage without a mean end-to-end time has no concurrency:
-// each leaves the change unavailable, naming the run.
-func TestKVOffloadCapacityNeedsAnUpperBound(t *testing.T) {
-	baseline := atValidStage(withE2E(plainRun("A", 100), 1), 0.4)
-	neverFailed := atValidStage(withE2E(lmcacheRun("B", 140, 20, 256), 1), 0.3)
-	neverFailed.Analysis.Capacity.SloMax.FailedStageIndex, neverFailed.Analysis.Capacity.SloMax.IsInterpolated = nil, false
-	noSLOMax := withE2E(lmcacheRun("B", 140, 20, 256), 1)
-	noSLOMax.Analysis.Capacity.SloMax = nil
+// TestKVOffloadCapacityBounds: the layer's runs holding their SLOs at every
+// stage make the change a lower bound, the baseline's an upper one; both, or a
+// run without an SLO-max, leave it unavailable.
+func TestKVOffloadCapacityBounds(t *testing.T) {
+	plain, layer := withE2E(plainRun("A", 100), 1), withE2E(lmcacheRun("B", 140, 20, 256), 1)
+	noSLOMax := layer
+	noSLOMax.Analysis.Capacity = spec.CapacityModel{}
 	for name, testCase := range map[string]struct {
-		with              Run
-		rps, concurrency string
+		without, with Run
+		lower, upper  bool
+		reason        string
 	}{
-		"never failed": {neverFailed, "run B: it held the SLOs at every stage", "run B: it held the SLOs at every stage"},
-		"no SLO-max":   {noSLOMax, "run B: no stage is valid", "run B: no stage is valid"},
-		"no e2e":       {withE2E(lmcacheRun("B", 140, 20, 256), 1), "", "run B: no mean end-to-end time at stage 0"},
+		"layer censored":    {without: plain, with: censored(layer), lower: true},
+		"baseline censored": {without: censored(plain), with: layer, upper: true},
+		"both censored":     {without: censored(plain), with: censored(layer), reason: "both rates are only lower bounds"},
+		"no SLO-max":        {without: plain, with: noSLOMax, reason: "run B: no stage is valid"},
 	} {
-		change := changeOf(t, mustExperiment(t, []Run{baseline, testCase.with}, ""), "B")
-		for _, check := range []struct {
-			name, want string
-			got        spec.ChangeInterval
-		}{{"rps", testCase.rps, change.SloMaxRps}, {"concurrency", testCase.concurrency, change.SloMaxConcurrency}} {
-			reason := check.got.UnavailableReason
-			if check.want == "" {
-				if reason != nil {
-					t.Errorf("%s %s: unavailable (%s), want a value", name, check.name, *reason)
-				}
-			} else if reason == nil || !strings.Contains(*reason, check.want) {
-				t.Errorf("%s %s: %+v, want %q", name, check.name, check.got, check.want)
+		rps := changeOf(t, mustExperiment(t, []Run{testCase.without, testCase.with}, ""), "B").SloMaxRps
+		if testCase.reason != "" {
+			if rps.UnavailableReason == nil || !strings.Contains(*rps.UnavailableReason, testCase.reason) || rps.Value != nil {
+				t.Errorf("%s: %+v, want unavailable: %q", name, rps, testCase.reason)
 			}
+		} else if rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.IsLowerBound != testCase.lower || rps.IsUpperBound != testCase.upper {
+			t.Errorf("%s: %+v, want +40, lower bound %v, upper bound %v", name, rps, testCase.lower, testCase.upper)
 		}
 	}
 }

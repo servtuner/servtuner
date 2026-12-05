@@ -3,7 +3,6 @@ package compare
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
@@ -332,13 +331,12 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 // ladder: its SLO-max is then the top stage's rate, a lower bound. Every
 // per-run objective is read at the SLO-max, so all of them inherit it.
 func anyCensored(runs []Run) bool {
-	return slices.ContainsFunc(runs, isCensored)
-}
-
-// isCensored reports whether the run never failed its SLOs within its ladder.
-func isCensored(run Run) bool {
-	sloMax := run.Analysis.Capacity.SloMax
-	return sloMax != nil && sloMax.FailedStageIndex == nil && !sloMax.IsInterpolated
+	for _, run := range runs {
+		if sloMax := run.Analysis.Capacity.SloMax; sloMax != nil && sloMax.FailedStageIndex == nil && !sloMax.IsInterpolated {
+			return true
+		}
+	}
+	return false
 }
 
 func unavailable(samples int, reason string) spec.ObjectiveInterval {

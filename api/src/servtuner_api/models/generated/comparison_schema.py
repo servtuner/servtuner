@@ -227,6 +227,18 @@ class ChangeInterval1(BaseModel):
             description="The baseline's runs, with those of baselines pooled under its id.", ge=0
         ),
     ]
+    is_lower_bound: Annotated[
+        bool,
+        Field(
+            description="True when the true change may be higher: a capacity the configuration's runs never reached the limit of."
+        ),
+    ] = False
+    is_upper_bound: Annotated[
+        bool,
+        Field(
+            description="True when the true change may be lower: a capacity the baseline's runs never reached the limit of."
+        ),
+    ] = False
     unavailable_reason: Annotated[str | None, Field(min_length=1)] = None
 
 
@@ -245,6 +257,18 @@ class ChangeInterval2(BaseModel):
             description="The baseline's runs, with those of baselines pooled under its id.", ge=0
         ),
     ]
+    is_lower_bound: Annotated[
+        bool,
+        Field(
+            description="True when the true change may be higher: a capacity the configuration's runs never reached the limit of."
+        ),
+    ] = False
+    is_upper_bound: Annotated[
+        bool,
+        Field(
+            description="True when the true change may be lower: a capacity the baseline's runs never reached the limit of."
+        ),
+    ] = False
     unavailable_reason: Annotated[str, Field(min_length=1)]
 
 
@@ -316,13 +340,7 @@ class KvOffloadChange(BaseModel):
     slo_max_rps: Annotated[
         ChangeInterval,
         Field(
-            description="The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second, as a change of means. Positive is more capacity with the layer."
-        ),
-    ]
-    slo_max_concurrency: Annotated[
-        ChangeInterval,
-        Field(
-            description="The change in the highest concurrency that held the SLOs: each run's mean requests in flight at its highest valid stage where every SLO held (capacity.slo_max.valid_stage_index), by Little's law, the stage's achieved rate times its mean end-to-end time. The measured stage's, not the interpolated SLO-max rate's. Positive is more requests in flight within the SLOs with the layer."
+            description="The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did."
         ),
     ]
 

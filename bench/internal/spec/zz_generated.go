@@ -1100,6 +1100,14 @@ type ChangeInterval struct {
 	// CiLow corresponds to the JSON schema field "ci_low".
 	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
 
+	// True when the true change may be higher: a capacity the configuration's runs
+	// never reached the limit of.
+	IsLowerBound bool `json:"is_lower_bound,omitempty,omitzero"`
+
+	// True when the true change may be lower: a capacity the baseline's runs never
+	// reached the limit of.
+	IsUpperBound bool `json:"is_upper_bound,omitempty,omitzero"`
+
 	// Method corresponds to the JSON schema field "method".
 	Method *IntervalMethod `json:"method,omitempty,omitzero"`
 
@@ -1132,6 +1140,12 @@ func (j *ChangeInterval) UnmarshalJSON(value []byte) error {
 	}
 	if 0 > plain.BaselineSamples {
 		return fmt.Errorf("field %s: must be >= %v", "baseline_samples", 0)
+	}
+	if v, ok := raw["is_lower_bound"]; !ok || v == nil {
+		plain.IsLowerBound = false
+	}
+	if v, ok := raw["is_upper_bound"]; !ok || v == nil {
+		plain.IsUpperBound = false
 	}
 	if 0 > plain.Samples {
 		return fmt.Errorf("field %s: must be >= %v", "samples", 0)
@@ -4582,17 +4596,13 @@ type KvOffloadChange struct {
 	// Queue corresponds to the JSON schema field "queue".
 	Queue ChangeInterval `json:"queue"`
 
-	// The change in the highest concurrency that held the SLOs: each run's mean
-	// requests in flight at its highest valid stage where every SLO held
-	// (capacity.slo_max.valid_stage_index), by Little's law, the stage's achieved
-	// rate times its mean end-to-end time. The measured stage's, not the interpolated
-	// SLO-max rate's. Positive is more requests in flight within the SLOs with the
-	// layer.
-	SloMaxConcurrency ChangeInterval `json:"slo_max_concurrency"`
-
 	// The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in
-	// requests per second, as a change of means. Positive is more capacity with the
-	// layer.
+	// requests per second: the highest load that holds the SLOs, with the layer
+	// against without. Load is offered at a rate, so this is the capacity answer;
+	// requests in flight are an outcome of the rate and the response time, and fall
+	// when the layer makes responses faster. Positive is more capacity with the
+	// layer. A lower bound when some run with the layer held its SLOs at every stage,
+	// an upper bound when some baseline run did, unavailable when both did.
 	SloMaxRps ChangeInterval `json:"slo_max_rps"`
 }
 
@@ -4628,9 +4638,6 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["queue"]; raw != nil && !ok {
 		return fmt.Errorf("field queue in KvOffloadChange: required")
-	}
-	if _, ok := raw["slo_max_concurrency"]; raw != nil && !ok {
-		return fmt.Errorf("field slo_max_concurrency in KvOffloadChange: required")
 	}
 	if _, ok := raw["slo_max_rps"]; raw != nil && !ok {
 		return fmt.Errorf("field slo_max_rps in KvOffloadChange: required")
