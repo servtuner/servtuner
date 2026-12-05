@@ -216,12 +216,16 @@ func (s Scenario) integral(at time.Time, rate func(stage int) float64) float64 {
 	return total
 }
 
+// podShare is target pod i's share of the requests and prompt tokens: a quarter
+// on the first pod, three quarters on the second.
+func podShare(i int) float64 { return 0.25 + 0.5*float64(i) }
+
 // phaseEntries renders PhaseSeconds as vLLM's queue, prefill and decode
 // histograms on each target pod, each pod carrying its share of the requests.
 func (s Scenario) phaseEntries(entry func(input.SeriesRef) *rawEntry) {
 	means := func(i int) PhaseSeconds { return s.PhaseSeconds[min(i, len(s.PhaseSeconds)-1)] }
 	for i, pod := range TargetPods {
-		share := 0.25 + 0.5*float64(i) // as the prompt tokens: a quarter on the first pod, three quarters on the second
+		share := podShare(i)
 		for _, phase := range []struct {
 			name string
 			mean func(PhaseSeconds) float64
@@ -252,7 +256,7 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 		withLMCache = withLMCache || stage.WithLMCache
 	}
 	for i, pod := range TargetPods {
-		share := 0.25 + 0.5*float64(i) // a quarter on the first pod, three quarters on the second
+		share := podShare(i)
 		counter := func(rate func(PromptTokenRates) float64) []input.Sample {
 			return s.sampled(func(at time.Time) float64 {
 				return s.integral(at, func(stage int) float64 { return rate(rates(stage)) }) * share
