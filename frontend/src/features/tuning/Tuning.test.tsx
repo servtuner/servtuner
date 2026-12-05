@@ -27,6 +27,7 @@ const session: TuningSession = {
     stage_duration: "90s",
     warmup: "30s",
     experiment: null,
+    pool: null,
     reuse_from: [],
   },
   step: {
@@ -757,7 +758,8 @@ describe("tuning", () => {
           measured_for: {
             model: "Qwen/Qwen2.5-0.5B-Instruct",
             host_endpoint: "http://rtx:8080/v1",
-            preset: "chat-short@1",
+            preset: "prefix-overflow@1",
+            pool: "pool sized to a 131,072-token KV cache",
             slos: {},
           },
           resources: {
@@ -776,7 +778,11 @@ describe("tuning", () => {
     renderApp(`/tuning/${done.id}`);
     expect(await screen.findByText(/not measured on a host server/)).toBeInTheDocument();
     expect(screen.getAllByText("Not sized")).toHaveLength(2);
-    expect(screen.getByText(/the host at http:\/\/rtx:8080\/v1, workload chat-short@1\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /the host at http:\/\/rtx:8080\/v1, workload prefix-overflow@1 \(pool sized to a 131,072-token KV cache\)\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows a session from before sizing with its command line only", async () => {
