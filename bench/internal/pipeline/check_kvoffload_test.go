@@ -210,6 +210,9 @@ func TestCheckTargetKVOffloadTLS(t *testing.T) {
 		"tls with a client certificate":     {withTLS(mtlsFrontend.URL, certificate), true},
 		"a certificate required, none sent": {withTLS(mtlsFrontend.URL, trusted), false},
 		"an untrusted server":               {withTLS(tlsFrontend.URL, `{"enabled": true, "caSecretRef": {"name": "stranger-ca"}}`), false},
+		// A run goes on without a Secret the hop names, so the check warns.
+		"a client certificate Secret that is not there": {withTLS(mtlsFrontend.URL, `{"enabled": true, "clientCert": {"secretRef": {"name": "absent-tls"}}}`), false},
+		"a CA Secret that is not there":                 {withTLS(tlsFrontend.URL, `{"enabled": true, "caSecretRef": {"name": "absent-ca"}}`), false},
 	} {
 		result, step := checkOffload(t, secretsDir, offloadRequest(t, vllm.URL, c.offload, ""))
 		if (result.KvOffload != nil) != c.wantRead {
@@ -222,5 +225,23 @@ func TestCheckTargetKVOffloadTLS(t *testing.T) {
 		if step.Status != want {
 			t.Errorf("%s: step %+v, want %s", name, step, want)
 		}
+		if result.Status == spec.CheckStatusFailed || checkNamed(t, result, spec.CheckNameModel).Status != spec.CheckStepStatusOk {
+			t.Errorf("%s: the frontend's hop failed the check or blocked the target's steps: %s", name, statuses(result))
+		}
+	}
+}
+
+// TestKVOffloadSummaryWritesSizesPlainly: a tier of a terabyte or more reads in
+// whole GB, never in exponent form.
+func TestKVOffloadSummaryWritesSizesPlainly(t *testing.T) {
+	for gb, want := range map[float64]string{0.5: "0.5", 12.34: "12.3", 512: "512", 1024: "1024", 2000: "2000", 1536.6: "1537"} {
+		if got := formatGB(gb); got != want {
+			t.Errorf("formatGB(%v) = %q, want %q", gb, got, want)
+		}
+	}
+	offload := &spec.KvOffload{Type: "lmcache"}
+	server := &spec.KvOffloadServer{Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 2_000_000_000_000}}
+	if got := kvOffloadSummary(offload, server); !strings.Contains(got, "memory tier 2000 GB") {
+		t.Errorf("summary %q", got)
 	}
 }

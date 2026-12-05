@@ -125,7 +125,7 @@ func (r *run) targetRefs() (target.TargetRef, []target.TargetRef, error) {
 		return target.TargetRef{}, nil, err
 	}
 	if unavailable != nil {
-		r.logger.Warn("KV offload frontend credentials unavailable; the snapshot asks it without them", "reason", unavailable)
+		r.logger.Warn("a Secret for the KV offload frontend is unavailable; the snapshot reads what it can without it", "reason", unavailable)
 	}
 	targetRef.KVOffload = &offload
 	return targetRef, upstreams, nil
