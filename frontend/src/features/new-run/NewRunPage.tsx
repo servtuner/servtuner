@@ -160,10 +160,16 @@ function SpecEditor({
   const [checked, setChecked] = useState<{ target: string; tokens: number }>();
   const kvTokens = checked && checked.target === JSON.stringify(get(document, ["target"])) ? checked.tokens : undefined;
   const onKVCapacity = (tokens: number, checkedTarget: unknown) => {
-    setChecked({ target: JSON.stringify(checkedTarget), tokens });
-    // Sized by the preset the document names when the answer arrives, not when it was asked.
+    const target = JSON.stringify(checkedTarget);
+    setChecked({ target, tokens });
+    // Sized by the preset the document names when the answer arrives, and only while its target
+    // is still the one checked.
     setText((current) =>
-      withChanges(current, (next) => poolChanges(selectedPreset(presets, next.getIn(["workload", "preset"])), tokens)),
+      withChanges(current, (next) =>
+        JSON.stringify(get(next, ["target"])) === target
+          ? poolChanges(selectedPreset(presets, get(next, ["workload", "preset"])), tokens)
+          : [],
+      ),
     );
   };
 
@@ -242,7 +248,14 @@ function withChanges(text: string, changesOf: (document: Document) => Change[]):
   for (const [path, value] of changes) {
     if (value === undefined || value === "") {
       if (next.hasIn(path)) next.deleteIn(path); // nothing there is nothing to delete
-    } else next.setIn(path, value);
+      continue;
+    }
+    // A value on the way that is not a map (a bare `pool:`) cannot hold the path: it goes.
+    for (let depth = 1; depth < path.length; depth++) {
+      const prefix = path.slice(0, depth);
+      if (next.hasIn(prefix) && !isMap(next.getIn(prefix))) next.deleteIn(prefix);
+    }
+    next.setIn(path, value);
   }
   return next.toString();
 }

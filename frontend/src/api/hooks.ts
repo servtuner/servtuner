@@ -31,6 +31,7 @@ import type {
   CredentialInput,
   SavedTargetCheck,
   TargetCreate,
+  TargetCheckView,
   UnsavedTargetCheck,
   Recommendations,
   RunStatus,
@@ -515,9 +516,11 @@ export function useTargetActions(id: string) {
 }
 
 /** Check an unsaved target block (New run); nothing is stored. */
-export function useCheckUnsavedTarget() {
+/** onSuccess is the mutation's own, so an answer arriving after the form unmounted (another tab)
+ * still reaches it, unlike a callback given to mutate(). */
+export function useCheckUnsavedTarget(onSuccess?: (view: TargetCheckView, body: UnsavedTargetCheck) => void) {
   const client = useApiClient();
-  return useMutation({ mutationFn: (body: UnsavedTargetCheck) => client.checkUnsavedTarget(body) });
+  return useMutation({ mutationFn: (body: UnsavedTargetCheck) => client.checkUnsavedTarget(body), onSuccess });
 }
 
 export function useHosts() {
