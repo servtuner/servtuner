@@ -3,6 +3,7 @@ package compare
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
@@ -189,17 +190,38 @@ func isKVOffloadKnob(name string) bool {
 	return name == KVOffloadKnob || name == kvOffloadStorageKnob || strings.HasPrefix(name, lmcacheKnobPrefix)
 }
 
-// responseTimeParts are the parts of a response time split that a change
-// reports, by how kvOffloadChange names them.
+// stagePart reads one part of a stage's mean response time, false when the
+// stage has none.
+type stagePart func(spec.StageAggregate) (float64, bool)
+
+// splitPart is a part of the stage's response time split.
+func splitPart(of func(spec.ResponseTimeSplit) float64) stagePart {
+	return func(stage spec.StageAggregate) (float64, bool) {
+		if stage.ResponseTimeSplit == nil {
+			return 0, false
+		}
+		return of(*stage.ResponseTimeSplit), true
+	}
+}
+
+// responseTimeParts are the parts a change reports, by how kvOffloadChange
+// names them. End to end is the client's own mean, the split's e2e, so it is
+// there when the server's phases are not.
 var responseTimeParts = []struct {
-	into func(*spec.KvOffloadChange) *spec.ChangeInterval
-	of   func(spec.ResponseTimeSplit) float64
+	into    func(*spec.KvOffloadChange) *spec.ChangeInterval
+	of      stagePart
+	missing string
 }{
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.E2E }, func(s spec.ResponseTimeSplit) float64 { return s.E2EMeanSeconds }},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Other }, func(s spec.ResponseTimeSplit) float64 { return s.OtherMeanSeconds }},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.E2E }, func(stage spec.StageAggregate) (float64, bool) {
+		if stage.E2E == nil || stage.E2E.MeanSeconds == nil {
+			return 0, false
+		}
+		return *stage.E2E.MeanSeconds, true
+	}, "mean end-to-end time"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }), "response time split"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }), "response time split"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }), "response time split"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Other }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.OtherMeanSeconds }), "response time split"},
 }
 
 // kvOffloadChanges is what each configuration with a KV offload layer changed
@@ -218,7 +240,14 @@ func kvOffloadChanges(configurations []configuration, reference *int) []spec.KvO
 			return nil // the layer does not vary
 		}
 		if layer == kvOffloadNone {
-			baselines[withoutKVOffloadKnobs(config.knobs)] = config
+			// Configurations without a layer that differ only in a layer knob (a declared
+			// lmcache.* knob, which does nothing without one) ran the same thing: one
+			// baseline with all their runs, under the first one's id.
+			key := withoutKVOffloadKnobs(config.knobs)
+			if earlier, ok := baselines[key]; ok {
+				config = configuration{id: earlier.id, knobs: earlier.knobs, runs: append(slices.Clone(earlier.runs), config.runs...)}
+			}
+			baselines[key] = config
 		} else {
 			withLayer = append(withLayer, config)
 		}
@@ -231,7 +260,7 @@ func kvOffloadChanges(configurations []configuration, reference *int) []spec.KvO
 		}
 		change := spec.KvOffloadChange{ConfigurationId: config.id, BaselineConfigurationId: baseline.id}
 		for _, part := range responseTimeParts {
-			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of)
+			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
 		}
 		changes = append(changes, change)
 	}
@@ -252,17 +281,18 @@ func withoutKVOffloadKnobs(knobs spec.RunSpecKnobs) string {
 
 // meanChange is the runs' mean of a response time part at a stage minus the
 // baseline runs' mean, with a Welch 95% interval when each side has two runs
-// or more; unavailable when a run has no split there.
-func meanChange(runs, baseline []Run, stageIndex int, part func(spec.ResponseTimeSplit) float64) spec.ChangeInterval {
+// or more; unavailable, naming what is missing, when a run has no such part.
+func meanChange(runs, baseline []Run, stageIndex int, part stagePart, missing string) spec.ChangeInterval {
 	change := spec.ChangeInterval{Samples: len(runs), BaselineSamples: len(baseline)}
 	values := func(runs []Run) ([]float64, string) {
 		out := make([]float64, 0, len(runs))
 		for _, run := range runs {
 			stage, ok := stageAggregate(run, stageIndex)
-			if !ok || stage.ResponseTimeSplit == nil {
-				return nil, fmt.Sprintf("run %s has no response time split at stage %d", run.ID, stageIndex)
+			value, has := part(stage)
+			if !ok || !has {
+				return nil, fmt.Sprintf("run %s has no %s at stage %d", run.ID, missing, stageIndex)
 			}
-			out = append(out, part(*stage.ResponseTimeSplit))
+			out = append(out, value)
 		}
 		return out, ""
 	}
@@ -295,16 +325,15 @@ func welchChange(change spec.ChangeInterval, with, without []float64) spec.Chang
 	varianceWith := math.Pow(standardDeviation(with, meanWith), 2) / float64(len(with))
 	varianceWithout := math.Pow(standardDeviation(without, meanWithout), 2) / float64(len(without))
 	standardError := math.Sqrt(varianceWith + varianceWithout)
-	// Welch-Satterthwaite degrees of freedom, rounded down so the interval errs wide; at
-	// least the smaller side's runs minus one when both sides have no spread.
-	degrees := min(len(with), len(without)) - 1
+	low, high := difference, difference // no spread on either side: no doubt either
 	if standardError > 0 {
+		// Welch-Satterthwaite degrees of freedom, rounded down so the interval errs wide;
+		// the floor of 1 keeps studentT975 in its table.
 		satterthwaite := math.Pow(standardError, 4) /
 			(varianceWith*varianceWith/float64(len(with)-1) + varianceWithout*varianceWithout/float64(len(without)-1))
-		degrees = max(int(math.Floor(satterthwaite+welchRounding)), 1)
+		half := studentT975(max(int(math.Floor(satterthwaite+welchRounding)), 1)) * standardError
+		low, high = difference-half, difference+half
 	}
-	half := studentT975(degrees) * standardError
-	low, high := difference-half, difference+half
 	method = spec.IntervalMethodRepeats
 	change.CiLow, change.CiHigh, change.Method = &low, &high, &method
 	return change
