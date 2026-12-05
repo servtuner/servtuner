@@ -1916,11 +1916,21 @@ export interface components {
         CachedShareLatency: {
             e2e?: components["schemas"]["LatencySummary"] | null;
             /**
+             * Mean Cached Input Tokens
+             * @description Mean of the group's cached prompt tokens.
+             */
+            mean_cached_input_tokens: number;
+            /**
+             * Mean Input Tokens
+             * @description Mean prompt tokens of the group's requests. Prompt length moves TTFT too (a conversation's later turns are both longer and more cached), so groups are compared with it in view.
+             */
+            mean_input_tokens: number;
+            /**
              * Requests
              * @description Successful requests in the group.
              */
             requests: number;
-            /** @description none: nothing of the prompt was cached; some: under half of it; most: half or more. */
+            /** @description none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more. */
             share: components["schemas"]["Share"];
             ttft?: components["schemas"]["LatencySummary"] | null;
         };
@@ -6490,7 +6500,7 @@ export interface components {
             kv_offload_transfer?: components["schemas"]["KvOffloadTransfer"] | null;
             /**
              * Latency By Cached Share
-             * @description The stage's successful requests grouped by the share of their prompt the server served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.
+             * @description The stage's successful requests grouped by how much of their prompt the server served from cache (cached_input_tokens, as a share of input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.
              */
             latency_by_cached_share?: components["schemas"]["CachedShareLatency"][] | null;
             /** Offered Rps */

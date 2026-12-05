@@ -69,6 +69,9 @@ type Stage struct {
 	// n-th record only.
 	UnknownLag      bool
 	UnknownLagEvery int
+	// CachedInputTokens, when set, is the server-reported cached share of each
+	// request's 128 prompt tokens, taken in turn: request i gets entry i mod n.
+	CachedInputTokens []int64
 }
 
 // Scenario is one synthetic run.
@@ -240,6 +243,10 @@ func (s Scenario) stageRecords(index int, stage Stage, offeredHits float64) []en
 			ScheduledAt: &scheduled, SentAt: sent, SendLagSeconds: &sendLag,
 			TTFTSeconds: &ttft, E2ESeconds: e2e, InputTokens: &inputTokens, OutputTokens: &outputTokens, RequestBytes: &requestBytes,
 			Status: 200, Phase: engine.RowPhaseStage, StageIndex: &stageIndex,
+		}
+		if n := len(stage.CachedInputTokens); n > 0 {
+			cached := stage.CachedInputTokens[i%n]
+			row.CachedInputTokens = &cached
 		}
 		if stage.UnknownLag || (stage.UnknownLagEvery > 0 && (i+1)%stage.UnknownLagEvery == 0) {
 			row.ScheduledAt, row.SendLagSeconds = nil, nil

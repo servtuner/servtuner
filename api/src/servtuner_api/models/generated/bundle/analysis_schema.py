@@ -294,10 +294,20 @@ class CachedShareLatency(BaseModel):
     share: Annotated[
         Share,
         Field(
-            description="none: nothing of the prompt was cached; some: under half of it; most: half or more."
+            description="none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more."
         ),
     ]
     requests: Annotated[int, Field(description="Successful requests in the group.", ge=1)]
+    mean_input_tokens: Annotated[
+        float,
+        Field(
+            description="Mean prompt tokens of the group's requests. Prompt length moves TTFT too (a conversation's later turns are both longer and more cached), so groups are compared with it in view.",
+            ge=0.0,
+        ),
+    ]
+    mean_cached_input_tokens: Annotated[
+        float, Field(description="Mean of the group's cached prompt tokens.", ge=0.0)
+    ]
     ttft: LatencySummary | None = None
     e2e: LatencySummary | None = None
 
@@ -365,7 +375,7 @@ class StageAggregate(BaseModel):
     latency_by_cached_share: Annotated[
         list[CachedShareLatency] | None,
         Field(
-            description="The stage's successful requests grouped by the share of their prompt the server served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.",
+            description="The stage's successful requests grouped by how much of their prompt the server served from cache (cached_input_tokens, as a share of input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.",
             min_length=1,
         ),
     ] = None
