@@ -245,3 +245,31 @@ func TestSizedPresetsHaveSharedPrefixes(t *testing.T) {
 		}
 	}
 }
+
+// TestAPoolBeyondAnyCacheIsRefused: a capacity given in bytes or blocks, or a
+// factor that overflows, would size millions of groups (or overflow int):
+// beyond MaxPoolGroups, sizing refuses and says what is likely wrong. An exact
+// multiple sizes exactly; a pool at the bound is taken.
+func TestAPoolBeyondAnyCacheIsRefused(t *testing.T) {
+	load := func(pool string) (spec.RunSpec, error) {
+		runSpec, _, err := spec.LoadRunSpec(presetRunSpec("loadgen", `{"preset": "prefix-overflow@1", "streaming": true, "pool": `+pool+`}`))
+		return runSpec, err
+	}
+	// 8e9 bytes of KV read as tokens: 15.6 million groups.
+	if _, err := load(`{"kv_capacity_tokens": 8000000000}`); err == nil {
+		t.Error("a capacity beyond the schema's maximum loaded")
+	}
+	if _, err := load(`{"kv_capacity_tokens": 900000000, "overflow_factor": 100}`); err == nil || !strings.Contains(err.Error(), "is kv_capacity_tokens in tokens, not bytes or blocks?") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := load(`{"groups": 100001}`); err == nil {
+		t.Error("groups beyond the bound loaded")
+	}
+	// 4 x 1536 tokens at factor 3: exactly 12 groups.
+	if runSpec, err := load(`{"kv_capacity_tokens": 6144}`); err != nil || runSpec.Workload.Dataset.SharedPrefix.Groups != 12 {
+		t.Errorf("exact multiple: %v, %+v", err, runSpec.Workload.Pool)
+	}
+	if runSpec, err := load(`{"groups": 100000}`); err != nil || runSpec.Workload.Dataset.SharedPrefix.Groups != spec.MaxPoolGroups {
+		t.Errorf("pool at the bound: %v", err)
+	}
+}

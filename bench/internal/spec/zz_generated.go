@@ -13397,15 +13397,18 @@ func (j *WorkloadInfo) UnmarshalJSON(value []byte) error {
 // to say how the pool was sized. Only with a preset that has pool_sizing.
 type WorkloadPool struct {
 	// The number of prefix groups. Not with kv_capacity_tokens, except in a resolved
-	// RunSpec, where bench has written the groups it sized.
+	// RunSpec, where bench has written the groups it sized. At most 100,000 (bench
+	// refuses a sized pool beyond it: priming sends one request per group).
 	Groups *int `json:"groups,omitempty,omitzero"`
 
-	// The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks
-	// x block_size, or what a boot probe or target check measured.
+	// The KV cache the pool is sized against, in tokens (not bytes or blocks): the
+	// server's num_gpu_blocks x block_size, or what a boot probe or target check
+	// measured.
 	KvCapacityTokens *int `json:"kv_capacity_tokens,omitempty,omitzero"`
 
 	// How many times kv_capacity_tokens the pool holds; default the preset's
-	// pool_sizing.overflow_factor. Only with kv_capacity_tokens.
+	// pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the
+	// pool overflows the cache, as the preset's own factor does.
 	OverflowFactor *float64 `json:"overflow_factor,omitempty,omitzero"`
 }
 
@@ -13416,14 +13419,23 @@ func (j *WorkloadPool) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.Groups != nil && 100000 < *plain.Groups {
+		return fmt.Errorf("field %s: must be <= %v", "groups", 100000)
+	}
 	if plain.Groups != nil && 1 > *plain.Groups {
 		return fmt.Errorf("field %s: must be >= %v", "groups", 1)
+	}
+	if plain.KvCapacityTokens != nil && 1000000000 < *plain.KvCapacityTokens {
+		return fmt.Errorf("field %s: must be <= %v", "kv_capacity_tokens", 1000000000)
 	}
 	if plain.KvCapacityTokens != nil && 1 > *plain.KvCapacityTokens {
 		return fmt.Errorf("field %s: must be >= %v", "kv_capacity_tokens", 1)
 	}
-	if plain.OverflowFactor != nil && 0 >= *plain.OverflowFactor {
-		return fmt.Errorf("field %s: must be > %v", "overflow_factor", 0)
+	if plain.OverflowFactor != nil && 100 < *plain.OverflowFactor {
+		return fmt.Errorf("field %s: must be <= %v", "overflow_factor", 100)
+	}
+	if plain.OverflowFactor != nil && 1 > *plain.OverflowFactor {
+		return fmt.Errorf("field %s: must be >= %v", "overflow_factor", 1)
 	}
 	*j = WorkloadPool(plain)
 	return nil
@@ -13491,6 +13503,9 @@ func (j *WorkloadPresetPoolSizing) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if 100 < plain.OverflowFactor {
+		return fmt.Errorf("field %s: must be <= %v", "overflow_factor", 100)
 	}
 	if 1 > plain.OverflowFactor {
 		return fmt.Errorf("field %s: must be >= %v", "overflow_factor", 1)
