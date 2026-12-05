@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.34.0" // 1.34.0: a comparison's latencies leave out failed requests; KV offload changes paired by request index
+const AnalyzerVersion = "1.35.0" // 1.35.0: KV offload changes in SLO-max rate and concurrency
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
