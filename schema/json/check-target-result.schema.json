@@ -11,6 +11,11 @@
     "checked_at": { "$ref": "common.schema.json#/definitions/utcTimestamp" },
     "target_type": { "$ref": "runspec.schema.json#/definitions/targetType" },
     "endpoint": { "type": "string", "minLength": 1 },
+    "kv_capacity_tokens": {
+      "description": "A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.",
+      "type": "integer",
+      "minimum": 1
+    },
     "checks": { "type": "array", "items": { "$ref": "#/definitions/targetCheck" } }
   },
   "definitions": {

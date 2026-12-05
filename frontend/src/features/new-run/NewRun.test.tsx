@@ -47,6 +47,39 @@ describe("new run", () => {
     expect(text).toContain("shared_prefix:");
   });
 
+  it("sizes a sized preset's pool against the KV cache the target check read", async () => {
+    server.use(
+      http.post(`${TEST_API_BASE_URL}/targets/check`, () =>
+        HttpResponse.json({
+          result: {
+            status: "ok",
+            checked_at: "2026-12-05T12:00:00Z",
+            target_type: "vllm",
+            endpoint: "http://vllm.example:8080/v1",
+            checks: [],
+            kv_capacity_tokens: 131072,
+          },
+          checked_from: "the api pod",
+        }),
+      ),
+    );
+    renderApp("/runs/new");
+    const workload = await screen.findByRole("combobox", { name: /^Workload/ });
+    await waitFor(() => expect(workload).toBeEnabled());
+    await userEvent.click(workload);
+    await userEvent.click(await screen.findByRole("option", { name: "prefix-overflow@1", hidden: true }));
+    const capacity = screen.getByRole("textbox", { name: /^KV cache \(tokens\)/ });
+    expect(capacity).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+    await waitFor(() => expect(capacity).toHaveValue("131,072"));
+    expect(await yamlText()).toMatch(/pool:\n\s+kv_capacity_tokens: 131072/);
+
+    // Emptied, the preset's own groups run.
+    await userEvent.click(screen.getByRole("tab", { name: "Form" }));
+    await userEvent.clear(screen.getByRole("textbox", { name: /^KV cache \(tokens\)/ }));
+    expect(await yamlText()).not.toContain("pool:");
+  });
+
   it("validates with bench when creating, then creates the run as JSON", async () => {
     let validated = "";
     let created: unknown = null;

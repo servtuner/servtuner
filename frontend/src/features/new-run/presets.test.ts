@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workloadPresets } from "../../test/fixtures";
-import { customizeChanges, presetChanges, startingLadder, hintBasis } from "./presets";
+import { customizeChanges, poolChanges, presetChanges, startingLadder, hintBasis } from "./presets";
 
 const rag = workloadPresets[1]!;
 
@@ -45,5 +45,15 @@ describe("where a GPU class's start rate comes from", () => {
     expect(hintBasis({ gpu_class: "rtx-5080-16gb", start_rps: 9, scaled_from: "rtx-3070-8gb and a100-80gb" })).toMatch(
       /^read off rtx-3070-8gb and a100-80gb by memory bandwidth/,
     );
+  });
+});
+
+describe("poolChanges", () => {
+  const [unsized, , sized] = workloadPresets;
+  it("sizes only a sized preset's pool, and an empty capacity clears it", () => {
+    expect(poolChanges(sized, 131072)).toEqual([[["workload", "pool"], { kv_capacity_tokens: 131072 }]]);
+    expect(poolChanges(sized, null)).toEqual([[["workload", "pool"], undefined]]);
+    expect(poolChanges(unsized, 131072)).toEqual([]);
+    expect(poolChanges(undefined, 131072)).toEqual([]);
   });
 });

@@ -152,6 +152,25 @@ export const workloadPresets: WorkloadPreset[] = [
       { gpu_class: "a100-80gb", start_rps: 4 },
     ],
   },
+  {
+    name: "prefix-overflow",
+    version: 1,
+    description: "Shared prefixes in a pool sized to overflow the KV cache.",
+    engines: ["loadgen"],
+    workload: {
+      api: "chat",
+      dataset: {
+        type: "synthetic",
+        input_tokens: { mean: 1792, stddev: 128 },
+        output_tokens: { mean: 64, stddev: 16 },
+        shared_prefix: { tokens: 1536, groups: 64 },
+        padding_bytes: 0,
+      },
+    },
+    pool_sizing: { overflow_factor: 3 },
+    slos: { ttft_p95: "2s" },
+    rps_hint: [{ gpu_class: "rtx-3070-8gb", start_rps: 6 }],
+  },
 ];
 
 /** A Kubernetes managed server, never deployed. */

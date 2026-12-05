@@ -71,6 +71,8 @@ type checker struct {
 	served    []string
 	snapshots []*spec.TargetSnapshot
 	workload  *spec.TargetCheck
+	// kvTokens is the KV capacity the target reported, nil when it said none.
+	kvTokens *int
 }
 
 // CheckTarget answers whether a run could reach, authenticate to and observe
@@ -92,6 +94,7 @@ func CheckTarget(ctx context.Context, opts CheckOptions, request spec.CheckTarge
 	c.auth(ctx)
 	c.model()
 	c.generate(ctx)
+	c.readKVCapacity(ctx)
 	// The workload's pods are read before the Prometheus checks, which select
 	// by them, and reported last.
 	c.readWorkload(ctx)
@@ -102,7 +105,25 @@ func CheckTarget(ctx context.Context, opts CheckOptions, request spec.CheckTarge
 	}
 	return spec.CheckTargetResult{
 		Status: overallStatus(c.checks), CheckedAt: spec.NewUTCTimestamp(checkedAt),
-		TargetType: c.target.Type, Endpoint: c.target.Endpoint, Checks: c.checks,
+		TargetType: c.target.Type, Endpoint: c.target.Endpoint, Checks: c.checks, KvCapacityTokens: c.kvTokens,
+	}
+}
+
+// readKVCapacity reads a reachable vLLM's or SGLang's KV cache in tokens, as a
+// boot probe does. It is a figure, not a check: a target that does not say
+// (vLLM before its cache is allocated) is no problem for a run.
+func (c *checker) readKVCapacity(ctx context.Context) {
+	if c.client == nil || c.failed != "" || (c.target.Type != spec.TargetTypeVllm && c.target.Type != spec.TargetTypeSglang) {
+		return
+	}
+	adapter, err := target.AdapterFor(c.target.Type)
+	if err != nil {
+		return
+	}
+	authorization, _ := c.secrets.authorization(c.target)
+	info, _ := adapter.Info(ctx, target.Endpoint{Client: c.client, BaseURL: c.target.Endpoint, Authorization: authorization})
+	if tokens, _, err := kvCapacity(c.target.Type, info); err == nil && tokens > 0 {
+		c.kvTokens = &tokens
 	}
 }
 

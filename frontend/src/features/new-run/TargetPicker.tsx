@@ -18,11 +18,14 @@ export function TargetPicker({
   target,
   prometheus,
   edit,
+  onKVCapacity,
 }: {
   selected: string | undefined;
   target: unknown;
   prometheus: unknown;
   edit: (changes: Change[]) => void;
+  /** The KV cache in tokens the check read off the target, when it said. */
+  onKVCapacity: (tokens: number) => void;
 }) {
   const checkGate = useGate("targets.check");
   const targets = useTargets();
@@ -76,13 +79,20 @@ export function TargetPicker({
           disabled={!target || typeof target !== "object" || checkGate.disabled}
           title={checkGate.title}
           onClick={() =>
-            check.mutate({
-              target: target as Record<string, unknown>,
-              ...(prometheus && typeof prometheus === "object"
-                ? { prometheus: prometheus as Record<string, unknown> }
-                : {}),
-              generate,
-            })
+            check.mutate(
+              {
+                target: target as Record<string, unknown>,
+                ...(prometheus && typeof prometheus === "object"
+                  ? { prometheus: prometheus as Record<string, unknown> }
+                  : {}),
+                generate,
+              },
+              {
+                onSuccess: ({ result }) => {
+                  if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens);
+                },
+              },
+            )
           }
         >
           Check connection

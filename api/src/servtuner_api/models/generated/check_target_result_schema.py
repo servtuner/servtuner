@@ -51,4 +51,11 @@ class CheckTargetResult(BaseModel):
     checked_at: common_schema.UtcTimestamp
     target_type: runspec_schema.TargetType
     endpoint: Annotated[str, Field(min_length=1)]
+    kv_capacity_tokens: Annotated[
+        int | None,
+        Field(
+            description="A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.",
+            ge=1,
+        ),
+    ] = None
     checks: list[TargetCheck]

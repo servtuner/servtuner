@@ -295,3 +295,34 @@ func TestCheckTargetFindsTheTargetsSeriesInPrometheus(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckTargetReadsTheKVCapacity: a reachable vLLM's cache_config_info gives
+// its KV cache in tokens, read through the target's own hop and key; one that
+// does not say has none, and that is no failed check.
+func TestCheckTargetReadsTheKVCapacity(t *testing.T) {
+	booted := http.NewServeMux()
+	booted.Handle("/v1/", fakeOpenAI("tiny"))
+	booted.Handle("/metrics", fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="8192"`))
+	secretsDir := t.TempDir()
+	writeSecret(t, secretsDir, "vllm-key", "token", []byte(checkKey+"\n"))
+	for name, c := range map[string]struct {
+		handler http.Handler
+		want    int
+	}{"reported": {booted, 131072}, "not reported": {fakeOpenAI("tiny"), 0}} {
+		t.Run(name, func(t *testing.T) {
+			server := tlstest.NewPlainServer(t, c.handler)
+			request := checkRequest(t, fmt.Sprintf(`{"target": %s}`, plainTarget(server.URL+"/v1", "tiny", true)))
+			result := CheckTarget(context.Background(), CheckOptions{SecretsDir: secretsDir}, request)
+			if result.Status != spec.CheckStatusOk {
+				t.Fatalf("checks: %s", statuses(result))
+			}
+			got := 0
+			if result.KvCapacityTokens != nil {
+				got = *result.KvCapacityTokens
+			}
+			if got != c.want {
+				t.Errorf("kv_capacity_tokens = %d, want %d", got, c.want)
+			}
+		})
+	}
+}

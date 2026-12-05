@@ -1316,6 +1316,19 @@
             "title": "Endpoint",
             "type": "string"
           },
+          "kv_capacity_tokens": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.",
+            "title": "Kv Capacity Tokens"
+          },
           "status": {
             "$ref": "#/components/schemas/CheckStatus"
           },
