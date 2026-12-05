@@ -114,7 +114,7 @@ func (in Input) raiseTier(rule string, tierUnknownOK bool, evidence []spec.Recom
 		return in.recommendation(rule, adviceSubject, nil, evidence, caveats)
 	}
 	bytes := in.neededTokens() * float64(in.BytesPerToken)
-	evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("Holding every reuse takes about %s tokens: %s at %d KV bytes per token, %s for a tier that starts evicting at %.0f%% full", derive.FormatNumber(in.neededTokens()), formatGB(bytes), in.BytesPerToken, formatGB(bytes/in.watermark()), 100*in.watermark())})
+	evidence = append(evidence, spec.RecommendationEvidence{Text: fmt.Sprintf("Holding every reuse takes about %s tokens: %s at %d KV bytes per token across the tensor parallel ranks, %s for a tier that starts evicting at %.0f%% full", derive.FormatNumber(in.neededTokens()), formatGB(bytes), in.BytesPerToken, formatGB(bytes/in.watermark()), 100*in.watermark())})
 	recommendation := in.recommendation(rule, knobSubject(target.KnobLMCacheL1SizeGB), gb, evidence, caveats)
 	if in.MemoryTierBytes > 0 {
 		recommendation.Current = in.currentTierGB()
