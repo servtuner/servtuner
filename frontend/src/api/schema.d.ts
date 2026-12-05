@@ -2209,6 +2209,11 @@ export interface components {
              * @description Knobs whose values differ between configurations, sorted.
              */
             varied_knobs: components["schemas"]["VariedKnob"][];
+            /**
+             * Workload Reuses Kv Cache
+             * @description Whether the workload reuses KV cache (a shared prefix or a conversation), present with kv_offload_changes. False means the layer can serve no prompt token, so its changes are what it costs: storing every request's KV cache and the connector's own work, with nothing back; runs salt their prompts, so nothing hits by chance either. The same pair on a workload that reuses, on the same model and GPU, gives the benefit.
+             */
+            workload_reuses_kv_cache?: boolean | null;
         };
         /**
          * ComparisonConfidence
@@ -3847,11 +3852,6 @@ export interface components {
             configuration_id: string;
             decode: components["schemas"]["ChangeInterval"];
             e2e: components["schemas"]["ChangeInterval"];
-            /**
-             * Is No Reuse Cost
-             * @description True when the workload reuses no KV cache (no shared prefix, no conversation): the layer can serve no prompt token, so the change is what it costs, storing every request's KV cache and the connector's own work, with nothing back. Runs salt their prompts, so nothing hits by chance either. Compare it with the change on a workload that reuses, on the same model and GPU.
-             */
-            is_no_reuse_cost: boolean;
             other: components["schemas"]["ChangeInterval"];
             paired_e2e: components["schemas"]["PairedDifference"];
             paired_ttft: components["schemas"]["PairedDifference"];

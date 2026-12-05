@@ -197,6 +197,11 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		if result.KvOffloadChanges, err = kvOffloadChanges(configurations, reference); err != nil {
 			return spec.Comparison{}, err
 		}
+		if len(result.KvOffloadChanges) > 0 {
+			// A comparable comparison has one workload, so the first run's is every run's.
+			reuses := reusesKVCache(configurations[0].runs[0])
+			result.WorkloadReusesKvCache = &reuses
+		}
 	}
 	return result, nil
 }
