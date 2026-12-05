@@ -2039,7 +2039,7 @@ export interface components {
         ChangeInterval1: {
             /**
              * Baseline Samples
-             * @description The baseline's runs.
+             * @description The baseline's runs, with those of baselines pooled under its id.
              */
             baseline_samples: number;
             /** Ci High */
@@ -2061,7 +2061,7 @@ export interface components {
         ChangeInterval2: {
             /**
              * Baseline Samples
-             * @description The baseline's runs.
+             * @description The baseline's runs, with those of baselines pooled under its id.
              */
             baseline_samples: number;
             /** Ci High */

@@ -194,6 +194,9 @@ func isKVOffloadKnob(name string) bool {
 // stage has none.
 type stagePart func(spec.StageAggregate) (float64, bool)
 
+// splitMissing names what a split part needs when a run lacks it.
+const splitMissing = "response time split"
+
 // splitPart is a part of the stage's response time split.
 func splitPart(of func(spec.ResponseTimeSplit) float64) stagePart {
 	return func(stage spec.StageAggregate) (float64, bool) {
@@ -218,10 +221,10 @@ var responseTimeParts = []struct {
 		}
 		return *stage.E2E.MeanSeconds, true
 	}, "mean end-to-end time"},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }), "response time split"},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }), "response time split"},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }), "response time split"},
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Other }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.OtherMeanSeconds }), "response time split"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }), splitMissing},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }), splitMissing},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }), splitMissing},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Other }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.OtherMeanSeconds }), splitMissing},
 }
 
 // kvOffloadChanges is what each configuration with a KV offload layer changed

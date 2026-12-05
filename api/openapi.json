@@ -1280,7 +1280,7 @@
         "additionalProperties": false,
         "properties": {
           "baseline_samples": {
-            "description": "The baseline's runs.",
+            "description": "The baseline's runs, with those of baselines pooled under its id.",
             "minimum": 0.0,
             "title": "Baseline Samples",
             "type": "integer"
@@ -1346,7 +1346,7 @@
         "additionalProperties": false,
         "properties": {
           "baseline_samples": {
-            "description": "The baseline's runs.",
+            "description": "The baseline's runs, with those of baselines pooled under its id.",
             "minimum": 0.0,
             "title": "Baseline Samples",
             "type": "integer"

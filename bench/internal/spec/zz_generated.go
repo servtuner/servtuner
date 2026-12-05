@@ -1091,7 +1091,7 @@ func (j *CatalogResult) UnmarshalJSON(value []byte) error {
 // interval when each has at least two runs (method repeats), or no interval
 // (method single_sample); or the reason it is unavailable, never both.
 type ChangeInterval struct {
-	// The baseline's runs.
+	// The baseline's runs, with those of baselines pooled under its id.
 	BaselineSamples int `json:"baseline_samples"`
 
 	// CiHigh corresponds to the JSON schema field "ci_high".
@@ -4546,10 +4546,12 @@ func (j *KvOffloadAuth) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Each part is the configuration's mean minus its baseline's, in seconds, from the
-// runs' response_time_split at the reference stage (analysis.json): the client's
-// mean end-to-end time and the server's mean queue, prefill and decode times, with
-// other the rest. The parts' changes add up to the end-to-end change, because
+// Each part is the configuration's mean minus its baseline's, in seconds, at the
+// reference stage (analysis.json): e2e from the stage's own e2e.mean_seconds (the
+// client's, so present without the server's phases), and queue, prefill, decode
+// and other from the runs' response_time_split. Configurations without a layer
+// that differ only in a layer knob are one baseline, under the first one's id,
+// with all their runs. The parts' changes add up to the end-to-end change, because
 // means add up. Negative is faster with the layer.
 type KvOffloadChange struct {
 	// BaselineConfigurationId corresponds to the JSON schema field
