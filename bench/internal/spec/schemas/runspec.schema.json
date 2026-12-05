@@ -1220,7 +1220,7 @@
       }
     },
     "conversation": {
-      "description": "Multi-turn chat. Request i is turn (i / concurrent) mod turns of the conversation in slot i mod concurrent, so this many conversations interleave and each restarts after its last turn. A turn sends the whole history: the earlier user messages (input_tokens each) and synthetic assistant replies (output_tokens each), the same text every turn, so the server sees a growing, repeated prefix. The replies are stand-ins, not the server's own, so a turn does not wait for the previous one: pacing stays RPS-driven. Chat only.",
+      "description": "Multi-turn chat. Request i goes to slot i mod concurrent, so this many conversations interleave and each restarts after its last turn. Slot s starts at turn s mod turns, so request i is turn (i / concurrent + s mod turns) mod turns of its slot's conversation: conversations are at mixed depths, and each slot's first conversation starts partway through, with the turns before it as history. A turn sends the whole history: the earlier user messages (input_tokens each) and synthetic assistant replies (output_tokens each), the same text every turn, so the server sees a growing, repeated prefix. The replies are stand-ins, not the server's own, so a turn does not wait for the previous one: pacing stays RPS-driven. Chat only.",
       "type": "object",
       "additionalProperties": false,
       "required": [

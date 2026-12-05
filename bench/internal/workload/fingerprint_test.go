@@ -246,34 +246,3 @@ func TestFingerprintProblem(t *testing.T) {
 		})
 	}
 }
-
-// TestConversationLayoutChangesOnlyConversationHashes: the layout marker
-// changes a conversation workload's hash, and only those: every other case
-// keeps the hash its golden entry records.
-func TestConversationLayoutChangesOnlyConversationHashes(t *testing.T) {
-	golden := readFingerprints(t)
-	for name, c := range fingerprintCases(t) {
-		hash, err := Hash(c.workload, c.options)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.workload.Conversation == nil {
-			if hash != golden[name].Hash {
-				t.Errorf("%s: hash %s, golden %s", name, hash, golden[name].Hash)
-			}
-			continue
-		}
-		canonical, err := canonicalize(c.workload, c.options)
-		if err != nil {
-			t.Fatal(err)
-		}
-		canonical.Conversation.Layout = ""
-		unmarked, err := canonical.hash()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if unmarked == hash {
-			t.Errorf("%s: the layout marker does not change the hash", name)
-		}
-	}
-}

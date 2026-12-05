@@ -1866,13 +1866,16 @@ func (j *Container) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Multi-turn chat. Request i is turn (i / concurrent) mod turns of the
-// conversation in slot i mod concurrent, so this many conversations interleave and
-// each restarts after its last turn. A turn sends the whole history: the earlier
-// user messages (input_tokens each) and synthetic assistant replies (output_tokens
-// each), the same text every turn, so the server sees a growing, repeated prefix.
-// The replies are stand-ins, not the server's own, so a turn does not wait for the
-// previous one: pacing stays RPS-driven. Chat only.
+// Multi-turn chat. Request i goes to slot i mod concurrent, so this many
+// conversations interleave and each restarts after its last turn. Slot s starts at
+// turn s mod turns, so request i is turn (i / concurrent + s mod turns) mod turns
+// of its slot's conversation: conversations are at mixed depths, and each slot's
+// first conversation starts partway through, with the turns before it as history.
+// A turn sends the whole history: the earlier user messages (input_tokens each)
+// and synthetic assistant replies (output_tokens each), the same text every turn,
+// so the server sees a growing, repeated prefix. The replies are stand-ins, not
+// the server's own, so a turn does not wait for the previous one: pacing stays
+// RPS-driven. Chat only.
 type Conversation struct {
 	// Conversations in progress at once.
 	Concurrent int `json:"concurrent,omitempty,omitzero"`
@@ -4374,21 +4377,23 @@ type KnobValue interface{}
 // The KV cache a workload reuses against the caches that could hold it, in tokens.
 // reused_pool_tokens is what a cache must hold for every reuse to hit: the shared
 // prefixes together (dataset.shared_prefix groups x tokens), or, for
-// conversations, what the conversations in progress have sent and will resend, by
-// how their slots line up (environment.json workload.conversation_layout).
-// Staggered: the slots are spread over the turns, and a slot after turn k resends
-// (k + 1) user messages and k replies, after its last turn nothing, so the pool is
-// conversation.concurrent x the sum over k < turns - 1 of ((k + 1) x mean input +
-// k x mean output tokens), over turns. Aligned (the layout before staggered, and a
-// bundle that recorded none): every slot reaches its last turn together, so the
-// pool is conversation.concurrent x ((turns - 1) x mean input + (turns - 2) x mean
-// output tokens): the last turn resends the turn before's prompt, and its last
-// reply is new. gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x
-// block_size in cache_config_info). memory_tier_capacity_tokens is what LMCache's
-// memory tier holds before it starts evicting: its capacity in bytes times its
-// eviction watermark (trigger_watermark in the snapshot's server config, else
-// LMCache's default of 0.8), over the KV bytes per token of the engine serving the
-// run's model (or the one size all its engines agree on). Each is present when the
+// conversations, the most the conversations in progress have sent and will resend
+// at once, by how their slots line up (environment.json
+// workload.conversation_layout). Staggered: slot s is at turn (r + s mod turns)
+// mod turns in round r, and a slot after turn k keeps the (k + 1) x mean input + k
+// x mean output tokens its next turn resends, after its last turn nothing, so the
+// pool is the largest over the turns rounds of a cycle of what the slots keep in
+// that round (conversation.concurrent x the mean over the turns when concurrent is
+// a multiple of turns). Aligned (the layout before staggered, and a bundle that
+// recorded none): every slot reaches its last turn together, so the pool is
+// conversation.concurrent x ((turns - 1) x mean input + (turns - 2) x mean output
+// tokens): the last turn resends the turn before's prompt, and its last reply is
+// new. gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x block_size in
+// cache_config_info). memory_tier_capacity_tokens is what LMCache's memory tier
+// holds before it starts evicting: its capacity in bytes times its eviction
+// watermark (trigger_watermark in the snapshot's server config, else LMCache's
+// default of 0.8), over the KV bytes per token of the engine serving the run's
+// model (or the one size all its engines agree on). Each is present when the
 // snapshot holds it. A pool above the GPU's capacity is evicted before it is
 // reused; a memory tier holding it can serve it instead.
 type KvCacheFit struct {
@@ -5607,8 +5612,10 @@ type ModelIdentity struct {
 	// TargetType corresponds to the JSON schema field "target_type".
 	TargetType TargetType `json:"target_type"`
 
-	// SHA-256 of the RunSpec's workload block as canonical JSON, without its seed:
-	// runs with the same hash measured the same request mix.
+	// SHA-256 of the RunSpec's workload block as canonical JSON, without its seed,
+	// plus environment.json workload.conversation_layout when the run recorded one (a
+	// conversation sent staggered is a different mix from the same block sent
+	// aligned): runs with the same hash measured the same request mix.
 	WorkloadHash string `json:"workload_hash"`
 
 	// The workload preset the run named, when it named one.

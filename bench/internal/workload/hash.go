@@ -79,23 +79,14 @@ type canonicalConversation struct {
 // Options.SetMinTokens is hashed because it changes the output lengths the
 // server produces; the cache salt is not, since it changes no distribution.
 func Hash(workload spec.Workload, options Options) (string, error) {
-	canonical, err := canonicalize(workload, options)
+	api, err := resolveAPI(workload.Api)
 	if err != nil {
 		return "", err
 	}
-	return canonical.hash()
-}
-
-// canonicalize builds the hashed form of a workload definition.
-func canonicalize(workload spec.Workload, options Options) (canonicalWorkload, error) {
-	api, err := resolveAPI(workload.Api)
-	if err != nil {
-		return canonicalWorkload{}, err
-	}
 	if workload.Dataset == nil {
-		return canonicalWorkload{}, errNoDataset
+		return "", errNoDataset
 	}
-	return canonicalWorkload{
+	canonical, err := json.Marshal(canonicalWorkload{
 		Generator:    generatorID(),
 		API:          string(api),
 		Streaming:    workload.Streaming,
@@ -109,12 +100,7 @@ func canonicalize(workload spec.Workload, options Options) (canonicalWorkload, e
 		PaddingBytes: workload.Dataset.PaddingBytes,
 		Conversation: canonicalConversationOf(workload.Conversation),
 		SharedPrefix: canonicalSharedPrefixOf(workload.Dataset.SharedPrefix),
-	}, nil
-}
-
-// hash is the hex sha256 of the canonical JSON.
-func (c canonicalWorkload) hash() (string, error) {
-	canonical, err := json.Marshal(c)
+	})
 	if err != nil {
 		return "", fmt.Errorf("canonicalize workload: %w", err)
 	}

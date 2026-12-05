@@ -29,7 +29,7 @@ func ConcurrentConversations(config *spec.Conversation) int {
 // the earlier ones byte for byte even if the chars-per-token calibration
 // moves during the run: the server must see the same prefix. Only each
 // slot's current conversation is kept. Slots start at staggered turns
-// (slotOffset), so conversations are at mixed depths rather than in step.
+// (SlotOffset), so conversations are at mixed depths rather than in step.
 type conversations struct {
 	turns, concurrent int
 	mutex             sync.Mutex
@@ -53,25 +53,25 @@ func newConversations(config *spec.Conversation) *conversations {
 
 // conversationLayout marks how slots line up, in the workload hash
 // (hash.go) and in environment.json (generator.go): "staggered" starts slot
-// s at turn slotOffset(s).
+// s at turn SlotOffset(s, turns).
 const conversationLayout = spec.WorkloadInfoConversationLayoutStaggered
 
-// slotOffset is the turn a slot's first conversation starts at. Slot s
+// SlotOffset is the turn a slot's first conversation starts at. Slot s
 // starts its first conversation s mod turns turns in, so a constant share of
 // slots is at each depth (within one slot when concurrent is not a multiple
 // of turns), and the cache's fill and hit share stay level instead of rising
 // and falling together with every slot's turn.
-func (c *conversations) slotOffset(slot int) int { return slot % c.turns }
+func SlotOffset(slot, turns int) int { return slot % turns }
 
 // position maps a request index to its slot, conversation number and turn.
 // Request i goes to slot i mod concurrent, in round i / concurrent; the
 // round, shifted by the slot's offset, counts the slot's turns. So each
 // slot's first conversation (number 0) starts partway through, at turn
-// slotOffset(slot), and its first request carries the turns before it as
+// SlotOffset(slot, turns), and its first request carries the turns before it as
 // history the server has not seen.
 func (c *conversations) position(index int) (slot, number, turn int) {
 	slot = index % c.concurrent
-	shifted := index/c.concurrent + c.slotOffset(slot)
+	shifted := index/c.concurrent + SlotOffset(slot, c.turns)
 	return slot, shifted / c.turns, shifted % c.turns
 }
 
