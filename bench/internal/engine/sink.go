@@ -31,6 +31,10 @@ type RequestRow struct {
 	// StageIndex is required when Phase is stage and nil for warmup rows.
 	StageIndex *int64 `parquet:"stage_index,optional"`
 	Worker     *int64 `parquet:"worker,optional"`
+	// RequestIndex is the request's workload.Request.Index: the same index in
+	// two runs of one workload is a request of the same shape. Nil from engines
+	// that do not number requests and in bundles written before the column.
+	RequestIndex *int64 `parquet:"request_index,optional"`
 }
 
 // Values of RequestRow.Phase.

@@ -4570,6 +4570,12 @@ type KvOffloadChange struct {
 	// Other corresponds to the JSON schema field "other".
 	Other ChangeInterval `json:"other"`
 
+	// PairedE2E corresponds to the JSON schema field "paired_e2e".
+	PairedE2E PairedDifference `json:"paired_e2e"`
+
+	// PairedTtft corresponds to the JSON schema field "paired_ttft".
+	PairedTtft PairedDifference `json:"paired_ttft"`
+
 	// Prefill corresponds to the JSON schema field "prefill".
 	Prefill ChangeInterval `json:"prefill"`
 
@@ -4597,6 +4603,12 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["other"]; raw != nil && !ok {
 		return fmt.Errorf("field other in KvOffloadChange: required")
+	}
+	if _, ok := raw["paired_e2e"]; raw != nil && !ok {
+		return fmt.Errorf("field paired_e2e in KvOffloadChange: required")
+	}
+	if _, ok := raw["paired_ttft"]; raw != nil && !ok {
+		return fmt.Errorf("field paired_ttft in KvOffloadChange: required")
 	}
 	if _, ok := raw["prefill"]; raw != nil && !ok {
 		return fmt.Errorf("field prefill in KvOffloadChange: required")
@@ -6838,6 +6850,56 @@ func (j *Pacing) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_Pacing, v)
 	}
 	*j = Pacing(v)
+	return nil
+}
+
+// The mean of per-request differences, in seconds, between requests with the same
+// request_index at the reference stage: requests of the same shape, so the
+// difference leaves out the spread that comes from requests being different. Each
+// index's value on a side is its mean over that side's runs that sent it there (a
+// request that failed has no end-to-end time). A Student t 95% interval over the
+// pairs; requests in one stage share the server's queues, so they are not
+// independent and the interval is narrower than the truth under load. Negative is
+// faster with the layer. Unavailable when a run has no request records or does not
+// number its requests, or fewer than two indices pair.
+type PairedDifference struct {
+	// CiHigh corresponds to the JSON schema field "ci_high".
+	CiHigh *float64 `json:"ci_high,omitempty,omitzero"`
+
+	// CiLow corresponds to the JSON schema field "ci_low".
+	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
+
+	// The request indices sent at the reference stage on both sides.
+	Pairs int `json:"pairs"`
+
+	// UnavailableReason corresponds to the JSON schema field "unavailable_reason".
+	UnavailableReason *string `json:"unavailable_reason,omitempty,omitzero"`
+
+	// Value corresponds to the JSON schema field "value".
+	Value *float64 `json:"value,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *PairedDifference) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["pairs"]; raw != nil && !ok {
+		return fmt.Errorf("field pairs in PairedDifference: required")
+	}
+	type Plain PairedDifference
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.Pairs {
+		return fmt.Errorf("field %s: must be >= %v", "pairs", 0)
+	}
+	if plain.UnavailableReason != nil && utf8.RuneCountInString(string(*plain.UnavailableReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "unavailable_reason", 1)
+	}
+	*j = PairedDifference(plain)
 	return nil
 }
 
@@ -9902,6 +9964,14 @@ type RequestRecord struct {
 	// Size of the request body sent, in bytes. Absent when the engine does not report
 	// it.
 	RequestBytes *int `json:"request_bytes,omitempty,omitzero"`
+
+	// The request's place in the workload's deterministic sequence, from 0. Requests
+	// with the same index in two runs of one workload have the same shape (input and
+	// output lengths, prefix group, conversation turn), so they can be paired. A
+	// shared prefix's priming request is outside the sequence: -1 minus its prefix
+	// group. Absent from engines that do not number their requests (inference-perf)
+	// and from bundles written before it.
+	RequestIndex *int `json:"request_index,omitempty,omitzero"`
 
 	// When the pacer scheduled the send. Absent (null in Parquet) when the engine
 	// records no schedule, as inference-perf 0.7.0 does.

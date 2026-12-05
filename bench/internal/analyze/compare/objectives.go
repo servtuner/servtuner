@@ -414,14 +414,18 @@ func stageIsUsable(run Run, index int) bool {
 func pooledTTFTP95(config configuration, stageIndex int) (spec.ObjectiveInterval, error) {
 	var pooled []float64
 	for _, run := range config.runs {
-		if run.TTFT == nil {
+		if run.Requests == nil {
 			return unavailable(0, fmt.Sprintf("run %s has no request records", run.ID)), nil
 		}
-		values, err := run.TTFT(stageIndex)
+		requests, err := run.Requests(stageIndex)
 		if err != nil {
 			return spec.ObjectiveInterval{}, fmt.Errorf("run %s: %w", run.ID, err)
 		}
-		pooled = append(pooled, values...)
+		for _, request := range requests {
+			if request.TTFT != nil {
+				pooled = append(pooled, *request.TTFT)
+			}
+		}
 	}
 	label := fmt.Sprintf("stage-%d/ttft", stageIndex)
 	summary := aggregate.Summarize(strings.Join(runIDs(config.runs), ","), label, pooled)

@@ -31,10 +31,16 @@ func TestRunNonStreamingWritesOneRowPerRequest(t *testing.T) {
 	if len(rows) < 95 || len(rows) > 100 {
 		t.Fatalf("%s, want about 99 (100 rps for 1s; the hit due at the boundary belongs to the next stage)", describe(rows))
 	}
+	seen := map[int64]bool{}
 	for _, row := range rows {
 		if row.Error != nil || row.Status != 200 {
 			t.Fatalf("row failed: status %d error %q", row.Status, errorOf(row))
 		}
+		// Every request carries its own place in the sequence, so a comparison can pair it.
+		if row.RequestIndex == nil || *row.RequestIndex < 0 || seen[*row.RequestIndex] {
+			t.Fatalf("request index missing or repeated: %+v", row)
+		}
+		seen[*row.RequestIndex] = true
 		if row.Phase != engine.RowPhaseStage || row.StageIndex == nil || *row.StageIndex != 0 || row.TTFBSeconds == nil || row.TTFTSeconds != nil || len(row.ITLSeconds) != 0 {
 			t.Fatalf("unexpected measurements: %+v", row)
 		}

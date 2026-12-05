@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
@@ -60,18 +61,23 @@ func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, erro
 		primed = &did
 	}
 	records := ParquetRecords(bundleDir)
-	ttft := func(stageIndex int) ([]float64, error) {
+	requests := func(stageIndex int) ([]compare.Request, error) {
 		rows, err := rowsOfStage(records, stageIndex)
 		if err != nil {
 			return nil, fmt.Errorf("stage %d: %w", stageIndex, err)
 		}
-		values := make([]float64, 0, len(rows))
+		out := make([]compare.Request, 0, len(rows))
 		for _, row := range rows {
+			request := compare.Request{Index: row.RequestIndex}
 			if value, ok := aggregate.TTFT(row); ok {
-				values = append(values, value)
+				request.TTFT = &value
 			}
+			if e2e := row.E2ESeconds; !aggregate.IsFailedRequest(row) && !math.IsNaN(e2e) && !math.IsInf(e2e, 0) {
+				request.E2E = &e2e
+			}
+			out = append(out, request)
 		}
-		return values, nil
+		return out, nil
 	}
-	return compare.Run{ID: manifest.RunId, Spec: runSpec, Analysis: analysis, Model: model, KVOffload: compare.SnapshotKVOffload(snapshot), Primed: primed, TTFT: ttft}, nil
+	return compare.Run{ID: manifest.RunId, Spec: runSpec, Analysis: analysis, Model: model, KVOffload: compare.SnapshotKVOffload(snapshot), Primed: primed, Requests: requests}, nil
 }

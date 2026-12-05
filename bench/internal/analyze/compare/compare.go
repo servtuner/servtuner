@@ -56,10 +56,19 @@ type Run struct {
 	// Primed says whether the run primed its caches, from phases.json;
 	// nil when that was not read, and the RunSpec decides.
 	Primed *bool
-	// TTFT returns the time to first token of every request the stage
-	// scheduled, warmup excluded. It is called only for the stages a latency
-	// objective reads.
-	TTFT func(stageIndex int) ([]float64, error)
+	// Requests returns every request the stage scheduled, warmup excluded. It
+	// is called only for the stages a latency objective or a pairing reads.
+	Requests func(stageIndex int) ([]Request, error)
+}
+
+// Request is what a comparison reads of one request record.
+type Request struct {
+	// Index is the record's request_index, nil when the engine did not number it.
+	Index *int64
+	// TTFT is the time to first token, nil without one.
+	TTFT *float64
+	// E2E is the end-to-end time of a request that succeeded, nil otherwise.
+	E2E *float64
 }
 
 // Ladder tolerance: offered rates within this fraction are the same stage.
@@ -186,7 +195,9 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	}
 	result.Recommendation = recommend(result, configurations)
 	if result.Comparability.IsComparable {
-		result.KvOffloadChanges = kvOffloadChanges(configurations, reference)
+		if result.KvOffloadChanges, err = kvOffloadChanges(configurations, reference); err != nil {
+			return spec.Comparison{}, err
+		}
 	}
 	return result, nil
 }
