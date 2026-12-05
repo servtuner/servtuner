@@ -20,12 +20,17 @@ type Form = "managed" | "basic" | "external";
 const SLOT_TITLES: Record<string, string> = {
   api_key: "API key",
   admin: "Admin credential",
+  lmcache_api_key: "LMCache frontend key",
 };
 
 const SLOT_HELP: Record<string, string> = {
   api_key: "Sent as Authorization: Bearer to the target, for every request of a run.",
   admin: "For the target's config API (Bifrost /api/config), when it differs from the API key.",
+  lmcache_api_key: "lmcache server --api-key-file: sent as Authorization: Bearer to its HTTP frontend.",
 };
+
+/** Slots holding one bearer key, stored as {key} like the api's is_bearer_key; others are admin shapes. */
+const BEARER_SLOTS = new Set(["api_key", "lmcache_api_key"]);
 
 /** What is stored, never the value: a masked preview, or the Secret a user manages. */
 function StatusLine({ status }: { status: CredentialStatus }) {
@@ -90,7 +95,8 @@ export function CredentialCard({
   const [value, setValue] = useState("");
   const [username, setUsername] = useState("");
   const [secretName, setSecretName] = useState("");
-  const [secretKey, setSecretKey] = useState(slot === "admin" ? "" : "token");
+  const bearer = BEARER_SLOTS.has(slot);
+  const [secretKey, setSecretKey] = useState(bearer ? "token" : "");
   const [usernameKey, setUsernameKey] = useState("");
   const [passwordKey, setPasswordKey] = useState("");
   const clear = () => {
@@ -100,7 +106,7 @@ export function CredentialCard({
 
   const body = (): CredentialInput => {
     if (form === "external") {
-      if (slot === "api_key") return { external: { name: secretName, key: secretKey } };
+      if (bearer) return { external: { name: secretName, key: secretKey } };
       return usernameKey
         ? { external: { name: secretName, username_key: usernameKey, password_key: passwordKey } }
         : { external: { name: secretName, token_key: secretKey } };
@@ -142,9 +148,9 @@ export function CredentialCard({
         ) : (
           <Group grow align="start">
             <TextInput label="Secret name" value={secretName} onChange={(e) => setSecretName(e.currentTarget.value)} />
-            {slot === "api_key" || !usernameKey ? (
+            {bearer || !usernameKey ? (
               <TextInput
-                label={slot === "api_key" ? "Key" : "Token key"}
+                label={bearer ? "Key" : "Token key"}
                 value={secretKey}
                 onChange={(e) => setSecretKey(e.currentTarget.value)}
               />

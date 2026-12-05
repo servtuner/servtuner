@@ -273,6 +273,37 @@ describe("run detail tabs", () => {
     expect(screen.queryByText(/HF_TOKEN=/)).toBeNull();
   });
 
+  it("shows the KV offload layer from the snapshot, with its connector and why its frontend was not read", async () => {
+    serveAnalysed();
+    const [first, ...rest] = snapshot.workloads;
+    server.use(
+      http.get(`${RUN}/snapshot`, () =>
+        HttpResponse.json({
+          ...snapshot,
+          workloads: [
+            {
+              ...first,
+              target_info: {
+                ...first!.target_info,
+                kv_offload: {
+                  type: "lmcache",
+                  connector: { name: "LMCacheMPConnector", endpoint: "tcp://localhost:6555" },
+                  server_absent_reason: "GET /version: connection refused",
+                },
+              },
+            },
+            ...rest,
+          ],
+        }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=config`);
+    const card = await screen.findByLabelText("KV offload");
+    expect(within(card).getByText("LMCacheMPConnector")).toBeInTheDocument();
+    expect(within(card).getByText(/vLLM's vendored copy/)).toBeInTheDocument();
+    expect(within(card).getByText(/not read: GET \/version: connection refused/)).toBeInTheDocument();
+  });
+
   it("shows how each hop was secured", async () => {
     serveAnalysed();
     server.use(

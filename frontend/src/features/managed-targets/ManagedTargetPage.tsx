@@ -35,6 +35,7 @@ import { KnobEditor } from "../knobs/KnobEditor";
 import { hardwareLine, priceLine } from "../hosts/summary";
 import { overriddenLine } from "../knobs/baseFlags";
 import { entriesOf, knobsOf, type KnobEntry } from "../knobs/knobValues";
+import { CheckedKvOffload } from "../kv-offload/KvOffloadCard";
 import { LauncherCheckPanel } from "./LauncherCheckPanel";
 import { LogPanel } from "./LogPanel";
 import { MeasuredSizesPanel } from "./MeasuredSizes";
@@ -187,6 +188,21 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           </Text>
         )}
       </Stack>
+
+      {target.spec.kv_offload && (
+        // Read live by readiness's check of the deployed server: nothing is stored, so a redeploy never leaves it stale.
+        <Stack gap="sm">
+          <Title order={4}>KV offload</Title>
+          <CheckedKvOffload
+            view={
+              target.deployment && !target.deployment.scaled_down_at && readiness.data?.state === "ready"
+                ? readiness.data.check
+                : undefined
+            }
+            waiting="LMCache's settings appear once the server is ready."
+          />
+        </Stack>
+      )}
 
       {target.deployment && (
         <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} serverName={serverName} />
