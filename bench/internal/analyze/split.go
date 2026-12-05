@@ -49,7 +49,7 @@ func responseTimeSplit(series input.SignalSource, stage splitStage) (*spec.Respo
 		return nil, nil
 	}
 	split := spec.ResponseTimeSplit{E2EMeanSeconds: stage.MeanE2ESeconds}
-	var finished float64
+	var finished, prefillSeconds float64
 	for _, phase := range []struct {
 		sum, count input.Signal
 		into       *float64
@@ -63,12 +63,25 @@ func responseTimeSplit(series input.SignalSource, stage splitStage) (*spec.Respo
 			return nil, err
 		}
 		*phase.into, finished = mean, count
+		if phase.into == &split.PrefillMeanSeconds {
+			prefillSeconds = mean * count
+		}
 	}
 	expected := float64(stage.Successes) * end.Sub(start).Seconds() / stage.Window.Duration().Seconds()
 	if math.Abs(finished-expected) > splitCountTolerance*expected {
 		return nil, nil
 	}
 	split.OtherMeanSeconds = stage.MeanE2ESeconds - split.QueueMeanSeconds - split.PrefillMeanSeconds - split.DecodeMeanSeconds
+	computed, found, err := series.Signal(input.PromptTokensComputed)
+	if err != nil {
+		return nil, err
+	}
+	// The counter is read like the histogram's sum (CounterIncrease, the same window), so the
+	// two cover the same requests.
+	if tokens, ok := aggregate.CounterIncrease(computed, start, end); found && ok && tokens > 0 && prefillSeconds > 0 {
+		speed := tokens / prefillSeconds
+		split.PrefillTokensPerSecond = &speed
+	}
 	return &split, nil
 }
 

@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.32.0" // 1.32.0: each stage's TTFT and end-to-end time by the share of the prompt served from cache
+const AnalyzerVersion = "1.33.0" // 1.33.0: prefill speed in the response time split; LMCache load speed in tokens and what a load saves per 1,000 tokens
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
@@ -87,6 +87,7 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 	var runPromptTokens promptTokenCounts
 	var hasRunPromptTokens bool
 	result := spec.AnalysisResult{AnalyzerVersion: AnalyzerVersion, Quality: gate.Quality, Stages: make([]spec.StageAggregate, len(stages))}
+	bytesPerToken, _ := kvOffloadBytesPerToken(run.Spec.Target.Model, run.PreSnapshot, run.PostSnapshot)
 	for i, stage := range stages {
 		result.Stages[i] = aggregates[i].Aggregate
 		// Excluded and low-resolution stages get no server statistics, as in the capacity model.
@@ -107,7 +108,11 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 				result.Stages[i].PromptTokenSources = counts.sources()
 				runPromptTokens, hasRunPromptTokens = runPromptTokens.add(counts), true
 			}
-			transfer, err := stageTransfer(series, stage, interval.Duration, aggregates[i].MeanE2ESeconds)
+			var prefillSpeed *float64
+			if split != nil {
+				prefillSpeed = split.PrefillTokensPerSecond
+			}
+			transfer, err := stageTransfer(series, stage, interval.Duration, aggregates[i].MeanE2ESeconds, bytesPerToken, prefillSpeed)
 			if err != nil {
 				return spec.AnalysisResult{}, fmt.Errorf("stage %d KV offload transfer: %w", stage.Index, err)
 			}

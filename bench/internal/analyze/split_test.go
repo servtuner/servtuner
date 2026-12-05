@@ -85,3 +85,21 @@ func TestNoSplit(t *testing.T) {
 		}
 	}
 }
+
+// TestPrefillTokensPerSecond: the prompt tokens prefilled on the GPU over the prefill
+// histogram's sum in the same window. 10 requests a second of 1,000 computed tokens, each
+// prefilled in 0.2s, is 1,000 / 0.2 = 5,000 tokens a second; without the counter there is none.
+func TestPrefillTokensPerSecond(t *testing.T) {
+	signals := phaseSignals(10, 0.05, 0.20, 0.60)
+	for _, sample := range signals[input.VLLMPrefillCount] {
+		signals[input.PromptTokensComputed] = append(signals[input.PromptTokensComputed], input.Sample{At: sample.At, Value: sample.Value * 1000})
+	}
+	split, err := responseTimeSplit(signals, splitStageOf(0.90, 600))
+	if err != nil || split == nil || split.PrefillTokensPerSecond == nil || !near(*split.PrefillTokensPerSecond, 5000) {
+		t.Fatalf("split %+v, err %v; want 5,000 prefill tokens a second", split, err)
+	}
+	split, err = responseTimeSplit(phaseSignals(10, 0.05, 0.20, 0.60), splitStageOf(0.90, 600))
+	if err != nil || split == nil || split.PrefillTokensPerSecond != nil {
+		t.Errorf("without the computed-token counter: %+v, err %v", split, err)
+	}
+}
