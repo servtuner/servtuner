@@ -50,8 +50,11 @@ describe("where a GPU class's start rate comes from", () => {
 
 describe("poolChanges", () => {
   const [unsized, , sized] = workloadPresets;
-  it("sizes only a sized preset's pool, and an empty capacity clears it", () => {
-    expect(poolChanges(sized, 131072)).toEqual([[["workload", "pool"], { kv_capacity_tokens: 131072 }]]);
+  it("sizes only a sized preset's pool, keeping a factor written by hand; no capacity clears it", () => {
+    expect(poolChanges(sized, 131072)).toEqual([
+      [["workload", "pool", "groups"], undefined],
+      [["workload", "pool", "kv_capacity_tokens"], 131072],
+    ]);
     expect(poolChanges(sized, null)).toEqual([[["workload", "pool"], undefined]]);
     expect(poolChanges(unsized, 131072)).toEqual([]);
     expect(poolChanges(undefined, 131072)).toEqual([]);

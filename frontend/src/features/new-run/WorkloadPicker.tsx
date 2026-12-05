@@ -10,6 +10,7 @@ import {
   presetChanges,
   hintBasis,
   presetReference,
+  selectedPreset,
   startingLadder,
   type Workload,
 } from "./presets";
@@ -36,16 +37,19 @@ function shape(preset: WorkloadPreset): string {
 export function WorkloadPicker({
   workload,
   engine,
+  kvTokens,
   edit,
 }: {
   workload: Workload;
   engine: string;
+  /** The KV cache the last check of this target read, to size a sized preset's pool. */
+  kvTokens: number | undefined;
   edit: (changes: Change[]) => void;
 }) {
   const presets = useWorkloadPresets();
   const [gpuClass, setGpuClass] = useState<string | null>(null);
   const selected = workload?.preset;
-  const preset = presets.data?.find((candidate) => presetReference(candidate) === selected);
+  const preset = selectedPreset(presets.data, selected);
   if (presets.isLoadingError) {
     return (
       <Text size="sm" c="dimmed">
@@ -69,8 +73,8 @@ export function WorkloadPicker({
           ]}
           value={selected ?? CUSTOM}
           onChange={(value) => {
-            const chosen = presets.data?.find((candidate) => presetReference(candidate) === value);
-            if (chosen) edit(presetChanges(chosen, workload, engine));
+            const chosen = selectedPreset(presets.data, value);
+            if (chosen) edit([...presetChanges(chosen, workload, engine), ...poolChanges(chosen, kvTokens)]);
           }}
           allowDeselect={false}
           disabled={presets.isPending}

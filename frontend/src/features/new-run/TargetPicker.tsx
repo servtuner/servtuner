@@ -24,8 +24,8 @@ export function TargetPicker({
   target: unknown;
   prometheus: unknown;
   edit: (changes: Change[]) => void;
-  /** The KV cache in tokens the check read off the target, when it said. */
-  onKVCapacity: (tokens: number) => void;
+  /** The KV cache in tokens the check read off the target it checked, when it said. */
+  onKVCapacity: (tokens: number, checkedTarget: unknown) => void;
 }) {
   const checkGate = useGate("targets.check");
   const targets = useTargets();
@@ -89,7 +89,7 @@ export function TargetPicker({
               },
               {
                 onSuccess: ({ result }) => {
-                  if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens);
+                  if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens, target);
                 },
               },
             )

@@ -296,22 +296,32 @@ func TestCheckTargetFindsTheTargetsSeriesInPrometheus(t *testing.T) {
 	}
 }
 
-// TestCheckTargetReadsTheKVCapacity: a reachable vLLM's cache_config_info gives
-// its KV cache in tokens, read through the target's own hop and key; one that
-// does not say has none, and that is no failed check.
+// TestCheckTargetReadsTheKVCapacity: a reachable vLLM's cache_config_info, or
+// SGLang's /server_info, gives its KV cache in tokens, read through the
+// target's own hop and key; one that does not say has none, and that is no
+// failed check.
 func TestCheckTargetReadsTheKVCapacity(t *testing.T) {
-	booted := http.NewServeMux()
-	booted.Handle("/v1/", fakeOpenAI("tiny"))
-	booted.Handle("/metrics", fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="8192"`))
+	serving := func(path string, handler http.Handler) http.Handler {
+		mux := http.NewServeMux()
+		mux.Handle("/v1/", fakeOpenAI("tiny"))
+		mux.Handle(path, handler)
+		return mux
+	}
 	secretsDir := t.TempDir()
 	writeSecret(t, secretsDir, "vllm-key", "token", []byte(checkKey+"\n"))
 	for name, c := range map[string]struct {
+		server  spec.TargetType
 		handler http.Handler
 		want    int
-	}{"reported": {booted, 131072}, "not reported": {fakeOpenAI("tiny"), 0}} {
+	}{
+		"vllm":         {spec.TargetTypeVllm, serving("/metrics", fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="8192"`)), 131072},
+		"sglang":       {spec.TargetTypeSglang, serving("/server_info", fakeBootedSGLang(`{"max_total_num_tokens": 409600, "page_size": 16}`)), 409600},
+		"not reported": {spec.TargetTypeVllm, fakeOpenAI("tiny"), 0},
+	} {
 		t.Run(name, func(t *testing.T) {
 			server := tlstest.NewPlainServer(t, c.handler)
-			request := checkRequest(t, fmt.Sprintf(`{"target": %s}`, plainTarget(server.URL+"/v1", "tiny", true)))
+			target := strings.Replace(plainTarget(server.URL+"/v1", "tiny", true), `"type": "vllm"`, fmt.Sprintf("%q: %q", "type", c.server), 1)
+			request := checkRequest(t, fmt.Sprintf(`{"target": %s}`, target))
 			result := CheckTarget(context.Background(), CheckOptions{SecretsDir: secretsDir}, request)
 			if result.Status != spec.CheckStatusOk {
 				t.Fatalf("checks: %s", statuses(result))
