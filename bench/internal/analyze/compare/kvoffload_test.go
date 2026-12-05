@@ -175,10 +175,10 @@ func TestTheSameLayerEverywhereAddsNoKnob(t *testing.T) {
 	}
 }
 
-// TestAColdStartIsNotComparedWithAPrimedRun: on a workload with shared
-// prefixes, a run bench primed beside one it did not (load.prime off, or a
-// sharded run, which does not prime) is not comparable. Two unprimed runs
-// are, and so are runs without shared prefixes.
+// TestAColdStartIsNotComparedWithAPrimedRun: on a workload that reuses KV
+// cache (shared prefixes or conversations), a run bench primed beside one it
+// did not (load.prime off, or a sharded run, which does not prime) is not
+// comparable. Two unprimed runs are, and so are runs without reuse.
 func TestAColdStartIsNotComparedWithAPrimedRun(t *testing.T) {
 	shards := 2
 	sharing := func(run Run, prime spec.LoadPrime, sharded bool) Run {
@@ -212,15 +212,22 @@ func TestAColdStartIsNotComparedWithAPrimedRun(t *testing.T) {
 	if result := mustExperiment(t, []Run{sharing(plainRun("A", 100), spec.LoadPrimeAuto, false), unprimed}, ""); !hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
 		t.Errorf("recorded cold start: %+v", result.Comparability)
 	}
-	// Conversations have nothing bench primes: load.prime changes nothing.
+	// Conversations are primed (one cycle) too.
 	conversation := func(run Run, prime spec.LoadPrime) Run {
 		run.Spec.Workload.Conversation = &spec.Conversation{Turns: 4}
 		run.Spec.Engine.Type = spec.EngineTypeLoadgen
 		run.Spec.Load.Prime = prime
 		return run
 	}
-	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeOff)}, ""); !result.Comparability.IsComparable {
-		t.Errorf("conversations: %+v", result.Comparability)
+	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeOff)}, ""); !hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
+		t.Errorf("conversations, primed beside cold: %+v", result.Comparability)
+	}
+	if result := mustExperiment(t, []Run{conversation(plainRun("A", 100), spec.LoadPrimeAuto), conversation(plainRun("B", 140), spec.LoadPrimeAuto)}, ""); !result.Comparability.IsComparable {
+		t.Errorf("conversations, both primed: %+v", result.Comparability)
+	}
+	// Without reuse, priming changes nothing.
+	if result := mustExperiment(t, []Run{plainRun("A", 100), plainRun("B", 140)}, ""); hasIssue(result.Comparability, spec.ComparisonIssueCodePrimingDiffers) {
+		t.Errorf("no reuse: %+v", result.Comparability)
 	}
 }
 

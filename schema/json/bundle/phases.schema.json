@@ -9,7 +9,7 @@
   "properties": {
     "phases": { "type": "array", "items": { "$ref": "#/definitions/phase" } },
     "scrape_warnings": { "description": "Relevant Prometheus scrape roles that have no job, found when the scrape interval was resolved (the structured form of the text warning servtuner validate prints). The run still ran; series of that role may be missing or scraped more slowly than reported.", "type": "array", "items": { "$ref": "#/definitions/scrapeWarning" } },
-    "prime": { "description": "The priming phase's outcome, present when the run primed (load.prime): how many shared prefix groups it had to send and how many were answered without error. A group that failed, was shed or was never sent met the first stage cold.", "type": "object", "additionalProperties": false, "required": ["groups", "primed"], "properties": { "groups": { "type": "integer", "minimum": 1 }, "primed": { "type": "integer", "minimum": 0 } } },
+    "prime": { "description": "The priming phase's outcome, present when the run primed (load.prime): how many priming requests it had to send (groups: one per shared prefix group, or turns x concurrent for a conversation workload) and how many were answered without error. A request that failed, was shed or was never sent left its part of the cache cold for the first stage.", "type": "object", "additionalProperties": false, "required": ["groups", "primed"], "properties": { "groups": { "type": "integer", "minimum": 1 }, "primed": { "type": "integer", "minimum": 0 } } },
     "warnings": { "description": "Stage-length rule violations found by servtuner validate. The run still ran; the analyzer marks the affected stages.", "type": "array", "items": { "$ref": "#/definitions/stageLengthWarning" } }
   },
   "definitions": {
@@ -53,7 +53,7 @@
       "additionalProperties": false,
       "required": ["name", "kind", "start", "end"],
       "properties": {
-        "name": { "description": "warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or cooldown.", "type": "string", "minLength": 1 },
+        "name": { "description": "warmup, prime (kind warmup: each shared prefix sent once, or one cycle of a conversation workload), stage-<index>, or cooldown.", "type": "string", "minLength": 1 },
         "kind": { "$ref": "#/definitions/phaseKind" },
         "stage_index": { "description": "Zero-based; present when kind is stage.", "type": "integer", "minimum": 0 },
         "offered_rps": { "type": "number", "exclusiveMinimum": 0 },

@@ -53,7 +53,7 @@ type Run struct {
 	// KVOffload is the KV offload layer the run's snapshot found
 	// (SnapshotKVOffload); nil without a snapshot or a layer.
 	KVOffload *spec.KvOffloadInfo
-	// Primed says whether the run primed its shared prefixes, from phases.json;
+	// Primed says whether the run primed its caches, from phases.json;
 	// nil when that was not read, and the RunSpec decides.
 	Primed *bool
 	// TTFT returns the time to first token of every request the stage
@@ -336,7 +336,7 @@ func comparability(all, included []Run) spec.Comparability {
 	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workload hashes", workloadHash)
 	breaking(spec.ComparisonIssueCodeArrivalDiffers, "arrival processes", func(run Run) string { return string(run.Spec.Load.Pacing) })
 	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) })
-	if slices.ContainsFunc(included, sharesPrefixes) {
+	if slices.ContainsFunc(included, reusesKVCache) {
 		// A cold start measures a cache filling; a primed run, a full one. Set
 		// side by side, the gap would read as the configuration's.
 		breaking(spec.ComparisonIssueCodePrimingDiffers, "how the runs met their caches", priming)

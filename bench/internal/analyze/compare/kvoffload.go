@@ -151,16 +151,16 @@ func SnapshotKVOffload(snapshot *spec.TargetSnapshot) *spec.KvOffloadInfo {
 	return found
 }
 
-// sharesPrefixes reports whether the run's workload has shared prefixes:
-// only then is there anything to prime.
-func sharesPrefixes(run Run) bool {
+// reusesKVCache reports whether the run's workload reuses KV cache, shared
+// prefixes or conversations: only then is there anything to prime.
+func reusesKVCache(run Run) bool {
 	dataset := run.Spec.Workload.Dataset
-	return dataset != nil && dataset.SharedPrefix != nil
+	return run.Spec.Workload.Conversation != nil || (dataset != nil && dataset.SharedPrefix != nil)
 }
 
 // priming is how a run met its caches: as phases.json recorded it, else as
 // bench decides it from the RunSpec (engine.PrimeCount):
-// primed (each shared prefix sent once before the first stage), or a cold
+// primed (each shared prefix, or one conversation cycle, sent before the first stage), or a cold
 // start (load.prime off, an engine that does not prime, or a sharded run).
 func priming(run Run) string {
 	// What the run did, when phases.json said: a run from before priming, or

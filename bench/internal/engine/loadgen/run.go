@@ -222,10 +222,11 @@ func (r *runState) runPhase(phase engine.Phase, start time.Time) (window engine.
 	return engine.Window{Phase: phase, Start: start.UTC(), End: end.UTC()}, end, nil
 }
 
-// runPrime sends each shared prefix once (workload.PrimeRequests), evenly
-// spaced at the first stage's rate (this shard's share of it), and ends when
-// the last of them has finished, or at start + phase.Duration if that is
-// later: the first stage then meets a cache that holds the whole prefix pool.
+// runPrime sends the workload's priming requests (workload.PrimeRequests: each
+// shared prefix once, or one cycle of a conversation workload), evenly spaced
+// at the first stage's rate (this shard's share of it), and ends when the last
+// of them has finished, or at start + phase.Duration if that is later: the
+// first stage then meets a cache at steady state.
 //
 // It first waits for warmup's requests to finish. Their usage still calibrates
 // the chars-per-token ratio, and the prefixes must be cut at the ratio the

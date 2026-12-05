@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/workload"
 )
 
 // ErrTargetUnreachable is wrapped by an engine that cannot reach the target.
@@ -38,9 +39,10 @@ type Phase struct {
 	StageIndex *int
 	OfferedRPS float64
 	Duration   time.Duration
-	// Prime marks the priming phase (PhaseNamePrime): the engine sends each
-	// shared prefix once instead of the workload's next requests, and the phase
-	// lasts until they have all finished, not only for Duration.
+	// Prime marks the priming phase (PhaseNamePrime): the engine sends the
+	// workload's priming requests (each shared prefix once, or one cycle of a
+	// conversation workload), and the phase lasts until they have all finished,
+	// not only for Duration.
 	Prime bool
 }
 
@@ -106,9 +108,10 @@ func PlanPhases(runSpec spec.RunSpec) ([]Phase, error) {
 	return phases, nil
 }
 
-// PrimeCount is how many priming requests a run sends: one per shared prefix
-// group when load.prime is auto (the default), the engine is loadgen, and the
-// workload has dataset.shared_prefix; otherwise 0. inference-perf builds its
+// PrimeCount is how many priming requests a run sends when load.prime is auto
+// (the default) and the engine is loadgen: one per shared prefix group for a
+// workload with dataset.shared_prefix, or one cycle of a conversation workload,
+// turns x concurrent (workload.PrimeRequests); otherwise 0. inference-perf builds its
 // own prompts, so it cannot send servtuner's prefixes. A sharded run does not
 // prime yet: each shard would end priming at its own time, and a shard that
 // started its first stage early would send prefixes another shard had not yet
@@ -122,6 +125,9 @@ func PrimeCount(runSpec spec.RunSpec) int {
 	}
 	if dataset := runSpec.Workload.Dataset; dataset != nil && dataset.SharedPrefix != nil {
 		return dataset.SharedPrefix.Groups
+	}
+	if conversation := runSpec.Workload.Conversation; conversation != nil {
+		return conversation.Turns * workload.ConcurrentConversations(conversation)
 	}
 	return 0
 }

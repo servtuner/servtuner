@@ -79,3 +79,28 @@ func shardedPrimeSpec(prefix *spec.SharedPrefix) spec.RunSpec {
 	runSpec.Engine.Shards = &shards
 	return runSpec
 }
+
+// TestPlanPhasesPrimesAConversationCycle: a conversation workload primes one
+// whole cycle, turns x concurrent requests, at the first stage's rate.
+func TestPlanPhasesPrimesAConversationCycle(t *testing.T) {
+	runSpec := primeSpec(spec.EngineTypeLoadgen, spec.LoadPrimeAuto, nil)
+	runSpec.Workload.Conversation = &spec.Conversation{Turns: 3, Concurrent: 4}
+	if count := PrimeCount(runSpec); count != 12 {
+		t.Errorf("PrimeCount = %d, want 3 turns x 4 conversations", count)
+	}
+	phases, err := PlanPhases(runSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(phases) != 4 || !phases[1].Prime || phases[1].Duration != 3*time.Second {
+		t.Fatalf("phases %+v, want a 3 s prime (12 requests at 4/s) after warmup", phases)
+	}
+	runSpec.Workload.Conversation.Concurrent = 0 // the schema default, 64 conversations
+	if count := PrimeCount(runSpec); count != 3*64 {
+		t.Errorf("PrimeCount = %d without concurrent, want 3 x 64", count)
+	}
+	runSpec.Load.Prime = spec.LoadPrimeOff
+	if count := PrimeCount(runSpec); count != 0 {
+		t.Errorf("PrimeCount = %d with prime off", count)
+	}
+}
