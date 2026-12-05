@@ -13,11 +13,21 @@ export function presetReference(preset: WorkloadPreset): string {
 export type Workload =
   { preset?: string; streaming?: boolean; pool?: { kv_capacity_tokens?: number | null } | null } | undefined;
 
-/** A sized preset's pool against a KV cache in tokens; nothing for a preset that is not sized
- * or no capacity (the preset's own groups then apply). */
+/** The preset a workload names, from the catalog. */
+export function selectedPreset(presets: WorkloadPreset[] | undefined, reference: unknown): WorkloadPreset | undefined {
+  return presets?.find((candidate) => presetReference(candidate) === reference);
+}
+
+/** A sized preset's pool against a KV cache in tokens, keeping an overflow_factor written by
+ * hand; no capacity removes the pool (the preset's own groups then apply). Nothing for a preset
+ * that is not sized. */
 export function poolChanges(preset: WorkloadPreset | undefined, kvTokens: number | null | undefined): Change[] {
   if (!preset?.pool_sizing) return [];
-  return [[["workload", "pool"], kvTokens ? { kv_capacity_tokens: kvTokens } : undefined]];
+  if (!kvTokens) return [[["workload", "pool"], undefined]];
+  return [
+    [["workload", "pool", "groups"], undefined],
+    [["workload", "pool", "kv_capacity_tokens"], kvTokens],
+  ];
 }
 
 /**

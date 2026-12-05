@@ -37,7 +37,7 @@ import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults }
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
 import { type Change, TARGET_LABEL } from "./savedTarget";
-import { poolChanges, presetReference, type Workload } from "./presets";
+import { poolChanges, selectedPreset, type Workload } from "./presets";
 import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
@@ -135,14 +135,11 @@ function SpecEditor({
   const [refused, setRefused] = useState<BodyProblems>(NO_PROBLEMS);
   const document = useMemo(() => parseDocument(text), [text]);
   const parseErrors = document.errors.map((error) => error.message);
+  // Changes apply to the text as it is when React applies them, not as this render saw it, so an
+  // edit made from a later callback never undoes what was typed meanwhile.
   const editAll = (changes: Change[]) => {
-    const next = parseDocument(text);
-    if (next.errors.length > 0) return;
-    for (const [path, value] of changes) {
-      if (value === undefined || value === "") next.deleteIn(path);
-      else next.setIn(path, value);
-    }
-    setText(next.toString());
+    if (changes.length === 0) return;
+    setText((current) => withChanges(current, () => changes));
     // An edited field's problem goes away (and any under it: a replaced stage list).
     const edited = changes.map(([path]) => path.join("."));
     setRefused((current) => ({
@@ -155,6 +152,20 @@ function SpecEditor({
     }));
   };
   const edit = (path: Path, value: unknown) => editAll([[path, value]]);
+
+  // The KV cache the last target check read, for the target it checked. Kept here, not in the
+  // form (which the YAML tab unmounts): a preset chosen after the check is sized against it, and
+  // another target has none until it is checked.
+  const presets = useWorkloadPresets().data;
+  const [checked, setChecked] = useState<{ target: string; tokens: number }>();
+  const kvTokens = checked && checked.target === JSON.stringify(get(document, ["target"])) ? checked.tokens : undefined;
+  const onKVCapacity = (tokens: number, checkedTarget: unknown) => {
+    setChecked({ target: JSON.stringify(checkedTarget), tokens });
+    // Sized by the preset the document names when the answer arrives, not when it was asked.
+    setText((current) =>
+      withChanges(current, (next) => poolChanges(selectedPreset(presets, next.getIn(["workload", "preset"])), tokens)),
+    );
+  };
 
   return (
     <Stack gap="md">
@@ -189,7 +200,13 @@ function SpecEditor({
             </Alert>
           ) : (
             <ProblemsContext.Provider value={refused.fields}>
-              <SpecForm document={document} edit={edit} editAll={editAll} />
+              <SpecForm
+                document={document}
+                edit={edit}
+                editAll={editAll}
+                kvTokens={kvTokens}
+                onKVCapacity={onKVCapacity}
+              />
             </ProblemsContext.Provider>
           )}
         </Tabs.Panel>
@@ -215,6 +232,21 @@ function SpecEditor({
   );
 }
 
+/** text with changes applied (a value of undefined or "" deletes), or unchanged when it does not
+ * parse; the changes may depend on the document as it then is. */
+function withChanges(text: string, changesOf: (document: Document) => Change[]): string {
+  const next = parseDocument(text);
+  if (next.errors.length > 0) return text;
+  const changes = changesOf(next);
+  if (changes.length === 0) return text;
+  for (const [path, value] of changes) {
+    if (value === undefined || value === "") {
+      if (next.hasIn(path)) next.deleteIn(path); // nothing there is nothing to delete
+    } else next.setIn(path, value);
+  }
+  return next.toString();
+}
+
 function get(document: Document, path: Path): unknown {
   const value = document.getIn(path);
   return isMap(value) || isSeq(value) ? value.toJSON() : value;
@@ -224,10 +256,14 @@ function SpecForm({
   document,
   edit,
   editAll,
+  kvTokens,
+  onKVCapacity,
 }: {
   document: Document;
   edit: (path: Path, value: unknown) => void;
   editAll: (changes: Change[]) => void;
+  kvTokens: number | undefined;
+  onKVCapacity: (tokens: number, checkedTarget: unknown) => void;
 }) {
   const text = (path: Path) => {
     const value = get(document, path);
@@ -235,7 +271,6 @@ function SpecForm({
   };
   const problem = useProblem();
   const workload = get(document, ["workload"]) as Workload;
-  const preset = useWorkloadPresets().data?.find((candidate) => presetReference(candidate) === workload?.preset);
   return (
     <Stack gap="lg">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
@@ -257,7 +292,7 @@ function SpecForm({
         target={get(document, ["target"])}
         prometheus={get(document, ["prometheus"])}
         edit={editAll}
-        onKVCapacity={(tokens) => editAll(poolChanges(preset, tokens))}
+        onKVCapacity={onKVCapacity}
       />
       <SimpleGrid cols={{ base: 1, md: 3 }} style={FIELD_GRID_STYLE}>
         <Select
@@ -287,7 +322,7 @@ function SpecForm({
         onChange={(choice) => edit(["target", "tls"], tlsBlock(choice))}
       />
       <Title order={4}>Workload</Title>
-      <WorkloadPicker workload={workload} engine={text(["engine", "type"])} edit={editAll} />
+      <WorkloadPicker workload={workload} engine={text(["engine", "type"])} kvTokens={kvTokens} edit={editAll} />
       <Title order={4}>Load</Title>
       <Group align="end">
         <Select
