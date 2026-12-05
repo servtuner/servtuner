@@ -687,6 +687,77 @@ func (j *BundleLocation) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type CachedShareLatency struct {
+	// E2E corresponds to the JSON schema field "e2e".
+	E2E *LatencySummary `json:"e2e,omitempty,omitzero"`
+
+	// Successful requests in the group.
+	Requests int `json:"requests"`
+
+	// none: nothing of the prompt was cached; some: under half of it; most: half or
+	// more.
+	Share CachedShareLatencyShare `json:"share"`
+
+	// Ttft corresponds to the JSON schema field "ttft".
+	Ttft *LatencySummary `json:"ttft,omitempty,omitzero"`
+}
+
+type CachedShareLatencyShare string
+
+const CachedShareLatencyShareMost CachedShareLatencyShare = "most"
+const CachedShareLatencyShareNone CachedShareLatencyShare = "none"
+const CachedShareLatencyShareSome CachedShareLatencyShare = "some"
+
+var enumValues_CachedShareLatencyShare = []interface{}{
+	"none",
+	"some",
+	"most",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CachedShareLatencyShare) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_CachedShareLatencyShare {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_CachedShareLatencyShare, v)
+	}
+	*j = CachedShareLatencyShare(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CachedShareLatency) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["requests"]; raw != nil && !ok {
+		return fmt.Errorf("field requests in CachedShareLatency: required")
+	}
+	if _, ok := raw["share"]; raw != nil && !ok {
+		return fmt.Errorf("field share in CachedShareLatency: required")
+	}
+	type Plain CachedShareLatency
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.Requests {
+		return fmt.Errorf("field %s: must be >= %v", "requests", 1)
+	}
+	*j = CachedShareLatency(plain)
+	return nil
+}
+
 // Omitted members mean the run did not support the answer, for example no valid
 // stage means no slo_max.
 type CapacityModel struct {
@@ -11250,6 +11321,15 @@ type StageAggregate struct {
 	// KvOffloadTransfer corresponds to the JSON schema field "kv_offload_transfer".
 	KvOffloadTransfer *KvOffloadTransfer `json:"kv_offload_transfer,omitempty,omitzero"`
 
+	// The stage's successful requests grouped by the share of their prompt the server
+	// served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache
+	// and, with KV offload, what LMCache loaded), with each group's TTFT and
+	// end-to-end time: whether a hit makes a request faster here, and by how much.
+	// Groups in the order none, some, most; a group with no request is left out.
+	// Present when the server reported cached tokens for at least one successful
+	// request of the stage.
+	LatencyByCachedShare []CachedShareLatency `json:"latency_by_cached_share,omitempty,omitzero"`
+
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
 	OfferedRps float64 `json:"offered_rps"`
 
@@ -11329,6 +11409,9 @@ func (j *StageAggregate) UnmarshalJSON(value []byte) error {
 	}
 	if plain.InputTokensPerSecond != nil && 0 > *plain.InputTokensPerSecond {
 		return fmt.Errorf("field %s: must be >= %v", "input_tokens_per_second", 0)
+	}
+	if plain.LatencyByCachedShare != nil && len(plain.LatencyByCachedShare) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "latency_by_cached_share", 1)
 	}
 	if 0 > plain.OfferedRps {
 		return fmt.Errorf("field %s: must be >= %v", "offered_rps", 0)

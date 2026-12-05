@@ -92,6 +92,12 @@ class ErrorClassCount(BaseModel):
     count: Annotated[int, Field(ge=0)]
 
 
+class Share(Enum):
+    none = "none"
+    some = "some"
+    most = "most"
+
+
 class ResponseTimeSplit(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -281,33 +287,19 @@ class SloResult(BaseModel):
     is_met: bool
 
 
-class StageAggregate(BaseModel):
+class CachedShareLatency(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    stage_index: Annotated[int, Field(ge=0)]
-    offered_rps: Annotated[float, Field(ge=0.0)]
-    achieved_rps: Annotated[float, Field(ge=0.0)]
-    goodput_rps: Annotated[
-        float | None, Field(description="Requests per second that met every SLO.", ge=0.0)
-    ] = None
-    requests: Annotated[int, Field(ge=0)]
-    errors: Annotated[int, Field(ge=0)]
-    errors_by_class: list[ErrorClassCount] | None = None
+    share: Annotated[
+        Share,
+        Field(
+            description="none: nothing of the prompt was cached; some: under half of it; most: half or more."
+        ),
+    ]
+    requests: Annotated[int, Field(description="Successful requests in the group.", ge=1)]
     ttft: LatencySummary | None = None
-    itl: LatencySummary | None = None
-    tpot: LatencySummary | None = None
     e2e: LatencySummary | None = None
-    send_lag_p50_seconds: Annotated[float | None, Field(ge=0.0)] = None
-    send_lag_p99_seconds: Annotated[float | None, Field(ge=0.0)] = None
-    send_lag_max_seconds: Annotated[float | None, Field(ge=0.0)] = None
-    input_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
-    output_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
-    total_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
-    slo_results: list[SloResult] | None = None
-    response_time_split: ResponseTimeSplit | None = None
-    prompt_token_sources: PromptTokenSources | None = None
-    kv_offload_transfer: KvOffloadTransfer | None = None
 
 
 class SloMaxRps(BaseModel):
@@ -341,6 +333,42 @@ class CapacityModel(BaseModel):
     slo_max: SloMaxRps | None = None
     knee: Knee | None = None
     per_replica: PerReplica | None = None
+
+
+class StageAggregate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    stage_index: Annotated[int, Field(ge=0)]
+    offered_rps: Annotated[float, Field(ge=0.0)]
+    achieved_rps: Annotated[float, Field(ge=0.0)]
+    goodput_rps: Annotated[
+        float | None, Field(description="Requests per second that met every SLO.", ge=0.0)
+    ] = None
+    requests: Annotated[int, Field(ge=0)]
+    errors: Annotated[int, Field(ge=0)]
+    errors_by_class: list[ErrorClassCount] | None = None
+    ttft: LatencySummary | None = None
+    itl: LatencySummary | None = None
+    tpot: LatencySummary | None = None
+    e2e: LatencySummary | None = None
+    send_lag_p50_seconds: Annotated[float | None, Field(ge=0.0)] = None
+    send_lag_p99_seconds: Annotated[float | None, Field(ge=0.0)] = None
+    send_lag_max_seconds: Annotated[float | None, Field(ge=0.0)] = None
+    input_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
+    output_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
+    total_tokens_per_second: Annotated[float | None, Field(ge=0.0)] = None
+    slo_results: list[SloResult] | None = None
+    response_time_split: ResponseTimeSplit | None = None
+    prompt_token_sources: PromptTokenSources | None = None
+    kv_offload_transfer: KvOffloadTransfer | None = None
+    latency_by_cached_share: Annotated[
+        list[CachedShareLatency] | None,
+        Field(
+            description="The stage's successful requests grouped by the share of their prompt the server served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.",
+            min_length=1,
+        ),
+    ] = None
 
 
 class AnalysisResult(BaseModel):
