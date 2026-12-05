@@ -38,7 +38,7 @@ func TestReusedPool(t *testing.T) {
 // watermark over the KV bytes per token of the engine serving the run's model,
 // or the size every engine agrees on; nothing without either.
 func TestMemoryTierCapacityTokens(t *testing.T) {
-	small, large := 12288, 24576
+	small, large, two := 12288, 24576, 2
 	snapshot := func(server *spec.KvOffloadServer) *spec.TargetSnapshot {
 		return &spec.TargetSnapshot{Workloads: []spec.Workload_2{{Role: spec.WorkloadRoleTarget, TargetInfo: &spec.TargetInfo{
 			KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: server},
@@ -57,6 +57,8 @@ func TestMemoryTierCapacityTokens(t *testing.T) {
 		"configured watermark": {server(map[string]spec.KnobValue{LMCacheWatermarkKey: 0.5}, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 500},
 		"the run's model wins": {server(nil, spec.KvOffloadEngine{Model: "other", KvBytesPerToken: &large}, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small}), 800},
 		"engines that agree":   {server(nil, spec.KvOffloadEngine{Model: "a", KvBytesPerToken: &large}, spec.KvOffloadEngine{Model: "b", KvBytesPerToken: &large}), 400},
+		// Two tensor parallel ranks each store their share of every token in the one tier.
+		"tensor parallel": {server(nil, spec.KvOffloadEngine{Model: "m", KvBytesPerToken: &small, WorldSize: &two}), 400},
 	} {
 		if tokens, ok := memoryTierCapacityTokens("m", nil, testCase.snapshot); !ok || tokens != testCase.want {
 			t.Errorf("%s: tokens %v, ok %v; want %v", name, tokens, ok, testCase.want)
@@ -130,5 +132,20 @@ func TestKVOffloadInTheSnapshotSilencesV13(t *testing.T) {
 	}}}}
 	if !hasKVConnector(nil, snapshot) {
 		t.Error("a snapshot with kv_offload is a KV connector")
+	}
+}
+
+// TestLoadSpeedBytesStayPerGPU: LMCache's load throughput is per device, so
+// the bytes that turn it into tokens stay one rank's under tensor parallelism,
+// while the memory tier counts every rank's.
+func TestLoadSpeedBytesStayPerGPU(t *testing.T) {
+	perRank, ranks := 12288, 4
+	snapshot := &spec.TargetSnapshot{Workloads: []spec.Workload_2{{Role: spec.WorkloadRoleTarget, TargetInfo: &spec.TargetInfo{
+		KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{
+			Version: "0.5.8", Engines: []spec.KvOffloadEngine{{Model: "m", KvBytesPerToken: &perRank, WorldSize: &ranks}},
+		}},
+	}}}}
+	if bytes, ok := kvOffloadBytesPerToken("m", snapshot); !ok || bytes != 12288 {
+		t.Errorf("load bytes per token %v, %v; want one rank's 12288", bytes, ok)
 	}
 }

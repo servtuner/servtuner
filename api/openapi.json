@@ -6379,7 +6379,7 @@
                 "type": "null"
               }
             ],
-            "description": "cache_size_per_token: turns the memory tier's bytes into tokens.",
+            "description": "cache_size_per_token: one GPU's KV bytes per token (per tensor parallel rank). Times world_size, it turns the memory tier's bytes into tokens.",
             "title": "Kv Bytes Per Token"
           },
           "model": {
@@ -6398,6 +6398,19 @@
               }
             ],
             "title": "Tokens Per Block"
+          },
+          "world_size": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engine's tensor parallel ranks, each with its own share of every token's KV cache, all held in the one memory tier. Absent from servers that do not report it: then 1.",
+            "title": "World Size"
           }
         },
         "required": [

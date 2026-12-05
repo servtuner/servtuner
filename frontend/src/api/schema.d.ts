@@ -3866,13 +3866,18 @@ export interface components {
             gpu_blocks?: number | null;
             /**
              * Kv Bytes Per Token
-             * @description cache_size_per_token: turns the memory tier's bytes into tokens.
+             * @description cache_size_per_token: one GPU's KV bytes per token (per tensor parallel rank). Times world_size, it turns the memory tier's bytes into tokens.
              */
             kv_bytes_per_token?: number | null;
             /** Model */
             model: string;
             /** Tokens Per Block */
             tokens_per_block?: number | null;
+            /**
+             * World Size
+             * @description The engine's tensor parallel ranks, each with its own share of every token's KV cache, all held in the one memory tier. Absent from servers that do not report it: then 1.
+             */
+            world_size?: number | null;
         };
         /** KvOffloadInfo */
         KvOffloadInfo: {

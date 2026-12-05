@@ -97,7 +97,7 @@ func readLMCacheServer(in *lmcache.Input, offload *spec.KvOffloadInfo, model str
 	if server.MemoryTier != nil {
 		in.MemoryTierBytes = server.MemoryTier.CapacityBytes
 	}
-	if perToken, ok := engineBytesPerToken(server.Engines, model); ok {
+	if perToken, ok := engineBytesPerToken(server.Engines, model, allRankBytes); ok {
 		in.BytesPerToken = perToken
 	}
 	if watermark, ok := server.Config[LMCacheWatermarkKey].(float64); ok {

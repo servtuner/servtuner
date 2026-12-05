@@ -64,7 +64,7 @@ func memoryTierCapacityTokens(model string, snapshots ...*spec.TargetSnapshot) (
 // LMCache server reports for the engine serving model.
 func kvOffloadBytesPerToken(model string, snapshots ...*spec.TargetSnapshot) (float64, bool) {
 	return fromKVOffloadServer(snapshots, func(server *spec.KvOffloadServer) (float64, bool) {
-		perToken, ok := engineBytesPerToken(server.Engines, model)
+		perToken, ok := engineBytesPerToken(server.Engines, model, rankBytes)
 		return float64(perToken), ok
 	})
 }
@@ -84,7 +84,8 @@ func fromKVOffloadServer(snapshots []*spec.TargetSnapshot, read func(*spec.KvOff
 
 // MemoryTierTokens is how many tokens LMCache's memory tier holds before it
 // starts evicting: its capacity in bytes times its eviction watermark, over
-// the KV bytes per token of the engine serving model. An engine of another
+// the KV bytes per token of the engine serving model across all its tensor
+// parallel ranks, which the one tier holds. An engine of another
 // model on a shared server would give another size, so without one for this
 // model the engines must agree. The boot probe reports it beside the GPU's
 // KV capacity.
@@ -92,7 +93,7 @@ func MemoryTierTokens(server *spec.KvOffloadServer, model string) (float64, bool
 	if server == nil || server.MemoryTier == nil || server.MemoryTier.CapacityBytes <= 0 {
 		return 0, false
 	}
-	perToken, ok := engineBytesPerToken(server.Engines, model)
+	perToken, ok := engineBytesPerToken(server.Engines, model, allRankBytes)
 	if !ok {
 		return 0, false
 	}
@@ -103,23 +104,42 @@ func MemoryTierTokens(server *spec.KvOffloadServer, model string) (float64, bool
 	return math.Floor(float64(server.MemoryTier.CapacityBytes) * watermark / float64(perToken)), true
 }
 
-// engineBytesPerToken is the KV bytes per token of the engine serving model,
-// else the one size every engine that reports one agrees on.
-func engineBytesPerToken(engines []spec.KvOffloadEngine, model string) (int, bool) {
+// rankBytes is one GPU's KV bytes per token, as LMCache reports it; 0 without.
+func rankBytes(engine spec.KvOffloadEngine) int {
+	if engine.KvBytesPerToken == nil {
+		return 0
+	}
+	return *engine.KvBytesPerToken
+}
+
+// allRankBytes is a token's KV bytes across the engine's tensor parallel
+// ranks, as LMCache's own engine bench counts it (cache_size_per_token times
+// world_size).
+func allRankBytes(engine spec.KvOffloadEngine) int {
+	if engine.WorldSize == nil {
+		return rankBytes(engine)
+	}
+	return rankBytes(engine) * *engine.WorldSize
+}
+
+// engineBytesPerToken is bytes of the engine serving model, else the one size
+// every engine that reports one agrees on.
+func engineBytesPerToken(engines []spec.KvOffloadEngine, model string, bytes func(spec.KvOffloadEngine) int) (int, bool) {
 	agreed := 0
 	for _, engine := range engines {
-		if engine.KvBytesPerToken != nil && *engine.KvBytesPerToken > 0 && engine.Model == model {
-			return *engine.KvBytesPerToken, true
+		if bytes(engine) > 0 && engine.Model == model {
+			return bytes(engine), true
 		}
 	}
 	for _, engine := range engines {
-		if engine.KvBytesPerToken == nil || *engine.KvBytesPerToken <= 0 {
+		size := bytes(engine)
+		if size <= 0 {
 			continue
 		}
-		if agreed != 0 && agreed != *engine.KvBytesPerToken {
+		if agreed != 0 && agreed != size {
 			return 0, false
 		}
-		agreed = *engine.KvBytesPerToken
+		agreed = size
 	}
 	return agreed, agreed > 0
 }

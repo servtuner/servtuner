@@ -148,7 +148,17 @@ class KvOffloadEngine(BaseModel):
     model: Annotated[str, Field(min_length=1)]
     kv_bytes_per_token: Annotated[
         int | None,
-        Field(description="cache_size_per_token: turns the memory tier's bytes into tokens.", ge=1),
+        Field(
+            description="cache_size_per_token: one GPU's KV bytes per token (per tensor parallel rank). Times world_size, it turns the memory tier's bytes into tokens.",
+            ge=1,
+        ),
+    ] = None
+    world_size: Annotated[
+        int | None,
+        Field(
+            description="The engine's tensor parallel ranks, each with its own share of every token's KV cache, all held in the one memory tier. Absent from servers that do not report it: then 1.",
+            ge=1,
+        ),
     ] = None
     gpu_blocks: Annotated[int | None, Field(ge=0)] = None
     tokens_per_block: Annotated[int | None, Field(ge=1)] = None

@@ -65,7 +65,7 @@ func TestFetchKVOffloadServerReadsTheRecordedFrontend(t *testing.T) {
 		t.Errorf("memory tier %+v", server.MemoryTier)
 	}
 	if len(server.Engines) != 1 || server.Engines[0].Model != "Qwen/Qwen2.5-0.5B-Instruct" || *server.Engines[0].KvBytesPerToken != 12288 ||
-		*server.Engines[0].GpuBlocks != 3328 || *server.Engines[0].TokensPerBlock != 64 {
+		*server.Engines[0].GpuBlocks != 3328 || *server.Engines[0].TokensPerBlock != 64 || server.Engines[0].WorldSize == nil || *server.Engines[0].WorldSize != 1 {
 		t.Errorf("engines %+v", server.Engines)
 	}
 	if server.TransferMode == nil || *server.TransferMode != "lmcache_driven" || server.EvictionPolicy == nil || *server.EvictionPolicy != "LRU" {
