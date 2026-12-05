@@ -155,6 +155,9 @@ func readLMCacheStatus(document any, server *spec.KvOffloadServer) {
 			continue
 		}
 		engine := spec.KvOffloadEngine{Model: model}
+		if ranks, ok := wholeJSONNumber(meta["world_size"]); ok && ranks > 0 {
+			engine.WorldSize = &ranks
+		}
 		layout, _ := meta["kv_cache_layout"].(map[string]any)
 		if bytes, ok := wholeJSONNumber(layout["cache_size_per_token"]); ok && bytes > 0 {
 			engine.KvBytesPerToken = &bytes

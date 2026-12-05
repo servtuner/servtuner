@@ -4670,7 +4670,8 @@ type KvOffloadEngine struct {
 	// GpuBlocks corresponds to the JSON schema field "gpu_blocks".
 	GpuBlocks *int `json:"gpu_blocks,omitempty,omitzero"`
 
-	// cache_size_per_token: turns the memory tier's bytes into tokens.
+	// cache_size_per_token: one GPU's KV bytes per token (per tensor parallel rank).
+	// Times world_size, it turns the memory tier's bytes into tokens.
 	KvBytesPerToken *int `json:"kv_bytes_per_token,omitempty,omitzero"`
 
 	// Model corresponds to the JSON schema field "model".
@@ -4678,6 +4679,11 @@ type KvOffloadEngine struct {
 
 	// TokensPerBlock corresponds to the JSON schema field "tokens_per_block".
 	TokensPerBlock *int `json:"tokens_per_block,omitempty,omitzero"`
+
+	// The engine's tensor parallel ranks, each with its own share of every token's KV
+	// cache, all held in the one memory tier. Absent from servers that do not report
+	// it: then 1.
+	WorldSize *int `json:"world_size,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4705,6 +4711,9 @@ func (j *KvOffloadEngine) UnmarshalJSON(value []byte) error {
 	}
 	if plain.TokensPerBlock != nil && 1 > *plain.TokensPerBlock {
 		return fmt.Errorf("field %s: must be >= %v", "tokens_per_block", 1)
+	}
+	if plain.WorldSize != nil && 1 > *plain.WorldSize {
+		return fmt.Errorf("field %s: must be >= %v", "world_size", 1)
 	}
 	*j = KvOffloadEngine(plain)
 	return nil
