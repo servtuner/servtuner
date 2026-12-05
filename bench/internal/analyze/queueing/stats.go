@@ -56,7 +56,8 @@ func Measure(stage input.Stage, rows []engine.RequestRow) (StageStats, bool) {
 }
 
 // SlotTime is how long one request holds a concurrency slot, or false when the
-// row has no such time.
+// row has no such time. A failed request counts on purpose: it held its slot
+// while it waited, whatever its outcome.
 type SlotTime func(engine.RequestRow) (float64, bool)
 
 // WholeRequest holds a slot for the request's whole end-to-end time.
