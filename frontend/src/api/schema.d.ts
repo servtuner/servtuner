@@ -6262,7 +6262,10 @@ export interface components {
              * @enum {string}
              */
             mode: "auto" | "manual";
-            /** @default null */
+            /**
+             * @description A sized preset's pool (pool_sizing), set by the session, never the caller: a reused session's, else at its first run from the largest KV cache a boot measured.
+             * @default null
+             */
             pool: components["schemas"]["SessionCreate_WorkloadPool"] | null;
             /** Preset */
             preset: string;
