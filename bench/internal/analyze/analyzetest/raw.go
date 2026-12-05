@@ -179,6 +179,9 @@ func (s Scenario) Entries() map[input.SeriesRef][]input.Series {
 		entry(ref(spec.CatalogNameDcgm, "gpu_util_ratio")).add(map[string]string{"pod": strangerPod, "gpu": "0"}, s.sampled(constant(1)))
 	}
 
+	if s.PhaseSeconds != nil {
+		s.phaseEntries(entry)
+	}
 	if s.PromptTokens != nil {
 		s.promptTokenEntries(entry)
 	}
@@ -211,6 +214,33 @@ func (s Scenario) integral(at time.Time, rate func(stage int) float64) float64 {
 		total += rate(i) * overlap
 	}
 	return total
+}
+
+// phaseEntries renders PhaseSeconds as vLLM's queue, prefill and decode
+// histograms on each target pod, each pod carrying its share of the requests.
+func (s Scenario) phaseEntries(entry func(input.SeriesRef) *rawEntry) {
+	means := func(i int) PhaseSeconds { return s.PhaseSeconds[min(i, len(s.PhaseSeconds)-1)] }
+	for i, pod := range TargetPods {
+		share := 0.25 + 0.5*float64(i) // as the prompt tokens: a quarter on the first pod, three quarters on the second
+		for _, phase := range []struct {
+			name string
+			mean func(PhaseSeconds) float64
+		}{
+			{"queue", func(p PhaseSeconds) float64 { return p.Queue }},
+			{"prefill", func(p PhaseSeconds) float64 { return p.Prefill }},
+			{"decode", func(p PhaseSeconds) float64 { return p.Decode }},
+		} {
+			family := "vllm:request_" + phase.name + "_time_seconds"
+			histogram := entry(ref(spec.CatalogNameVllm, phase.name+"_time_seconds"))
+			counter := func(perRequest func(stage int) float64) []input.Sample {
+				return s.sampled(func(at time.Time) float64 {
+					return s.integral(at, func(stage int) float64 { return s.Stages[stage].OfferedRPS * perRequest(stage) }) * share
+				})
+			}
+			histogram.add(map[string]string{"__name__": family + "_count", "pod": pod}, counter(func(int) float64 { return 1 }))
+			histogram.add(map[string]string{"__name__": family + "_sum", "pod": pod}, counter(func(stage int) float64 { return phase.mean(means(stage)) }))
+		}
+	}
 }
 
 // promptTokenEntries renders PromptTokens: vLLM's counter by source on each

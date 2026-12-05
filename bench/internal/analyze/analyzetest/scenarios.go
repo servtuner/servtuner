@@ -108,6 +108,10 @@ func kvOffloadTokenSources() Scenario {
 		s.Stages[i].CachedInputTokens = []int64{16, 96, 112}
 	}
 	s.Signals[input.ReadyPods] = []float64{1}
+	// 50 ms of prefill a request: at 4, 6 and 8 RPS, 1000 computed tokens a second
+	// prefill at 5000, 3333 and 2500 tokens a second, against loads of 12 GB/s at
+	// 12288 bytes a token (976562.5 tokens a second).
+	s.PhaseSeconds = []PhaseSeconds{{Queue: 0.01, Prefill: 0.05, Decode: 0.1}}
 	s.PromptTokens = []PromptTokenRates{
 		{Computed: 1000, GPUCache: 2500, KVOffload: 500, WithLMCache: true, Memory: 800, Storage: 200, Stores: 4, StoreGBps: 6, Loads: 2, LoadGBps: 12},
 		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 2400, Storage: 600, Stores: 2, StoreGBps: 6, Loads: 6, LoadGBps: 12},

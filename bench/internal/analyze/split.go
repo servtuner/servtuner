@@ -51,20 +51,20 @@ func responseTimeSplit(series input.SignalSource, stage splitStage) (*spec.Respo
 	split := spec.ResponseTimeSplit{E2EMeanSeconds: stage.MeanE2ESeconds}
 	var finished, prefillSeconds float64
 	for _, phase := range []struct {
-		sum, count input.Signal
-		into       *float64
+		sum, count  input.Signal
+		mean, total *float64
 	}{
-		{input.VLLMQueueSecondsSum, input.VLLMQueueCount, &split.QueueMeanSeconds},
-		{input.VLLMPrefillSecondsSum, input.VLLMPrefillCount, &split.PrefillMeanSeconds},
-		{input.VLLMDecodeSecondsSum, input.VLLMDecodeCount, &split.DecodeMeanSeconds},
+		{input.VLLMQueueSecondsSum, input.VLLMQueueCount, &split.QueueMeanSeconds, nil},
+		{input.VLLMPrefillSecondsSum, input.VLLMPrefillCount, &split.PrefillMeanSeconds, &prefillSeconds},
+		{input.VLLMDecodeSecondsSum, input.VLLMDecodeCount, &split.DecodeMeanSeconds, nil},
 	} {
-		mean, count, ok, err := phaseMean(series, phase.sum, phase.count, start, end)
+		total, count, ok, err := phaseTotal(series, phase.sum, phase.count, start, end)
 		if err != nil || !ok {
 			return nil, err
 		}
-		*phase.into, finished = mean, count
-		if phase.into == &split.PrefillMeanSeconds {
-			prefillSeconds = mean * count
+		*phase.mean, finished = total/count, count
+		if phase.total != nil {
+			*phase.total = total
 		}
 	}
 	expected := float64(stage.Successes) * end.Sub(start).Seconds() / stage.Window.Duration().Seconds()
@@ -85,9 +85,9 @@ func responseTimeSplit(series input.SignalSource, stage splitStage) (*spec.Respo
 	return &split, nil
 }
 
-// phaseMean is a histogram's mean in [start, end): the increase of its sum over
-// the increase of its count, with that count.
-func phaseMean(series input.SignalSource, sum, count input.Signal, start, end time.Time) (mean, finished float64, ok bool, err error) {
+// phaseTotal is a histogram's increase in [start, end): of its sum, and of its
+// count, which is more than zero when ok.
+func phaseTotal(series input.SignalSource, sum, count input.Signal, start, end time.Time) (total, finished float64, ok bool, err error) {
 	sums, foundSum, err := series.Signal(sum)
 	if err != nil || !foundSum {
 		return 0, 0, false, err
@@ -101,5 +101,5 @@ func phaseMean(series input.SignalSource, sum, count input.Signal, start, end ti
 	if !hasTotal || !hasFinished || finished <= 0 {
 		return 0, 0, false, nil
 	}
-	return total / finished, finished, true, nil
+	return total, finished, true, nil
 }

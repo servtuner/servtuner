@@ -100,6 +100,12 @@ func TestStageTransfer(t *testing.T) {
 		transfer.SavedMsPer1KTokens == nil || !near(*transfer.SavedMsPer1KTokens, 198.976) {
 		t.Errorf("in tokens: %+v, err %v", transfer, err)
 	}
+	// A prefill of 2,000,000 tokens a second computes 1,000 in 0.5 ms, under the 1.024 ms
+	// a load takes: the hit costs 0.524 ms.
+	fast := 2e6
+	if transfer, err = stageTransfer(loads, tokenStage, 5*time.Second, 10, 12288, &fast); err != nil || transfer.SavedMsPer1KTokens == nil || !near(*transfer.SavedMsPer1KTokens, -0.524) {
+		t.Errorf("a load slower than prefill: %+v, err %v", transfer, err)
+	}
 	if transfer, err = stageTransfer(loads, tokenStage, 5*time.Second, 10, 12288, nil); err != nil || transfer.LoadTokensPerSecond == nil || transfer.SavedMsPer1KTokens != nil {
 		t.Errorf("no prefill speed: %+v, err %v", transfer, err)
 	}

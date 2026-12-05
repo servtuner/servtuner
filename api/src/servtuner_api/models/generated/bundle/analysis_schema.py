@@ -142,7 +142,7 @@ class KvOffloadTransfer(BaseModel):
     saved_ms_per_1k_tokens: Annotated[
         float | None,
         Field(
-            description="What loading 1,000 prompt tokens saves over computing them, in milliseconds: 1000 / response_time_split.prefill_tokens_per_second - 1000 / load_tokens_per_second, both per request. Negative when a load is slower than recomputing, so a hit costs time. LMCache's lookup and the wait for a load to be scheduled are not in either speed. Present with both speeds."
+            description="What loading 1,000 prompt tokens saves over computing them, in milliseconds: 1000 / response_time_split.prefill_tokens_per_second - 1000 / load_tokens_per_second, both per request. Negative when a load is slower than recomputing, so a hit costs time. An upper estimate: it is computed only in a run that loads, where the prefill speed reads low (its time may include waiting for loads, and a mostly cached prompt still pays a forward pass for few computed tokens), and a mean of per-load speeds overstates the load speed. LMCache's lookup and the wait for a load to be scheduled are in neither. The fair figure sets the load speed against the prefill speed of the same workload without the connector. Present with both speeds."
         ),
     ] = None
 
