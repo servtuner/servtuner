@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { createContext, useContext, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import { isCollection, isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
   useWorkloadPresets,
   useTargets,
@@ -250,10 +250,10 @@ function withChanges(text: string, changesOf: (document: Document) => Change[]):
       if (next.hasIn(path)) next.deleteIn(path); // nothing there is nothing to delete
       continue;
     }
-    // A value on the way that is not a map (a bare `pool:`) cannot hold the path: it goes.
+    // A value on the way that is not a map or list (a bare `pool:`) cannot hold the path: it goes.
     for (let depth = 1; depth < path.length; depth++) {
       const prefix = path.slice(0, depth);
-      if (next.hasIn(prefix) && !isMap(next.getIn(prefix))) next.deleteIn(prefix);
+      if (next.hasIn(prefix) && !isCollection(next.getIn(prefix))) next.deleteIn(prefix);
     }
     next.setIn(path, value);
   }
