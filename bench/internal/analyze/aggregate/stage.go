@@ -158,6 +158,7 @@ func AggregateStage(in StageInput) StageResult {
 	}
 
 	var series stageSeries
+	var shares cachedShares
 	classes := map[string]int{}
 	var good int
 	for _, row := range in.Rows {
@@ -171,6 +172,7 @@ func AggregateStage(in StageInput) StageResult {
 			continue
 		}
 		series.addLatencies(row)
+		shares.add(row)
 		if in.SLOs.meetsLatency(row) {
 			good++
 		}
@@ -189,6 +191,7 @@ func AggregateStage(in StageInput) StageResult {
 	aggregate.Itl = Summarize(in.RunID, label("itl"), series.itl)
 	aggregate.Tpot = Summarize(in.RunID, label("tpot"), series.tpot)
 	aggregate.E2E = Summarize(in.RunID, label("e2e"), series.e2e)
+	aggregate.LatencyByCachedShare = shares.groups(in.RunID, in.Stage.Index)
 	setSendLag(&aggregate, series.sendLag)
 	aggregate.SloResults = in.SLOs.evaluate(aggregate)
 	return StageResult{Aggregate: aggregate, MeanE2ESeconds: Mean(series.e2e)}

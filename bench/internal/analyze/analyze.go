@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.31.0" // 1.31.0: the cache steady-state check counts tokens a KV connector (LMCache) loaded
+const AnalyzerVersion = "1.32.0" // 1.32.0: each stage's TTFT and end-to-end time by the share of the prompt served from cache
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates

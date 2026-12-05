@@ -886,6 +886,47 @@
         "title": "BundleFileResource",
         "type": "object"
       },
+      "CachedShareLatency": {
+        "additionalProperties": false,
+        "properties": {
+          "e2e": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatencySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requests": {
+            "description": "Successful requests in the group.",
+            "minimum": 1.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Share",
+            "description": "none: nothing of the prompt was cached; some: under half of it; most: half or more."
+          },
+          "ttft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatencySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "share",
+          "requests"
+        ],
+        "title": "CachedShareLatency",
+        "type": "object"
+      },
       "Capabilities": {
         "additionalProperties": false,
         "description": "What this install can do, so the UI never offers an action that would only fail. Each\nis None when available, else why not (for an admin to fix).",
@@ -13057,6 +13098,15 @@
         "title": "ShardPod",
         "type": "string"
       },
+      "Share": {
+        "enum": [
+          "none",
+          "some",
+          "most"
+        ],
+        "title": "Share",
+        "type": "string"
+      },
       "SharedPrefix": {
         "additionalProperties": false,
         "properties": {
@@ -13462,6 +13512,22 @@
                 "type": "null"
               }
             ]
+          },
+          "latency_by_cached_share": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CachedShareLatency"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stage's successful requests grouped by the share of their prompt the server served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.",
+            "title": "Latency By Cached Share"
           },
           "offered_rps": {
             "minimum": 0.0,

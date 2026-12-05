@@ -1912,6 +1912,18 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** CachedShareLatency */
+        CachedShareLatency: {
+            e2e?: components["schemas"]["LatencySummary"] | null;
+            /**
+             * Requests
+             * @description Successful requests in the group.
+             */
+            requests: number;
+            /** @description none: nothing of the prompt was cached; some: under half of it; most: half or more. */
+            share: components["schemas"]["Share"];
+            ttft?: components["schemas"]["LatencySummary"] | null;
+        };
         /**
          * Capabilities
          * @description What this install can do, so the UI never offers an action that would only fail. Each
@@ -6333,6 +6345,11 @@ export interface components {
         };
         /** ShardPod */
         ShardPod: string;
+        /**
+         * Share
+         * @enum {string}
+         */
+        Share: "none" | "some" | "most";
         /** SharedPrefix */
         SharedPrefix: {
             /**
@@ -6481,6 +6498,11 @@ export interface components {
             input_tokens_per_second?: number | null;
             itl?: components["schemas"]["LatencySummary"] | null;
             kv_offload_transfer?: components["schemas"]["KvOffloadTransfer"] | null;
+            /**
+             * Latency By Cached Share
+             * @description The stage's successful requests grouped by the share of their prompt the server served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT and end-to-end time: whether a hit makes a request faster here, and by how much. Groups in the order none, some, most; a group with no request is left out. Present when the server reported cached tokens for at least one successful request of the stage.
+             */
+            latency_by_cached_share?: components["schemas"]["CachedShareLatency"][] | null;
             /** Offered Rps */
             offered_rps: number;
             /** Output Tokens Per Second */
