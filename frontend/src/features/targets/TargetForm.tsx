@@ -7,6 +7,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
   TextInput,
   Textarea,
@@ -46,6 +47,10 @@ interface FormState {
   pod: string;
   node: string;
   job: string;
+  /** LMCache beside this vLLM (RunSpec target.kv_offload): its HTTP frontend and that hop's TLS. */
+  kvOffload: boolean;
+  kvOffloadEndpoint: string;
+  kvOffloadTls: TlsChoice;
 }
 
 /** The scrape job a target outside Kubernetes is found under by default (RunSpec target.metrics.job). */
@@ -54,6 +59,7 @@ const DEFAULT_JOB = "servtuner-external";
 function initialState(existing: SavedTarget | undefined): FormState {
   const target = (existing?.target ?? {}) as Record<string, unknown>;
   const workload = target.workload as { namespace?: string; selector?: Record<string, string> } | undefined;
+  const kvOffload = target.kv_offload as { endpoint?: string; tls?: unknown } | undefined;
   const metrics = target.metrics as { namespace?: string; pod?: string; node?: string; job?: string } | undefined;
   return {
     name: existing?.name ?? "",
@@ -71,6 +77,10 @@ function initialState(existing: SavedTarget | undefined): FormState {
     pod: metrics?.pod ?? "",
     node: metrics?.node ?? "",
     job: metrics?.job ?? DEFAULT_JOB,
+    kvOffload: Boolean(kvOffload),
+    kvOffloadEndpoint: kvOffload?.endpoint ?? "",
+    // The frontend is its own hop with its own explicit TLS choice; a new one starts plain, like the target.
+    kvOffloadTls: kvOffload ? tlsChoice(kvOffload.tls) : { enabled: false, clientCertSecret: "", caSecret: "" },
   };
 }
 
@@ -84,8 +94,9 @@ function parseSelector(text: string): Record<string, string> {
 }
 
 function toBody(state: FormState, existing: SavedTarget | undefined, pricing: PricingFields): TargetCreate {
-  // The form owns these; keys are never in this body (they are set on the target's page).
-  const owned = new Set(["auth", "admin", "workload", "metrics"]);
+  // The form owns these; keys are never in this body (they are set on the target's page). kv_offload is
+  // rebuilt from the form: the stored one carries its key's auth, which the api refuses in a body.
+  const owned = new Set(["auth", "admin", "workload", "metrics", "kv_offload"]);
   const kept = Object.fromEntries(
     Object.entries((existing?.target ?? {}) as Record<string, unknown>).filter(([key]) => !owned.has(key)),
   );
@@ -96,6 +107,13 @@ function toBody(state: FormState, existing: SavedTarget | undefined, pricing: Pr
     model: state.model.trim(),
     tls: tlsBlock(state.tls),
   };
+  if (state.type === "vllm" && state.kvOffload) {
+    target.kv_offload = {
+      type: "lmcache",
+      endpoint: state.kvOffloadEndpoint.trim(),
+      tls: tlsBlock(state.kvOffloadTls),
+    };
+  }
   if (state.location === "workload") {
     target.workload = { namespace: state.namespace.trim(), selector: parseSelector(state.selector) };
   } else if (state.location === "metrics") {
@@ -169,6 +187,29 @@ export function TargetForm({
           <TextInput label="Model" description="As the server lists it in /v1/models" required {...field("model")} />
         </SimpleGrid>
         <TlsFields value={state.tls} onChange={set("tls")} />
+        {state.type === "vllm" && (
+          <Stack gap="sm">
+            <Title order={5}>KV offload</Title>
+            <Switch
+              label="LMCache beside this vLLM"
+              description="servtuner reads its settings and tiers when it checks the target and in every run"
+              checked={state.kvOffload}
+              onChange={(event) => set("kvOffload")(event.currentTarget.checked)}
+            />
+            {state.kvOffload && (
+              <>
+                <TextInput
+                  label="LMCache frontend URL"
+                  placeholder="e.g. http://vllm.llm.svc:8080"
+                  description="lmcache server's --http-host and --http-port, not the port vLLM connects to"
+                  required
+                  {...field("kvOffloadEndpoint")}
+                />
+                <TlsFields value={state.kvOffloadTls} onChange={set("kvOffloadTls")} />
+              </>
+            )}
+          </Stack>
+        )}
         <Title order={5}>Where Prometheus finds its metrics</Title>
         <SegmentedControl
           value={state.location}

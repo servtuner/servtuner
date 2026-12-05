@@ -133,7 +133,7 @@ describe("targets", () => {
     await userEvent.type(screen.getByLabelText(/^Endpoint/), "https://vllm.example:8000/v1");
     await userEvent.type(screen.getByLabelText(/^Model/), "tiny");
     // A new target starts as plain HTTP, with no certificate fields until TLS is on.
-    const tls = screen.getByRole("switch");
+    const tls = screen.getByRole("switch", { name: /^TLS/ });
     expect(tls).not.toBeChecked();
     expect(screen.queryByLabelText(/^CA Secret/)).not.toBeInTheDocument();
     await userEvent.click(tls);

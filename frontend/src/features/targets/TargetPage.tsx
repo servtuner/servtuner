@@ -6,6 +6,7 @@ import type { CredentialStatus, TargetCheckView } from "../../api/types";
 import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
+import { CheckedKvOffload } from "../kv-offload/KvOffloadCard";
 import { CredentialCard } from "./CredentialCard";
 import { TargetForm } from "./TargetForm";
 import { pricingLine } from "./pricing";
@@ -85,6 +86,13 @@ export function TargetPage() {
         )}
         {check && <CheckResults view={check} />}
       </Stack>
+
+      {saved.target.kv_offload && (
+        <Stack gap="sm">
+          <Title order={4}>KV offload</Title>
+          <CheckedKvOffload view={check} waiting="Check the connection to read LMCache's settings." />
+        </Stack>
+      )}
 
       <Stack gap="sm">
         <Title order={4}>Credentials</Title>

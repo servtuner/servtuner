@@ -3,6 +3,7 @@ import { parse } from "yaml";
 import { useRunDocument, useSubmittedSpec } from "../../../api/hooks";
 import type { AnalysisResult, Environment, RunStatus, TargetSnapshot } from "../../../api/types";
 import { formatBytes } from "../../../components/format";
+import { KvOffloadCard } from "../../kv-offload/KvOffloadCard";
 import { ModelName } from "../../../components/ModelName";
 import { WithDocument } from "./NotAnalysed";
 
@@ -252,6 +253,13 @@ function WorkloadCard({ workload }: { workload: Workload }) {
             {info?.version && `, version ${info.version}`}
             {info?.models && info.models.length > 0 && `, serving ${info.models.join(", ")}`}
           </Text>
+        )}
+        {info?.kv_offload && (
+          <KvOffloadCard
+            server={info.kv_offload.server}
+            connector={info.kv_offload.connector}
+            absentReason={info.kv_offload.server_absent_reason}
+          />
         )}
         {workload.pods.slice(0, 1).flatMap((pod) =>
           pod.containers.map((container) => (
