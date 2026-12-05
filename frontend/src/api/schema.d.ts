@@ -1930,7 +1930,7 @@ export interface components {
              * @description Successful requests in the group.
              */
             requests: number;
-            /** @description none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more. */
+            /** @description none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more. A prompt under 128 tokens is therefore never some. */
             share: components["schemas"]["Share"];
             ttft?: components["schemas"]["LatencySummary"] | null;
         };

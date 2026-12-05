@@ -79,7 +79,7 @@ func TestCachedShareOf(t *testing.T) {
 	for _, c := range []struct {
 		input, cached int64
 		want          spec.CachedShareLatencyShare
-	}{{2000, 65, spec.CachedShareLatencyShareSome}, {2000, 999, spec.CachedShareLatencyShareSome}, {2000, 1000, spec.CachedShareLatencyShareMost}, {100, 120, spec.CachedShareLatencyShareMost}} {
+	}{{2000, 64, spec.CachedShareLatencyShareNone}, {2000, 65, spec.CachedShareLatencyShareSome}, {2000, 999, spec.CachedShareLatencyShareSome}, {2000, 1000, spec.CachedShareLatencyShareMost}, {100, 120, spec.CachedShareLatencyShareMost}} {
 		if got, _ := CachedShareOf(engine.RequestRow{InputTokens: &c.input, CachedInputTokens: &c.cached}); got != c.want {
 			t.Errorf("%d of %d cached: %s, want %s", c.cached, c.input, got, c.want)
 		}

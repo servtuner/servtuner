@@ -294,7 +294,7 @@ class CachedShareLatency(BaseModel):
     share: Annotated[
         Share,
         Field(
-            description="none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more."
+            description="none: at most 64 cached tokens, the lead every prompt of a run shares (chat template and run salt, a few 16-token vLLM blocks), so a miss; some: more than that and under half the prompt; most: half the prompt or more. A prompt under 128 tokens is therefore never some."
         ),
     ]
     requests: Annotated[int, Field(description="Successful requests in the group.", ge=1)]
