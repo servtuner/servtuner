@@ -55,7 +55,7 @@ func (r *run) load(ctx context.Context) (string, error) {
 	}
 	if reporter, ok := r.engine.(engine.PrimeReporter); ok {
 		if groups, primed, ran := reporter.PrimeOutcome(); ran && primed < groups {
-			r.logger.Warn("some shared prefixes were not primed: the first stage met them cold", "groups", groups, "primed", primed)
+			r.logger.Warn("some priming requests failed or were not sent: the first stage met part of the cache cold", "requests", groups, "primed", primed)
 		}
 	}
 

@@ -4940,17 +4940,21 @@ type Load struct {
 	// around the stage rate; requires sine.
 	Pacing Pacing `json:"pacing,omitempty,omitzero"`
 
-	// Priming, for a workload whose prompts share prefixes (dataset.shared_prefix),
-	// so a cache is measured at steady state instead of while it fills. auto: after
-	// warmup, send each prefix group once, with max_tokens 1, at the first stage's
-	// rate, and start the first stage when they have all finished; they are warmup
-	// rows and the phase is named prime. off: no priming, for measuring a cold start
-	// (set warmup to 0s as well for an empty cache). Runs never share a prefix (their
-	// prompts are salted per run), so priming is what fills a cache, never an earlier
-	// run. Only the loadgen engine primes, and not yet in a sharded run
-	// (engine.shards above 1: the shards would need a common end to priming); a
-	// workload without shared_prefix has nothing to prime. phases.json records how
-	// many prefixes were primed.
+	// Priming, for a workload that reuses KV cache (dataset.shared_prefix or
+	// conversation), so a cache is measured at steady state instead of while it
+	// fills. auto: after warmup, send the priming requests with max_tokens 1, at the
+	// first stage's rate, and start the first stage when they have all finished; they
+	// are warmup rows and the phase is named prime. For shared_prefix, each prefix
+	// group once. For conversation, one whole cycle (turns x concurrent of the
+	// sequence's requests), so every conversation in progress has finished and
+	// restarted and the cache holds what a cycle leaves behind; the stages go on from
+	// there in the sequence. off: no priming, for measuring a cold start (set warmup
+	// to 0s as well for an empty cache). Runs never share a prefix (their prompts are
+	// salted per run), so priming is what fills a cache, never an earlier run. Only
+	// the loadgen engine primes, and not yet in a sharded run (engine.shards above 1:
+	// the shards would need a common end to priming); a workload without
+	// shared_prefix or conversation has nothing to prime. phases.json records how
+	// many priming requests were sent and answered.
 	Prime LoadPrime `json:"prime,omitempty,omitzero"`
 
 	// Profile corresponds to the JSON schema field "profile".
@@ -6770,8 +6774,8 @@ type Phase struct {
 	// Kind corresponds to the JSON schema field "kind".
 	Kind PhaseKind `json:"kind"`
 
-	// warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or
-	// cooldown.
+	// warmup, prime (kind warmup: each shared prefix sent once, or one cycle of a
+	// conversation workload), stage-<index>, or cooldown.
 	Name string `json:"name"`
 
 	// OfferedRps corresponds to the JSON schema field "offered_rps".
@@ -6858,8 +6862,10 @@ type Phases struct {
 	Phases []Phase `json:"phases"`
 
 	// The priming phase's outcome, present when the run primed (load.prime): how many
-	// shared prefix groups it had to send and how many were answered without error. A
-	// group that failed, was shed or was never sent met the first stage cold.
+	// priming requests it had to send (groups: one per shared prefix group, or turns
+	// x concurrent for a conversation workload) and how many were answered without
+	// error. A request that failed, was shed or was never sent left its part of the
+	// cache cold for the first stage.
 	Prime *PhasesPrime `json:"prime,omitempty,omitzero"`
 
 	// Relevant Prometheus scrape roles that have no job, found when the scrape
@@ -6874,8 +6880,10 @@ type Phases struct {
 }
 
 // The priming phase's outcome, present when the run primed (load.prime): how many
-// shared prefix groups it had to send and how many were answered without error. A
-// group that failed, was shed or was never sent met the first stage cold.
+// priming requests it had to send (groups: one per shared prefix group, or turns x
+// concurrent for a conversation workload) and how many were answered without
+// error. A request that failed, was shed or was never sent left its part of the
+// cache cold for the first stage.
 type PhasesPrime struct {
 	// Groups corresponds to the JSON schema field "groups".
 	Groups int `json:"groups"`

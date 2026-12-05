@@ -116,3 +116,49 @@ func TestShardsSplitTheSequenceWithoutOverlap(t *testing.T) {
 		}
 	}
 }
+
+// TestPrimingRunsOneConversationCycle: a conversation workload primes the
+// sequence's next turns x concurrent requests, each asking for one token, with
+// the same messages those positions carry; the stages then go on from there,
+// as a generator that sent the same requests unprimed would.
+func TestPrimingRunsOneConversationCycle(t *testing.T) {
+	primed, err := New(conversationWorkload(3, 2), "m", nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := New(conversationWorkload(3, 2), "m", nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Warmup took one request first, so priming starts mid-cycle.
+	if a, b := primed.Next(), plain.Next(); string(a.Body) != string(b.Body) {
+		t.Fatal("warmup requests differ")
+	}
+	primes := primed.PrimeRequests()
+	if len(primes) != 6 {
+		t.Fatalf("%d priming requests, want 3 turns x 2 conversations", len(primes))
+	}
+	for i, request := range primes {
+		want := plain.Next()
+		if request.Index != want.Index || request.Index != i+1 {
+			t.Errorf("priming request %d has index %d, want %d", i, request.Index, i+1)
+		}
+		if !reflect.DeepEqual(messagesOf(t, request), messagesOf(t, want)) {
+			t.Errorf("priming request %d sends other messages than its place in the sequence", i)
+		}
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if err := json.Unmarshal(request.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.MaxTokens != 1 || request.ExpectedOutputTokens != 1 {
+			t.Errorf("priming request %d asks for %d tokens (expected %d), want 1", i, body.MaxTokens, request.ExpectedOutputTokens)
+		}
+	}
+	for i := range 6 {
+		if a, b := primed.Next(), plain.Next(); string(a.Body) != string(b.Body) || a.Index != b.Index {
+			t.Fatalf("stage request %d differs from the unprimed sequence", i)
+		}
+	}
+}

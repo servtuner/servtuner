@@ -38,8 +38,9 @@ const (
 
 // Request is one generated request, ready for the engine to send.
 type Request struct {
-	// Index is the position in the deterministic sequence, from 0. A priming
-	// request (PrimeRequests) is outside the sequence: -1 - its prefix group.
+	// Index is the position in the deterministic sequence, from 0. A shared
+	// prefix's priming request (PrimeRequests) is outside the sequence: -1 - its
+	// prefix group. A conversation's priming requests are the sequence's own.
 	Index int
 	Path  string
 	// Body is the JSON request body.
@@ -226,12 +227,9 @@ func (g *Generator) Info() spec.WorkloadInfo {
 // the sequence is identical across runs however many goroutines call Next;
 // only the prompt length depends on the calibrated ratio at that moment.
 func (g *Generator) Next() Request {
-	index := int(g.next.Add(1) - 1)
-	if g.options.ShardCount > 1 {
-		index = index*g.options.ShardCount + g.options.ShardIndex
-	}
+	index := g.nextIndex()
 	if g.conversations != nil {
-		return g.conversationRequest(index)
+		return g.conversationRequest(index, false)
 	}
 	rng := rand.New(rand.NewPCG(g.seed, uint64(index)))
 
@@ -271,13 +269,39 @@ const primeSeedSalt = 0x5052494d45000000 // "PRIME" in ASCII, then zeros
 // prefix: one token, so the server prefills the prefix and almost nothing else.
 const primeTailTokens = 1
 
+// nextIndex takes the next position in this shard's share of the sequence.
+func (g *Generator) nextIndex() int {
+	index := int(g.next.Add(1) - 1)
+	if g.options.ShardCount > 1 {
+		index = index*g.options.ShardCount + g.options.ShardIndex
+	}
+	return index
+}
+
 // PrimeRequests returns one request per shared prefix group (this shard's
 // share of them, Options.ShardIndex), for the priming phase: the run's salt,
 // the group's prefix exactly as stage requests send it, one token of text and
 // max_tokens 1, so a prefix cache holds every group before the first stage.
 // They sit outside the request sequence (negative Index) and leave Next's
 // sequence unchanged. Nil without dataset.shared_prefix.
+//
+// For a conversation workload it returns the sequence's next turns x concurrent
+// requests, each asking for one token: one whole cycle, in which every slot
+// finishes its conversation and starts the next, so the stages after it meet a
+// cache that holds what a cycle leaves behind, full and evicting when the
+// histories outgrow it, however long warmup was. They take their places in the
+// sequence, so the stages go on from where priming stopped; the replies a turn
+// replays are the generator's stand-ins, never the server's, so one token loses
+// nothing.
 func (g *Generator) PrimeRequests() []Request {
+	if g.conversations != nil {
+		count := g.conversations.turns * g.conversations.concurrent
+		requests := make([]Request, 0, count)
+		for range count {
+			requests = append(requests, g.conversationRequest(g.nextIndex(), true))
+		}
+		return requests
+	}
 	if g.prefixes == nil {
 		return nil
 	}
@@ -328,9 +352,13 @@ func (g *Generator) request(index int, prompt string, inputTokens, outputTokens 
 	return request
 }
 
-// conversationRequest is turn index of a multi-turn conversation.
-func (g *Generator) conversationRequest(index int) Request {
+// conversationRequest is turn index of a multi-turn conversation; a priming
+// one asks for a single token.
+func (g *Generator) conversationRequest(index int, prime bool) Request {
 	messages, inputTokens, outputTokens := g.history(index)
+	if prime {
+		outputTokens = 1
+	}
 	chars := 0
 	for _, message := range messages {
 		chars += len(message.Content)

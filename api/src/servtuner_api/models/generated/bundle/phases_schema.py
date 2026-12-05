@@ -91,7 +91,7 @@ class Phase(BaseModel):
     name: Annotated[
         str,
         Field(
-            description="warmup, prime (kind warmup: each shared prefix sent once), stage-<index>, or cooldown.",
+            description="warmup, prime (kind warmup: each shared prefix sent once, or one cycle of a conversation workload), stage-<index>, or cooldown.",
             min_length=1,
         ),
     ]
@@ -127,7 +127,7 @@ class Phases(BaseModel):
     prime: Annotated[
         Prime | None,
         Field(
-            description="The priming phase's outcome, present when the run primed (load.prime): how many shared prefix groups it had to send and how many were answered without error. A group that failed, was shed or was never sent met the first stage cold."
+            description="The priming phase's outcome, present when the run primed (load.prime): how many priming requests it had to send (groups: one per shared prefix group, or turns x concurrent for a conversation workload) and how many were answered without error. A request that failed, was shed or was never sent left its part of the cache cold for the first stage."
         ),
     ] = None
     warnings: Annotated[
