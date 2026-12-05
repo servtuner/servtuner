@@ -2031,6 +2031,55 @@ export interface components {
         /** Caveat */
         Caveat: string;
         /**
+         * ChangeInterval
+         * @description A difference of two configurations' means across their runs, with a 95% Welch interval when each has at least two runs (method repeats), or no interval (method single_sample); or the reason it is unavailable, never both.
+         */
+        ChangeInterval: components["schemas"]["ChangeInterval1"] | components["schemas"]["ChangeInterval2"];
+        /** ChangeInterval1 */
+        ChangeInterval1: {
+            /**
+             * Baseline Samples
+             * @description The baseline's runs.
+             */
+            baseline_samples: number;
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            method: components["schemas"]["IntervalMethod"];
+            /**
+             * Samples
+             * @description The configuration's runs.
+             */
+            samples: number;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /** Value */
+            value: number;
+        };
+        /** ChangeInterval2 */
+        ChangeInterval2: {
+            /**
+             * Baseline Samples
+             * @description The baseline's runs.
+             */
+            baseline_samples: number;
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            method?: components["schemas"]["IntervalMethod"] | null;
+            /**
+             * Samples
+             * @description The configuration's runs.
+             */
+            samples: number;
+            /** Unavailable Reason */
+            unavailable_reason: string;
+            /** Value */
+            value?: number | null;
+        };
+        /**
          * CheckName
          * @enum {string}
          */
@@ -2108,6 +2157,11 @@ export interface components {
              * @description The runs' experiment name, when they all share one.
              */
             experiment?: string | null;
+            /**
+             * Kv Offload Changes
+             * @description What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.
+             */
+            kv_offload_changes?: components["schemas"]["KvOffloadChange"][] | null;
             /** @description The primary objective: the one the recommendation and the Pareto set use. */
             objective: components["schemas"]["ObjectiveName"];
             /**
@@ -3760,6 +3814,18 @@ export interface components {
             endpoint: string;
             tls: components["schemas"]["Tls"];
             type: components["schemas"]["KvOffloadType"];
+        };
+        /** KvOffloadChange */
+        KvOffloadChange: {
+            /** Baseline Configuration Id */
+            baseline_configuration_id: string;
+            /** Configuration Id */
+            configuration_id: string;
+            decode: components["schemas"]["ChangeInterval"];
+            e2e: components["schemas"]["ChangeInterval"];
+            other: components["schemas"]["ChangeInterval"];
+            prefill: components["schemas"]["ChangeInterval"];
+            queue: components["schemas"]["ChangeInterval"];
         };
         /** KvOffloadEngine */
         KvOffloadEngine: {

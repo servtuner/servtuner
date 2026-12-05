@@ -175,6 +175,41 @@ class ObjectiveRanking(BaseModel):
     reason: Annotated[str, Field(min_length=1)]
 
 
+class ChangeInterval1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float
+    ci_low: float | None = None
+    ci_high: float | None = None
+    method: IntervalMethod
+    samples: Annotated[int, Field(description="The configuration's runs.", ge=0)]
+    baseline_samples: Annotated[int, Field(description="The baseline's runs.", ge=0)]
+    unavailable_reason: Annotated[str | None, Field(min_length=1)] = None
+
+
+class ChangeInterval2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    method: IntervalMethod | None = None
+    samples: Annotated[int, Field(description="The configuration's runs.", ge=0)]
+    baseline_samples: Annotated[int, Field(description="The baseline's runs.", ge=0)]
+    unavailable_reason: Annotated[str, Field(min_length=1)]
+
+
+class ChangeInterval(RootModel[ChangeInterval1 | ChangeInterval2]):
+    root: Annotated[
+        ChangeInterval1 | ChangeInterval2,
+        Field(
+            description="A difference of two configurations' means across their runs, with a 95% Welch interval when each has at least two runs (method repeats), or no interval (method single_sample); or the reason it is unavailable, never both."
+        ),
+    ]
+
+
 class Tier(Enum):
     empirical = "empirical"
 
@@ -216,6 +251,19 @@ class KnobConfiguration(BaseModel):
         ),
     ] = None
     is_pareto: bool
+
+
+class KvOffloadChange(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    configuration_id: Annotated[str, Field(min_length=1)]
+    baseline_configuration_id: Annotated[str, Field(min_length=1)]
+    e2e: ChangeInterval
+    queue: ChangeInterval
+    prefill: ChangeInterval
+    decode: ChangeInterval
+    other: ChangeInterval
 
 
 class KnobRecommendation(BaseModel):
@@ -276,3 +324,10 @@ class Comparison(BaseModel):
         ),
     ] = None
     recommendation: KnobRecommendation | None = None
+    kv_offload_changes: Annotated[
+        list[KvOffloadChange] | None,
+        Field(
+            description="What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
+            min_length=1,
+        ),
+    ] = None

@@ -1264,6 +1264,156 @@
         "title": "Caveat",
         "type": "string"
       },
+      "ChangeInterval": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangeInterval1"
+          },
+          {
+            "$ref": "#/components/schemas/ChangeInterval2"
+          }
+        ],
+        "description": "A difference of two configurations' means across their runs, with a 95% Welch interval when each has at least two runs (method repeats), or no interval (method single_sample); or the reason it is unavailable, never both.",
+        "title": "ChangeInterval"
+      },
+      "ChangeInterval1": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_samples": {
+            "description": "The baseline's runs.",
+            "minimum": 0.0,
+            "title": "Baseline Samples",
+            "type": "integer"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "method": {
+            "$ref": "#/components/schemas/IntervalMethod"
+          },
+          "samples": {
+            "description": "The configuration's runs.",
+            "minimum": 0.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "method",
+          "samples",
+          "baseline_samples"
+        ],
+        "title": "ChangeInterval1",
+        "type": "object"
+      },
+      "ChangeInterval2": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_samples": {
+            "description": "The baseline's runs.",
+            "minimum": 0.0,
+            "title": "Baseline Samples",
+            "type": "integer"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntervalMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "samples": {
+            "description": "The configuration's runs.",
+            "minimum": 0.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "unavailable_reason": {
+            "minLength": 1,
+            "title": "Unavailable Reason",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "samples",
+          "baseline_samples",
+          "unavailable_reason"
+        ],
+        "title": "ChangeInterval2",
+        "type": "object"
+      },
       "CheckName": {
         "enum": [
           "resolve",
@@ -1483,6 +1633,22 @@
             ],
             "description": "The runs' experiment name, when they all share one.",
             "title": "Experiment"
+          },
+          "kv_offload_changes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KvOffloadChange"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
+            "title": "Kv Offload Changes"
           },
           "objective": {
             "$ref": "#/components/schemas/ObjectiveName",
@@ -6096,6 +6262,47 @@
           "tls"
         ],
         "title": "KvOffload",
+        "type": "object"
+      },
+      "KvOffloadChange": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_configuration_id": {
+            "minLength": 1,
+            "title": "Baseline Configuration Id",
+            "type": "string"
+          },
+          "configuration_id": {
+            "minLength": 1,
+            "title": "Configuration Id",
+            "type": "string"
+          },
+          "decode": {
+            "$ref": "#/components/schemas/ChangeInterval"
+          },
+          "e2e": {
+            "$ref": "#/components/schemas/ChangeInterval"
+          },
+          "other": {
+            "$ref": "#/components/schemas/ChangeInterval"
+          },
+          "prefill": {
+            "$ref": "#/components/schemas/ChangeInterval"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/ChangeInterval"
+          }
+        },
+        "required": [
+          "configuration_id",
+          "baseline_configuration_id",
+          "e2e",
+          "queue",
+          "prefill",
+          "decode",
+          "other"
+        ],
+        "title": "KvOffloadChange",
         "type": "object"
       },
       "KvOffloadEngine": {

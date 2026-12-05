@@ -185,6 +185,9 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		result.Configurations[i].IsPareto = contains(result.ParetoConfigurationIds, result.Configurations[i].Id)
 	}
 	result.Recommendation = recommend(result, configurations)
+	if result.Comparability.IsComparable {
+		result.KvOffloadChanges = kvOffloadChanges(configurations, reference)
+	}
 	return result, nil
 }
 
