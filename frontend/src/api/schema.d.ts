@@ -2052,6 +2052,11 @@ export interface components {
             checks: components["schemas"]["TargetCheck"][];
             /** Endpoint */
             endpoint: string;
+            /**
+             * Kv Capacity Tokens
+             * @description A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.
+             */
+            kv_capacity_tokens?: number | null;
             status: components["schemas"]["CheckStatus"];
             target_type: components["schemas"]["TargetType"];
         };

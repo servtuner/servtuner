@@ -54,24 +54,20 @@ func BootProbe(ctx context.Context, secretsDir string, request spec.BootProbeReq
 	// does not make the KV capacity unknown, so their errors count only when
 	// the cache config is missing too.
 	info, infoErr := adapter.Info(ctx, endpoint)
-	if request.Target.Type == spec.TargetTypeSglang {
-		return sglangBootResult(request, info, infoErr)
+	tokens, blocks, err := kvCapacity(request.Target.Type, info)
+	if err != nil {
+		return spec.TuningBootResult{}, errors.Join(err, infoErr)
 	}
-	blocks, blockOK := wholeNumber(info.TargetInfo.CacheConfig["num_gpu_blocks"])
-	blockSize, sizeOK := wholeNumber(info.TargetInfo.CacheConfig["block_size"])
-	if !blockOK || !sizeOK {
-		return spec.TuningBootResult{}, errors.Join(errNoCacheConfig, infoErr)
+	cKV := float64(tokens) / request.TokensPerRequest
+	result := spec.TuningBootResult{
+		Knobs: request.Knobs, Outcome: spec.TuningBootOutcomeFeasible, NumGpuBlocks: &blocks, CKv: &cKV,
 	}
-	cKV := float64(blocks*blockSize) / request.TokensPerRequest
-	return spec.TuningBootResult{
-		Knobs:            request.Knobs,
-		Outcome:          spec.TuningBootOutcomeFeasible,
-		NumGpuBlocks:     &blocks,
-		CKv:              &cKV,
-		MemoryTierTokens: memoryTierTokens(ctx, stored, request.Target),
+	if request.Target.Type == spec.TargetTypeVllm {
+		result.MemoryTierTokens = memoryTierTokens(ctx, stored, request.Target)
 		// The version that measured this capacity: reusing the boot later needs the same one.
-		VllmVersion: info.TargetInfo.Version,
-	}, nil
+		result.VllmVersion = info.TargetInfo.Version
+	}
+	return result, nil
 }
 
 // memoryTierTokens is the tokens the target's KV offload memory tier holds
@@ -123,22 +119,27 @@ func wholeNumber(text string) (int, bool) {
 // capacity is unknown.
 var errNoKVPool = errors.New("the target's /server_info has no max_total_num_tokens")
 
-// sglangBootResult is SGLang's KV capacity: max_total_num_tokens is the pool
-// in tokens, so c_kv = max_total_num_tokens / tokens per request. The pool in
-// pages (tokens / page_size) is reported as num_gpu_blocks, so propose folds
-// boots of equal capacity as it does vLLM's.
-func sglangBootResult(request spec.BootProbeRequest, info target.Info, infoErr error) (spec.TuningBootResult, error) {
-	tokens, ok := wholeNumber(info.TargetInfo.CacheConfig[target.SGLangMaxTotalNumTokens])
-	if !ok {
-		return spec.TuningBootResult{}, errors.Join(errNoKVPool, infoErr)
+// kvCapacity is a booted server's KV cache in tokens, and in the blocks propose
+// folds boots of equal capacity by: vLLM's num_gpu_blocks x block_size from
+// vllm:cache_config_info, or SGLang's max_total_num_tokens, its pool in pages
+// (tokens / page_size) as the blocks.
+func kvCapacity(targetType spec.TargetType, info target.Info) (tokens, blocks int, err error) {
+	config := info.TargetInfo.CacheConfig
+	if targetType == spec.TargetTypeSglang {
+		tokens, ok := wholeNumber(config[target.SGLangMaxTotalNumTokens])
+		if !ok {
+			return 0, 0, errNoKVPool
+		}
+		pageSize, ok := wholeNumber(config[target.SGLangPageSize])
+		if !ok || pageSize == 0 {
+			pageSize = 1 // SGLang's default page size
+		}
+		return tokens, tokens / pageSize, nil
 	}
-	pageSize, ok := wholeNumber(info.TargetInfo.CacheConfig[target.SGLangPageSize])
-	if !ok || pageSize == 0 {
-		pageSize = 1 // SGLang's default page size
+	blocks, blockOK := wholeNumber(config["num_gpu_blocks"])
+	blockSize, sizeOK := wholeNumber(config["block_size"])
+	if !blockOK || !sizeOK {
+		return 0, 0, errNoCacheConfig
 	}
-	pages := tokens / pageSize
-	cKV := float64(tokens) / request.TokensPerRequest
-	return spec.TuningBootResult{
-		Knobs: request.Knobs, Outcome: spec.TuningBootOutcomeFeasible, NumGpuBlocks: &pages, CKv: &cKV,
-	}, nil
+	return blocks * blockSize, blocks, nil
 }

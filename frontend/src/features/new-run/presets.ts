@@ -10,7 +10,15 @@ export function presetReference(preset: WorkloadPreset): string {
   return `${preset.name}@${preset.version}`;
 }
 
-export type Workload = { preset?: string; streaming?: boolean } | undefined;
+export type Workload =
+  { preset?: string; streaming?: boolean; pool?: { kv_capacity_tokens?: number | null } | null } | undefined;
+
+/** A sized preset's pool against a KV cache in tokens; nothing for a preset that is not sized
+ * or no capacity (the preset's own groups then apply). */
+export function poolChanges(preset: WorkloadPreset | undefined, kvTokens: number | null | undefined): Change[] {
+  if (!preset?.pool_sizing) return [];
+  return [[["workload", "pool"], kvTokens ? { kv_capacity_tokens: kvTokens } : undefined]];
+}
 
 /**
  * Choosing a preset: the workload becomes the

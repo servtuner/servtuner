@@ -37,6 +37,7 @@ import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults }
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
 import { type Change, TARGET_LABEL } from "./savedTarget";
+import { poolChanges, presetReference, type Workload } from "./presets";
 import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
@@ -233,6 +234,8 @@ function SpecForm({
     return value === undefined || value === null ? "" : String(value);
   };
   const problem = useProblem();
+  const workload = get(document, ["workload"]) as Workload;
+  const preset = useWorkloadPresets().data?.find((candidate) => presetReference(candidate) === workload?.preset);
   return (
     <Stack gap="lg">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
@@ -254,6 +257,7 @@ function SpecForm({
         target={get(document, ["target"])}
         prometheus={get(document, ["prometheus"])}
         edit={editAll}
+        onKVCapacity={(tokens) => editAll(poolChanges(preset, tokens))}
       />
       <SimpleGrid cols={{ base: 1, md: 3 }} style={FIELD_GRID_STYLE}>
         <Select
@@ -283,11 +287,7 @@ function SpecForm({
         onChange={(choice) => edit(["target", "tls"], tlsBlock(choice))}
       />
       <Title order={4}>Workload</Title>
-      <WorkloadPicker
-        workload={get(document, ["workload"]) as { preset?: string; streaming?: boolean } | undefined}
-        engine={text(["engine", "type"])}
-        edit={editAll}
-      />
+      <WorkloadPicker workload={workload} engine={text(["engine", "type"])} edit={editAll} />
       <Title order={4}>Load</Title>
       <Group align="end">
         <Select

@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Select, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, NumberInput, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { useWorkloadPresets } from "../../api/hooks";
 import type { WorkloadPreset } from "../../api/types";
@@ -6,6 +6,7 @@ import {
   customizeChanges,
   LADDER_FACTORS,
   LADDER_STAGE_DURATION,
+  poolChanges,
   presetChanges,
   hintBasis,
   presetReference,
@@ -92,6 +93,18 @@ export function WorkloadPicker({
           <Text size="sm" c="dimmed">
             {shape(preset)}
           </Text>
+          {preset.pool_sizing && (
+            <NumberInput
+              label="KV cache (tokens)"
+              description={`Sizes the prefix pool to ${preset.pool_sizing.overflow_factor}× this, so it overflows the cache. Check connection fills it in from the target; empty runs the preset's own groups.`}
+              value={workload?.pool?.kv_capacity_tokens ?? ""}
+              onChange={(value) => edit(poolChanges(preset, typeof value === "number" ? value : null))}
+              min={1}
+              allowDecimal={false}
+              thousandSeparator=","
+              w={320}
+            />
+          )}
           <Group align="end">
             <Select
               label="GPU class"

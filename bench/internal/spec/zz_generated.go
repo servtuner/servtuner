@@ -1244,6 +1244,12 @@ type CheckTargetResult struct {
 	// Endpoint corresponds to the JSON schema field "endpoint".
 	Endpoint string `json:"endpoint"`
 
+	// A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's
+	// num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a
+	// sized preset's pool against it. Absent when the target was not reached or does
+	// not say.
+	KvCapacityTokens *int `json:"kv_capacity_tokens,omitempty,omitzero"`
+
 	// Status corresponds to the JSON schema field "status".
 	Status CheckStatus `json:"status"`
 
@@ -1279,6 +1285,9 @@ func (j *CheckTargetResult) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.Endpoint)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "endpoint", 1)
+	}
+	if plain.KvCapacityTokens != nil && 1 > *plain.KvCapacityTokens {
+		return fmt.Errorf("field %s: must be >= %v", "kv_capacity_tokens", 1)
 	}
 	*j = CheckTargetResult(plain)
 	return nil
