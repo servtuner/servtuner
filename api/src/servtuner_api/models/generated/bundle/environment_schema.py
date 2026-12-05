@@ -12,6 +12,11 @@ class ShardPod(RootModel[str]):
     root: Annotated[str, Field(min_length=1)]
 
 
+class ConversationLayout(Enum):
+    aligned = "aligned"
+    staggered = "staggered"
+
+
 class WorkloadInfo(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -22,6 +27,12 @@ class WorkloadInfo(BaseModel):
     ]
     chars_per_token: Annotated[
         float | None, Field(description="Calibrated from usage during warmup.", gt=0.0)
+    ] = None
+    conversation_layout: Annotated[
+        ConversationLayout | None,
+        Field(
+            description="How a conversation workload's slots line up: staggered (slot s starts at turn s mod turns, so conversations are at mixed depths) or aligned (every slot at the same turn, all restarting together). Absent from workloads without a conversation; a conversation bundle without it was aligned, the only layout before staggered."
+        ),
     ] = None
 
 

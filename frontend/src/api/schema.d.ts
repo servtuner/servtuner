@@ -2292,6 +2292,11 @@ export interface components {
             /** Turns */
             turns: number;
         };
+        /**
+         * ConversationLayout
+         * @enum {string}
+         */
+        ConversationLayout: "aligned" | "staggered";
         /** Coverage */
         Coverage: {
             /**
@@ -8005,6 +8010,8 @@ export interface components {
              * @description Calibrated from usage during warmup.
              */
             chars_per_token?: number | null;
+            /** @description How a conversation workload's slots line up: staggered (slot s starts at turn s mod turns, so conversations are at mixed depths) or aligned (every slot at the same turn, all restarting together). Absent from workloads without a conversation; a conversation bundle without it was aligned, the only layout before staggered. */
+            conversation_layout?: components["schemas"]["ConversationLayout"] | null;
             /**
              * Generator
              * @description Name and version of the workload generator.

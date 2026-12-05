@@ -13,7 +13,7 @@ import (
 // kvCacheFit is the KV cache the workload reuses against the caches that could
 // hold it, or nil for a workload that reuses none.
 func kvCacheFit(run input.Run) *spec.KvCacheFit {
-	reuse, pool := reusedPool(run.Spec.Workload)
+	reuse, pool := reusedPool(run.Spec.Workload, run.ConversationLayout)
 	if pool <= 0 {
 		return nil
 	}
@@ -28,12 +28,18 @@ func kvCacheFit(run input.Run) *spec.KvCacheFit {
 }
 
 // reusedPool is what a cache must hold for every reuse to hit, in tokens: the
-// shared prefixes together, or every conversation in progress at its last
-// turn. A turn resends the conversation so far, so what the server has seen
-// before at the last turn is the turn before's prompt: turns - 1 user messages
-// and turns - 2 replies (the last reply is new in that turn). The slots move in
-// step, so all of them reach their last turn together.
-func reusedPool(runWorkload spec.Workload) (spec.KvCacheFitReuse, float64) {
+// shared prefixes together, or what the conversations in progress have sent
+// and will resend. A turn resends the conversation so far, so after turn k a
+// slot's next turn resends k + 1 user messages and k replies; after its last
+// turn it resends nothing. How the slots line up (layout) decides how much
+// that is at once:
+//   - staggered: slots are spread evenly over the turns, so the pool is
+//     concurrent x the mean over k of (k+1)·in + k·out, for k below turns - 1.
+//   - aligned, or "" for a bundle from before the layout was recorded: the
+//     slots move in step and all reach their last turn together, whose prompt
+//     the server has seen up to the turn before's: turns - 1 user messages and
+//     turns - 2 replies, for every slot.
+func reusedPool(runWorkload spec.Workload, layout spec.WorkloadInfoConversationLayout) (spec.KvCacheFitReuse, float64) {
 	if pool := prefixPoolTokens(runWorkload.Dataset); pool > 0 {
 		return spec.KvCacheFitReuseSharedPrefix, pool
 	}
@@ -41,8 +47,17 @@ func reusedPool(runWorkload spec.Workload) (spec.KvCacheFitReuse, float64) {
 	if conversation == nil || dataset == nil || conversation.Turns < 2 {
 		return "", 0
 	}
-	seen := float64(conversation.Turns-1)*dataset.InputTokens.Mean + float64(conversation.Turns-2)*dataset.OutputTokens.Mean
-	return spec.KvCacheFitReuseConversation, float64(workload.ConcurrentConversations(conversation)) * seen
+	turns, in, out := conversation.Turns, dataset.InputTokens.Mean, dataset.OutputTokens.Mean
+	concurrent := float64(workload.ConcurrentConversations(conversation))
+	if layout == spec.WorkloadInfoConversationLayoutStaggered {
+		var kept float64
+		for k := range turns - 1 {
+			kept += float64(k+1)*in + float64(k)*out
+		}
+		return spec.KvCacheFitReuseConversation, concurrent * kept / float64(turns)
+	}
+	seen := float64(turns-1)*in + float64(turns-2)*out
+	return spec.KvCacheFitReuseConversation, concurrent * seen
 }
 
 // lmcacheDefaultWatermark is LMCache's --eviction-trigger-watermark default:

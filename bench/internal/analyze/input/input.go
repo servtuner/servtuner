@@ -145,6 +145,10 @@ type Run struct {
 	// EngineMaxInFlight is the engine's in-flight cap (environment.json
 	// engine.max_in_flight); 0 when the engine has none or did not record it.
 	EngineMaxInFlight int
+	// ConversationLayout is environment.json workload.conversation_layout;
+	// "" when not recorded (no conversation, or a bundle from before the
+	// field, whose conversations were aligned).
+	ConversationLayout spec.WorkloadInfoConversationLayout
 	// Targets and Queries are prometheus/targets.json and prometheus/queries.json.
 	Targets *spec.PrometheusTargets
 	Queries *spec.PrometheusQueries

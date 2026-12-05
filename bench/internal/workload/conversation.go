@@ -28,7 +28,8 @@ func ConcurrentConversations(config *spec.Conversation) int {
 // conversation's messages are generated once and kept, so every turn repeats
 // the earlier ones byte for byte even if the chars-per-token calibration
 // moves during the run: the server must see the same prefix. Only each
-// slot's current conversation is kept.
+// slot's current conversation is kept. Slots start at staggered turns
+// (slotOffset), so conversations are at mixed depths rather than in step.
 type conversations struct {
 	turns, concurrent int
 	mutex             sync.Mutex
@@ -50,11 +51,28 @@ func newConversations(config *spec.Conversation) *conversations {
 	return &conversations{turns: config.Turns, concurrent: ConcurrentConversations(config), current: map[int]*conversation{}}
 }
 
+// conversationLayout marks how slots line up, in the workload hash
+// (hash.go) and in environment.json (generator.go): "staggered" starts slot
+// s at turn slotOffset(s).
+const conversationLayout = spec.WorkloadInfoConversationLayoutStaggered
+
+// slotOffset is the turn a slot's first conversation starts at. Slot s
+// starts its first conversation s mod turns turns in, so a constant share of
+// slots is at each depth (within one slot when concurrent is not a multiple
+// of turns), and the cache's fill and hit share stay level instead of rising
+// and falling together with every slot's turn.
+func (c *conversations) slotOffset(slot int) int { return slot % c.turns }
+
 // position maps a request index to its slot, conversation number and turn.
+// Request i goes to slot i mod concurrent, in round i / concurrent; the
+// round, shifted by the slot's offset, counts the slot's turns. So each
+// slot's first conversation (number 0) starts partway through, at turn
+// slotOffset(slot), and its first request carries the turns before it as
+// history the server has not seen.
 func (c *conversations) position(index int) (slot, number, turn int) {
 	slot = index % c.concurrent
-	round := index / c.concurrent
-	return slot, round / c.turns, round % c.turns
+	shifted := index/c.concurrent + c.slotOffset(slot)
+	return slot, shifted / c.turns, shifted % c.turns
 }
 
 // messageRNG seeds one message from the run seed and its place, so a

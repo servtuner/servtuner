@@ -4374,15 +4374,21 @@ type KnobValue interface{}
 // The KV cache a workload reuses against the caches that could hold it, in tokens.
 // reused_pool_tokens is what a cache must hold for every reuse to hit: the shared
 // prefixes together (dataset.shared_prefix groups x tokens), or, for
-// conversations, what every conversation in progress has sent before its last turn
-// (conversation.concurrent x ((turns - 1) x mean input + (turns - 2) x mean output
-// tokens): the last turn resends the turn before's prompt, and its last reply is
-// new). gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x block_size in
-// cache_config_info). memory_tier_capacity_tokens is what LMCache's memory tier
-// holds before it starts evicting: its capacity in bytes times its eviction
-// watermark (trigger_watermark in the snapshot's server config, else LMCache's
-// default of 0.8), over the KV bytes per token of the engine serving the run's
-// model (or the one size all its engines agree on). Each is present when the
+// conversations, what the conversations in progress have sent and will resend, by
+// how their slots line up (environment.json workload.conversation_layout).
+// Staggered: the slots are spread over the turns, and a slot after turn k resends
+// (k + 1) user messages and k replies, after its last turn nothing, so the pool is
+// conversation.concurrent x the sum over k < turns - 1 of ((k + 1) x mean input +
+// k x mean output tokens), over turns. Aligned (the layout before staggered, and a
+// bundle that recorded none): every slot reaches its last turn together, so the
+// pool is conversation.concurrent x ((turns - 1) x mean input + (turns - 2) x mean
+// output tokens): the last turn resends the turn before's prompt, and its last
+// reply is new. gpu_kv_capacity_tokens is vLLM's KV cache (num_gpu_blocks x
+// block_size in cache_config_info). memory_tier_capacity_tokens is what LMCache's
+// memory tier holds before it starts evicting: its capacity in bytes times its
+// eviction watermark (trigger_watermark in the snapshot's server config, else
+// LMCache's default of 0.8), over the KV bytes per token of the engine serving the
+// run's model (or the one size all its engines agree on). Each is present when the
 // snapshot holds it. A pool above the GPU's capacity is evicted before it is
 // reused; a memory tier holding it can serve it instead.
 type KvCacheFit struct {
@@ -13753,11 +13759,48 @@ type WorkloadInfo struct {
 	// Calibrated from usage during warmup.
 	CharsPerToken *float64 `json:"chars_per_token,omitempty,omitzero"`
 
+	// How a conversation workload's slots line up: staggered (slot s starts at turn s
+	// mod turns, so conversations are at mixed depths) or aligned (every slot at the
+	// same turn, all restarting together). Absent from workloads without a
+	// conversation; a conversation bundle without it was aligned, the only layout
+	// before staggered.
+	ConversationLayout *WorkloadInfoConversationLayout `json:"conversation_layout,omitempty,omitzero"`
+
 	// Name and version of the workload generator.
 	Generator string `json:"generator"`
 
 	// Hash corresponds to the JSON schema field "hash".
 	Hash string `json:"hash"`
+}
+
+type WorkloadInfoConversationLayout string
+
+const WorkloadInfoConversationLayoutAligned WorkloadInfoConversationLayout = "aligned"
+const WorkloadInfoConversationLayoutStaggered WorkloadInfoConversationLayout = "staggered"
+
+var enumValues_WorkloadInfoConversationLayout = []interface{}{
+	"aligned",
+	"staggered",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkloadInfoConversationLayout) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_WorkloadInfoConversationLayout {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_WorkloadInfoConversationLayout, v)
+	}
+	*j = WorkloadInfoConversationLayout(v)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

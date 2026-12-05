@@ -33,6 +33,7 @@ type primeRecorder struct {
 type primeArrival struct {
 	maxTokens      int
 	prompt         string
+	messages       int
 	primesInFlight int
 }
 
@@ -49,7 +50,7 @@ func (p *primeRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &body)
 	isPrime := body.MaxTokens == 1
 	p.mutex.Lock()
-	p.arrivals = append(p.arrivals, primeArrival{maxTokens: body.MaxTokens, prompt: body.Messages[0].Content, primesInFlight: p.primesInFlight})
+	p.arrivals = append(p.arrivals, primeArrival{maxTokens: body.MaxTokens, prompt: body.Messages[0].Content, messages: len(body.Messages), primesInFlight: p.primesInFlight})
 	if isPrime {
 		p.primesInFlight++
 		p.primesSeen++
@@ -277,12 +278,14 @@ func TestNoPrimingReportsNothing(t *testing.T) {
 // TestPrimingSendsAConversationCycleBeforeTheFirstStage: a conversation
 // workload primes one cycle, turns x concurrent one-token requests in sequence
 // order, as warmup rows, and the first stage starts only after the last of them
-// has been answered, with the next conversation of each slot.
+// has been answered. Every slot passed one restart in the cycle, so the stage
+// never replays a conversation that priming finished.
 func TestPrimingSendsAConversationCycleBeforeTheFirstStage(t *testing.T) {
+	const turns = 2
 	recorder := newPrimeRecorder()
 	runSpec := specFor(platformServer(t, recorder), plainTLS, false, 20, 300*time.Millisecond)
 	runSpec.Engine.Type = spec.EngineTypeLoadgen
-	runSpec.Workload.Conversation = &spec.Conversation{Turns: 2, Concurrent: 3}
+	runSpec.Workload.Conversation = &spec.Conversation{Turns: turns, Concurrent: 3}
 	recorder.releaseAfterPrimes(t, 6, 400*time.Millisecond)
 	e := prepare(t, Options{}, runSpec)
 	sink := &collectingSink{}
@@ -294,16 +297,20 @@ func TestPrimingSendsAConversationCycleBeforeTheFirstStage(t *testing.T) {
 		t.Fatalf("windows %+v, want prime then stage-0", result.Windows)
 	}
 	arrivals, _ := recorder.snapshot()
-	firstMessages := map[string]bool{}
+	opened, finished := map[string]bool{}, map[string]bool{}
 	for i, arrival := range arrivals[:6] {
 		if arrival.maxTokens != 1 {
 			t.Fatalf("request %d has max_tokens %d: the six priming requests must come first", i, arrival.maxTokens)
 		}
-		firstMessages[arrival.prompt] = true
+		opened[arrival.prompt] = true
+		if arrival.messages == 2*turns-1 {
+			finished[arrival.prompt] = true
+		}
 	}
-	// Turn 1 repeats turn 0's first message, so the cycle opens three conversations.
-	if len(firstMessages) != 3 {
-		t.Errorf("priming opened %d conversations, want 3", len(firstMessages))
+	// Slots 0 and 2 start at turn 0 and finish one conversation each; slot 1
+	// starts at turn 1, finishing its first conversation, then opens its next.
+	if len(opened) != 4 || len(finished) != 3 {
+		t.Errorf("priming opened %d conversations and finished %d, want 4 and 3", len(opened), len(finished))
 	}
 	stage := arrivals[6:]
 	if len(stage) == 0 {
@@ -313,8 +320,8 @@ func TestPrimingSendsAConversationCycleBeforeTheFirstStage(t *testing.T) {
 		if arrival.maxTokens == 1 || arrival.primesInFlight != 0 {
 			t.Fatalf("stage request %d: max_tokens %d, %d priming requests unanswered", i, arrival.maxTokens, arrival.primesInFlight)
 		}
-		if firstMessages[arrival.prompt] {
-			t.Fatalf("stage request %d replays a primed conversation: the cycle ended, each slot starts its next", i)
+		if finished[arrival.prompt] {
+			t.Fatalf("stage request %d replays a conversation priming finished", i)
 		}
 	}
 	if groups, primed, ran := e.PrimeOutcome(); !ran || groups != 6 || primed != 6 {

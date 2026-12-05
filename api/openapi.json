@@ -1987,6 +1987,14 @@
         "title": "Conversation",
         "type": "object"
       },
+      "ConversationLayout": {
+        "enum": [
+          "aligned",
+          "staggered"
+        ],
+        "title": "ConversationLayout",
+        "type": "string"
+      },
       "Coverage": {
         "additionalProperties": false,
         "properties": {
@@ -17785,6 +17793,17 @@
             ],
             "description": "Calibrated from usage during warmup.",
             "title": "Chars Per Token"
+          },
+          "conversation_layout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationLayout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How a conversation workload's slots line up: staggered (slot s starts at turn s mod turns, so conversations are at mixed depths) or aligned (every slot at the same turn, all restarting together). Absent from workloads without a conversation; a conversation bundle without it was aligned, the only layout before staggered."
           },
           "generator": {
             "description": "Name and version of the workload generator.",

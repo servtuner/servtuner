@@ -1,5 +1,7 @@
 # Workload preset chat-multiturn@1. The workload block is immutable: a change to it
 # is a new version file. slos and rps_hint are suggestions and may be corrected in place.
+# Conversations are staggered (slot s starts at turn s mod turns) since the layout
+# marker in the workload hash; runs before it hash differently and do not compare.
 name: chat-multiturn
 version: 1
 description: "Six-turn chat, 256 tokens in and 256 out per turn. A growing context that exercises the prefix cache. Built by loadgen."
