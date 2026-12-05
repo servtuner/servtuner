@@ -184,7 +184,12 @@ class ChangeInterval1(BaseModel):
     ci_high: float | None = None
     method: IntervalMethod
     samples: Annotated[int, Field(description="The configuration's runs.", ge=0)]
-    baseline_samples: Annotated[int, Field(description="The baseline's runs.", ge=0)]
+    baseline_samples: Annotated[
+        int,
+        Field(
+            description="The baseline's runs, with those of baselines pooled under its id.", ge=0
+        ),
+    ]
     unavailable_reason: Annotated[str | None, Field(min_length=1)] = None
 
 
@@ -197,7 +202,12 @@ class ChangeInterval2(BaseModel):
     ci_high: float | None = None
     method: IntervalMethod | None = None
     samples: Annotated[int, Field(description="The configuration's runs.", ge=0)]
-    baseline_samples: Annotated[int, Field(description="The baseline's runs.", ge=0)]
+    baseline_samples: Annotated[
+        int,
+        Field(
+            description="The baseline's runs, with those of baselines pooled under its id.", ge=0
+        ),
+    ]
     unavailable_reason: Annotated[str, Field(min_length=1)]
 
 
