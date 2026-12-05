@@ -30,10 +30,10 @@ var StartTime = time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 // SyntheticRequestBytes is every synthetic request's body size.
 const SyntheticRequestBytes = 600
 
-// PromptTokenRates is one stage's prompt tokens per second by source.
 // PhaseSeconds is one stage's mean time in each of vLLM's request phases.
 type PhaseSeconds struct{ Queue, Prefill, Decode float64 }
 
+// PromptTokenRates is one stage's prompt tokens per second by source.
 type PromptTokenRates struct {
 	Computed, GPUCache, KVOffload float64
 	// WithLMCache renders LMCache's hit counters: Memory tokens per second from
