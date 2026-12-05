@@ -58,9 +58,10 @@ class SessionCreate(BaseModel):
     # Earlier sessions whose boot results and runs seed this one: same managed target,
     # preset and SLOs, the target not edited since they started, and on a host the same vLLM.
     reuse_from: list[str] = Field(default_factory=list, max_length=MAX_REUSED_SESSIONS)
-    # A sized preset's pool (pool_sizing): unset, the session fixes it at its first run from
-    # the first feasible boot's KV capacity, or takes a reused session's. Every run of the
-    # session uses it, because servtuner propose ranks only runs of one workload.
+    # A sized preset's pool (pool_sizing), which the session itself fixes, never the caller:
+    # a reused session's, else at its first run from the largest KV cache a boot measured.
+    # Every run of the session uses it, because servtuner propose ranks only runs of one
+    # workload.
     pool: WorkloadPool | None = None
 
 
