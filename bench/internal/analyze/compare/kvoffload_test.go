@@ -405,15 +405,15 @@ func TestBaselinesThatDifferOnlyInALayerKnobPool(t *testing.T) {
 
 // withRequests gives a run numbered requests at every stage: one per index,
 // with the TTFT and end-to-end time latency gives it (an end-to-end time of 0
-// is a failed request, which has none).
+// is a failed request, which has neither).
 func withRequests(run Run, indices []int64, latency func(index int64) (ttft, e2e float64)) Run {
 	run.Requests = func(int) ([]Request, error) {
 		requests := make([]Request, len(indices))
 		for i, index := range indices {
 			ttft, e2e := latency(index)
-			requests[i] = Request{Index: &index, TTFT: &ttft}
-			if e2e > 0 {
-				requests[i].E2E = &e2e
+			requests[i] = Request{Index: &index}
+			if e2e > 0 { // a failed request has no latency at all
+				requests[i].TTFT, requests[i].E2E = &ttft, &e2e
 			}
 		}
 		return requests, nil
@@ -450,9 +450,9 @@ func TestPairedDifferenceLeavesOutTheRequestsSpread(t *testing.T) {
 	}
 }
 
-// TestPairsAreTheIndicesBothSidesSent: indices 0-9 against 5-14 pair five; a
-// failed request pairs its TTFT, not an end-to-end time; two runs on a side
-// average each index.
+// TestPairsAreTheIndicesBothSidesSent: indices 0-9 against 5-14 pair five,
+// four once index 9, which failed on both runs, has no latency; two runs on a
+// side average each index.
 func TestPairsAreTheIndicesBothSidesSent(t *testing.T) {
 	result := mustExperiment(t, []Run{
 		withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(5, 15), func(int64) (float64, float64) { return 0.5, 2 }),
@@ -470,8 +470,8 @@ func TestPairsAreTheIndicesBothSidesSent(t *testing.T) {
 		}),
 	}, "")
 	change := changeOf(t, result, "B1")
-	if change.PairedTtft.Pairs != 5 || math.Abs(*change.PairedTtft.Value+0.15) > 1e-9 {
-		t.Errorf("ttft %+v (value %v), want -0.15 over 5 pairs", change.PairedTtft, deref(change.PairedTtft.Value))
+	if change.PairedTtft.Pairs != 4 || math.Abs(*change.PairedTtft.Value+0.15) > 1e-9 {
+		t.Errorf("ttft %+v (value %v), want -0.15 over 4 pairs", change.PairedTtft, deref(change.PairedTtft.Value))
 	}
 	if change.PairedE2E.Pairs != 4 || math.Abs(*change.PairedE2E.Value+0.4) > 1e-9 {
 		t.Errorf("e2e %+v (value %v), want -0.4 over 4 pairs (index 9 failed on both runs)", change.PairedE2E, deref(change.PairedE2E.Value))

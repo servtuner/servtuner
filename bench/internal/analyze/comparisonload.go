@@ -9,6 +9,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 	"github.com/servtuner/servtuner/bench/internal/bundle"
+	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/storage"
 	"github.com/servtuner/servtuner/bench/internal/validate"
@@ -68,16 +69,26 @@ func LoadComparisonRun(ctx context.Context, bundleDir string) (compare.Run, erro
 		}
 		out := make([]compare.Request, 0, len(rows))
 		for _, row := range rows {
-			request := compare.Request{Index: row.RequestIndex}
-			if value, ok := aggregate.TTFT(row); ok {
-				request.TTFT = &value
-			}
-			if e2e := row.E2ESeconds; !aggregate.IsFailedRequest(row) && !math.IsNaN(e2e) && !math.IsInf(e2e, 0) {
-				request.E2E = &e2e
-			}
-			out = append(out, request)
+			out = append(out, ComparisonRequest(row))
 		}
 		return out, nil
 	}
 	return compare.Run{ID: manifest.RunId, Spec: runSpec, Analysis: analysis, Model: model, KVOffload: compare.SnapshotKVOffload(snapshot), Primed: primed, Requests: requests}, nil
+}
+
+// ComparisonRequest is what a comparison reads of a request record. A failed
+// request has no latency, as in the stage's own statistics, even when its
+// stream broke after the first token.
+func ComparisonRequest(row engine.RequestRow) compare.Request {
+	request := compare.Request{Index: row.RequestIndex}
+	if aggregate.IsFailedRequest(row) {
+		return request
+	}
+	if value, ok := aggregate.TTFT(row); ok {
+		request.TTFT = &value
+	}
+	if e2e := row.E2ESeconds; !math.IsNaN(e2e) && !math.IsInf(e2e, 0) {
+		request.E2E = &e2e
+	}
+	return request
 }

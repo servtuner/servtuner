@@ -8,6 +8,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/bundle"
+	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -32,5 +33,20 @@ func TestLoadComparisonRunReadsTheKVOffloadLayer(t *testing.T) {
 	run, err = analyze.LoadComparisonRun(context.Background(), dir)
 	if err != nil || run.KVOffload != nil {
 		t.Errorf("an unreadable snapshot: %+v, %v", run.KVOffload, err)
+	}
+}
+
+// TestAFailedRequestHasNoLatency: a request that failed after its first token
+// gives a comparison neither its TTFT nor its end-to-end time, as the stage's
+// statistics count neither; its index stays, and a success keeps both.
+func TestAFailedRequestHasNoLatency(t *testing.T) {
+	ttft, index, class := 0.2, int64(7), "upstream_error"
+	failed := analyze.ComparisonRequest(engine.RequestRow{RequestIndex: &index, TTFTSeconds: &ttft, E2ESeconds: 1, Status: 500, Error: &class})
+	if failed.TTFT != nil || failed.E2E != nil || failed.Index == nil || *failed.Index != 7 {
+		t.Errorf("failed: %+v", failed)
+	}
+	ok := analyze.ComparisonRequest(engine.RequestRow{RequestIndex: &index, TTFTSeconds: &ttft, E2ESeconds: 1, Status: 200})
+	if ok.TTFT == nil || *ok.TTFT != 0.2 || ok.E2E == nil || *ok.E2E != 1 {
+		t.Errorf("succeeded: %+v", ok)
 	}
 }

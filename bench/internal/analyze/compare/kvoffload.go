@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -257,6 +258,7 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		}
 	}
 	var changes []spec.KvOffloadChange
+	baselineSides := map[string]side{} // read once each, however many configurations share it
 	for _, config := range withLayer {
 		baseline, ok := baselines[withoutKVOffloadKnobs(config.knobs)]
 		if !ok {
@@ -266,10 +268,19 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		for _, part := range responseTimeParts {
 			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
 		}
-		var err error
-		if change.PairedTtft, change.PairedE2E, err = pairedChanges(config.runs, baseline.runs, *reference); err != nil {
+		without, ok := baselineSides[baseline.id]
+		if !ok {
+			var err error
+			if without, err = readSide(baseline.runs, *reference); err != nil {
+				return nil, err
+			}
+			baselineSides[baseline.id] = without
+		}
+		with, err := readSide(config.runs, *reference)
+		if err != nil {
 			return nil, err
 		}
+		change.PairedTtft, change.PairedE2E = pairedChanges(with, without)
 		changes = append(changes, change)
 	}
 	return changes, nil
@@ -288,17 +299,24 @@ func (means indexMeans) add(index int64, value *float64) {
 	means[index] = mean
 }
 
-// sideMeans reads the runs' requests at a stage once into per-index TTFT and
-// end-to-end means; a reason when a run has no records or numbers none.
-func sideMeans(runs []Run, stageIndex int) (ttft, e2e indexMeans, reason string, err error) {
-	ttft, e2e = indexMeans{}, indexMeans{}
+// side is one side of a pairing: per-index TTFT and end-to-end means, or the
+// reason the side cannot pair.
+type side struct {
+	ttft, e2e indexMeans
+	reason    string
+}
+
+// readSide reads the runs' requests at a stage once; a reason when a run has
+// no records or numbers none.
+func readSide(runs []Run, stageIndex int) (side, error) {
+	ttft, e2e := indexMeans{}, indexMeans{}
 	for _, run := range runs {
 		if run.Requests == nil {
-			return nil, nil, fmt.Sprintf("run %s has no request records", run.ID), nil
+			return side{reason: fmt.Sprintf("run %s has no request records", run.ID)}, nil
 		}
 		requests, err := run.Requests(stageIndex)
 		if err != nil {
-			return nil, nil, "", fmt.Errorf("run %s: %w", run.ID, err)
+			return side{}, fmt.Errorf("run %s: %w", run.ID, err)
 		}
 		numbered := false
 		for _, request := range requests {
@@ -310,25 +328,20 @@ func sideMeans(runs []Run, stageIndex int) (ttft, e2e indexMeans, reason string,
 			e2e.add(*request.Index, request.E2E)
 		}
 		if !numbered && len(requests) > 0 {
-			return nil, nil, fmt.Sprintf("run %s does not number its requests", run.ID), nil
+			return side{reason: fmt.Sprintf("run %s does not number its requests", run.ID)}, nil
 		}
 	}
-	return ttft, e2e, "", nil
+	return side{ttft: ttft, e2e: e2e}, nil
 }
 
-// pairedChanges are the paired TTFT and end-to-end differences of the runs
-// against the baseline runs at a stage.
-func pairedChanges(runs, baseline []Run, stageIndex int) (ttft, e2e spec.PairedDifference, err error) {
-	withTTFT, withE2E, reason, err := sideMeans(runs, stageIndex)
-	if err == nil && reason == "" {
-		var withoutTTFT, withoutE2E indexMeans
-		withoutTTFT, withoutE2E, reason, err = sideMeans(baseline, stageIndex)
-		if err == nil && reason == "" {
-			return pairedDifference(withTTFT, withoutTTFT), pairedDifference(withE2E, withoutE2E), nil
-		}
+// pairedChanges are the paired TTFT and end-to-end differences of one side
+// against the other.
+func pairedChanges(with, without side) (ttft, e2e spec.PairedDifference) {
+	if reason := cmp.Or(with.reason, without.reason); reason != "" {
+		unavailable := spec.PairedDifference{UnavailableReason: &reason}
+		return unavailable, unavailable
 	}
-	unavailable := spec.PairedDifference{UnavailableReason: &reason}
-	return unavailable, unavailable, err
+	return pairedDifference(with.ttft, without.ttft), pairedDifference(with.e2e, without.e2e)
 }
 
 // pairedDifference is the mean of mean(with) - mean(without) over the indices
