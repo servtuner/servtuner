@@ -38,14 +38,14 @@ func TestEmbeddedPresetsAreTheCatalog(t *testing.T) {
 	for _, preset := range presets {
 		got = append(got, spec.FormatPresetReference(preset.Name, preset.Version))
 	}
-	want := "agent-prefix@1 chat-long@1 chat-multiturn@1 chat-short@1 decode-long@1 rag-prefill@1 summarize@1"
+	want := "agent-prefix@1 chat-long@1 chat-multiturn@1 chat-short@1 decode-long@1 prefix-overflow@1 rag-prefill@1 summarize@1"
 	if strings.Join(got, " ") != want {
 		t.Errorf("presets = %v, want %s", got, want)
 	}
 }
 
 func TestExpandPresetIsByteStable(t *testing.T) {
-	for _, reference := range []string{"chat-short@1", "chat-multiturn@1", "decode-long@1", "summarize@1", "rag-prefill@1", "agent-prefix@1", "chat-long@1"} {
+	for _, reference := range []string{"chat-short@1", "chat-multiturn@1", "decode-long@1", "summarize@1", "rag-prefill@1", "agent-prefix@1", "chat-long@1", "prefix-overflow@1"} {
 		t.Run(reference, func(t *testing.T) {
 			runSpec, _, err := spec.LoadRunSpec(presetRunSpec("loadgen", `{"preset": "`+reference+`", "streaming": true, "seed": 3}`))
 			if err != nil {
@@ -152,5 +152,96 @@ func TestResolvedDocumentReloadsUnchanged(t *testing.T) {
 	}
 	if again.WorkloadPreset == nil || again.Workload.Preset != nil || again.Workload.Dataset == nil {
 		t.Errorf("reloaded workload = %+v, preset %+v", again.Workload, again.WorkloadPreset)
+	}
+}
+
+// TestASizedPresetsPoolFollowsTheKVCache: prefix-overflow sizes its pool to
+// overflow_factor x kv_capacity_tokens, in whole groups of its prefix; groups
+// given are taken as they are; without a pool the preset's own groups apply.
+// The groups are in the expanded workload, so two sizes are two workload hashes.
+func TestASizedPresetsPoolFollowsTheKVCache(t *testing.T) {
+	expand := func(pool string) spec.RunSpec {
+		t.Helper()
+		block := `{"preset": "prefix-overflow@1", "streaming": true` + pool + `}`
+		runSpec, _, err := spec.LoadRunSpec(presetRunSpec("loadgen", block))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runSpec
+	}
+	groups := func(runSpec spec.RunSpec) int { return runSpec.Workload.Dataset.SharedPrefix.Groups }
+
+	// 3 x 37,000 tokens over 1536-token prefixes: 72.3, so 73 groups.
+	sized := expand(`, "pool": {"kv_capacity_tokens": 37000}`)
+	if groups(sized) != 73 || *sized.Workload.Pool.Groups != 73 || *sized.Workload.Pool.OverflowFactor != 3 || *sized.Workload.Pool.KvCapacityTokens != 37000 {
+		t.Errorf("sized pool: groups %d, pool %+v", groups(sized), sized.Workload.Pool)
+	}
+	if doubled := expand(`, "pool": {"kv_capacity_tokens": 37000, "overflow_factor": 2}`); groups(doubled) != 49 {
+		t.Errorf("2x 37,000 tokens: %d groups, want 49", groups(doubled))
+	}
+	if given := expand(`, "pool": {"groups": 10}`); groups(given) != 10 || given.Workload.Pool.KvCapacityTokens != nil {
+		t.Errorf("given groups: %d, pool %+v", groups(given), given.Workload.Pool)
+	}
+	plain := expand(``)
+	if groups(plain) != 64 || plain.Workload.Pool != nil {
+		t.Errorf("no pool: %d groups, pool %+v", groups(plain), plain.Workload.Pool)
+	}
+	hash := func(runSpec spec.RunSpec) string {
+		t.Helper()
+		value, err := workload.Hash(runSpec.Workload, workload.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if hash(sized) == hash(plain) {
+		t.Error("two pool sizes share a workload hash")
+	}
+	if again := expand(`, "pool": {"groups": 73}`); hash(again) != hash(sized) {
+		t.Error("the same groups, sized or given, hash differently")
+	}
+
+	// The resolved document loads again with its sized pool unchanged.
+	resolved, err := json.Marshal(sized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, _, err := spec.LoadRunSpec(resolved)
+	if err != nil {
+		t.Fatalf("a resolved document with a sized pool must load again: %v", err)
+	}
+	if groups(reloaded) != 73 || hash(reloaded) != hash(sized) {
+		t.Errorf("reloaded: %d groups", groups(reloaded))
+	}
+}
+
+// TestPoolRefusals: a pool needs a sized preset and exactly one of groups or
+// kv_capacity_tokens, and overflow_factor goes with kv_capacity_tokens.
+func TestPoolRefusals(t *testing.T) {
+	for name, c := range map[string]struct{ workload, message string }{
+		"unsized preset": {`{"preset": "agent-prefix@1", "streaming": true, "pool": {"groups": 10}}`, "agent-prefix@1 has no pool_sizing"},
+		"both":           {`{"preset": "prefix-overflow@1", "streaming": true, "pool": {"groups": 10, "kv_capacity_tokens": 1000}}`, "not both"},
+		"neither":        {`{"preset": "prefix-overflow@1", "streaming": true, "pool": {}}`, "give groups or kv_capacity_tokens"},
+		"factor alone":   {`{"preset": "prefix-overflow@1", "streaming": true, "pool": {"groups": 10, "overflow_factor": 2}}`, "overflow_factor sizes the pool against kv_capacity_tokens"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := spec.LoadRunSpec(presetRunSpec("loadgen", c.workload)); err == nil || !strings.Contains(err.Error(), c.message) {
+				t.Errorf("err = %v, want one containing %q", err, c.message)
+			}
+		})
+	}
+}
+
+// TestSizedPresetsHaveSharedPrefixes: pool_sizing sizes dataset.shared_prefix,
+// so every preset with it must have one.
+func TestSizedPresetsHaveSharedPrefixes(t *testing.T) {
+	presets, err := spec.WorkloadPresets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, preset := range presets {
+		if preset.PoolSizing != nil && preset.Workload.Dataset.SharedPrefix == nil {
+			t.Errorf("%s has pool_sizing and no shared_prefix", preset.Name)
+		}
 	}
 }

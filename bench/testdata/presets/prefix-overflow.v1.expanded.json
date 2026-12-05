@@ -1,0 +1,26 @@
+{
+  "workload": {
+    "api": "chat",
+    "dataset": {
+      "input_tokens": {
+        "mean": 1792,
+        "stddev": 128
+      },
+      "output_tokens": {
+        "mean": 64,
+        "stddev": 16
+      },
+      "shared_prefix": {
+        "groups": 64,
+        "tokens": 1536
+      },
+      "type": "synthetic"
+    },
+    "seed": 3,
+    "streaming": true
+  },
+  "workload_preset": {
+    "name": "prefix-overflow",
+    "version": 1
+  }
+}

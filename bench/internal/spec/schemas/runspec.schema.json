@@ -441,7 +441,7 @@
       ],
       "properties": {
         "preset": {
-          "description": "A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's.",
+          "description": "A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's, and pool may size a preset with pool_sizing.",
           "$ref": "#/definitions/presetReference"
         },
         "api": {
@@ -459,11 +459,14 @@
           "type": "integer",
           "default": 0
         },
+        "pool": {
+          "$ref": "#/definitions/workloadPool"
+        },
         "conversation": {
           "$ref": "#/definitions/conversation"
         }
       },
-      "description": "The request mix. Either a preset (\"preset\": \"name@version\"), which supplies the dataset, conversation and api, or those fields written out; never both, so a preset name always means one exact workload. bench expands a preset when it resolves the spec. streaming is required either way, and seed may accompany a preset. api has a default that the generated types write back, so the schema cannot forbid it beside a preset; bench rejects an api that differs from the preset's.",
+      "description": "The request mix. Either a preset (\"preset\": \"name@version\"), which supplies the dataset, conversation and api, or those fields written out; never both, so a preset name always means one exact workload, except that a sized preset's pool (pool) sets its prefix groups, which the workload hash covers. bench expands a preset when it resolves the spec. streaming is required either way, and seed may accompany a preset. api has a default that the generated types write back, so the schema cannot forbid it beside a preset; bench rejects an api that differs from the preset's.",
       "if": {
         "required": [
           "preset"
@@ -1234,6 +1237,28 @@
           "type": "integer",
           "minimum": 1,
           "default": 64
+        }
+      }
+    },
+    "workloadPool": {
+      "description": "The size of a sized preset's shared prefix pool (a preset with pool_sizing), beside workload.preset: groups, or kv_capacity_tokens from which bench sizes it when it expands the preset, groups = ceil(overflow_factor x kv_capacity_tokens / shared_prefix.tokens), so the pool is that many times the KV cache it is measured against. Without it the preset's own groups apply. The expanded workload carries the groups, so the workload hash covers them and two pool sizes are two workloads; kv_capacity_tokens and overflow_factor are kept beside them to say how the pool was sized. Only with a preset that has pool_sizing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "kv_capacity_tokens": {
+          "description": "The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "overflow_factor": {
+          "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       }
     },

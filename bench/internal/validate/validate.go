@@ -75,6 +75,9 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 	if runSpec.Workload.Preset != nil {
 		report.Errors = append(report.Errors, "workload.preset "+string(*runSpec.Workload.Preset)+" is not expanded: load the RunSpec with spec.LoadRunSpec")
 	}
+	if runSpec.Workload.Pool != nil && runSpec.WorkloadPreset == nil {
+		report.Errors = append(report.Errors, "workload.pool sizes a preset's shared prefix pool: give it beside workload.preset")
+	}
 	report.Errors = append(report.Errors, transportProblems("target", runSpec.Target.Tls, runSpec.Target.Endpoint)...)
 	for _, upstream := range runSpec.Target.Upstreams {
 		if upstream.Endpoint != nil {

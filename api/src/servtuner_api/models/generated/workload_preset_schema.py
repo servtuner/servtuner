@@ -7,6 +7,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import runspec_schema
 
 
+class PoolSizing(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    overflow_factor: Annotated[
+        float,
+        Field(
+            description="How many times the KV cache the pool holds, so the cache is full and evicting before the first measured stage.",
+            ge=1.0,
+        ),
+    ]
+
+
 class RpsHint(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -60,6 +73,12 @@ class WorkloadPreset(BaseModel):
             description="Suggested SLOs. The New run view copies them into the RunSpec; bench never applies them implicitly."
         ),
     ]
+    pool_sizing: Annotated[
+        PoolSizing | None,
+        Field(
+            description="A preset whose shared prefix pool is sized against the KV cache it runs on: a RunSpec gives workload.pool (kv_capacity_tokens, or groups) beside the preset, and bench sizes the pool to overflow_factor times that capacity. The workload's shared_prefix.groups apply when the RunSpec gives no pool. Only with dataset.shared_prefix."
+        ),
+    ] = None
     rps_hint: Annotated[
         list[RpsHint],
         Field(

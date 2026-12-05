@@ -407,6 +407,33 @@ class Conversation(BaseModel):
     concurrent: Annotated[int, Field(description="Conversations in progress at once.", ge=1)] = 64
 
 
+class WorkloadPool(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    groups: Annotated[
+        int | None,
+        Field(
+            description="The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.",
+            ge=1,
+        ),
+    ] = None
+    kv_capacity_tokens: Annotated[
+        int | None,
+        Field(
+            description="The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+            ge=1,
+        ),
+    ] = None
+    overflow_factor: Annotated[
+        float | None,
+        Field(
+            description="How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.",
+            gt=0.0,
+        ),
+    ] = None
+
+
 class PresetReference(RootModel[str]):
     root: Annotated[
         str,
@@ -516,7 +543,7 @@ class Workload(BaseModel):
     preset: Annotated[
         PresetReference | None,
         Field(
-            description="A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's."
+            description="A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's, and pool may size a preset with pool_sizing."
         ),
     ] = None
     api: WorkloadApi = WorkloadApi.chat
@@ -528,6 +555,7 @@ class Workload(BaseModel):
     ]
     dataset: Dataset | None = None
     seed: int = 0
+    pool: WorkloadPool | None = None
     conversation: Conversation | None = None
 
 
