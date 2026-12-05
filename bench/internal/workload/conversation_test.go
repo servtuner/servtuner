@@ -134,11 +134,12 @@ func TestPrimingRunsOneConversationCycle(t *testing.T) {
 	if a, b := primed.Next(), plain.Next(); string(a.Body) != string(b.Body) {
 		t.Fatal("warmup requests differ")
 	}
-	primes := primed.PrimeRequests()
-	if len(primes) != 6 {
-		t.Fatalf("%d priming requests, want 3 turns x 2 conversations", len(primes))
+	count, next := primed.PrimeSource()
+	if count != 6 {
+		t.Fatalf("%d priming requests, want 3 turns x 2 conversations", count)
 	}
-	for i, request := range primes {
+	for i := range count {
+		request := next(i)
 		want := plain.Next()
 		if request.Index != want.Index || request.Index != i+1 {
 			t.Errorf("priming request %d has index %d, want %d", i, request.Index, i+1)

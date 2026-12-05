@@ -284,24 +284,7 @@ func (g *Generator) nextIndex() int {
 // max_tokens 1, so a prefix cache holds every group before the first stage.
 // They sit outside the request sequence (negative Index) and leave Next's
 // sequence unchanged. Nil without dataset.shared_prefix.
-//
-// For a conversation workload it returns the sequence's next turns x concurrent
-// requests, each asking for one token: one whole cycle, in which every slot
-// finishes its conversation and starts the next, so the stages after it meet a
-// cache that holds what a cycle leaves behind, full and evicting when the
-// histories outgrow it, however long warmup was. They take their places in the
-// sequence, so the stages go on from where priming stopped; the replies a turn
-// replays are the generator's stand-ins, never the server's, so one token loses
-// nothing.
 func (g *Generator) PrimeRequests() []Request {
-	if g.conversations != nil {
-		count := g.conversations.turns * g.conversations.concurrent
-		requests := make([]Request, 0, count)
-		for range count {
-			requests = append(requests, g.conversationRequest(g.nextIndex(), true))
-		}
-		return requests
-	}
 	if g.prefixes == nil {
 		return nil
 	}
@@ -317,6 +300,31 @@ func (g *Generator) PrimeRequests() []Request {
 		requests = append(requests, g.request(-1-group, prompt, g.prefixes.tokens+primeTailTokens, 1))
 	}
 	return requests
+}
+
+// PrimeSource is the priming phase's requests: how many there are, and next,
+// which builds the k-th of them (k from 0) when it is about to be sent.
+//
+// With shared prefixes they are PrimeRequests, one per group, built at once
+// (one prompt per group is small). For a conversation workload they are the
+// sequence's next turns x concurrent requests, each asking for one token: one
+// whole cycle, in which every slot finishes its conversation and starts the
+// next, so the stages after it meet a cache that holds what a cycle leaves
+// behind, full and evicting when the histories outgrow it, however long warmup
+// was. Each carries its conversation's whole history, so they are built one at
+// a time as they are sent, as stage requests are, never all at once: a long
+// cycle of many conversations would not fit in memory. They take their places
+// in the sequence (k does not choose one), so the stages go on from where
+// priming stopped; the replies a turn replays are the generator's stand-ins,
+// never the server's, so one token loses nothing. Zero without either.
+func (g *Generator) PrimeSource() (count int, next func(k int) Request) {
+	if g.conversations != nil {
+		return g.conversations.turns * g.conversations.concurrent, func(int) Request {
+			return g.conversationRequest(g.nextIndex(), true)
+		}
+	}
+	requests := g.PrimeRequests()
+	return len(requests), func(k int) Request { return requests[k] }
 }
 
 // request wraps a prompt in the body for the workload's api.

@@ -103,4 +103,9 @@ func TestPlanPhasesPrimesAConversationCycle(t *testing.T) {
 	if count := PrimeCount(runSpec); count != 0 {
 		t.Errorf("PrimeCount = %d with prime off", count)
 	}
+	sharded := shardedPrimeSpec(nil)
+	sharded.Workload.Conversation = &spec.Conversation{Turns: 3, Concurrent: 4}
+	if count := PrimeCount(sharded); count != 0 {
+		t.Errorf("PrimeCount = %d for a sharded conversation run, which does not prime", count)
+	}
 }

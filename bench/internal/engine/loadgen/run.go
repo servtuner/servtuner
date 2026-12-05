@@ -222,7 +222,7 @@ func (r *runState) runPhase(phase engine.Phase, start time.Time) (window engine.
 	return engine.Window{Phase: phase, Start: start.UTC(), End: end.UTC()}, end, nil
 }
 
-// runPrime sends the workload's priming requests (workload.PrimeRequests: each
+// runPrime sends the workload's priming requests (workload.PrimeSource: each
 // shared prefix once, or one cycle of a conversation workload), evenly spaced
 // at the first stage's rate (this shard's share of it), and ends when the last
 // of them has finished, or at start + phase.Duration if that is later: the
@@ -240,12 +240,12 @@ func (r *runState) runPrime(phase engine.Phase, start time.Time) (engine.Window,
 	if err := r.waitFor(r.pending.Wait); err != nil {
 		return cutShort(err)
 	}
-	requests := r.engine.generator.PrimeRequests()
-	r.engine.counters.primeGroups.Store(int64(len(requests)))
+	count, next := r.engine.generator.PrimeSource()
+	r.engine.counters.primeGroups.Store(int64(count))
 	rate := r.engine.runSpec.Load.Stages[0].Rate
 	sendStart := r.engine.now()
 	var primed sync.WaitGroup
-	for k, request := range requests {
+	for k := range count {
 		scheduledAt := sendStart.Add(time.Duration(float64(k) / rate * float64(time.Second)))
 		if err := sleepUntil(r.pacingCtx, r.engine.now, scheduledAt); err != nil {
 			return cutShort(err)
@@ -254,7 +254,7 @@ func (r *runState) runPrime(phase engine.Phase, start time.Time) (engine.Window,
 		primed.Add(1)
 		go func() {
 			defer primed.Done()
-			r.executeWith(phase, scheduledAt, func() workload.Request { return request })
+			r.executeWith(phase, scheduledAt, func() workload.Request { return next(k) })
 		}()
 	}
 	if err := r.waitFor(primed.Wait); err != nil {

@@ -344,3 +344,36 @@ func TestKVOffloadEndpointMatchesItsTLS(t *testing.T) {
 		})
 	}
 }
+
+// TestALongPrimingPhaseWarns: priming that outlasts the first stage warns,
+// naming what shortens it; one that fits, or a run that does not prime, does not.
+func TestALongPrimingPhaseWarns(t *testing.T) {
+	conversation := func(concurrent int, prime spec.LoadPrime) spec.RunSpec {
+		runSpec := runSpecWithStages("90s")
+		runSpec.Engine.Type = spec.EngineTypeLoadgen
+		runSpec.Load.Prime = prime
+		runSpec.Workload.Conversation = &spec.Conversation{Turns: 6, Concurrent: concurrent}
+		return runSpec
+	}
+	primeWarnings := func(runSpec spec.RunSpec) []string {
+		var found []string
+		for _, warning := range Check(runSpec).Warnings {
+			if strings.HasPrefix(warning, "priming sends") {
+				found = append(found, warning)
+			}
+		}
+		return found
+	}
+	// 6 x 256 = 1536 requests at 10/s: 2m34s, beyond the 90 s first stage.
+	long := primeWarnings(conversation(256, spec.LoadPrimeAuto))
+	if len(long) != 1 || !strings.Contains(long[0], "1536 requests (6 turns x 256 conversations)") || !strings.Contains(long[0], "about 2m34s") || !strings.Contains(long[0], "workload.conversation.concurrent") {
+		t.Errorf("long priming: %v", long)
+	}
+	// 6 x 64 = 384 requests at 10/s: 38 s, inside the first stage.
+	if found := primeWarnings(conversation(64, spec.LoadPrimeAuto)); len(found) != 0 {
+		t.Errorf("priming that fits warned: %v", found)
+	}
+	if found := primeWarnings(conversation(256, spec.LoadPrimeOff)); len(found) != 0 {
+		t.Errorf("a cold start warned: %v", found)
+	}
+}
