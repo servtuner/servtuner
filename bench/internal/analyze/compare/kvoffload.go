@@ -264,11 +264,7 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		if !ok {
 			continue
 		}
-		change := spec.KvOffloadChange{
-			ConfigurationId: config.id, BaselineConfigurationId: baseline.id,
-			// One workload hash for every run, so the first run's workload is all of theirs.
-			IsNoReuseCost: !reusesKVCache(config.runs[0]),
-		}
+		change := spec.KvOffloadChange{ConfigurationId: config.id, BaselineConfigurationId: baseline.id}
 		for _, part := range responseTimeParts {
 			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
 		}

@@ -549,19 +549,24 @@ func TestKVOffloadCapacityBounds(t *testing.T) {
 	}
 }
 
-// TestKVOffloadChangeOnNoReuseIsItsCost: a workload with no shared prefix and
-// no conversation gives the layer nothing to serve, so its change is the
-// cost; with a shared prefix it is not.
-func TestKVOffloadChangeOnNoReuseIsItsCost(t *testing.T) {
-	runs := func() []Run { return []Run{withE2E(plainRun("A", 100), 1), withE2E(lmcacheRun("B", 140, 20, 256), 0.8)} }
-	if change := changeOf(t, mustExperiment(t, runs(), ""), "B"); !change.IsNoReuseCost {
-		t.Error("no reuse: want is_no_reuse_cost")
+// TestKVOffloadChangesSayWhetherTheWorkloadReuses: a workload with no shared
+// prefix and no conversation gives the layer nothing to serve, so its changes
+// are the cost; with a shared prefix they are not; without changes, nothing.
+func TestKVOffloadChangesSayWhetherTheWorkloadReuses(t *testing.T) {
+	runs := func() []Run {
+		return []Run{withE2E(plainRun("A", 100), 1), withE2E(lmcacheRun("B", 140, 20, 256), 0.8)}
+	}
+	if reuses := mustExperiment(t, runs(), "").WorkloadReusesKvCache; reuses == nil || *reuses {
+		t.Errorf("no reuse: workload_reuses_kv_cache %v, want false", reuses)
 	}
 	reusing := runs()
 	for i := range reusing {
 		reusing[i].Spec.Workload.Dataset = &spec.Dataset{SharedPrefix: &spec.SharedPrefix{Tokens: 1536, Groups: 96}}
 	}
-	if change := changeOf(t, mustExperiment(t, reusing, ""), "B"); change.IsNoReuseCost {
-		t.Error("a shared prefix: want not is_no_reuse_cost")
+	if reuses := mustExperiment(t, reusing, "").WorkloadReusesKvCache; reuses == nil || !*reuses {
+		t.Errorf("a shared prefix: workload_reuses_kv_cache %v, want true", reuses)
+	}
+	if reuses := mustExperiment(t, []Run{plainRun("A", 100), plainRun("C", 120)}, "").WorkloadReusesKvCache; reuses != nil {
+		t.Errorf("no layer varies: workload_reuses_kv_cache %v, want absent", *reuses)
 	}
 }

@@ -337,12 +337,6 @@ class KvOffloadChange(BaseModel):
     other: ChangeInterval
     paired_ttft: PairedDifference
     paired_e2e: PairedDifference
-    is_no_reuse_cost: Annotated[
-        bool,
-        Field(
-            description="True when the workload reuses no KV cache (no shared prefix, no conversation): the layer can serve no prompt token, so the change is what it costs, storing every request's KV cache and the connector's own work, with nothing back. Runs salt their prompts, so nothing hits by chance either. Compare it with the change on a workload that reuses, on the same model and GPU."
-        ),
-    ]
     slo_max_rps: Annotated[
         ChangeInterval,
         Field(
@@ -409,6 +403,12 @@ class Comparison(BaseModel):
         ),
     ] = None
     recommendation: KnobRecommendation | None = None
+    workload_reuses_kv_cache: Annotated[
+        bool | None,
+        Field(
+            description="Whether the workload reuses KV cache (a shared prefix or a conversation), present with kv_offload_changes. False means the layer can serve no prompt token, so its changes are what it costs: storing every request's KV cache and the connector's own work, with nothing back; runs salt their prompts, so nothing hits by chance either. The same pair on a workload that reuses, on the same model and GPU, gives the benefit."
+        ),
+    ] = None
     kv_offload_changes: Annotated[
         list[KvOffloadChange] | None,
         Field(

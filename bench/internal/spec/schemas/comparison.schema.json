@@ -75,6 +75,10 @@
     "recommendation": {
       "$ref": "#/definitions/knobRecommendation"
     },
+    "workload_reuses_kv_cache": {
+      "description": "Whether the workload reuses KV cache (a shared prefix or a conversation), present with kv_offload_changes. False means the layer can serve no prompt token, so its changes are what it costs: storing every request's KV cache and the connector's own work, with nothing back; runs salt their prompts, so nothing hits by chance either. The same pair on a workload that reuses, on the same model and GPU, gives the benefit.",
+      "type": "boolean"
+    },
     "kv_offload_changes": {
       "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
       "type": "array",
@@ -388,7 +392,7 @@
       "description": "Each part is the configuration's mean minus its baseline's, in seconds, at the reference stage (analysis.json): e2e from the stage's own e2e.mean_seconds (the client's, so present without the server's phases), and queue, prefill, decode and other from the runs' response_time_split. Configurations without a layer that differ only in a layer knob are one baseline, under the first one's id, with all their runs. The parts' changes add up to the end-to-end change, because means add up. Negative is faster with the layer.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e", "slo_max_rps", "is_no_reuse_cost"],
+      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e", "slo_max_rps"],
       "properties": {
         "configuration_id": { "type": "string", "minLength": 1 },
         "baseline_configuration_id": { "type": "string", "minLength": 1 },
@@ -399,10 +403,6 @@
         "other": { "$ref": "#/definitions/changeInterval" },
         "paired_ttft": { "$ref": "#/definitions/pairedDifference" },
         "paired_e2e": { "$ref": "#/definitions/pairedDifference" },
-        "is_no_reuse_cost": {
-          "description": "True when the workload reuses no KV cache (no shared prefix, no conversation): the layer can serve no prompt token, so the change is what it costs, storing every request's KV cache and the connector's own work, with nothing back. Runs salt their prompts, so nothing hits by chance either. Compare it with the change on a workload that reuses, on the same model and GPU.",
-          "type": "boolean"
-        },
         "slo_max_rps": {
           "description": "The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did.",
           "$ref": "#/definitions/changeInterval"
