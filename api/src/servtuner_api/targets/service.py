@@ -20,6 +20,7 @@ from servtuner_api.resources.targets import (
 from servtuner_api.secret_store import SecretStore
 from servtuner_api.targets.checker import TargetChecker
 from servtuner_api.targets.common import (
+    BEARER_KEY_SLOTS,
     ONE_TIME_SECRET,
     PASSWORD_KEY,
     TOKEN_KEY,
@@ -102,7 +103,7 @@ class TargetService:
         other = self._repository.target_named(body.name)
         if other is not None and other.id != target_id:
             raise TargetConflictError(f"a target named {body.name} already exists")
-        allowed = set(slots_for(target["type"]))
+        allowed = set(slots_for(target))
         dropped = [slot for slot in current.credentials if slot not in allowed]
         for slot in dropped:
             self._forget(current.credentials[slot])
@@ -124,7 +125,7 @@ class TargetService:
         """The saved target with what its runs get from its prices."""
         pricing = None if row.pricing is None else TargetPricing.model_validate(row.pricing)
         if pricing is None:
-            return TargetResource.from_row(row, slots_for(row.target_type))
+            return TargetResource.from_row(row, slots_for(row.target))
         host = (
             self._repository.get_host(pricing.hourly.host_id)
             if isinstance(pricing.hourly, HostHourly)
@@ -134,7 +135,7 @@ class TargetService:
         book = PriceBook() if row_book is None else PriceBook.model_validate(row_book.book)
         uploaded = self._repository.get_datasheet() is not None
         priced = run_pricing(pricing, host, book, token_pricing(book, uploaded))
-        return TargetResource.from_row(row, slots_for(row.target_type), priced)
+        return TargetResource.from_row(row, slots_for(row.target), priced)
 
     def _checked_pricing(self, body: TargetCreate) -> dict[str, Any] | None:
         """What the prices name must exist when they are saved: the host, or the node type in
@@ -160,10 +161,10 @@ class TargetService:
 
     def _checked_target(self, body: TargetCreate) -> dict[str, Any]:
         target = body.target.model_dump(mode="json", exclude_none=True)
-        if "auth" in target or "admin" in target:
+        if "auth" in target or "admin" in target or "auth" in target.get("kv_offload", {}):
             raise TargetInputError(
                 [
-                    "target.auth and target.admin are set with "
+                    "target.auth, target.admin and target.kv_offload.auth are set with "
                     "PUT /targets/{id}/credentials/{slot}, never in the target body"
                 ]
             )
@@ -209,9 +210,15 @@ class TargetService:
         return updated
 
     def _slot(self, row: TargetRow, slot_name: str) -> Slot:
-        if slot_name not in slots_for(row.target_type):
-            allowed = ", ".join(slots_for(row.target_type))
-            raise TargetInputError([f"a {row.target_type} target has the slots {allowed}"])
+        allowed = slots_for(row.target)
+        if slot_name == Slot.LMCACHE_API_KEY and slot_name not in allowed:
+            raise TargetInputError(
+                ["lmcache_api_key is LMCache's key: give the target kv_offload first"]
+            )
+        if slot_name not in allowed:
+            raise TargetInputError(
+                [f"a {row.target_type} target has the slots {', '.join(allowed)}"]
+            )
         return Slot(slot_name)
 
     def _store_credential(
@@ -244,7 +251,7 @@ class TargetService:
         if body.value is not None:
             value = body.value.get_secret_value()
             self._store.put(name, {TOKEN_KEY: value}, row.id)
-            keys = {"key": TOKEN_KEY} if slot is Slot.API_KEY else {"tokenKey": TOKEN_KEY}
+            keys = {"key": TOKEN_KEY} if slot in BEARER_KEY_SLOTS else {"tokenKey": TOKEN_KEY}
             return {
                 "source": "managed",
                 "secret_name": name,
@@ -276,9 +283,9 @@ class TargetService:
     def _external_keys(slot: Slot, body: CredentialInput) -> dict[str, str]:
         external = body.external
         assert external is not None
-        if slot is Slot.API_KEY:
+        if slot in BEARER_KEY_SLOTS:
             if not external.key or external.token_key or external.username_key:
-                raise TargetInputError(["external: an api_key names its Secret's key with key"])
+                raise TargetInputError([f"external: {slot.value} names its Secret's key with key"])
             return {"key": external.key}
         if external.token_key and not (external.username_key or external.password_key):
             return {"tokenKey": external.token_key}

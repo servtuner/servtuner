@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol
 
 from servtuner_api.cli_contract import error_message
 from servtuner_api.deployer.boot import BootFailure, parse_kv_sizing, user_facing
-from servtuner_api.managed_targets.runs import run_target
+from servtuner_api.managed_targets.runs import deployed_run_target, run_target
 from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 
 HTTP_NOT_FOUND = 404
@@ -215,7 +215,12 @@ class BootProbes:
     checker: Checker
 
     def poll(
-        self, target_id: str, name: str, namespace: str, any_spec: AnySpec, args: list[str]
+        self,
+        target_id: str,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        deployment: Mapping[str, Any],
     ) -> Readiness:  # pragma: no cover - each backend implements it
         raise NotImplementedError
 
@@ -247,16 +252,10 @@ class BootProbes:
         Pending or failed: no result; the caller polls again or stops.
         """
         knobs = dict(deployment["knobs"])
-        readiness = self.poll(target_id, name, namespace, spec, list(deployment["args"]))
+        readiness = self.poll(target_id, name, namespace, spec, deployment)
         if readiness.state == "ready":
             request = {
-                "target": run_target(
-                    name,
-                    namespace,
-                    spec,
-                    deployed_args=deployment["args"],
-                    frontend_open=bool(deployment.get("lmcache_frontend_open")),
-                ),
+                "target": deployed_run_target(name, namespace, spec, deployment),
                 "knobs": knobs,
                 "tokens_per_request": tokens_per_request,
             }

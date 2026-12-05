@@ -172,8 +172,8 @@ func engineBytesPerToken(engines []spec.KvOffloadEngine, model string, bytes fun
 }
 
 const (
-	bytesPerGB    = 1e9 // LMCache's GB in its throughput histograms (total_bytes / dt / 1e9)
-	msPer1KTokens = 1e6 // 1,000 tokens times 1,000 ms per second: seconds per token to ms per 1,000 tokens
+	LMCacheBytesPerGB = 1e9 // LMCache's GB, in its throughput histograms (total_bytes / dt / 1e9) and its sizes
+	msPer1KTokens     = 1e6 // 1,000 tokens times 1,000 ms per second: seconds per token to ms per 1,000 tokens
 )
 
 // stageTransfer is LMCache's mean store and load speed in a stage, read over
@@ -213,7 +213,7 @@ func stageTransfer(series input.SignalSource, window input.Stage, interval time.
 		return nil, nil
 	}
 	if load := transfer.LoadMeanGbPerSecond; load != nil && *load > 0 && bytesPerToken > 0 {
-		tokens := *load * bytesPerGB / bytesPerToken
+		tokens := *load * LMCacheBytesPerGB / bytesPerToken
 		transfer.LoadTokensPerSecond = &tokens
 		if prefillTokensPerSecond != nil {
 			saved := msPer1KTokens/(*prefillTokensPerSecond) - msPer1KTokens/tokens

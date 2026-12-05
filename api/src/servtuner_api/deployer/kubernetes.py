@@ -51,8 +51,8 @@ from servtuner_api.kubernetes_decoders import prepare_decoders
 from servtuner_api.managed_targets.runs import (
     LMCACHE_KEY_FIELD,
     ca_secret_name,
+    deployed_run_target,
     lmcache_key_secret_name,
-    run_target,
 )
 from servtuner_api.managed_targets.spec import (
     MANAGED_TARGET_LABEL,
@@ -144,20 +144,27 @@ class Deployer(BootProbes):
 
     @override
     def poll(
-        self, target_id: str, name: str, namespace: str, any_spec: AnySpec, args: list[str]
+        self,
+        target_id: str,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        deployment: Mapping[str, Any],
     ) -> Readiness:
         """One readiness step: boot failures first, then rollout, args, CA copy and check-target."""
         spec = kubernetes_spec(any_spec)
-        deployment = self.cluster.get(ObjectRef("apps/v1", "Deployment", namespace, name))
-        if deployment is None:
+        args = list(deployment["args"])
+
+        workload = self.cluster.get(ObjectRef("apps/v1", "Deployment", namespace, name))
+        if workload is None:
             return Readiness("failed", "the Deployment does not exist: deploy first")
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
         for pod in pods:
             outcome = self._boot_outcome(namespace, pod, spec.server)
             if outcome is not None:
                 return outcome
-        status = deployment.get("status") or {}
-        generation = (deployment.get("metadata") or {}).get("generation", 0)
+        status = workload.get("status") or {}
+        generation = (workload.get("metadata") or {}).get("generation", 0)
         rolled_out = (
             status.get("observedGeneration", 0) >= generation
             and status.get("updatedReplicas") == 1
@@ -191,7 +198,7 @@ class Deployer(BootProbes):
             return Readiness("failed", problem)
         if (problem := self._copy_lmcache_key(target_id, name, namespace, spec)) is not None:
             return Readiness("failed", problem)
-        request: dict[str, Any] = {"target": run_target(name, namespace, spec, deployed_args=args)}
+        request: dict[str, Any] = {"target": deployed_run_target(name, namespace, spec, deployment)}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
         view = self.checker.check(request)

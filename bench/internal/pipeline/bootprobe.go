@@ -79,21 +79,13 @@ func memoryTierTokens(ctx context.Context, stored secrets, runTarget spec.Target
 	if offload == nil {
 		return nil
 	}
-	hop, err := stored.hop("target.kv_offload", offload.Tls, offload.Endpoint)
-	if err != nil {
-		return nil
-	}
-	client, err := tlsconfig.NewHTTPClient(hop, checkRequestTimeout)
-	if err != nil {
-		return nil
-	}
-	authorization, err := stored.kvOffloadAuthorization(offload)
-	if err != nil {
+	endpoint, unavailable, err := stored.kvOffloadEndpoint(offload, checkRequestTimeout)
+	if err != nil || unavailable != nil {
 		return nil
 	}
 	// A partial read is no figure: without /config the watermark would be LMCache's default, not
 	// the deployed one (a knob), and the figure would look measured.
-	server, err := target.FetchKVOffloadServer(ctx, target.Endpoint{Client: client, BaseURL: offload.Endpoint, Authorization: authorization})
+	server, err := target.FetchKVOffloadServer(ctx, endpoint)
 	if err != nil {
 		return nil
 	}

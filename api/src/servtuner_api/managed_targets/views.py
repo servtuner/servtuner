@@ -11,8 +11,8 @@ from servtuner_api.database import HostRow, ManagedTargetRow
 from servtuner_api.hosts import declared_hardware, infra_pricing
 from servtuner_api.managed_targets.runs import (
     credential_statuses,
+    deployed_run_target,
     run_labels,
-    run_target,
     session_objectives,
 )
 from servtuner_api.managed_targets.spec import (
@@ -191,20 +191,9 @@ class ManagedTargetResource(BaseModel):
             description=row.description,
             namespace=row.namespace,
             spec=spec,
+            # What runs now: a deploy may have turned KV offload off (the kv_offload knob).
             run_target=Target.model_validate(
-                run_target(
-                    row.name,
-                    row.namespace,
-                    spec,
-                    hardware,
-                    # What runs now: a deploy may have turned KV offload off (the kv_offload knob).
-                    deployed_args=row.deployment["args"] if row.deployment else None,
-                    frontend_open=(
-                        bool(row.deployment.get("lmcache_frontend_open"))
-                        if row.deployment
-                        else None
-                    ),
-                )
+                deployed_run_target(row.name, row.namespace, spec, row.deployment, hardware)
             ),
             run_analysis=None if pricing is None else {"infra_pricing": pricing},
             session_objectives=session_objectives(spec, hardware, pricing is not None),

@@ -28,7 +28,7 @@ from servtuner_api.deployer.lmcache import (
     split_knobs,
     with_offload_choice,
 )
-from servtuner_api.managed_targets.runs import host_kv_offload, run_target
+from servtuner_api.managed_targets.runs import deployed_run_target
 from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
     deployed_with_offload,
@@ -230,9 +230,16 @@ class LauncherDeployer(BootProbes):
 
     @override
     def poll(
-        self, target_id: str, name: str, namespace: str, any_spec: AnySpec, args: list[str]
+        self,
+        target_id: str,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        deployment: Mapping[str, Any],
     ) -> Readiness:
         spec = host_spec(any_spec)
+        args = list(deployment["args"])
+        target = deployed_run_target(name, namespace, spec, deployment)
         server_name = SERVER_NAMES[spec.server]
         response = self._call(spec, "GET", "/server")
         self._expect_ok(response)
@@ -261,14 +268,14 @@ class LauncherDeployer(BootProbes):
                     + (f" (exit code {exit_code})" if exit_code is not None else "")
                     + ": its log is GET /server/log?process=kv_offload on the launcher",
                 )
-        refused = self._lmcache_key_problem(spec, args)
+        refused = self._lmcache_key_problem(spec, target.get("kv_offload"))
         if refused is not None:
             return Readiness("failed", refused)
         if status.get("args") != args:
             ran = status.get("args")
             reason = f"{server_name} runs other args than rendered: {ran} != {args}"
             return Readiness("failed", reason)
-        request: dict[str, Any] = {"target": run_target(name, namespace, spec, deployed_args=args)}
+        request: dict[str, Any] = {"target": target}
         if self.prometheus is not None:
             request["prometheus"] = self.prometheus
         view = self.checker.check(request)
@@ -311,11 +318,13 @@ class LauncherDeployer(BootProbes):
                     f"the launcher at {launcher_url} is unreachable: {error}"
                 ) from None
 
-    def _lmcache_key_problem(self, spec: HostTargetSpec, args: list[str]) -> str | None:
+    def _lmcache_key_problem(
+        self, spec: HostTargetSpec, offload: Mapping[str, Any] | None
+    ) -> str | None:
         """Why servtuner cannot read the host's LMCache frontend with its copy of the key, when the
-        deploy opened it: a key the launcher's file does not match, or a port the host's network
-        does not reach. Neither would end a boot, but every run would read nothing from LMCache."""
-        offload = host_kv_offload(spec, args)
+        deploy opened it (``offload``, the run target's kv_offload): a key the launcher's file does
+        not match, or a port the host's network does not reach. Neither would end a boot, but every
+        run would read nothing from LMCache."""
         if offload is None or spec.kv_offload is None or spec.kv_offload.api_key is None:
             return None
         ref = spec.kv_offload.api_key

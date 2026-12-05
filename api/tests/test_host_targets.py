@@ -24,6 +24,7 @@ from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
+from tests.support.deployments import deployment
 from tests.support.fake_runner import FakeRunner
 from tests.support.managed import FakeChecker, check_view, fake_lmcache_args
 
@@ -194,7 +195,7 @@ def test_an_sglang_host_boot_failure_reads_with_sglangs_rules(tmp_path: Path) ->
         " --mem-fraction-static=0.05.\n"
     )
     readiness = deployer(tmp_path, launcher).poll(
-        "t", "rtx3070", "servtuner-external", SGLANG_SPEC, []
+        "t", "rtx3070", "servtuner-external", SGLANG_SPEC, deployment([])
     )
     assert readiness.state == "infeasible"
     assert readiness.reason.startswith("kv-pool-empty")
@@ -220,21 +221,22 @@ def test_poll_reads_the_launcher(tmp_path: Path) -> None:
     launcher = FakeLauncher()
     deployed = deployer(tmp_path, launcher)
     assert (
-        deployed.poll("t", "rtx3070", "servtuner-external", SPEC, []).state == "failed"
+        deployed.poll("t", "rtx3070", "servtuner-external", SPEC, deployment([])).state == "failed"
     )  # nothing started
     args = deployed.deploy("rtx3070", "servtuner-external", SPEC, {"vllm.max_num_seqs": 64})
-    ready = deployed.poll("t", "rtx3070", "servtuner-external", SPEC, args)
+    ready = deployed.poll("t", "rtx3070", "servtuner-external", SPEC, deployment(args))
     assert ready.state == "ready"
     assert deployed.checker.requests[-1]["target"]["metrics"]["pod"] == "vllm-lan"  # type: ignore[attr-defined]
     assert (
-        "other args" in deployed.poll("t", "rtx3070", "servtuner-external", SPEC, args[:-1]).reason
+        "other args"
+        in deployed.poll("t", "rtx3070", "servtuner-external", SPEC, deployment(args[:-1])).reason
     )
     launcher.status = {"state": "exited", "exit_code": 1, "args": args}
     launcher.log = (
         "loading\nValueError: Free memory on device cuda:0 (5.1/8.0 GiB) on startup is less "
         "than desired GPU memory utilization (0.9, 7.2 GiB)."
     )
-    infeasible = deployed.poll("t", "rtx3070", "servtuner-external", SPEC, args)
+    infeasible = deployed.poll("t", "rtx3070", "servtuner-external", SPEC, deployment(args))
     assert (infeasible.state, infeasible.failure.rule) == ("infeasible", "not-enough-free-memory")  # type: ignore[union-attr]
     assert ("GET", "/server/log", None) in launcher.requests
 
@@ -243,7 +245,10 @@ def test_metrics_not_yet_visible_keep_it_pending(tmp_path: Path) -> None:
     launcher = FakeLauncher()
     deployed = deployer(tmp_path, launcher, check_view("failed", failed="metrics"))
     args = deployed.deploy("rtx3070", "servtuner-external", SPEC, {})
-    assert deployed.poll("t", "rtx3070", "servtuner-external", SPEC, args).state == "pending"
+    assert (
+        deployed.poll("t", "rtx3070", "servtuner-external", SPEC, deployment(args)).state
+        == "pending"
+    )
 
 
 def test_scale_to_zero_stops_vllm(tmp_path: Path) -> None:
@@ -270,7 +275,7 @@ def test_refusals_and_failures(tmp_path: Path) -> None:
     down = deployer(tmp_path, launcher)
     down.transport = httpx2.MockTransport(unreachable)
     with pytest.raises(LauncherError, match="unreachable"):
-        down.poll("t", "rtx3070", "servtuner-external", SPEC, [])
+        down.poll("t", "rtx3070", "servtuner-external", SPEC, deployment([]))
 
 
 # --- through the api
@@ -486,7 +491,9 @@ def test_an_outdated_launcher_says_how_to_upgrade(tmp_path: Path) -> None:
     assert check.status == "outdated"
     assert "tls_mode" in check.message and "upgrade-the-launcher" in check.message
     with pytest.raises(LauncherError, match="older than this api"):
-        deployer(tmp_path, launcher).poll("t", "rtx3070", "servtuner-external", SPEC, [])
+        deployer(tmp_path, launcher).poll(
+            "t", "rtx3070", "servtuner-external", SPEC, deployment([])
+        )
 
 
 def test_the_launcher_reports_the_installed_vllm_version(tmp_path: Path) -> None:
@@ -747,9 +754,12 @@ def test_a_host_target_with_kv_offload_starts_lmcache_through_the_launcher(tmp_p
     }
     assert not any(arg.startswith("--chunk-size") for arg in args)
     # Readiness waits on both processes.
-    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args).state == "ready"
+    assert (
+        host.poll("01T", "rtx3070", "servtuner-external", offloaded(), deployment(args)).state
+        == "ready"
+    )
     launcher.status["kv_offload"] = {"state": "exited", "exit_code": 1}
-    failed = host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args)
+    failed = host.poll("01T", "rtx3070", "servtuner-external", offloaded(), deployment(args))
     assert failed.state == "failed"
     assert "LMCache is exited on the host (exit code 1)" in failed.reason
 
@@ -807,23 +817,31 @@ def test_a_keyed_hosts_readiness_reads_lmcaches_frontend_with_the_key(tmp_path: 
     host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
     keyed = offloaded(api_key={"name": "lmcache-key", "key": "token"}, http_port=8090)
     args = host.deploy("rtx3070", "servtuner-external", keyed, {})
-    assert host.poll("01T", "rtx3070", "servtuner-external", keyed, args).state == "ready"
+    opened = deployment(args, frontend_open=True)
+    assert host.poll("01T", "rtx3070", "servtuner-external", keyed, opened).state == "ready"
     assert ("GET", "lmcache:8090/version", None) in launcher.requests
 
     launcher.lmcache_key = "the-launchers-other-key"
-    refused = host.poll("01T", "rtx3070", "servtuner-external", keyed, args)
+    refused = host.poll("01T", "rtx3070", "servtuner-external", keyed, opened)
     assert refused.state == "failed"
     assert "http://vllm-host.example:8090 refused servtuner's key (401)" in refused.reason
     assert "--lmcache-api-key-file" in refused.reason
 
     launcher.lmcache_key, launcher.lmcache_reachable = LMCACHE_KEY, False
-    unreachable = host.poll("01T", "rtx3070", "servtuner-external", keyed, args)
+    unreachable = host.poll("01T", "rtx3070", "servtuner-external", keyed, opened)
     assert unreachable.state == "failed" and "is not reachable from servtuner" in unreachable.reason
 
     # Without the key the frontend stays on loopback, and readiness never asks it.
     launcher.requests.clear()
     keyless_args = host.deploy("rtx3070", "servtuner-external", offloaded(), {})
-    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), keyless_args).state == (
+    assert host.poll(
+        "01T", "rtx3070", "servtuner-external", offloaded(), deployment(keyless_args)
+    ).state == ("ready")
+    assert not any(path.startswith("lmcache:") for _, path, _ in launcher.requests)
+
+    # A key given after a keyless deploy opens nothing until the next deploy: readiness does not
+    # read a frontend still on the host's loopback.
+    assert host.poll("01T", "rtx3070", "servtuner-external", keyed, deployment(args)).state == (
         "ready"
     )
     assert not any(path.startswith("lmcache:") for _, path, _ in launcher.requests)
@@ -899,7 +917,10 @@ def test_a_host_target_with_kv_offload_none_runs_plain_vllm(tmp_path: Path) -> N
     assert "kv_offload" not in body
     assert not any(arg.startswith("--kv-transfer-config") for arg in args)
     # Readiness asks nothing of an LMCache that was not started.
-    assert host.poll("01T", "rtx3070", "servtuner-external", offloaded(), args).state == "ready"
+    assert (
+        host.poll("01T", "rtx3070", "servtuner-external", offloaded(), deployment(args)).state
+        == "ready"
+    )
 
 
 def test_a_target_with_its_own_connector_and_no_kv_offload_is_not_waited_on(
@@ -913,7 +934,7 @@ def test_a_target_with_its_own_connector_and_no_kv_offload_is_not_waited_on(
     )
     host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
     args = host.deploy("rtx3070", "servtuner-external", own, {})
-    assert host.poll("01T", "rtx3070", "servtuner-external", own, args).state == "ready"
+    assert host.poll("01T", "rtx3070", "servtuner-external", own, deployment(args)).state == "ready"
 
 
 def test_the_winners_command_line_has_vllms_flags_only(

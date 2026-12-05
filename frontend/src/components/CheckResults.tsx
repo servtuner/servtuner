@@ -16,6 +16,7 @@ const STEP_LABELS: Record<Step["name"], string> = {
   metrics: "Metrics in Prometheus",
   gpu_metrics: "GPU metrics (DCGM)",
   workload: "Kubernetes workload",
+  kv_offload: "KV offload (LMCache)",
 };
 
 const STEP_STYLE: Record<Step["status"], { color: string; mark: string; label: string }> = {

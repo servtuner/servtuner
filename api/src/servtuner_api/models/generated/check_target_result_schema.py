@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 from . import common_schema, runspec_schema
+from .bundle import target_snapshot_schema
 
 
 class CheckStatus(Enum):
@@ -31,6 +32,7 @@ class CheckName(Enum):
     metrics = "metrics"
     gpu_metrics = "gpu_metrics"
     workload = "workload"
+    kv_offload = "kv_offload"
 
 
 class TargetCheck(BaseModel):
@@ -56,6 +58,12 @@ class CheckTargetResult(BaseModel):
         Field(
             description="A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.",
             ge=1,
+        ),
+    ] = None
+    kv_offload: Annotated[
+        target_snapshot_schema.KvOffloadServer | None,
+        Field(
+            description="What the KV offload layer's frontend (target.kv_offload) reported, in part or whole, as a run's snapshot records it. Absent without target.kv_offload, or when the frontend did not answer."
         ),
     ] = None
     checks: list[TargetCheck]

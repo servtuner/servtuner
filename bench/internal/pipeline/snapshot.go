@@ -120,21 +120,14 @@ func (r *run) targetRefs() (target.TargetRef, []target.TargetRef, error) {
 	if err != nil || runTarget.KvOffload == nil {
 		return targetRef, upstreams, err
 	}
-	// The KV offload frontend is a hop of its own: its own tls and its own key.
-	offload := runTarget.KvOffload
-	offloadClient, err := r.hopClient("target.kv_offload", offload.Tls, offload.Endpoint)
+	offload, unavailable, err := r.secrets.kvOffloadEndpoint(runTarget.KvOffload, targetRequestTimeout)
 	if err != nil {
 		return target.TargetRef{}, nil, err
 	}
-	offloadAuthorization, err := r.secrets.kvOffloadAuthorization(offload)
-	if err != nil {
-		if !errors.Is(err, errSecretUnavailable) {
-			return target.TargetRef{}, nil, err
-		}
-		r.logger.Warn("KV offload frontend credentials unavailable; the snapshot asks it without them", "reason", err)
-		offloadAuthorization = ""
+	if unavailable != nil {
+		r.logger.Warn("KV offload frontend credentials unavailable; the snapshot asks it without them", "reason", unavailable)
 	}
-	targetRef.KVOffload = &target.Endpoint{Client: offloadClient, BaseURL: offload.Endpoint, Authorization: offloadAuthorization}
+	targetRef.KVOffload = &offload
 	return targetRef, upstreams, nil
 }
 

@@ -31,6 +31,7 @@ from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from servtuner_api.resources.targets import TargetCheckView
 from servtuner_api.secret_store import FileSecretStore
+from tests.support.deployments import deployment
 from tests.support.managed import NAME, NAMESPACE, FakeChecker, FakeCluster, check_view
 
 TARGET_ID = "01JMANAGED0000000000000000"
@@ -666,7 +667,9 @@ def pod(
 
 def test_poll_before_deploy_fails(tmp_path: Path) -> None:
     assert (
-        deployer(FakeCluster(), tmp_path).poll(TARGET_ID, NAME, NAMESPACE, PLAIN, []).state
+        deployer(FakeCluster(), tmp_path)
+        .poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment([]))
+        .state
         == "failed"
     )
 
@@ -685,7 +688,7 @@ def test_poll_reports_an_infeasible_boot_with_its_evidence(tmp_path: Path) -> No
     cluster.logs["qwen-1"] = (
         "x\nValueError: No available memory for the cache blocks.\nRuntimeError: Engine core"
     )
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert readiness.state == "infeasible"
     assert readiness.failure is not None and readiness.failure.rule == "no-kv-blocks"
 
@@ -696,11 +699,12 @@ def test_poll_fails_on_a_rendering_bug_and_a_pull_error(tmp_path: Path) -> None:
     args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
     cluster.pod_list = [pod("qwen-1", {"terminated": {"exitCode": 2, "reason": "Error"}})]
     cluster.logs["qwen-1"] = "usage: vllm serve\nvllm serve: error: unrecognized arguments: --nope"
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args).failure.kind == "render_bug"  # type: ignore[union-attr]
+    render_bug = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+    assert render_bug.failure.kind == "render_bug"  # type: ignore[union-attr]
     cluster.pod_list = [
         pod("qwen-1", {"waiting": {"reason": "ImagePullBackOff", "message": "not found"}})
     ]
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert (readiness.state, readiness.reason) == ("failed", "ImagePullBackOff: not found")
 
 
@@ -709,7 +713,7 @@ def test_a_restarted_instance_that_runs_is_still_pending(tmp_path: Path) -> None
     deployed = deployer(cluster, tmp_path)
     args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
     cluster.pod_list = [pod("qwen-1", {"running": {}}, last={"terminated": {"exitCode": 1}})]
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args).state == "pending"
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args)).state == "pending"
 
 
 def test_ready_needs_the_rendered_args_and_check_target(tmp_path: Path) -> None:
@@ -718,10 +722,11 @@ def test_ready_needs_the_rendered_args_and_check_target(tmp_path: Path) -> None:
     args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
     rolled_out(cluster, args[:-1])
     assert (
-        "other args than rendered" in deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args).reason
+        "other args than rendered"
+        in deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args)).reason
     )
     rolled_out(cluster, args)
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert readiness.state == "ready"
     request = deployed.checker.requests[-1]  # type: ignore[attr-defined]
     assert request["target"]["endpoint"] == "http://qwen.servtuner-tune-qwen.svc:8000/v1"
@@ -733,7 +738,7 @@ def test_metrics_not_yet_visible_keep_it_pending(tmp_path: Path) -> None:
     deployed = deployer(cluster, tmp_path, check_view("failed", failed="metrics"))
     args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
     rolled_out(cluster, args)
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert (readiness.state, readiness.reason) == (
         "pending",
         "check-target not passing yet: metrics",
@@ -746,7 +751,7 @@ def test_a_warning_does_not_hold_the_run_back(tmp_path: Path) -> None:
     deployed = deployer(cluster, tmp_path, check_view("warning", warned="gpu_metrics"))
     args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
     rolled_out(cluster, args)
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert readiness.state == "ready"
     assert readiness.reason.endswith("(warnings: gpu_metrics)")
 
@@ -756,9 +761,11 @@ def test_tls_copies_the_ca_for_bench_before_checking(tmp_path: Path) -> None:
     deployed = deployer(cluster, tmp_path)
     args = deployed.deploy(NAME, NAMESPACE, TLS, {})
     rolled_out(cluster, args)
-    assert "has no ca.crt" in deployed.poll(TARGET_ID, NAME, NAMESPACE, TLS, args).reason
+    assert (
+        "has no ca.crt" in deployed.poll(TARGET_ID, NAME, NAMESPACE, TLS, deployment(args)).reason
+    )
     cluster.secrets[(NAMESPACE, "qwen-tls")] = {"tls.crt": "c", "tls.key": "k", "ca.crt": "CA PEM"}
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, TLS, args).state == "ready"
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, TLS, deployment(args)).state == "ready"
     assert deployed.store.read("servtuner-managed-qwen-ca") == {"ca.crt": "CA PEM"}  # type: ignore[union-attr]
     assert deployed.checker.requests[-1]["target"]["tls"]["caSecretRef"] == {  # type: ignore[attr-defined]
         "name": "servtuner-managed-qwen-ca"
