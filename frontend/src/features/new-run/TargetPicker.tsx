@@ -29,7 +29,9 @@ export function TargetPicker({
 }) {
   const checkGate = useGate("targets.check");
   const targets = useTargets();
-  const check = useCheckUnsavedTarget();
+  const check = useCheckUnsavedTarget(({ result }, body) => {
+    if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens, body.target);
+  });
   const [generate, setGenerate] = useState(false);
   const saved = targets.data?.find((one) => one.id === selected);
   const options = [
@@ -79,20 +81,13 @@ export function TargetPicker({
           disabled={!target || typeof target !== "object" || checkGate.disabled}
           title={checkGate.title}
           onClick={() =>
-            check.mutate(
-              {
-                target: target as Record<string, unknown>,
-                ...(prometheus && typeof prometheus === "object"
-                  ? { prometheus: prometheus as Record<string, unknown> }
-                  : {}),
-                generate,
-              },
-              {
-                onSuccess: ({ result }) => {
-                  if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens, target);
-                },
-              },
-            )
+            check.mutate({
+              target: target as Record<string, unknown>,
+              ...(prometheus && typeof prometheus === "object"
+                ? { prometheus: prometheus as Record<string, unknown> }
+                : {}),
+              generate,
+            })
           }
         >
           Check connection

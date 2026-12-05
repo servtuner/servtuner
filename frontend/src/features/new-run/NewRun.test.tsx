@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -111,6 +111,45 @@ describe("new run", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Form" }));
     await choosePreset("prefix-overflow@1");
     expect(capacityField()).toHaveValue("131,072");
+  });
+
+  it("sizes nothing for a target edited during the check, and fills an answer that came on the YAML tab", async () => {
+    let check = heldCheck(131072);
+    renderApp("/runs/new");
+    await choosePreset("prefix-overflow@1");
+    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+    const endpoint = screen.getByLabelText("Endpoint");
+    await userEvent.clear(endpoint);
+    await userEvent.type(endpoint, "http://other.example:8000/v1");
+    check.release();
+    expect(await screen.findByLabelText("Check result")).toBeInTheDocument();
+    expect(capacityField()).toHaveValue("");
+
+    // The answer arrives while the YAML tab is open (the form unmounted), and still sizes the pool.
+    check = heldCheck(65536);
+    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+    await userEvent.click(screen.getByRole("tab", { name: "YAML" }));
+    check.release();
+    await waitFor(() =>
+      expect((screen.getByRole("textbox", { name: "RunSpec YAML" }) as HTMLTextAreaElement).value).toMatch(
+        /kv_capacity_tokens: 65536/,
+      ),
+    );
+  });
+
+  it("fills a bare pool written by hand", async () => {
+    heldCheck(131072).release();
+    renderApp("/runs/new");
+    await choosePreset("prefix-overflow@1");
+    const text = await yamlText();
+    const preset = text.match(/^(\s*)preset: prefix-overflow@1$/m);
+    expect(preset).not.toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "RunSpec YAML" }), {
+      target: { value: text.replace(preset![0], `${preset![0]}\n${preset![1]}pool:`) },
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "Form" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+    await waitFor(() => expect(capacityField()).toHaveValue("131,072"));
   });
 
   it("validates with bench when creating, then creates the run as JSON", async () => {
