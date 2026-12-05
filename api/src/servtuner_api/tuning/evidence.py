@@ -84,6 +84,19 @@ def reused_evidence(
     return boots, bundles
 
 
+def reused_pool(body: SessionCreate, repository: RunRepository) -> SessionCreate:
+    """body with the pool of the first reused session that fixed one, when body names none:
+    the reused runs measured that pool, so this session's runs must too (reuse_problem then
+    refuses a reused session that fixed another)."""
+    if body.pool is not None:
+        return body
+    for session_id in dict.fromkeys(body.reuse_from):
+        prior = repository.get_tuning_session(session_id)
+        if prior is not None and (pool := SessionCreate.model_validate(prior.request).pool):
+            return body.model_copy(update={"pool": pool})
+    return body
+
+
 def host_vllm_version(managed: ManagedOps, target_id: str) -> str:
     version = managed.installed_vllm_version(target_id)
     if version is None:
@@ -106,6 +119,8 @@ def reuse_problem(
         return f"it used preset {prior_request.preset}, not {body.preset}"
     if prior_request.slos != body.slos:
         return "its SLOs differ"
+    if prior_request.pool is not None and body.pool is not None and prior_request.pool != body.pool:
+        return "its preset's pool was sized differently (its runs measured another workload)"
     if target.updated_at > prior.created_at:
         return "the target was edited since it started (its image or flags may differ)"
     return None

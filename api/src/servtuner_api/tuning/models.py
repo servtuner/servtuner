@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.spec import DNS_LABEL
 from servtuner_api.models.generated.common_schema import Duration
+from servtuner_api.models.generated.runspec_schema import WorkloadPool
 from servtuner_api.tuning.proposer import PRESET_REFERENCE
 
 # The schema's one duration rule (common.schema.json), from its generated model.
@@ -57,6 +58,10 @@ class SessionCreate(BaseModel):
     # Earlier sessions whose boot results and runs seed this one: same managed target,
     # preset and SLOs, the target not edited since they started, and on a host the same vLLM.
     reuse_from: list[str] = Field(default_factory=list, max_length=MAX_REUSED_SESSIONS)
+    # A sized preset's pool (pool_sizing): unset, the session fixes it at its first run from
+    # the first feasible boot's KV capacity, or takes a reused session's. Every run of the
+    # session uses it, because servtuner propose ranks only runs of one workload.
+    pool: WorkloadPool | None = None
 
 
 class SessionResource(BaseModel):
