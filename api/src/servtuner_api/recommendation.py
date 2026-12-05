@@ -18,7 +18,6 @@ from servtuner_api.managed_targets.spec import (
     cpu_quantity,
     memory_quantity,
 )
-from servtuner_api.models.generated.runspec_schema import WorkloadPool
 from servtuner_api.tuning.pool import pool_phrase
 
 # The container name the deployment patch addresses; the user renames it to theirs.
@@ -59,7 +58,7 @@ def measured_for(
         **where,
         "preset": request["preset"],
         # A sized preset's pool, said once for the Markdown and the answer card.
-        **({"pool": phrase} if (phrase := pool_phrase(_pool_of(request))) else {}),
+        **({"pool": pool_phrase(request["pool"])} if request.get("pool") else {}),
         "slos": dict(request["slos"]),
     }
 
@@ -327,10 +326,6 @@ def _reached_sentence(progress: Mapping[str, Any] | None) -> str | None:
         if not baseline.get("is_lower_bound") and baseline["value"] > 0:
             sentence += f" ({progress['reached']['value'] / baseline['value']:.2g}×)"
     return sentence + "."
-
-
-def _pool_of(request: Mapping[str, Any]) -> WorkloadPool | None:
-    return WorkloadPool.model_validate(request["pool"]) if request.get("pool") else None
 
 
 def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experiment: str) -> str:

@@ -35,7 +35,6 @@ from servtuner_api.tuning.pool import (
     is_sized,
     pool_from_boot,
     pool_from_boots,
-    pool_problem,
 )
 from servtuner_api.tuning.ports import ManagedOps, RunOps
 from servtuner_api.tuning.proposer import ProposeError, Proposer
@@ -84,13 +83,10 @@ class TuningService:
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
         preset = self._preset(body.preset)  # an unknown preset fails now, not at the first run
-        if body.pool is not None:
-            if not is_sized(preset):
-                raise SessionConflictError(
-                    f"preset {body.preset} has no pool_sizing: only a sized preset takes a pool"
-                )
-            if problem := pool_problem(body.pool):
-                raise SessionConflictError(problem)
+        if body.pool is not None and not is_sized(preset):
+            raise SessionConflictError(
+                f"preset {body.preset} has no pool_sizing: only a sized preset takes a pool"
+            )
         body = reused_pool(body, self._repository)
         reused_boots, reused_bundles = reused_evidence(
             body, target, self._repository, self._managed, self._runs.bundle_key
@@ -243,9 +239,10 @@ class TuningService:
         else:
             readiness = self._managed.readiness(row.managed_target_id)
             if readiness.state == "ready":
-                sized, problem = self._with_pool(row, request)
-                if problem is not None:
-                    return self._finish(row, "failed", {"reason": problem})
+                try:
+                    sized = self._with_pool(row, request)
+                except SessionConflictError as error:
+                    return self._finish(row, "failed", {"reason": str(error)})
                 if sized is None:  # the probe saw the target not ready after all: next tick
                     return self._save(row, step={**step, "waiting": "sizing the pool"})
                 return self._save(
@@ -317,16 +314,14 @@ class TuningService:
 
     # --- helpers
 
-    def _with_pool(
-        self, row: TuningSessionRow, request: SessionCreate
-    ) -> tuple[SessionCreate | None, str | None]:
+    def _with_pool(self, row: TuningSessionRow, request: SessionCreate) -> SessionCreate | None:
         """request with its sized preset's pool fixed: against the largest KV cache the
         session's boots measured, else a probe of the configuration that just booted. None
-        while that probe finds the target not ready (a restart between two polls); or why it
-        cannot be sized."""
+        while that probe finds the target not ready (a restart between two polls). Raises
+        when no boot measured a capacity."""
         preset = self._preset(request.preset)
         if request.pool is not None or not is_sized(preset):
-            return request, None
+            return request
         tokens = tokens_per_request(preset)
         pool = pool_from_boots(row.boot_results, tokens)
         if pool is None:
@@ -334,14 +329,14 @@ class TuningService:
                 row.managed_target_id, json.dumps({"tokens_per_request": tokens}).encode()
             )
             if view.result is None:
-                return None, None
+                return None
             pool = pool_from_boot(view.result.model_dump(mode="json", exclude_none=True), tokens)
         if pool is None:
-            return request, (
+            raise SessionConflictError(
                 f"preset {request.preset} sizes its pool from the KV cache, and no boot "
                 "measured one (c_kv)"
             )
-        return request.model_copy(update={"pool": pool}), None
+        return request.model_copy(update={"pool": pool})
 
     def _step_done(
         self, row: TuningSessionRow, step: dict[str, Any], boot_result: dict[str, Any] | None = None
