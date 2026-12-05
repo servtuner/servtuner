@@ -42,7 +42,7 @@ def build_run_spec(
         "knobs": dict(proposed["knobs"]),
         "target": _target_for(run_target, proposed),
         "engine": {"type": "loadgen"},
-        "workload": {"preset": request.preset, "streaming": request.streaming},
+        "workload": _workload(request),
         "load": {
             "pacing": "poisson",
             "warmup": request.warmup,
@@ -58,6 +58,13 @@ def build_run_spec(
     if analysis is not None:
         spec["analysis"] = dict(analysis)  # a host's prices
     return spec
+
+
+def _workload(request: SessionCreate) -> dict[str, Any]:
+    workload: dict[str, Any] = {"preset": request.preset, "streaming": request.streaming}
+    if request.pool is not None:
+        workload["pool"] = request.pool.model_dump(mode="json", exclude_none=True)
+    return workload
 
 
 def _target_for(run_target: Mapping[str, Any], proposed: Mapping[str, Any]) -> dict[str, Any]:

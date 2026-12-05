@@ -21,6 +21,7 @@ from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.views import BootProbeView, ReadinessView
 from servtuner_api.models import Comparison
 from servtuner_api.models.generated.boot_results_schema import TuningBootResult
+from servtuner_api.models.generated.runspec_schema import WorkloadPool
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 from servtuner_api.runner import RunnerState
 from servtuner_api.service import RunService
@@ -51,6 +52,11 @@ PRESET = {
     },
     "slos": {"ttft_p95": "500ms"},
     "rps_hint": [{"gpu_class": "a100-80gb", "start_rps": 10}],
+}
+# A sized preset: bench sizes its shared-prefix pool from the KV capacity the session gives it.
+SIZED_PRESET = PRESET | {
+    "name": "prefix-overflow",
+    "pool_sizing": {"overflow_factor": 3},
 }
 TARGET = {
     "name": "qwen",
@@ -214,7 +220,7 @@ def tuning(
         service,
         managed,
         proposer,  # type: ignore[arg-type]
-        lambda: [PRESET],
+        lambda: [PRESET, SIZED_PRESET],
         None,
         clock or Clock(),
     )
@@ -741,3 +747,106 @@ def test_a_run_with_kv_offload_off_names_no_frontend() -> None:
     assert "kv_offload" not in _target_for(target, {"knobs": {"kv_offload": "none"}})
     assert _target_for(target, {"knobs": {"kv_offload": "lmcache"}}) == target
     assert _target_for(target, {"knobs": {}}) == target
+
+
+FEASIBLE_BOOT = {
+    "knobs": BOOT["knobs"],
+    "outcome": "feasible",
+    "num_gpu_blocks": 8192,
+    "c_kv": 256.0,
+}
+
+
+def start_run(engine: TuningService, session_id: str) -> dict[str, Any]:
+    """Tick a session whose next proposal is RUN until its first run starts: its RunSpec."""
+    engine.tick(session_id)  # propose
+    engine.tick(session_id)  # deploy
+    assert engine.tick(session_id).step["phase"] == "running"  # type: ignore[index]
+    row = engine.tick(session_id)
+    run = engine._runs.get_run(row.step["current"])  # type: ignore[index]  # noqa: SLF001
+    return json.loads(run.spec_raw)  # type: ignore[no-any-return,union-attr]
+
+
+def test_a_sized_presets_pool_is_fixed_from_the_first_boot(service: RunService) -> None:
+    """The session's first feasible boot measured c_kv 256 at 512 tokens a request: a GPU cache
+    of 131072 tokens. Every run sizes the pool against it, and the request keeps it."""
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    service._repository.update_tuning_session(  # noqa: SLF001 - a boot the session already has
+        session.id,
+        boot_results=[
+            {"knobs": {"vllm.tensor_parallel_size": 1}, "outcome": "infeasible"},
+            FEASIBLE_BOOT,
+        ],
+    )
+    managed.readiness_state = "ready"
+    spec = start_run(engine, session.id)
+    assert spec["workload"] == {
+        "preset": "prefix-overflow@1",
+        "streaming": True,
+        "pool": {"kv_capacity_tokens": 131072},
+    }
+    assert engine.get(session.id).request["pool"] == {
+        "groups": None,
+        "kv_capacity_tokens": 131072,
+        "overflow_factor": None,
+    }
+
+
+def test_without_a_boot_the_pool_comes_from_probing_the_first_run(service: RunService) -> None:
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    managed.readiness_state = "ready"
+    managed.boot_result = FEASIBLE_BOOT | {"c_kv": 64.0}
+    spec = start_run(engine, session.id)
+    assert spec["workload"]["pool"] == {"kv_capacity_tokens": 32768}
+    assert engine.get(session.id).boot_results == [], "the probe sized the pool, it is no boot"
+
+
+def test_a_sized_preset_without_a_capacity_fails_the_session(service: RunService) -> None:
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    managed.readiness_state = "ready"
+    managed.boot_result = {"knobs": BOOT["knobs"], "outcome": "feasible"}  # no c_kv
+    engine.tick(session.id)
+    engine.tick(session.id)
+    row = engine.tick(session.id)
+    assert row.status == "failed"
+    assert "no boot measured one" in row.outcome["reason"]  # type: ignore[index]
+
+
+def test_an_unsized_session_names_no_pool(service: RunService) -> None:
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service))
+    managed.readiness_state = "ready"
+    assert "pool" not in start_run(engine, session.id)["workload"]
+    engine.cancel(session.id)
+    named = SessionCreate.model_validate(session.request | {"pool": {"kv_capacity_tokens": 1000}})
+    with pytest.raises(SessionConflictError, match="only a sized preset takes a pool"):
+        engine.create(named)
+
+
+def test_a_reusing_session_keeps_the_reused_pool(service: RunService) -> None:
+    """The reused runs measured the earlier session's pool, so the new session runs it too,
+    and a session that names another pool cannot reuse them."""
+    clock = Clock()
+    clock.now = datetime.now(UTC) + timedelta(hours=1)
+    proposer = ScriptedProposer(*[propose(RUN)] * 4)
+    engine, _ = tuning(service, proposer, clock)
+    first_body = new_session(service, preset="prefix-overflow@1", pool={"kv_capacity_tokens": 5000})
+    first = engine.create(first_body)
+    engine.cancel(first.id)
+    clock.now += timedelta(minutes=5)
+    unnamed = first_body.model_copy(update={"pool": None, "reuse_from": [first.id]})
+    second = engine.create(unnamed)
+    assert second.request["pool"]["kv_capacity_tokens"] == 5000
+    engine.cancel(second.id)
+    other = first_body.model_copy(
+        update={"pool": WorkloadPool(kv_capacity_tokens=6000), "reuse_from": [first.id]}
+    )
+    with pytest.raises(SessionConflictError, match="pool was sized differently"):
+        engine.create(other)

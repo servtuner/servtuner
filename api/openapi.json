@@ -11689,7 +11689,7 @@
           "pool": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/WorkloadPool"
+                "$ref": "#/components/schemas/RunSpec_WorkloadPool"
               },
               {
                 "type": "null"
@@ -11724,6 +11724,58 @@
           "streaming"
         ],
         "title": "Workload",
+        "type": "object"
+      },
+      "RunSpec_WorkloadPool": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "maximum": 100000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).",
+            "title": "Groups"
+          },
+          "kv_capacity_tokens": {
+            "anyOf": [
+              {
+                "maximum": 1000000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+            "title": "Kv Capacity Tokens"
+          },
+          "overflow_factor": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.",
+            "title": "Overflow Factor"
+          }
+        },
+        "title": "WorkloadPool",
         "type": "object"
       },
       "RunStatus": {
@@ -12845,6 +12897,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "pool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionCreate_WorkloadPool"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "preset": {
             "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$",
             "title": "Preset",
@@ -12903,6 +12966,58 @@
           "budget"
         ],
         "title": "SessionCreate",
+        "type": "object"
+      },
+      "SessionCreate_WorkloadPool": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "maximum": 100000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).",
+            "title": "Groups"
+          },
+          "kv_capacity_tokens": {
+            "anyOf": [
+              {
+                "maximum": 1000000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+            "title": "Kv Capacity Tokens"
+          },
+          "overflow_factor": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.",
+            "title": "Overflow Factor"
+          }
+        },
+        "title": "WorkloadPool",
         "type": "object"
       },
       "SessionResource": {
@@ -17265,30 +17380,28 @@
           "groups": {
             "anyOf": [
               {
-                "maximum": 100000,
-                "minimum": 1,
+                "maximum": 100000.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).",
             "title": "Groups"
           },
           "kv_capacity_tokens": {
             "anyOf": [
               {
-                "maximum": 1000000000,
-                "minimum": 1,
+                "maximum": 1000000000.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
             "title": "Kv Capacity Tokens"
           },
@@ -17303,7 +17416,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.",
             "title": "Overflow Factor"
           }
