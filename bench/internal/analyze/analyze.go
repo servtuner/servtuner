@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.36.0" // 1.36.0: a comparison with KV offload changes says whether its workload reuses KV cache
+const AnalyzerVersion = "1.37.0" // 1.37.0: LMCache tier sizing evidence says its bytes per token count every tensor parallel rank
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates

@@ -33,7 +33,7 @@ func TestMemoryTierSmall(t *testing.T) {
 	if got.Subject.Name != target.KnobLMCacheL1SizeGB || got.Recommended != 1.0 || got.Current != 0.25 {
 		t.Errorf("K2 = %s %v from %v, want %s 1 from 0.25", got.Subject.Name, got.Recommended, got.Current, target.KnobLMCacheL1SizeGB)
 	}
-	if !strings.Contains(got.Evidence[len(got.Evidence)-1].Text, "40000 tokens: 0.46 GB at 12288 KV bytes per token, 0.57 GB") {
+	if !strings.Contains(got.Evidence[len(got.Evidence)-1].Text, "40000 tokens: 0.46 GB at 12288 KV bytes per token across the tensor parallel ranks, 0.57 GB") {
 		t.Errorf("K2 evidence = %+v, want the 40000 tokens the tier must hold", got.Evidence)
 	}
 
