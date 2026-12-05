@@ -35,24 +35,16 @@ def pool_from_boots(
 ) -> WorkloadPool | None:
     """The pool of the largest KV cache the session's boots measured: sized against it, the
     pool overflows every configuration booted so far, not only the first."""
-    pools = [pool_from_boot(boot, tokens_per_request) for boot in boot_results]
-    sized = [pool for pool in pools if pool is not None]
-    return max(sized, key=lambda pool: pool.kv_capacity_tokens or 0, default=None)
+    return max(
+        (pool for boot in boot_results if (pool := pool_from_boot(boot, tokens_per_request))),
+        key=lambda pool: pool.kv_capacity_tokens or 0,
+        default=None,
+    )
 
 
-def pool_problem(pool: WorkloadPool) -> str | None:
-    """Why bench would refuse this pool (spec.sizePool's rules), said at session create."""
-    if (pool.groups is None) == (pool.kv_capacity_tokens is None):
-        return "a pool gives exactly one of groups and kv_capacity_tokens"
-    if pool.overflow_factor is not None and pool.kv_capacity_tokens is None:
-        return "a pool's overflow_factor goes only with kv_capacity_tokens"
-    return None
-
-
-def pool_phrase(pool: WorkloadPool | None) -> str:
-    """How an answer says which pool it measured: one phrase, for the Markdown and the card."""
-    if pool is None:
-        return ""
-    if pool.kv_capacity_tokens is not None:
-        return f"pool sized to a {pool.kv_capacity_tokens:,}-token KV cache"
-    return f"{pool.groups:,} prefix groups"
+def pool_phrase(pool: Mapping[str, Any]) -> str:
+    """How an answer says which pool it measured (a session request's pool): one phrase, for
+    the Markdown and the card."""
+    if pool.get("kv_capacity_tokens") is not None:
+        return f"pool sized to a {pool['kv_capacity_tokens']:,}-token KV cache"
+    return f"{pool['groups']:,} prefix groups"

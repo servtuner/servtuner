@@ -877,25 +877,6 @@ def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> N
     assert engine.tick(session.id).step["phase"] == "running"  # type: ignore[index]
 
 
-@pytest.mark.parametrize(
-    ("pool", "problem"),
-    [
-        ({}, "exactly one of groups and kv_capacity_tokens"),
-        (
-            {"groups": 10, "kv_capacity_tokens": 1000},
-            "exactly one of groups and kv_capacity_tokens",
-        ),
-        ({"groups": 10, "overflow_factor": 2}, "overflow_factor goes only with kv_capacity_tokens"),
-    ],
-)
-def test_a_pool_bench_would_refuse_is_refused_at_create(
-    service: RunService, pool: dict[str, Any], problem: str
-) -> None:
-    engine, _ = tuning(service, ScriptedProposer(propose(RUN)))
-    with pytest.raises(SessionConflictError, match=problem):
-        engine.create(new_session(service, preset="prefix-overflow@1", pool=pool))
-
-
 def test_reused_sessions_must_agree_on_their_pool(service: RunService) -> None:
     """One that never ran fixed none; two that fixed different pools cannot both be reused."""
     clock = Clock()
@@ -919,8 +900,7 @@ def test_reused_sessions_must_agree_on_their_pool(service: RunService) -> None:
 
 
 def test_the_answer_names_the_pool_it_measured() -> None:
-    assert pool_phrase(WorkloadPool(kv_capacity_tokens=131072)) == (
+    assert pool_phrase({"kv_capacity_tokens": 131072, "groups": None}) == (
         "pool sized to a 131,072-token KV cache"
     )
-    assert pool_phrase(WorkloadPool(groups=64)) == "64 prefix groups"
-    assert pool_phrase(None) == ""
+    assert pool_phrase({"groups": 64}) == "64 prefix groups"
