@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.35.0" // 1.35.0: KV offload changes in SLO-max rate and concurrency
+const AnalyzerVersion = "1.35.0" // 1.35.0: KV offload changes in SLO-max rate, bounded when a side never failed
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
