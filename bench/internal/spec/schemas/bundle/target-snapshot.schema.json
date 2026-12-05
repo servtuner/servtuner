@@ -344,7 +344,8 @@
       "required": ["model"],
       "properties": {
         "model": { "type": "string", "minLength": 1 },
-        "kv_bytes_per_token": { "description": "cache_size_per_token: turns the memory tier's bytes into tokens.", "type": "integer", "minimum": 1 },
+        "kv_bytes_per_token": { "description": "cache_size_per_token: one GPU's KV bytes per token (per tensor parallel rank). Times world_size, it turns the memory tier's bytes into tokens.", "type": "integer", "minimum": 1 },
+        "world_size": { "description": "The engine's tensor parallel ranks, each with its own share of every token's KV cache, all held in the one memory tier. Absent from servers that do not report it: then 1.", "type": "integer", "minimum": 1 },
         "gpu_blocks": { "type": "integer", "minimum": 0 },
         "tokens_per_block": { "type": "integer", "minimum": 1 }
       }

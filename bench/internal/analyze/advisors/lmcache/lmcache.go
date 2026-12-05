@@ -111,8 +111,9 @@ type Input struct {
 	// holds before it evicts; 0 when not known.
 	PoolTokens, MemoryTierTokens float64
 	// BytesPerToken is the KV bytes per token of LMCache's engine for the run's
-	// model, MemoryTierBytes the memory tier's capacity and Watermark its
-	// eviction watermark, as the snapshot recorded them; 0 when not read.
+	// model across its tensor parallel ranks, which the one tier holds;
+	// MemoryTierBytes the memory tier's capacity and Watermark its eviction
+	// watermark, as the snapshot recorded them; 0 when not read.
 	BytesPerToken   int
 	MemoryTierBytes int
 	Watermark       float64
