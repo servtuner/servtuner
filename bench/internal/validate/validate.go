@@ -75,9 +75,7 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 	if runSpec.Workload.Preset != nil {
 		report.Errors = append(report.Errors, "workload.preset "+string(*runSpec.Workload.Preset)+" is not expanded: load the RunSpec with spec.LoadRunSpec")
 	}
-	if runSpec.Workload.Pool != nil && runSpec.WorkloadPreset == nil {
-		report.Errors = append(report.Errors, "workload.pool sizes a preset's shared prefix pool: give it beside workload.preset")
-	}
+	report.Errors = append(report.Errors, poolProblems(runSpec)...)
 	report.Errors = append(report.Errors, transportProblems("target", runSpec.Target.Tls, runSpec.Target.Endpoint)...)
 	for _, upstream := range runSpec.Target.Upstreams {
 		if upstream.Endpoint != nil {
@@ -207,4 +205,25 @@ func primeWarning(runSpec spec.RunSpec) (string, bool) {
 	}
 	return fmt.Sprintf("priming sends %s at the first stage's rate, about %s before the first stage (%s): every run takes that much longer; load.prime off measures a cold start instead, or use %s or a higher first rate",
 		what, priming.Round(time.Second), first, lever), true
+}
+
+// poolProblems checks an expanded RunSpec's workload.pool against the workload
+// it sized: a pool belongs to a preset, and its groups are the shared prefix's,
+// so the bundle's record of how the pool was sized is the pool that ran.
+func poolProblems(runSpec spec.RunSpec) []string {
+	pool := runSpec.Workload.Pool
+	if pool == nil {
+		return nil
+	}
+	if runSpec.WorkloadPreset == nil {
+		return []string{"workload.pool sizes a preset's shared prefix pool: give it beside workload.preset"}
+	}
+	dataset := runSpec.Workload.Dataset
+	if dataset == nil || dataset.SharedPrefix == nil {
+		return []string{"workload.pool sizes a shared prefix pool, and the workload has no dataset.shared_prefix"}
+	}
+	if pool.Groups == nil || *pool.Groups != dataset.SharedPrefix.Groups {
+		return []string{fmt.Sprintf("workload.pool's groups do not match dataset.shared_prefix.groups (%d): the pool must record the size that ran", dataset.SharedPrefix.Groups)}
+	}
+	return nil
 }

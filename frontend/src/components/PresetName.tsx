@@ -4,7 +4,7 @@ import { Badge, Tooltip } from "@mantine/core";
 export function PresetName({ preset }: { preset: string | null | undefined }) {
   if (!preset) return null;
   return (
-    <Tooltip label="The workload preset this run used: runs with the same preset ran the same request mix">
+    <Tooltip label="The workload preset this run used: runs with the same preset ran the same request mix (a sized preset, at the pool size its RunSpec gave)">
       {/* A name of any length: where space is short it shrinks to an ellipsis rather than push the page sideways. */}
       <Badge
         miw={0}

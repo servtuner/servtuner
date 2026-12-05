@@ -393,3 +393,24 @@ func TestAPoolNeedsAPreset(t *testing.T) {
 		t.Errorf("an expanded preset's pool refused: %v", errors)
 	}
 }
+
+// TestAPoolMustRecordTheSizeThatRan: an expanded RunSpec's pool must name the
+// groups its shared prefix ran with, and needs a shared prefix at all.
+func TestAPoolMustRecordTheSizeThatRan(t *testing.T) {
+	groups := 73
+	runSpec := runSpecWithStages("90s")
+	runSpec.WorkloadPreset = &spec.PresetRef{Name: "prefix-overflow", Version: 1}
+	runSpec.Workload.Pool = &spec.WorkloadPool{Groups: &groups}
+	joined := func() string { return strings.Join(Check(runSpec).Errors, "\n") }
+	if !strings.Contains(joined(), "the workload has no dataset.shared_prefix") {
+		t.Errorf("no shared prefix: %s", joined())
+	}
+	runSpec.Workload.Dataset = &spec.Dataset{SharedPrefix: &spec.SharedPrefix{Tokens: 1536, Groups: 5}}
+	if !strings.Contains(joined(), "do not match dataset.shared_prefix.groups (5)") {
+		t.Errorf("mismatched groups: %s", joined())
+	}
+	runSpec.Workload.Dataset.SharedPrefix.Groups = 73
+	if strings.Contains(joined(), "workload.pool") {
+		t.Errorf("a matching pool refused: %s", joined())
+	}
+}

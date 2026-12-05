@@ -160,9 +160,23 @@ func sizePool(reference string, preset WorkloadPreset, pool *WorkloadPool) (*Wor
 		if pool.OverflowFactor != nil {
 			factor = *pool.OverflowFactor
 		}
-		groups := int(math.Ceil(factor * float64(*pool.KvCapacityTokens) / float64(preset.Workload.Dataset.SharedPrefix.Tokens)))
-		sized.Groups = &groups
+		groups := math.Ceil(factor * float64(*pool.KvCapacityTokens) / float64(preset.Workload.Dataset.SharedPrefix.Tokens))
+		if math.IsNaN(groups) || groups > MaxPoolGroups {
+			return nil, fmt.Errorf("workload.pool: %g x %d tokens over %d-token prefixes is more than %d groups: is kv_capacity_tokens in tokens, not bytes or blocks?",
+				factor, *pool.KvCapacityTokens, preset.Workload.Dataset.SharedPrefix.Tokens, MaxPoolGroups)
+		}
+		whole := max(int(groups), 1)
+		sized.Groups = &whole
 		sized.OverflowFactor = &factor
+	}
+	if *sized.Groups > MaxPoolGroups {
+		return nil, fmt.Errorf("workload.pool: %d groups is more than %d", *sized.Groups, MaxPoolGroups)
 	}
 	return &sized, nil
 }
+
+// MaxPoolGroups bounds a sized pool: 100,000 prefixes of 1536 tokens is about
+// 150 million tokens, far beyond any single server's KV cache times its
+// overflow factor, and priming sends one request per group. A larger result
+// is a capacity given in bytes or blocks, not tokens.
+const MaxPoolGroups = 100_000

@@ -16,6 +16,7 @@ class PoolSizing(BaseModel):
         Field(
             description="How many times the KV cache the pool holds, so the cache is full and evicting before the first measured stage.",
             ge=1.0,
+            le=100.0,
         ),
     ]
 

@@ -9335,6 +9335,7 @@
         "properties": {
           "overflow_factor": {
             "description": "How many times the KV cache the pool holds, so the cache is full and evicting before the first measured stage.",
+            "maximum": 100.0,
             "minimum": 1.0,
             "title": "Overflow Factor",
             "type": "number"
@@ -17184,6 +17185,7 @@
           "groups": {
             "anyOf": [
               {
+                "maximum": 100000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -17192,12 +17194,13 @@
               }
             ],
             "default": null,
-            "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.",
+            "description": "The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).",
             "title": "Groups"
           },
           "kv_capacity_tokens": {
             "anyOf": [
               {
+                "maximum": 1000000000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -17206,13 +17209,14 @@
               }
             ],
             "default": null,
-            "description": "The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+            "description": "The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
             "title": "Kv Capacity Tokens"
           },
           "overflow_factor": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "minimum": 1.0,
                 "type": "number"
               },
               {
@@ -17220,7 +17224,7 @@
               }
             ],
             "default": null,
-            "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.",
+            "description": "How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.",
             "title": "Overflow Factor"
           }
         },

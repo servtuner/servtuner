@@ -7777,19 +7777,19 @@ export interface components {
         WorkloadPool: {
             /**
              * Groups
-             * @description The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.
+             * @description The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).
              * @default null
              */
             groups: number | null;
             /**
              * Kv Capacity Tokens
-             * @description The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.
+             * @description The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.
              * @default null
              */
             kv_capacity_tokens: number | null;
             /**
              * Overflow Factor
-             * @description How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.
+             * @description How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.
              * @default null
              */
             overflow_factor: number | null;

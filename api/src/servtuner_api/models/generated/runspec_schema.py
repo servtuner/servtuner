@@ -414,22 +414,25 @@ class WorkloadPool(BaseModel):
     groups: Annotated[
         int | None,
         Field(
-            description="The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.",
+            description="The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized. At most 100,000 (bench refuses a sized pool beyond it: priming sends one request per group).",
             ge=1,
+            le=100000,
         ),
     ] = None
     kv_capacity_tokens: Annotated[
         int | None,
         Field(
-            description="The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
+            description="The KV cache the pool is sized against, in tokens (not bytes or blocks): the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.",
             ge=1,
+            le=1000000000,
         ),
     ] = None
     overflow_factor: Annotated[
         float | None,
         Field(
-            description="How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.",
-            gt=0.0,
+            description="How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens. At least 1, so the pool overflows the cache, as the preset's own factor does.",
+            ge=1.0,
+            le=100.0,
         ),
     ] = None
 

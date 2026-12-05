@@ -2,7 +2,7 @@
 # is a new version file. slos and rps_hint are suggestions and may be corrected in place.
 name: prefix-overflow
 version: 1
-description: Shared prefixes whose pool is three times the KV cache it runs on, about 1792 tokens in (a 1536-token prefix) and 64 out. The cache is full and evicting before the first stage, so it measures what a KV offload layer such as LMCache adds over the GPU's own prefix cache. Give the KV capacity (workload.pool) to size the pool; without it, 64 groups.
+description: Shared prefixes in a pool sized to three times the KV cache when the RunSpec gives that cache's size (workload.pool), else 64 groups; about 1792 tokens in (a 1536-token prefix) and 64 out. The cache is full and evicting before the first stage, so it measures what a KV offload layer such as LMCache adds over the GPU's own prefix cache.
 engines: [loadgen]
 pool_sizing:
   # Three times the KV cache: the live check saw LMCache's effect from 2x, and a pool far

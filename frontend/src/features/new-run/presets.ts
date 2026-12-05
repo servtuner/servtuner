@@ -25,6 +25,7 @@ export function presetChanges(preset: WorkloadPreset, workload: Workload, engine
     [["workload", "dataset"], undefined],
     [["workload", "conversation"], undefined],
     [["workload", "api"], undefined],
+    [["workload", "pool"], undefined],
     [["workload", "streaming"], workload?.streaming ?? true],
   ];
   for (const [name, value] of Object.entries(preset.slos)) {
@@ -40,6 +41,7 @@ export function presetChanges(preset: WorkloadPreset, workload: Workload, engine
 export function customizeChanges(preset: WorkloadPreset): Change[] {
   return [
     [["workload", "preset"], undefined],
+    [["workload", "pool"], undefined],
     [["workload", "api"], preset.workload.api ?? "chat"],
     [["workload", "dataset"], preset.workload.dataset],
     [["workload", "conversation"], preset.workload.conversation ?? undefined],

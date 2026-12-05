@@ -53,7 +53,8 @@
         "overflow_factor": {
           "description": "How many times the KV cache the pool holds, so the cache is full and evicting before the first measured stage.",
           "type": "number",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 100
         }
       }
     },
