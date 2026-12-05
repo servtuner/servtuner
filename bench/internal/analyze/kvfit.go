@@ -55,12 +55,28 @@ const LMCacheWatermarkKey = "storage_manager.eviction_config.trigger_watermark"
 // memoryTierCapacityTokens is MemoryTierTokens of the first snapshot whose
 // LMCache server has the figures.
 func memoryTierCapacityTokens(model string, snapshots ...*spec.TargetSnapshot) (float64, bool) {
+	return fromKVOffloadServer(snapshots, func(server *spec.KvOffloadServer) (float64, bool) {
+		return MemoryTierTokens(server, model)
+	})
+}
+
+// kvOffloadBytesPerToken is the KV bytes per token, per GPU, that the first snapshot's
+// LMCache server reports for the engine serving model.
+func kvOffloadBytesPerToken(model string, snapshots ...*spec.TargetSnapshot) (float64, bool) {
+	return fromKVOffloadServer(snapshots, func(server *spec.KvOffloadServer) (float64, bool) {
+		perToken, ok := engineBytesPerToken(server.Engines, model)
+		return float64(perToken), ok
+	})
+}
+
+// fromKVOffloadServer is read of the first snapshot's LMCache server for which it has an answer.
+func fromKVOffloadServer(snapshots []*spec.TargetSnapshot, read func(*spec.KvOffloadServer) (float64, bool)) (float64, bool) {
 	for _, target := range targetWorkloads(snapshots...) {
-		if target.TargetInfo == nil || target.TargetInfo.KvOffload == nil {
+		if target.TargetInfo == nil || target.TargetInfo.KvOffload == nil || target.TargetInfo.KvOffload.Server == nil {
 			continue
 		}
-		if tokens, ok := MemoryTierTokens(target.TargetInfo.KvOffload.Server, model); ok {
-			return tokens, true
+		if value, ok := read(target.TargetInfo.KvOffload.Server); ok {
+			return value, true
 		}
 	}
 	return 0, false
@@ -108,9 +124,16 @@ func engineBytesPerToken(engines []spec.KvOffloadEngine, model string) (int, boo
 	return agreed, agreed > 0
 }
 
+const (
+	bytesPerGB    = 1e9 // LMCache's GB in its throughput histograms (total_bytes / dt / 1e9)
+	msPer1KTokens = 1e6 // 1,000 tokens times 1,000 ms per second: seconds per token to ms per 1,000 tokens
+)
+
 // stageTransfer is LMCache's mean store and load speed in a stage, read over
 // the same window as stagePromptTokens, or nil when it made no transfer there.
-func stageTransfer(series input.SignalSource, window input.Stage, interval time.Duration, meanE2ESeconds float64) (*spec.KvOffloadTransfer, error) {
+// With the KV bytes per token (0 when unknown) the load speed is also in tokens,
+// and with the stage's prefill speed (nil when unknown) set against it.
+func stageTransfer(series input.SignalSource, window input.Stage, interval time.Duration, meanE2ESeconds, bytesPerToken float64, prefillTokensPerSecond *float64) (*spec.KvOffloadTransfer, error) {
 	if meanE2ESeconds <= 0 {
 		return nil, nil
 	}
@@ -141,6 +164,14 @@ func stageTransfer(series input.SignalSource, window input.Stage, interval time.
 	}
 	if transfer.StoreMeanGbPerSecond == nil && transfer.LoadMeanGbPerSecond == nil {
 		return nil, nil
+	}
+	if load := transfer.LoadMeanGbPerSecond; load != nil && *load > 0 && bytesPerToken > 0 {
+		tokens := *load * bytesPerGB / bytesPerToken
+		transfer.LoadTokensPerSecond = &tokens
+		if prefillTokensPerSecond != nil {
+			saved := msPer1KTokens/(*prefillTokensPerSecond) - msPer1KTokens/tokens
+			transfer.SavedMsPer1KTokens = &saved
+		}
 	}
 	return &transfer, nil
 }

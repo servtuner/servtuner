@@ -88,15 +88,29 @@ func TestStageTransfer(t *testing.T) {
 			loads[input.LMCacheLoadGBpsSum][i].Value += 100
 		}
 	}
-	transfer, err := stageTransfer(loads, tokenStage, 5*time.Second, 10)
+	transfer, err := stageTransfer(loads, tokenStage, 5*time.Second, 10, 0, nil)
 	if err != nil || transfer == nil || transfer.LoadMeanGbPerSecond == nil || *transfer.LoadMeanGbPerSecond != 12 || transfer.StoreMeanGbPerSecond != nil {
 		t.Errorf("loads only: %+v, err %v", transfer, err)
+	}
+	// 12 GB/s of 12,288-byte tokens is 976,562.5 tokens a second. Against a prefill of 5,000
+	// a second, 1,000 tokens take 200 ms to compute and 1.024 ms to load: 198.976 ms saved.
+	prefill := 5000.0
+	transfer, err = stageTransfer(loads, tokenStage, 5*time.Second, 10, 12288, &prefill)
+	if err != nil || transfer == nil || transfer.LoadTokensPerSecond == nil || !near(*transfer.LoadTokensPerSecond, 976562.5) ||
+		transfer.SavedMsPer1KTokens == nil || !near(*transfer.SavedMsPer1KTokens, 198.976) {
+		t.Errorf("in tokens: %+v, err %v", transfer, err)
+	}
+	if transfer, err = stageTransfer(loads, tokenStage, 5*time.Second, 10, 12288, nil); err != nil || transfer.LoadTokensPerSecond == nil || transfer.SavedMsPer1KTokens != nil {
+		t.Errorf("no prefill speed: %+v, err %v", transfer, err)
+	}
+	if transfer, err = stageTransfer(loads, tokenStage, 5*time.Second, 10, 0, &prefill); err != nil || transfer.LoadTokensPerSecond != nil || transfer.SavedMsPer1KTokens != nil {
+		t.Errorf("no bytes per token: %+v, err %v", transfer, err)
 	}
 	for name, signals := range map[string]input.SignalSource{
 		"no transfers":      tokenSignals(map[input.Signal]float64{input.LMCacheLoadGBpsSum: 0, input.LMCacheLoadCount: 0}, 0),
 		"no lmcache series": input.NoSignals{},
 	} {
-		if transfer, err := stageTransfer(signals, tokenStage, 5*time.Second, 10); err != nil || transfer != nil {
+		if transfer, err := stageTransfer(signals, tokenStage, 5*time.Second, 10, 0, nil); err != nil || transfer != nil {
 			t.Errorf("%s: %+v, err %v", name, transfer, err)
 		}
 	}

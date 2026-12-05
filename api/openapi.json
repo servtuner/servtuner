@@ -6443,6 +6443,31 @@
             "description": "Memory tier to GPU.",
             "title": "Load Mean Gb Per Second"
           },
+          "load_tokens_per_second": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "load_mean_gb_per_second in tokens: GB/s (10^9 bytes, as LMCache counts them) over the KV bytes per token LMCache reports for the model's engine, both per GPU. Present with load_mean_gb_per_second when the snapshot has that byte count.",
+            "title": "Load Tokens Per Second"
+          },
+          "saved_ms_per_1k_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What loading 1,000 prompt tokens saves over computing them, in milliseconds: 1000 / response_time_split.prefill_tokens_per_second - 1000 / load_tokens_per_second, both per request. Negative when a load is slower than recomputing, so a hit costs time. LMCache's lookup and the wait for a load to be scheduled are not in either speed. Present with both speeds.",
+            "title": "Saved Ms Per 1K Tokens"
+          },
           "store_mean_gb_per_second": {
             "anyOf": [
               {
@@ -10350,6 +10375,19 @@
             "minimum": 0.0,
             "title": "Prefill Mean Seconds",
             "type": "number"
+          },
+          "prefill_tokens_per_second": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How fast the server computed prompt tokens in prefill, as a request sees it: the prompt tokens vLLM prefilled on the GPU (not served from a cache) over the prefill histogram's sum, in the same window. Requests prefilled in one batch share the GPU, so this is a rate per request, not the GPU's throughput. Prefill time may include waiting for KV cache loaded through a connector, so with many such loads it can read low; a run without the connector gives the clean figure. Present when the server reported the prompt tokens it prefilled and that was more than zero.",
+            "title": "Prefill Tokens Per Second"
           },
           "queue_mean_seconds": {
             "minimum": 0.0,

@@ -4718,6 +4718,19 @@ type KvOffloadTransfer struct {
 	// Memory tier to GPU.
 	LoadMeanGbPerSecond *float64 `json:"load_mean_gb_per_second,omitempty,omitzero"`
 
+	// load_mean_gb_per_second in tokens: GB/s (10^9 bytes, as LMCache counts them)
+	// over the KV bytes per token LMCache reports for the model's engine, both per
+	// GPU. Present with load_mean_gb_per_second when the snapshot has that byte
+	// count.
+	LoadTokensPerSecond *float64 `json:"load_tokens_per_second,omitempty,omitzero"`
+
+	// What loading 1,000 prompt tokens saves over computing them, in milliseconds:
+	// 1000 / response_time_split.prefill_tokens_per_second - 1000 /
+	// load_tokens_per_second, both per request. Negative when a load is slower than
+	// recomputing, so a hit costs time. LMCache's lookup and the wait for a load to
+	// be scheduled are not in either speed. Present with both speeds.
+	SavedMsPer1KTokens *float64 `json:"saved_ms_per_1k_tokens,omitempty,omitzero"`
+
 	// GPU to memory tier.
 	StoreMeanGbPerSecond *float64 `json:"store_mean_gb_per_second,omitempty,omitzero"`
 }
@@ -4731,6 +4744,9 @@ func (j *KvOffloadTransfer) UnmarshalJSON(value []byte) error {
 	}
 	if plain.LoadMeanGbPerSecond != nil && 0 > *plain.LoadMeanGbPerSecond {
 		return fmt.Errorf("field %s: must be >= %v", "load_mean_gb_per_second", 0)
+	}
+	if plain.LoadTokensPerSecond != nil && 0 >= *plain.LoadTokensPerSecond {
+		return fmt.Errorf("field %s: must be > %v", "load_tokens_per_second", 0)
 	}
 	if plain.StoreMeanGbPerSecond != nil && 0 > *plain.StoreMeanGbPerSecond {
 		return fmt.Errorf("field %s: must be >= %v", "store_mean_gb_per_second", 0)
@@ -9896,6 +9912,16 @@ type ResponseTimeSplit struct {
 	// PrefillMeanSeconds corresponds to the JSON schema field "prefill_mean_seconds".
 	PrefillMeanSeconds float64 `json:"prefill_mean_seconds"`
 
+	// How fast the server computed prompt tokens in prefill, as a request sees it:
+	// the prompt tokens vLLM prefilled on the GPU (not served from a cache) over the
+	// prefill histogram's sum, in the same window. Requests prefilled in one batch
+	// share the GPU, so this is a rate per request, not the GPU's throughput. Prefill
+	// time may include waiting for KV cache loaded through a connector, so with many
+	// such loads it can read low; a run without the connector gives the clean figure.
+	// Present when the server reported the prompt tokens it prefilled and that was
+	// more than zero.
+	PrefillTokensPerSecond *float64 `json:"prefill_tokens_per_second,omitempty,omitzero"`
+
 	// QueueMeanSeconds corresponds to the JSON schema field "queue_mean_seconds".
 	QueueMeanSeconds float64 `json:"queue_mean_seconds"`
 }
@@ -9934,6 +9960,9 @@ func (j *ResponseTimeSplit) UnmarshalJSON(value []byte) error {
 	}
 	if 0 > plain.PrefillMeanSeconds {
 		return fmt.Errorf("field %s: must be >= %v", "prefill_mean_seconds", 0)
+	}
+	if plain.PrefillTokensPerSecond != nil && 0 >= *plain.PrefillTokensPerSecond {
+		return fmt.Errorf("field %s: must be > %v", "prefill_tokens_per_second", 0)
 	}
 	if 0 > plain.QueueMeanSeconds {
 		return fmt.Errorf("field %s: must be >= %v", "queue_mean_seconds", 0)
