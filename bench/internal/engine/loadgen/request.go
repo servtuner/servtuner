@@ -290,7 +290,9 @@ func requestRow(phase engine.Phase, request workload.Request, result outcome) en
 	scheduledAt := result.scheduledAt.UTC()
 	sendLag := max(result.sentAt.Sub(result.scheduledAt), 0).Seconds()
 	requestBytes := int64(len(request.Body))
+	index := int64(request.Index)
 	row := engine.RequestRow{
+		RequestIndex:        &index,
 		RequestBytes:        &requestBytes,
 		Phase:               engine.RowPhaseWarmup,
 		ScheduledAt:         &scheduledAt,

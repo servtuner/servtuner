@@ -40,7 +40,7 @@ func LoadEvidence(ctx context.Context, bundleDirs []string) ([]Evidence, error) 
 		if err != nil {
 			return nil, fmt.Errorf("bundle %s: %w", dir, err)
 		}
-		run.TTFT = nil // no request records: the TTFT objectives stay unavailable
+		run.Requests = nil // no request records: the TTFT objectives and pairings stay unavailable
 		advice, err := readAdvice(dir)
 		if err != nil {
 			return nil, fmt.Errorf("bundle %s: %w", dir, err)

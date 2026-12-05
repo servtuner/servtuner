@@ -6286,6 +6286,12 @@
           "other": {
             "$ref": "#/components/schemas/ChangeInterval"
           },
+          "paired_e2e": {
+            "$ref": "#/components/schemas/PairedDifference"
+          },
+          "paired_ttft": {
+            "$ref": "#/components/schemas/PairedDifference"
+          },
           "prefill": {
             "$ref": "#/components/schemas/ChangeInterval"
           },
@@ -6300,7 +6306,9 @@
           "queue",
           "prefill",
           "decode",
-          "other"
+          "other",
+          "paired_ttft",
+          "paired_e2e"
         ],
         "title": "KvOffloadChange",
         "type": "object"
@@ -8854,6 +8862,116 @@
         ],
         "title": "Pacing",
         "type": "string"
+      },
+      "PairedDifference": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PairedDifference1"
+          },
+          {
+            "$ref": "#/components/schemas/PairedDifference2"
+          }
+        ],
+        "description": "The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there (a request that failed has no end-to-end time). A Student t 95% interval over the pairs; requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load. Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair.",
+        "title": "PairedDifference"
+      },
+      "PairedDifference1": {
+        "additionalProperties": false,
+        "properties": {
+          "ci_high": {
+            "title": "Ci High",
+            "type": "number"
+          },
+          "ci_low": {
+            "title": "Ci Low",
+            "type": "number"
+          },
+          "pairs": {
+            "description": "The request indices sent at the reference stage on both sides.",
+            "minimum": 0.0,
+            "title": "Pairs",
+            "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "ci_low",
+          "ci_high",
+          "pairs"
+        ],
+        "title": "PairedDifference1",
+        "type": "object"
+      },
+      "PairedDifference2": {
+        "additionalProperties": false,
+        "properties": {
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "pairs": {
+            "description": "The request indices sent at the reference stage on both sides.",
+            "minimum": 0.0,
+            "title": "Pairs",
+            "type": "integer"
+          },
+          "unavailable_reason": {
+            "minLength": 1,
+            "title": "Unavailable Reason",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "pairs",
+          "unavailable_reason"
+        ],
+        "title": "PairedDifference2",
+        "type": "object"
       },
       "PanelGroup": {
         "enum": [

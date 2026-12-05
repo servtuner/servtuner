@@ -93,3 +93,9 @@ class RequestRecord(BaseModel):
     worker: Annotated[
         int | None, Field(description="Worker or shard that sent the request.", ge=0)
     ] = None
+    request_index: Annotated[
+        int | None,
+        Field(
+            description="The request's place in the workload's deterministic sequence, from 0. Requests with the same index in two runs of one workload have the same shape (input and output lengths, prefix group, conversation turn), so they can be paired. A shared prefix's priming request is outside the sequence: -1 minus its prefix group. Absent from engines that do not number their requests (inference-perf) and from bundles written before it."
+        ),
+    ] = None

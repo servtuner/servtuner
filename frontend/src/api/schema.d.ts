@@ -3824,6 +3824,8 @@ export interface components {
             decode: components["schemas"]["ChangeInterval"];
             e2e: components["schemas"]["ChangeInterval"];
             other: components["schemas"]["ChangeInterval"];
+            paired_e2e: components["schemas"]["PairedDifference"];
+            paired_ttft: components["schemas"]["PairedDifference"];
             prefill: components["schemas"]["ChangeInterval"];
             queue: components["schemas"]["ChangeInterval"];
         };
@@ -4806,6 +4808,43 @@ export interface components {
          * @enum {string}
          */
         Pacing: "constant" | "poisson" | "linear" | "sine";
+        /**
+         * PairedDifference
+         * @description The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there (a request that failed has no end-to-end time). A Student t 95% interval over the pairs; requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load. Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair.
+         */
+        PairedDifference: components["schemas"]["PairedDifference1"] | components["schemas"]["PairedDifference2"];
+        /** PairedDifference1 */
+        PairedDifference1: {
+            /** Ci High */
+            ci_high: number;
+            /** Ci Low */
+            ci_low: number;
+            /**
+             * Pairs
+             * @description The request indices sent at the reference stage on both sides.
+             */
+            pairs: number;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /** Value */
+            value: number;
+        };
+        /** PairedDifference2 */
+        PairedDifference2: {
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            /**
+             * Pairs
+             * @description The request indices sent at the reference stage on both sides.
+             */
+            pairs: number;
+            /** Unavailable Reason */
+            unavailable_reason: string;
+            /** Value */
+            value?: number | null;
+        };
         /**
          * PanelGroup
          * @enum {string}

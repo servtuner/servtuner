@@ -388,7 +388,7 @@
       "description": "Each part is the configuration's mean minus its baseline's, in seconds, at the reference stage (analysis.json): e2e from the stage's own e2e.mean_seconds (the client's, so present without the server's phases), and queue, prefill, decode and other from the runs' response_time_split. Configurations without a layer that differ only in a layer knob are one baseline, under the first one's id, with all their runs. The parts' changes add up to the end-to-end change, because means add up. Negative is faster with the layer.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other"],
+      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e"],
       "properties": {
         "configuration_id": { "type": "string", "minLength": 1 },
         "baseline_configuration_id": { "type": "string", "minLength": 1 },
@@ -396,8 +396,24 @@
         "queue": { "$ref": "#/definitions/changeInterval" },
         "prefill": { "$ref": "#/definitions/changeInterval" },
         "decode": { "$ref": "#/definitions/changeInterval" },
-        "other": { "$ref": "#/definitions/changeInterval" }
+        "other": { "$ref": "#/definitions/changeInterval" },
+        "paired_ttft": { "$ref": "#/definitions/pairedDifference" },
+        "paired_e2e": { "$ref": "#/definitions/pairedDifference" }
       }
+    },
+    "pairedDifference": {
+      "description": "The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there (a request that failed has no end-to-end time). A Student t 95% interval over the pairs; requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load. Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pairs"],
+      "properties": {
+        "value": { "type": "number" },
+        "ci_low": { "type": "number" },
+        "ci_high": { "type": "number" },
+        "pairs": { "description": "The request indices sent at the reference stage on both sides.", "type": "integer", "minimum": 0 },
+        "unavailable_reason": { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [{ "required": ["value", "ci_low", "ci_high"] }, { "required": ["unavailable_reason"] }]
     },
     "changeInterval": {
       "description": "A difference of two configurations' means across their runs, with a 95% Welch interval when each has at least two runs (method repeats), or no interval (method single_sample); or the reason it is unavailable, never both.",

@@ -2,6 +2,7 @@ package compare
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -231,16 +232,16 @@ var responseTimeParts = []struct {
 // in mean response time against its baseline, the configuration with the same
 // knobs apart from the layer's and no layer, at the reference stage; nil when
 // there is no reference stage or no such pair.
-func kvOffloadChanges(configurations []configuration, reference *int) []spec.KvOffloadChange {
+func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.KvOffloadChange, error) {
 	if reference == nil {
-		return nil
+		return nil, nil
 	}
 	baselines := map[string]configuration{}
 	withLayer := []configuration{}
 	for _, config := range configurations {
 		layer, ok := config.knobs[KVOffloadKnob]
 		if !ok {
-			return nil // the layer does not vary
+			return nil, nil // the layer does not vary
 		}
 		if layer == kvOffloadNone {
 			// Configurations without a layer that differ only in a layer knob (a declared
@@ -265,9 +266,89 @@ func kvOffloadChanges(configurations []configuration, reference *int) []spec.KvO
 		for _, part := range responseTimeParts {
 			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
 		}
+		var err error
+		if change.PairedTtft, change.PairedE2E, err = pairedChanges(config.runs, baseline.runs, *reference); err != nil {
+			return nil, err
+		}
 		changes = append(changes, change)
 	}
-	return changes
+	return changes, nil
+}
+
+// indexMeans is each request index's mean of one latency over the runs of a
+// side that sent it at a stage, as a running sum and count.
+type indexMeans map[int64]struct{ sum, count float64 }
+
+func (means indexMeans) add(index int64, value *float64) {
+	if value == nil {
+		return
+	}
+	mean := means[index]
+	mean.sum, mean.count = mean.sum+*value, mean.count+1
+	means[index] = mean
+}
+
+// sideMeans reads the runs' requests at a stage once into per-index TTFT and
+// end-to-end means; a reason when a run has no records or numbers none.
+func sideMeans(runs []Run, stageIndex int) (ttft, e2e indexMeans, reason string, err error) {
+	ttft, e2e = indexMeans{}, indexMeans{}
+	for _, run := range runs {
+		if run.Requests == nil {
+			return nil, nil, fmt.Sprintf("run %s has no request records", run.ID), nil
+		}
+		requests, err := run.Requests(stageIndex)
+		if err != nil {
+			return nil, nil, "", fmt.Errorf("run %s: %w", run.ID, err)
+		}
+		numbered := false
+		for _, request := range requests {
+			if request.Index == nil {
+				continue
+			}
+			numbered = true
+			ttft.add(*request.Index, request.TTFT)
+			e2e.add(*request.Index, request.E2E)
+		}
+		if !numbered && len(requests) > 0 {
+			return nil, nil, fmt.Sprintf("run %s does not number its requests", run.ID), nil
+		}
+	}
+	return ttft, e2e, "", nil
+}
+
+// pairedChanges are the paired TTFT and end-to-end differences of the runs
+// against the baseline runs at a stage.
+func pairedChanges(runs, baseline []Run, stageIndex int) (ttft, e2e spec.PairedDifference, err error) {
+	withTTFT, withE2E, reason, err := sideMeans(runs, stageIndex)
+	if err == nil && reason == "" {
+		var withoutTTFT, withoutE2E indexMeans
+		withoutTTFT, withoutE2E, reason, err = sideMeans(baseline, stageIndex)
+		if err == nil && reason == "" {
+			return pairedDifference(withTTFT, withoutTTFT), pairedDifference(withE2E, withoutE2E), nil
+		}
+	}
+	unavailable := spec.PairedDifference{UnavailableReason: &reason}
+	return unavailable, unavailable, err
+}
+
+// pairedDifference is the mean of mean(with) - mean(without) over the indices
+// both sides have, with a Student t 95% interval over those pairs, in index
+// order so the sum is reproducible.
+func pairedDifference(with, without indexMeans) spec.PairedDifference {
+	var differences []float64
+	for _, index := range slices.Sorted(maps.Keys(with)) {
+		if other, ok := without[index]; ok {
+			differences = append(differences, with[index].sum/with[index].count-other.sum/other.count)
+		}
+	}
+	if len(differences) < 2 {
+		reason := fmt.Sprintf("%d request indices pair; two are needed", len(differences))
+		return spec.PairedDifference{Pairs: len(differences), UnavailableReason: &reason}
+	}
+	mean := aggregate.Mean(differences)
+	half := studentT975(len(differences)-1) * standardDeviation(differences, mean) / math.Sqrt(float64(len(differences)))
+	low, high := mean-half, mean+half
+	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: len(differences)}
 }
 
 // withoutKVOffloadKnobs is the key of the knobs that are not the KV offload

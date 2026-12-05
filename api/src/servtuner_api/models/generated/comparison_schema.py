@@ -175,6 +175,43 @@ class ObjectiveRanking(BaseModel):
     reason: Annotated[str, Field(min_length=1)]
 
 
+class PairedDifference1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float
+    ci_low: float
+    ci_high: float
+    pairs: Annotated[
+        int,
+        Field(description="The request indices sent at the reference stage on both sides.", ge=0),
+    ]
+    unavailable_reason: Annotated[str | None, Field(min_length=1)] = None
+
+
+class PairedDifference2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    pairs: Annotated[
+        int,
+        Field(description="The request indices sent at the reference stage on both sides.", ge=0),
+    ]
+    unavailable_reason: Annotated[str, Field(min_length=1)]
+
+
+class PairedDifference(RootModel[PairedDifference1 | PairedDifference2]):
+    root: Annotated[
+        PairedDifference1 | PairedDifference2,
+        Field(
+            description="The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there (a request that failed has no end-to-end time). A Student t 95% interval over the pairs; requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load. Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair."
+        ),
+    ]
+
+
 class ChangeInterval1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -274,6 +311,8 @@ class KvOffloadChange(BaseModel):
     prefill: ChangeInterval
     decode: ChangeInterval
     other: ChangeInterval
+    paired_ttft: PairedDifference
+    paired_e2e: PairedDifference
 
 
 class KnobRecommendation(BaseModel):

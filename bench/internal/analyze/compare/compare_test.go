@@ -97,12 +97,13 @@ func (f fixture) run() Run {
 	return Run{
 		ID: f.id, Spec: runSpec, Analysis: analysis,
 		Model: &spec.RunCapacityModel{Identity: spec.ModelIdentity{WorkloadHash: workload}, PerReplica: &spec.ModelPerReplica{CpuRequestCores: cores}},
-		TTFT: func(int) ([]float64, error) {
-			values := make([]float64, 2000)
-			for i := range values {
-				values[i] = scale * (1 + float64(i)/float64(len(values)))
+		Requests: func(int) ([]Request, error) {
+			requests := make([]Request, 2000)
+			for i := range requests {
+				ttft := scale * (1 + float64(i)/float64(len(requests)))
+				requests[i].TTFT = &ttft
 			}
-			return values, nil
+			return requests, nil
 		},
 	}
 }

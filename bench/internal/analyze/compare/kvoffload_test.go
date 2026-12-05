@@ -402,3 +402,100 @@ func TestBaselinesThatDifferOnlyInALayerKnobPool(t *testing.T) {
 		t.Errorf("%+v (e2e %v), want both A runs as one baseline, -0.3", change, deref(change.E2E.Value))
 	}
 }
+
+// withRequests gives a run numbered requests at every stage: one per index,
+// with the TTFT and end-to-end time latency gives it (an end-to-end time of 0
+// is a failed request, which has none).
+func withRequests(run Run, indices []int64, latency func(index int64) (ttft, e2e float64)) Run {
+	run.Requests = func(int) ([]Request, error) {
+		requests := make([]Request, len(indices))
+		for i, index := range indices {
+			ttft, e2e := latency(index)
+			requests[i] = Request{Index: &index, TTFT: &ttft}
+			if e2e > 0 {
+				requests[i].E2E = &e2e
+			}
+		}
+		return requests, nil
+	}
+	return run
+}
+
+func indexRange(from, to int64) []int64 {
+	var indices []int64
+	for index := from; index < to; index++ {
+		indices = append(indices, index)
+	}
+	return indices
+}
+
+// TestPairedDifferenceLeavesOutTheRequestsSpread: requests whose end-to-end
+// times spread from 1s to 11s by shape, 0.2s faster with LMCache give or take
+// 0.01s, pair to -0.2 with an interval far tighter than that spread.
+func TestPairedDifferenceLeavesOutTheRequestsSpread(t *testing.T) {
+	shape := func(index int64) float64 { return 1 + float64(index)/10 }
+	jitter := func(index int64) float64 { return 0.01 * float64(1-2*(index%2)) }
+	result := mustExperiment(t, []Run{
+		withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(0, 100), func(i int64) (float64, float64) { return 0.5, shape(i) }),
+		withRequests(withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 100), func(i int64) (float64, float64) {
+			return 0.3, shape(i) - 0.2 + jitter(i)
+		}),
+	}, "")
+	e2e := changeOf(t, result, "B").PairedE2E
+	if e2e.Pairs != 100 || e2e.Value == nil || math.Abs(*e2e.Value+0.2) > 1e-9 || *e2e.CiHigh-*e2e.CiLow > 0.01 {
+		t.Errorf("paired e2e %+v (value %v [%v, %v]), want -0.2 over 100 pairs, within 0.01", e2e, deref(e2e.Value), deref(e2e.CiLow), deref(e2e.CiHigh))
+	}
+	if ttft := changeOf(t, result, "B").PairedTtft; ttft.Value == nil || math.Abs(*ttft.Value+0.2) > 1e-9 || *ttft.CiHigh-*ttft.CiLow > 1e-9 {
+		t.Errorf("paired ttft %+v, want -0.2 with no spread", ttft)
+	}
+}
+
+// TestPairsAreTheIndicesBothSidesSent: indices 0-9 against 5-14 pair five; a
+// failed request pairs its TTFT, not an end-to-end time; two runs on a side
+// average each index.
+func TestPairsAreTheIndicesBothSidesSent(t *testing.T) {
+	result := mustExperiment(t, []Run{
+		withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(5, 15), func(int64) (float64, float64) { return 0.5, 2 }),
+		withRequests(withSplit(lmcacheRun("B1", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 10), func(i int64) (float64, float64) {
+			if i == 9 {
+				return 0.3, 0 // failed
+			}
+			return 0.3, 1.5
+		}),
+		withRequests(withSplit(lmcacheRun("B2", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 10), func(i int64) (float64, float64) {
+			if i == 9 {
+				return 0.4, 0
+			}
+			return 0.4, 1.7
+		}),
+	}, "")
+	change := changeOf(t, result, "B1")
+	if change.PairedTtft.Pairs != 5 || math.Abs(*change.PairedTtft.Value+0.15) > 1e-9 {
+		t.Errorf("ttft %+v (value %v), want -0.15 over 5 pairs", change.PairedTtft, deref(change.PairedTtft.Value))
+	}
+	if change.PairedE2E.Pairs != 4 || math.Abs(*change.PairedE2E.Value+0.4) > 1e-9 {
+		t.Errorf("e2e %+v (value %v), want -0.4 over 4 pairs (index 9 failed on both runs)", change.PairedE2E, deref(change.PairedE2E.Value))
+	}
+}
+
+// TestPairingNeedsNumberedRequests: an engine that does not number its
+// requests, a run without records, or too few pairs leave it unavailable.
+func TestPairingNeedsNumberedRequests(t *testing.T) {
+	numbered := withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(0, 10), func(int64) (float64, float64) { return 0.5, 2 })
+	noRecords := withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3)
+	noRecords.Requests = nil
+	onePair := withRequests(withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(9, 20), func(int64) (float64, float64) { return 0.3, 1.5 })
+	for name, testCase := range map[string]struct {
+		with Run
+		want string
+	}{
+		"unnumbered": {withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), "run B does not number its requests"},
+		"no records": {noRecords, "run B has no request records"},
+		"one pair":   {onePair, "1 request indices pair"},
+	} {
+		change := changeOf(t, mustExperiment(t, []Run{numbered, testCase.with}, ""), "B")
+		if change.PairedE2E.UnavailableReason == nil || !strings.Contains(*change.PairedE2E.UnavailableReason, testCase.want) || change.PairedE2E.Value != nil {
+			t.Errorf("%s: %+v, want %q", name, change.PairedE2E, testCase.want)
+		}
+	}
+}

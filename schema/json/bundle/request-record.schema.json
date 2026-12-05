@@ -23,7 +23,8 @@
     "error": { "description": "Error class, absent on success.", "type": "string", "minLength": 1 },
     "phase": { "description": "warmup rows are kept in the raw data but excluded from stage statistics.", "type": "string", "enum": ["warmup", "stage"] },
     "stage_index": { "description": "Zero-based stage. Required when phase is stage; a warmup row may omit it.", "type": "integer", "minimum": 0 },
-    "worker": { "description": "Worker or shard that sent the request.", "type": "integer", "minimum": 0 }
+    "worker": { "description": "Worker or shard that sent the request.", "type": "integer", "minimum": 0 },
+    "request_index": { "description": "The request's place in the workload's deterministic sequence, from 0. Requests with the same index in two runs of one workload have the same shape (input and output lengths, prefix group, conversation turn), so they can be paired. A shared prefix's priming request is outside the sequence: -1 minus its prefix group. Absent from engines that do not number their requests (inference-perf) and from bundles written before it.", "type": "integer" }
   },
   "allOf": [
     { "if": { "properties": { "phase": { "const": "stage" } }, "required": ["phase"] }, "then": { "required": ["stage_index"] } }
