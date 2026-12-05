@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -8,29 +9,47 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
-// TestReusedPool: shared prefixes together, or every conversation in progress
-// at its last turn; nothing for a workload that reuses no KV cache.
+// TestReusedPool: shared prefixes together, or what the conversations in
+// progress have sent and will resend, by how their slots line up; nothing for
+// a workload that reuses no KV cache.
 func TestReusedPool(t *testing.T) {
-	dataset := func(prefix *spec.SharedPrefix) *spec.Dataset {
-		return &spec.Dataset{InputTokens: spec.TokenDistribution{Mean: 256}, OutputTokens: spec.TokenDistribution{Mean: 128}, SharedPrefix: prefix}
+	const staggered, aligned = spec.WorkloadInfoConversationLayoutStaggered, spec.WorkloadInfoConversationLayoutAligned
+	dataset := func(prefix *spec.SharedPrefix, out float64) *spec.Dataset {
+		return &spec.Dataset{InputTokens: spec.TokenDistribution{Mean: 256}, OutputTokens: spec.TokenDistribution{Mean: out}, SharedPrefix: prefix}
 	}
+	sixTurns := &spec.Conversation{Turns: 6, Concurrent: 64}
 	for name, testCase := range map[string]struct {
 		workload spec.Workload
+		layout   spec.WorkloadInfoConversationLayout
 		reuse    spec.KvCacheFitReuse
 		pool     float64
 	}{
-		"shared prefix": {spec.Workload{Dataset: dataset(&spec.SharedPrefix{Tokens: 1750, Groups: 48})}, spec.KvCacheFitReuseSharedPrefix, 84000},
-		// At their last turn, 64 conversations of 6 turns resend 5 user messages of 256
-		// tokens and 4 replies of 128; the 5th reply is new.
-		"conversation": {spec.Workload{Dataset: dataset(nil), Conversation: &spec.Conversation{Turns: 6, Concurrent: 64}}, spec.KvCacheFitReuseConversation, 64 * (5*256 + 4*128)},
+		"shared prefix":            {spec.Workload{Dataset: dataset(&spec.SharedPrefix{Tokens: 1750, Groups: 48}, 128)}, "", spec.KvCacheFitReuseSharedPrefix, 84000},
+		"shared prefix, staggered": {spec.Workload{Dataset: dataset(&spec.SharedPrefix{Tokens: 1750, Groups: 48}, 128)}, staggered, spec.KvCacheFitReuseSharedPrefix, 84000},
+		// Aligned, at their last turn, 64 conversations of 6 turns resend 5
+		// user messages of 256 tokens and 4 replies of 128; the 5th reply is
+		// new. A bundle that recorded no layout was aligned.
+		"conversation, aligned":      {spec.Workload{Dataset: dataset(nil, 128), Conversation: sixTurns}, aligned, spec.KvCacheFitReuseConversation, 64 * (5*256 + 4*128)},
+		"conversation, unrecorded":   {spec.Workload{Dataset: dataset(nil, 128), Conversation: sixTurns}, "", spec.KvCacheFitReuseConversation, 64 * (5*256 + 4*128)},
+		"chat-multiturn, aligned":    {spec.Workload{Dataset: dataset(nil, 256), Conversation: sixTurns}, aligned, spec.KvCacheFitReuseConversation, 147456},
+		"chat-multiturn, unrecorded": {spec.Workload{Dataset: dataset(nil, 256), Conversation: sixTurns}, "", spec.KvCacheFitReuseConversation, 147456},
 		// Two turns reuse only the first user message; a spec built in Go takes the default 64.
-		"two turns, default concurrent": {spec.Workload{Dataset: dataset(nil), Conversation: &spec.Conversation{Turns: 2}}, spec.KvCacheFitReuseConversation, 64 * 256},
-		"one-turn chats":                {spec.Workload{Dataset: dataset(nil), Conversation: &spec.Conversation{Turns: 1, Concurrent: 64}}, "", 0},
-		"no reuse":                      {spec.Workload{Dataset: dataset(nil)}, "", 0},
+		"two turns, default concurrent": {spec.Workload{Dataset: dataset(nil, 128), Conversation: &spec.Conversation{Turns: 2}}, "", spec.KvCacheFitReuseConversation, 64 * 256},
+		// Staggered, half the slots are at turn 0 and keep its user message;
+		// the other half are at their last turn and keep nothing.
+		"two turns, staggered": {spec.Workload{Dataset: dataset(nil, 128), Conversation: &spec.Conversation{Turns: 2}}, staggered, spec.KvCacheFitReuseConversation, 64 * 256 / 2},
+		"one-turn chats":       {spec.Workload{Dataset: dataset(nil, 128), Conversation: &spec.Conversation{Turns: 1, Concurrent: 64}}, staggered, "", 0},
+		"no reuse":             {spec.Workload{Dataset: dataset(nil, 128)}, "", "", 0},
 	} {
-		if reuse, pool := reusedPool(testCase.workload); reuse != testCase.reuse || pool != testCase.pool {
+		if reuse, pool := reusedPool(testCase.workload, testCase.layout); reuse != testCase.reuse || pool != testCase.pool {
 			t.Errorf("%s: %q %v, want %q %v", name, reuse, pool, testCase.reuse, testCase.pool)
 		}
+	}
+	// chat-multiturn staggered: slots spread over 6 turns keep, on average,
+	// sum over k < 5 of (k+1)·256 + k·256 = 6400 tokens over 6.
+	reuse, pool := reusedPool(spec.Workload{Dataset: dataset(nil, 256), Conversation: sixTurns}, staggered)
+	if want := 64 * 6400.0 / 6; reuse != spec.KvCacheFitReuseConversation || math.Abs(pool-want) > 1e-6 {
+		t.Errorf("chat-multiturn, staggered: %q %v, want %v", reuse, pool, want)
 	}
 }
 

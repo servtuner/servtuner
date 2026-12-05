@@ -105,6 +105,14 @@
           "description": "Calibrated from usage during warmup.",
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "conversation_layout": {
+          "description": "How a conversation workload's slots line up: staggered (slot s starts at turn s mod turns, so conversations are at mixed depths) or aligned (every slot at the same turn, all restarting together). Absent from workloads without a conversation; a conversation bundle without it was aligned, the only layout before staggered.",
+          "type": "string",
+          "enum": [
+            "aligned",
+            "staggered"
+          ]
         }
       }
     },

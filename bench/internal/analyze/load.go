@@ -65,6 +65,9 @@ func LoadRun(ctx context.Context, store storage.BundleStore, records input.Recor
 	if environment != nil && environment.Engine.MaxInFlight != nil {
 		run.EngineMaxInFlight = *environment.Engine.MaxInFlight
 	}
+	if environment != nil && environment.Workload != nil && environment.Workload.ConversationLayout != nil {
+		run.ConversationLayout = *environment.Workload.ConversationLayout
+	}
 	if run.Targets, err = readOptionalDocument[spec.PrometheusTargets](ctx, store, bundle.PrometheusTargetsJSON, spec.SchemaPrometheusTargets); err != nil {
 		return input.Run{}, err
 	}

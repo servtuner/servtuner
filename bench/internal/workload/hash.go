@@ -66,6 +66,11 @@ type canonicalSharedPrefix struct {
 type canonicalConversation struct {
 	Turns      int `json:"turns"`
 	Concurrent int `json:"concurrent"`
+	// Layout marks how slots line up. "staggered" starts slot s at turn s
+	// mod turns (conversation.go); the unmarked first layout had every slot
+	// at the same turn. Marked here, not by bumping GeneratorVersion, so only
+	// conversation workloads change hash.
+	Layout string `json:"layout"`
 }
 
 // Hash returns the hex sha256 of the canonical JSON of the workload
@@ -74,14 +79,23 @@ type canonicalConversation struct {
 // Options.SetMinTokens is hashed because it changes the output lengths the
 // server produces; the cache salt is not, since it changes no distribution.
 func Hash(workload spec.Workload, options Options) (string, error) {
-	api, err := resolveAPI(workload.Api)
+	canonical, err := canonicalize(workload, options)
 	if err != nil {
 		return "", err
 	}
-	if workload.Dataset == nil {
-		return "", errNoDataset
+	return canonical.hash()
+}
+
+// canonicalize builds the hashed form of a workload definition.
+func canonicalize(workload spec.Workload, options Options) (canonicalWorkload, error) {
+	api, err := resolveAPI(workload.Api)
+	if err != nil {
+		return canonicalWorkload{}, err
 	}
-	canonical, err := json.Marshal(canonicalWorkload{
+	if workload.Dataset == nil {
+		return canonicalWorkload{}, errNoDataset
+	}
+	return canonicalWorkload{
 		Generator:    generatorID(),
 		API:          string(api),
 		Streaming:    workload.Streaming,
@@ -95,7 +109,12 @@ func Hash(workload spec.Workload, options Options) (string, error) {
 		PaddingBytes: workload.Dataset.PaddingBytes,
 		Conversation: canonicalConversationOf(workload.Conversation),
 		SharedPrefix: canonicalSharedPrefixOf(workload.Dataset.SharedPrefix),
-	})
+	}, nil
+}
+
+// hash is the hex sha256 of the canonical JSON.
+func (c canonicalWorkload) hash() (string, error) {
+	canonical, err := json.Marshal(c)
 	if err != nil {
 		return "", fmt.Errorf("canonicalize workload: %w", err)
 	}
@@ -114,5 +133,5 @@ func canonicalConversationOf(config *spec.Conversation) *canonicalConversation {
 	if config == nil {
 		return nil
 	}
-	return &canonicalConversation{Turns: config.Turns, Concurrent: ConcurrentConversations(config)}
+	return &canonicalConversation{Turns: config.Turns, Concurrent: ConcurrentConversations(config), Layout: string(conversationLayout)}
 }

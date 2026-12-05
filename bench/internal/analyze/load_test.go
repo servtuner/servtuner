@@ -13,6 +13,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/bundle"
+	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/storage"
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
@@ -160,5 +161,38 @@ func TestLoadRunTakesConfigAPIKnobsFromEnvironmentJSON(t *testing.T) {
 	}
 	if run.CapturedKnobs[target.KnobVLLMMaxNumSeqs] != 128.0 {
 		t.Errorf("the snapshot's knobs were lost: %v", run.CapturedKnobs)
+	}
+}
+
+// TestLoadRunTakesTheConversationLayoutFromEnvironmentJSON: workload
+// conversation_layout reaches the run; a bundle without it gives "".
+func TestLoadRunTakesTheConversationLayoutFromEnvironmentJSON(t *testing.T) {
+	dir := writeScenario(t, analyzetest.ScenarioNamed("knobs"))
+	run, err := loadRun(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.ConversationLayout != "" {
+		t.Errorf("unrecorded layout loaded as %q", run.ConversationLayout)
+	}
+	path := filepath.Join(dir, bundle.EnvironmentJSON)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var environment map[string]any
+	if err := json.Unmarshal(raw, &environment); err != nil {
+		t.Fatal(err)
+	}
+	environment["workload"] = map[string]any{"hash": "h", "generator": "g", "conversation_layout": "staggered"}
+	raw, _ = json.Marshal(environment)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if run, err = loadRun(t, dir); err != nil {
+		t.Fatal(err)
+	}
+	if run.ConversationLayout != spec.WorkloadInfoConversationLayoutStaggered {
+		t.Errorf("layout %q, want staggered", run.ConversationLayout)
 	}
 }
