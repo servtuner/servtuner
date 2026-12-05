@@ -1,9 +1,10 @@
 """A sized preset's pool in a tuning session: fixed once, from the KV capacity a boot measured.
 
 A sized preset (one with pool_sizing, such as prefix-overflow) has bench size its shared-prefix
-pool from the server's KV capacity. Every run of a session must measure the same workload
-(servtuner propose refuses bundles whose workload hashes differ), so the session fixes the
-capacity once: from the first feasible boot's c_kv, and writes it into its request.
+pool from the server's KV capacity. Every run
+of a session must measure the same workload (servtuner propose refuses bundles whose workload
+hashes differ), so the session fixes the capacity once, at its first run, and writes it into
+its request.
 """
 
 from __future__ import annotations
@@ -32,9 +33,26 @@ def pool_from_boot(boot: Mapping[str, Any], tokens_per_request: float) -> Worklo
 def pool_from_boots(
     boot_results: Sequence[Mapping[str, Any]], tokens_per_request: float
 ) -> WorkloadPool | None:
-    """The pool of the first feasible boot with a capacity: the session's (or a reused
-    session's) earliest, so a session and the sessions that reuse it agree."""
-    for boot in boot_results:
-        if (pool := pool_from_boot(boot, tokens_per_request)) is not None:
-            return pool
+    """The pool of the largest KV cache the session's boots measured: sized against it, the
+    pool overflows every configuration booted so far, not only the first."""
+    pools = [pool_from_boot(boot, tokens_per_request) for boot in boot_results]
+    sized = [pool for pool in pools if pool is not None]
+    return max(sized, key=lambda pool: pool.kv_capacity_tokens or 0, default=None)
+
+
+def pool_problem(pool: WorkloadPool) -> str | None:
+    """Why bench would refuse this pool (spec.sizePool's rules), said at session create."""
+    if (pool.groups is None) == (pool.kv_capacity_tokens is None):
+        return "a pool gives exactly one of groups and kv_capacity_tokens"
+    if pool.overflow_factor is not None and pool.kv_capacity_tokens is None:
+        return "a pool's overflow_factor goes only with kv_capacity_tokens"
     return None
+
+
+def pool_phrase(pool: WorkloadPool | None) -> str:
+    """How an answer says which pool it measured: one phrase, for the Markdown and the card."""
+    if pool is None:
+        return ""
+    if pool.kv_capacity_tokens is not None:
+        return f"pool sized to a {pool.kv_capacity_tokens:,}-token KV cache"
+    return f"{pool.groups:,} prefix groups"

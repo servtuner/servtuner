@@ -43,6 +43,8 @@ export type Recommendation = {
     gpus?: number;
     host_endpoint?: string;
     preset: string;
+    /** A sized preset's pool, as the api says it. */
+    pool?: string;
     slos: Record<string, string>;
   };
   /** What to give the server: GPUs and /dev/shm from its spec, CPU and memory measured by the
@@ -282,6 +284,7 @@ function MeasuredOn({ measured }: { measured: NonNullable<Recommendation["measur
         Measured on
       </Text>{" "}
       {measured.model}, {where}, workload {measured.preset}
+      {measured.pool ? ` (${measured.pool})` : ""}
       {slos ? `, SLOs ${slos}` : ""}.
     </Text>
   );

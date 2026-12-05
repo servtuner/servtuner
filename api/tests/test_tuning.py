@@ -31,6 +31,7 @@ from servtuner_api.tuning.models import (
     SessionCreate,
     checked_space,
 )
+from servtuner_api.tuning.pool import pool_phrase
 from servtuner_api.tuning.service import TuningService
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -767,9 +768,12 @@ def start_run(engine: TuningService, session_id: str) -> dict[str, Any]:
     return json.loads(run.spec_raw)  # type: ignore[no-any-return,union-attr]
 
 
-def test_a_sized_presets_pool_is_fixed_from_the_first_boot(service: RunService) -> None:
-    """The session's first feasible boot measured c_kv 256 at 512 tokens a request: a GPU cache
-    of 131072 tokens. Every run sizes the pool against it, and the request keeps it."""
+def test_a_sized_presets_pool_is_fixed_from_the_largest_boot(
+    service: RunService, runner: FakeRunner
+) -> None:
+    """The session's largest feasible boot measured c_kv 256 at 512 tokens a request: a GPU cache
+    of 131072 tokens, so the pool overflows every configuration booted. Every run sizes the
+    pool against it, and the request keeps it."""
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
     session = engine.create(new_session(service, preset="prefix-overflow@1"))
@@ -777,6 +781,7 @@ def test_a_sized_presets_pool_is_fixed_from_the_first_boot(service: RunService) 
         session.id,
         boot_results=[
             {"knobs": {"vllm.tensor_parallel_size": 1}, "outcome": "infeasible"},
+            FEASIBLE_BOOT | {"c_kv": 128.0},
             FEASIBLE_BOOT,
         ],
     )
@@ -792,6 +797,11 @@ def test_a_sized_presets_pool_is_fixed_from_the_first_boot(service: RunService) 
         "kv_capacity_tokens": 131072,
         "overflow_factor": None,
     }
+    finish_current(service, runner, session.id, RunnerState.SUCCEEDED)
+    engine.tick(session.id)
+    row = engine.tick(session.id)  # the second repeat starts
+    second = service.get_run(row.step["current"])  # type: ignore[index]
+    assert json.loads(second.spec_raw)["workload"] == spec["workload"]  # type: ignore[union-attr]
 
 
 def test_without_a_boot_the_pool_comes_from_probing_the_first_run(service: RunService) -> None:
@@ -848,5 +858,69 @@ def test_a_reusing_session_keeps_the_reused_pool(service: RunService) -> None:
     other = first_body.model_copy(
         update={"pool": WorkloadPool(kv_capacity_tokens=6000), "reuse_from": [first.id]}
     )
-    with pytest.raises(SessionConflictError, match="pool was sized differently"):
+    with pytest.raises(SessionConflictError, match="sized differently"):
         engine.create(other)
+
+
+def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> None:
+    """readiness said ready, then the probe's own poll did not (a restart between them): the
+    session waits for the next tick instead of failing."""
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    managed.readiness_state = "ready"
+    engine.tick(session.id)
+    engine.tick(session.id)
+    row = engine.tick(session.id)  # boot_result is None: the probe saw no finished boot
+    assert row.status == "running" and row.step["waiting"] == "sizing the pool"  # type: ignore[index]
+    managed.boot_result = FEASIBLE_BOOT
+    assert engine.tick(session.id).step["phase"] == "running"  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("pool", "problem"),
+    [
+        ({}, "exactly one of groups and kv_capacity_tokens"),
+        (
+            {"groups": 10, "kv_capacity_tokens": 1000},
+            "exactly one of groups and kv_capacity_tokens",
+        ),
+        ({"groups": 10, "overflow_factor": 2}, "overflow_factor goes only with kv_capacity_tokens"),
+    ],
+)
+def test_a_pool_bench_would_refuse_is_refused_at_create(
+    service: RunService, pool: dict[str, Any], problem: str
+) -> None:
+    engine, _ = tuning(service, ScriptedProposer(propose(RUN)))
+    with pytest.raises(SessionConflictError, match=problem):
+        engine.create(new_session(service, preset="prefix-overflow@1", pool=pool))
+
+
+def test_reused_sessions_must_agree_on_their_pool(service: RunService) -> None:
+    """One that never ran fixed none; two that fixed different pools cannot both be reused."""
+    clock = Clock()
+    clock.now = datetime.now(UTC) + timedelta(hours=1)
+    engine, _ = tuning(service, ScriptedProposer(*[propose(RUN)] * 8), clock)
+    body = new_session(service, preset="prefix-overflow@1")
+    sessions = []
+    for pool in (None, WorkloadPool(kv_capacity_tokens=5000), WorkloadPool(groups=64)):
+        session = engine.create(body.model_copy(update={"pool": pool}))
+        engine.cancel(session.id)
+        sessions.append(session.id)
+    never_ran, sized, grouped = sessions
+    clock.now += timedelta(minutes=5)
+    reusing = engine.create(body.model_copy(update={"reuse_from": [never_ran, sized]}))
+    assert reusing.request["pool"]["kv_capacity_tokens"] == 5000
+    engine.cancel(reusing.id)
+    with pytest.raises(
+        SessionConflictError, match=f"cannot reuse session {grouped}: .*differently"
+    ):
+        engine.create(body.model_copy(update={"reuse_from": [sized, grouped]}))
+
+
+def test_the_answer_names_the_pool_it_measured() -> None:
+    assert pool_phrase(WorkloadPool(kv_capacity_tokens=131072)) == (
+        "pool sized to a 131,072-token KV cache"
+    )
+    assert pool_phrase(WorkloadPool(groups=64)) == "64 prefix groups"
+    assert pool_phrase(None) == ""

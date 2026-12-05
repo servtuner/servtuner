@@ -18,6 +18,8 @@ from servtuner_api.managed_targets.spec import (
     cpu_quantity,
     memory_quantity,
 )
+from servtuner_api.models.generated.runspec_schema import WorkloadPool
+from servtuner_api.tuning.pool import pool_phrase
 
 # The container name the deployment patch addresses; the user renames it to theirs.
 PATCH_CONTAINER = CONTAINER
@@ -56,6 +58,8 @@ def measured_for(
         "model": spec.model,
         **where,
         "preset": request["preset"],
+        # A sized preset's pool, said once for the Markdown and the answer card.
+        **({"pool": phrase} if (phrase := pool_phrase(_pool_of(request))) else {}),
         "slos": dict(request["slos"]),
     }
 
@@ -325,6 +329,10 @@ def _reached_sentence(progress: Mapping[str, Any] | None) -> str | None:
     return sentence + "."
 
 
+def _pool_of(request: Mapping[str, Any]) -> WorkloadPool | None:
+    return WorkloadPool.model_validate(request["pool"]) if request.get("pool") else None
+
+
 def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experiment: str) -> str:
     """The answer as Markdown, to paste into an issue or a pull request: the command line, the
     sizes, what it was measured on and how sure it is."""
@@ -386,7 +394,8 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
     slos = ", ".join(f"{name} {value}" for name, value in measured["slos"].items()) or "none"
     lines += [
         "",
-        f"Measured on: {measured['model']}, {where}, workload {measured['preset']}, SLOs {slos}.",
+        f"Measured on: {measured['model']}, {where}, workload {measured['preset']}"
+        f"{f' ({measured["pool"]})' if 'pool' in measured else ''}, SLOs {slos}.",
     ]
     if reached := _reached_sentence(recommendation.get("progress")):
         lines.append(reached)

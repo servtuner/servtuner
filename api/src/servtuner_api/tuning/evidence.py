@@ -85,16 +85,22 @@ def reused_evidence(
 
 
 def reused_pool(body: SessionCreate, repository: RunRepository) -> SessionCreate:
-    """body with the pool of the first reused session that fixed one, when body names none:
-    the reused runs measured that pool, so this session's runs must too (reuse_problem then
-    refuses a reused session that fixed another)."""
-    if body.pool is not None:
-        return body
+    """body with the pool the reused sessions fixed, when body names none: the reused runs
+    measured it, so this session's runs must too. Sessions that fixed different pools are
+    refused."""
+    chosen = body.pool
     for session_id in dict.fromkeys(body.reuse_from):
         prior = repository.get_tuning_session(session_id)
-        if prior is not None and (pool := SessionCreate.model_validate(prior.request).pool):
-            return body.model_copy(update={"pool": pool})
-    return body
+        pool = SessionCreate.model_validate(prior.request).pool if prior else None
+        if pool is None:
+            continue  # it never ran, or a missing session (reused_evidence refuses it)
+        if chosen is not None and pool != chosen:
+            raise SessionConflictError(
+                f"cannot reuse session {session_id}: its pool was sized differently "
+                "(its runs measured another workload)"
+            )
+        chosen = pool
+    return body.model_copy(update={"pool": chosen})
 
 
 def host_vllm_version(managed: ManagedOps, target_id: str) -> str:
@@ -119,8 +125,6 @@ def reuse_problem(
         return f"it used preset {prior_request.preset}, not {body.preset}"
     if prior_request.slos != body.slos:
         return "its SLOs differ"
-    if prior_request.pool is not None and body.pool is not None and prior_request.pool != body.pool:
-        return "its preset's pool was sized differently (its runs measured another workload)"
     if target.updated_at > prior.created_at:
         return "the target was edited since it started (its image or flags may differ)"
     return None
