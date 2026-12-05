@@ -256,9 +256,17 @@ func TestSnapshotKVOffloadPrefersAReadFrontend(t *testing.T) {
 	}
 }
 
-// withSplit gives a run a response time split at its top stage, the reference
-// stage of runs with two valid stages; other is what the parts leave.
+// withE2E gives a run a client mean end-to-end time at its top stage, the
+// reference stage of runs with two valid stages.
+func withE2E(run Run, e2e float64) Run {
+	run.Analysis.Stages[len(run.Analysis.Stages)-1].E2E = &spec.LatencySummary{MeanSeconds: &e2e}
+	return run
+}
+
+// withSplit gives a run that mean and a response time split at its top stage;
+// other is what the parts leave.
 func withSplit(run Run, e2e, queue, prefill, decode float64) Run {
+	run = withE2E(run, e2e)
 	top := len(run.Analysis.Stages) - 1
 	run.Analysis.Stages[top].ResponseTimeSplit = &spec.ResponseTimeSplit{
 		E2EMeanSeconds: e2e, QueueMeanSeconds: queue, PrefillMeanSeconds: prefill, DecodeMeanSeconds: decode,
@@ -343,13 +351,17 @@ func TestEachLMCacheConfigurationHasTheSameBaseline(t *testing.T) {
 }
 
 // TestKVOffloadChangeNeedsEverySplit: a run without a split at the reference
-// stage makes each part unavailable, naming it; a comparison without a layer
-// that varies, or that is not comparable, has no changes.
+// stage makes the server's parts unavailable, naming it, while end to end,
+// the client's, stays; a comparison without a layer that varies, or that is
+// not comparable, has no changes.
 func TestKVOffloadChangeNeedsEverySplit(t *testing.T) {
-	result := mustExperiment(t, []Run{withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), lmcacheRun("B", 140, 20, 256)}, "")
+	result := mustExperiment(t, []Run{withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), withE2E(lmcacheRun("B", 140, 20, 256), 0.8)}, "")
 	change := changeOf(t, result, "B")
-	if change.E2E.Value != nil || change.E2E.UnavailableReason == nil || !strings.Contains(*change.E2E.UnavailableReason, "run B") {
-		t.Errorf("e2e %+v, want unavailable for run B", change.E2E)
+	if change.Prefill.Value != nil || change.Prefill.UnavailableReason == nil || !strings.Contains(*change.Prefill.UnavailableReason, "run B has no response time split") {
+		t.Errorf("prefill %+v, want unavailable for run B", change.Prefill)
+	}
+	if change.E2E.Value == nil || math.Abs(*change.E2E.Value+0.2) > 1e-9 {
+		t.Errorf("e2e %+v, want -0.2 from the client's means", change.E2E)
 	}
 	same := mustExperiment(t, []Run{withSplit(lmcacheRun("A", 100, 20, 256), 1.0, 0.1, 0.5, 0.3), withSplit(lmcacheRun("B", 140, 20, 128), 0.8, 0.1, 0.3, 0.3)}, "")
 	if same.KvOffloadChanges != nil {
@@ -359,5 +371,34 @@ func TestKVOffloadChangeNeedsEverySplit(t *testing.T) {
 	other.Model.Identity.WorkloadHash = "sha256:other"
 	if result := mustExperiment(t, []Run{withSplit(other, 1.0, 0.1, 0.5, 0.3), withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3)}, ""); result.Comparability.IsComparable || result.KvOffloadChanges != nil {
 		t.Errorf("not comparable: %+v, changes %+v", result.Comparability, result.KvOffloadChanges)
+	}
+}
+
+// TestWelchWithUnequalSpreads: three runs spread 0.1 against three spread 0.2
+// give a standard error of sqrt(0.01/3 + 0.04/3) and 2.94 Welch degrees of
+// freedom, rounded down to 2 (t 4.303).
+func TestWelchWithUnequalSpreads(t *testing.T) {
+	change := welchChange(spec.ChangeInterval{}, []float64{0.5, 0.6, 0.7}, []float64{0.9, 1.1, 1.3})
+	half := 4.303 * math.Sqrt(0.01/3+0.04/3)
+	if change.Value == nil || math.Abs(*change.Value+0.5) > 1e-9 || change.CiLow == nil || math.Abs(*change.CiLow-(-0.5-half)) > 1e-9 ||
+		math.Abs(*change.CiHigh-(-0.5+half)) > 1e-9 {
+		t.Errorf("%v [%v, %v], want -0.5 +/- %v", deref(change.Value), deref(change.CiLow), deref(change.CiHigh), half)
+	}
+	if flat := welchChange(spec.ChangeInterval{}, []float64{1, 1}, []float64{2, 2}); *flat.CiLow != -1 || *flat.CiHigh != -1 {
+		t.Errorf("no spread: [%v, %v], want the difference itself", *flat.CiLow, *flat.CiHigh)
+	}
+}
+
+// TestBaselinesThatDifferOnlyInALayerKnobPool: a declared lmcache.* knob does
+// nothing without a layer, so two such configurations are one baseline with
+// both runs, under the first one's id.
+func TestBaselinesThatDifferOnlyInALayerKnobPool(t *testing.T) {
+	first, second := plainRun("A1", 100), plainRun("A2", 100)
+	first.Spec.Knobs = spec.RunSpecKnobs{kvOffloadMemoryTierKnob: 10.0}
+	second.Spec.Knobs = spec.RunSpecKnobs{kvOffloadMemoryTierKnob: 20.0}
+	result := mustExperiment(t, []Run{withSplit(first, 1.0, 0.1, 0.5, 0.3), withSplit(second, 1.2, 0.1, 0.7, 0.3), withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3)}, "")
+	change := changeOf(t, result, "B")
+	if change.BaselineConfigurationId != configurationOf(t, result, "A1").Id || change.E2E.BaselineSamples != 2 || math.Abs(*change.E2E.Value+0.3) > 1e-9 {
+		t.Errorf("%+v (e2e %v), want both A runs as one baseline, -0.3", change, deref(change.E2E.Value))
 	}
 }
