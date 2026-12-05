@@ -164,10 +164,10 @@ func TestPrimingRunsOneConversationCycle(t *testing.T) {
 			t.Fatalf("stage request %d differs from the unprimed sequence", i)
 		}
 	}
-	// Over the cycle every slot passed exactly one restart: the request after
-	// it is one conversation on, at the same turn, whatever turn it began at.
+	// A cycle moves every slot exactly one restart on: the request a cycle
+	// later is one conversation on, at the same turn, whatever turn it began at.
 	conversations := primed.conversations
-	for index := 1; index <= count; index++ {
+	for index := range count {
 		slot, number, turn := conversations.position(index)
 		afterSlot, afterNumber, afterTurn := conversations.position(index + count)
 		if afterSlot != slot || afterNumber != number+1 || afterTurn != turn {

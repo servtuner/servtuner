@@ -46,16 +46,21 @@ func TestTheWorkloadHashIgnoresTheSeedButNotTheMix(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"streaming": true, "dataset": {"type": "synthetic", "input_tokens": {"mean": 128}, "output_tokens": {"mean": 32}}}`), &workload); err != nil {
 		t.Fatal(err)
 	}
-	base, _ := analyze.WorkloadHash(workload)
+	base, _ := analyze.WorkloadHash(workload, "")
 	seeded := workload
 	seeded.Seed = 42
-	if hash, _ := analyze.WorkloadHash(seeded); hash != base {
+	if hash, _ := analyze.WorkloadHash(seeded, ""); hash != base {
 		t.Error("the seed changed the workload hash")
 	}
 	other := workload
 	other.Streaming = false
-	if hash, _ := analyze.WorkloadHash(other); hash == base {
+	if hash, _ := analyze.WorkloadHash(other, ""); hash == base {
 		t.Error("a different request mix has the same hash")
+	}
+	// The same conversation block sent staggered is another mix, so its runs
+	// do not compare with aligned ones, which recorded no layout.
+	if hash, _ := analyze.WorkloadHash(workload, spec.WorkloadInfoConversationLayoutStaggered); hash == base {
+		t.Error("the conversation layout did not change the workload hash")
 	}
 }
 

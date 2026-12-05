@@ -235,7 +235,7 @@ class ModelIdentity(BaseModel):
     workload_hash: Annotated[
         str,
         Field(
-            description="SHA-256 of the RunSpec's workload block as canonical JSON, without its seed: runs with the same hash measured the same request mix.",
+            description="SHA-256 of the RunSpec's workload block as canonical JSON, without its seed, plus environment.json workload.conversation_layout when the run recorded one (a conversation sent staggered is a different mix from the same block sent aligned): runs with the same hash measured the same request mix.",
             pattern="^[0-9a-f]{64}$",
         ),
     ]

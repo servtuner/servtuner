@@ -1,7 +1,6 @@
 package analyze
 
 import (
-	"math"
 	"testing"
 	"time"
 
@@ -9,9 +8,9 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
-// TestReusedPool: shared prefixes together, or what the conversations in
-// progress have sent and will resend, by how their slots line up; nothing for
-// a workload that reuses no KV cache.
+// TestReusedPool: shared prefixes together, or the most the conversations in
+// progress have sent and will resend at once, by how their slots line up;
+// nothing for a workload that reuses no KV cache.
 func TestReusedPool(t *testing.T) {
 	const staggered, aligned = spec.WorkloadInfoConversationLayoutStaggered, spec.WorkloadInfoConversationLayoutAligned
 	dataset := func(prefix *spec.SharedPrefix, out float64) *spec.Dataset {
@@ -45,11 +44,17 @@ func TestReusedPool(t *testing.T) {
 			t.Errorf("%s: %q %v, want %q %v", name, reuse, pool, testCase.reuse, testCase.pool)
 		}
 	}
-	// chat-multiturn staggered: slots spread over 6 turns keep, on average,
-	// sum over k < 5 of (k+1)·256 + k·256 = 6400 tokens over 6.
-	reuse, pool := reusedPool(spec.Workload{Dataset: dataset(nil, 256), Conversation: sixTurns}, staggered)
-	if want := 64 * 6400.0 / 6; reuse != spec.KvCacheFitReuseConversation || math.Abs(pool-want) > 1e-6 {
-		t.Errorf("chat-multiturn, staggered: %q %v, want %v", reuse, pool, want)
+	// chat-multiturn staggered: a slot after turn k keeps (2k + 1) x 256
+	// tokens, nothing after turn 5. 64 slots over 6 offsets put 11 at offsets
+	// 0 to 3 and 10 at 4 and 5; the fullest round has the 4 extra slots at
+	// turns 1 to 4: 10 x 6400 + 768 + 1280 + 1792 + 2304.
+	if reuse, pool := reusedPool(spec.Workload{Dataset: dataset(nil, 256), Conversation: sixTurns}, staggered); reuse != spec.KvCacheFitReuseConversation || pool != 70144 {
+		t.Errorf("chat-multiturn, staggered: %q %v, want 70144", reuse, pool)
+	}
+	// Fewer slots than turns: slots 0 and 1 peak together just after turns 3
+	// and 4, 9 user messages and 7 replies, not the mean over the turns.
+	if _, pool := reusedPool(spec.Workload{Dataset: dataset(nil, 128), Conversation: &spec.Conversation{Turns: 6, Concurrent: 2}}, staggered); pool != 9*256+7*128 {
+		t.Errorf("two slots over six turns, staggered: %v, want %v", pool, 9*256+7*128)
 	}
 }
 

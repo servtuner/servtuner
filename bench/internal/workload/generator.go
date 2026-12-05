@@ -316,9 +316,10 @@ func (g *Generator) PrimeRequests() []Request {
 // next, so the stages after it meet a cache that holds what a cycle leaves
 // behind, full and evicting when the histories outgrow it, however long warmup
 // was. Slots start at different turns, so the cycle ends with slots at every
-// depth, which is the state the stages then measure. Each carries its conversation's whole history, so they are built one at
-// a time as they are sent, as stage requests are, never all at once: a long
-// cycle of many conversations would not fit in memory. They take their places
+// depth, which is the state the stages then measure. Each carries its
+// conversation's whole history, so they are built one at a time as they are
+// sent, as stage requests are, never all at once: a long cycle of many
+// conversations would not fit in memory. They take their places
 // in the sequence (k does not choose one), so the stages go on from where
 // priming stopped; the replies a turn replays are the generator's stand-ins,
 // never the server's, so one token loses nothing. Zero without either.

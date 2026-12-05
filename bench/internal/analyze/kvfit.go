@@ -28,13 +28,15 @@ func kvCacheFit(run input.Run) *spec.KvCacheFit {
 }
 
 // reusedPool is what a cache must hold for every reuse to hit, in tokens: the
-// shared prefixes together, or what the conversations in progress have sent
-// and will resend. A turn resends the conversation so far, so after turn k a
-// slot's next turn resends k + 1 user messages and k replies; after its last
-// turn it resends nothing. How the slots line up (layout) decides how much
-// that is at once:
-//   - staggered: slots are spread evenly over the turns, so the pool is
-//     concurrent x the mean over k of (k+1)·in + k·out, for k below turns - 1.
+// shared prefixes together, or the most the conversations in progress have
+// sent and will resend at once. A turn resends the conversation so far, so
+// after turn k a slot's next turn resends k + 1 user messages and k replies;
+// after its last turn it resends nothing. How the slots line up (layout)
+// decides which turns they are at together:
+//   - staggered: in round r, slot s is at turn (r + SlotOffset(s)) mod turns,
+//     so the pool is the largest, over the turns rounds of a cycle, of what
+//     the slots keep in that round. With concurrent a multiple of turns every
+//     round keeps the same.
 //   - aligned, or "" for a bundle from before the layout was recorded: the
 //     slots move in step and all reach their last turn together, whose prompt
 //     the server has seen up to the turn before's: turns - 1 user messages and
@@ -48,16 +50,26 @@ func reusedPool(runWorkload spec.Workload, layout spec.WorkloadInfoConversationL
 		return "", 0
 	}
 	turns, in, out := conversation.Turns, dataset.InputTokens.Mean, dataset.OutputTokens.Mean
-	concurrent := float64(workload.ConcurrentConversations(conversation))
-	if layout == spec.WorkloadInfoConversationLayoutStaggered {
-		var kept float64
-		for k := range turns - 1 {
-			kept += float64(k+1)*in + float64(k)*out
-		}
-		return spec.KvCacheFitReuseConversation, concurrent * kept / float64(turns)
+	concurrent := workload.ConcurrentConversations(conversation)
+	if layout != spec.WorkloadInfoConversationLayoutStaggered {
+		seen := float64(turns-1)*in + float64(turns-2)*out
+		return spec.KvCacheFitReuseConversation, float64(concurrent) * seen
 	}
-	seen := float64(turns-1)*in + float64(turns-2)*out
-	return spec.KvCacheFitReuseConversation, concurrent * seen
+	kept := func(turn int) float64 {
+		if turn == turns-1 {
+			return 0
+		}
+		return float64(turn+1)*in + float64(turn)*out
+	}
+	var pool float64
+	for round := range turns {
+		var sum float64
+		for slot := range concurrent {
+			sum += kept((round + workload.SlotOffset(slot, turns)) % turns)
+		}
+		pool = max(pool, sum)
+	}
+	return spec.KvCacheFitReuseConversation, pool
 }
 
 // lmcacheDefaultWatermark is LMCache's --eviction-trigger-watermark default:

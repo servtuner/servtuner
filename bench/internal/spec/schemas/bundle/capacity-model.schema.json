@@ -78,7 +78,7 @@
         "target_type": { "$ref": "../runspec.schema.json#/definitions/targetType" },
         "knobs": { "description": "Knob values captured from the target.", "type": "object", "additionalProperties": { "$ref": "../runspec.schema.json#/definitions/knobValue" } },
         "hardware_profile_id": { "type": "string", "minLength": 1 },
-        "workload_hash": { "description": "SHA-256 of the RunSpec's workload block as canonical JSON, without its seed: runs with the same hash measured the same request mix.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "workload_hash": { "description": "SHA-256 of the RunSpec's workload block as canonical JSON, without its seed, plus environment.json workload.conversation_layout when the run recorded one (a conversation sent staggered is a different mix from the same block sent aligned): runs with the same hash measured the same request mix.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "workload_preset": { "description": "The workload preset the run named, when it named one.", "$ref": "../runspec.schema.json#/definitions/presetRef" },
         "arrival_process": { "$ref": "../runspec.schema.json#/definitions/pacing" },
         "quality_grade": { "$ref": "analysis.schema.json#/definitions/qualityGrade" }

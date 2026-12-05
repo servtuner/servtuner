@@ -188,7 +188,7 @@ func AnalyzeBundle(ctx context.Context, bundleDir string) (spec.AnalysisResult, 
 	if outputs.Capacity.TokenCost, err = buildTokenCost(run, result, stageWindows); err != nil {
 		return spec.AnalysisResult{}, fmt.Errorf("token cost: %w", err)
 	}
-	model, err := BuildCapacityModel(run.Spec, run.ID, result, outputs, run.CapturedKnobs)
+	model, err := BuildCapacityModel(run.Spec, run.ID, run.ConversationLayout, result, outputs, run.CapturedKnobs)
 	if err != nil {
 		return spec.AnalysisResult{}, fmt.Errorf("capacity model: %w", err)
 	}

@@ -12,8 +12,8 @@ import (
 
 // BuildCapacityModel writes capacity_model.json's content: the run's identity, its per-replica curves, the per-replica sizing
 // and the queueing inputs, so the planner never reads raw data.
-func BuildCapacityModel(run spec.RunSpec, runID string, analysis spec.AnalysisResult, outputs Outputs, knobs map[string]spec.KnobValue) (spec.RunCapacityModel, error) {
-	hash, err := WorkloadHash(run.Workload)
+func BuildCapacityModel(run spec.RunSpec, runID string, layout spec.WorkloadInfoConversationLayout, analysis spec.AnalysisResult, outputs Outputs, knobs map[string]spec.KnobValue) (spec.RunCapacityModel, error) {
+	hash, err := WorkloadHash(run.Workload, layout)
 	if err != nil {
 		return spec.RunCapacityModel{}, err
 	}
@@ -141,8 +141,11 @@ func modelPerReplica(outputs Outputs) *spec.ModelPerReplica {
 
 // WorkloadHash identifies a request mix: SHA-256 of the RunSpec's workload
 // block as canonical JSON (sorted keys, no spaces), without the seed, which
-// changes the sample but not the distribution.
-func WorkloadHash(workload spec.Workload) (string, error) {
+// changes the sample but not the distribution. A recorded conversation layout
+// (environment.json workload.conversation_layout) joins the block, because
+// the same conversation block sent aligned or staggered is a different mix;
+// a run that recorded none keeps the hash it always had.
+func WorkloadHash(workload spec.Workload, layout spec.WorkloadInfoConversationLayout) (string, error) {
 	raw, err := json.Marshal(workload)
 	if err != nil {
 		return "", fmt.Errorf("workload hash: %w", err)
@@ -152,6 +155,9 @@ func WorkloadHash(workload spec.Workload) (string, error) {
 		return "", fmt.Errorf("workload hash: %w", err)
 	}
 	delete(canonical, "seed")
+	if layout != "" {
+		canonical["conversation_layout"] = layout
+	}
 	sorted, err := json.Marshal(canonical) // Go writes map keys in sorted order
 	if err != nil {
 		return "", fmt.Errorf("workload hash: %w", err)

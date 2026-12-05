@@ -89,11 +89,11 @@ func TestExpandedPresetHashEqualsHandWrittenWorkload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	presetHash, err := analyze.WorkloadHash(preset.Workload)
+	presetHash, err := analyze.WorkloadHash(preset.Workload, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handHash, err := analyze.WorkloadHash(handWritten.Workload)
+	handHash, err := analyze.WorkloadHash(handWritten.Workload, "")
 	if err != nil {
 		t.Fatal(err)
 	}
