@@ -704,7 +704,8 @@ type CachedShareLatency struct {
 
 	// none: at most 64 cached tokens, the lead every prompt of a run shares (chat
 	// template and run salt, a few 16-token vLLM blocks), so a miss; some: more than
-	// that and under half the prompt; most: half the prompt or more.
+	// that and under half the prompt; most: half the prompt or more. A prompt under
+	// 128 tokens is therefore never some.
 	Share CachedShareLatencyShare `json:"share"`
 
 	// Ttft corresponds to the JSON schema field "ttft".
