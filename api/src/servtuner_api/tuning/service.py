@@ -82,11 +82,9 @@ class TuningService:
             raise SessionConflictError(problem)
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
-        preset = self._preset(body.preset)  # an unknown preset fails now, not at the first run
-        if body.pool is not None and not is_sized(preset):
-            raise SessionConflictError(
-                f"preset {body.preset} has no pool_sizing: only a sized preset takes a pool"
-            )
+        self._preset(body.preset)  # an unknown preset fails now, not at the first run
+        if body.pool is not None:
+            raise SessionConflictError("a session sizes its pool itself: leave pool out")
         body = reused_pool(body, self._repository)
         reused_boots, reused_bundles = reused_evidence(
             body, target, self._repository, self._managed, self._runs.bundle_key

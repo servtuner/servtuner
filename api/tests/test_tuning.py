@@ -21,7 +21,6 @@ from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.views import BootProbeView, ReadinessView
 from servtuner_api.models import Comparison
 from servtuner_api.models.generated.boot_results_schema import TuningBootResult
-from servtuner_api.models.generated.runspec_schema import WorkloadPool
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 from servtuner_api.runner import RunnerState
 from servtuner_api.service import RunService
@@ -836,30 +835,8 @@ def test_an_unsized_session_names_no_pool(service: RunService) -> None:
     assert "pool" not in start_run(engine, session.id)["workload"]
     engine.cancel(session.id)
     named = SessionCreate.model_validate(session.request | {"pool": {"kv_capacity_tokens": 1000}})
-    with pytest.raises(SessionConflictError, match="only a sized preset takes a pool"):
+    with pytest.raises(SessionConflictError, match="sizes its pool itself"):
         engine.create(named)
-
-
-def test_a_reusing_session_keeps_the_reused_pool(service: RunService) -> None:
-    """The reused runs measured the earlier session's pool, so the new session runs it too,
-    and a session that names another pool cannot reuse them."""
-    clock = Clock()
-    clock.now = datetime.now(UTC) + timedelta(hours=1)
-    proposer = ScriptedProposer(*[propose(RUN)] * 4)
-    engine, _ = tuning(service, proposer, clock)
-    first_body = new_session(service, preset="prefix-overflow@1", pool={"kv_capacity_tokens": 5000})
-    first = engine.create(first_body)
-    engine.cancel(first.id)
-    clock.now += timedelta(minutes=5)
-    unnamed = first_body.model_copy(update={"pool": None, "reuse_from": [first.id]})
-    second = engine.create(unnamed)
-    assert second.request["pool"]["kv_capacity_tokens"] == 5000
-    engine.cancel(second.id)
-    other = first_body.model_copy(
-        update={"pool": WorkloadPool(kv_capacity_tokens=6000), "reuse_from": [first.id]}
-    )
-    with pytest.raises(SessionConflictError, match="sized differently"):
-        engine.create(other)
 
 
 def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> None:
@@ -877,26 +854,28 @@ def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> N
     assert engine.tick(session.id).step["phase"] == "running"  # type: ignore[index]
 
 
-def test_reused_sessions_must_agree_on_their_pool(service: RunService) -> None:
-    """One that never ran fixed none; two that fixed different pools cannot both be reused."""
+def test_a_reusing_session_runs_the_pool_the_reused_runs_measured(service: RunService) -> None:
+    """A session reusing others takes the pool they fixed (one that never ran fixed none);
+    sessions that fixed different pools cannot both be reused."""
     clock = Clock()
     clock.now = datetime.now(UTC) + timedelta(hours=1)
     engine, _ = tuning(service, ScriptedProposer(*[propose(RUN)] * 8), clock)
     body = new_session(service, preset="prefix-overflow@1")
     sessions = []
-    for pool in (None, WorkloadPool(kv_capacity_tokens=5000), WorkloadPool(groups=64)):
-        session = engine.create(body.model_copy(update={"pool": pool}))
+    for pool in (None, {"kv_capacity_tokens": 5000}, {"kv_capacity_tokens": 6000}):
+        session = engine.create(body)
         engine.cancel(session.id)
+        service._repository.update_tuning_session(  # noqa: SLF001 - the pool its runs fixed
+            session.id, request=session.request | {"pool": pool}
+        )
         sessions.append(session.id)
-    never_ran, sized, grouped = sessions
+    never_ran, sized, other = sessions
     clock.now += timedelta(minutes=5)
     reusing = engine.create(body.model_copy(update={"reuse_from": [never_ran, sized]}))
     assert reusing.request["pool"]["kv_capacity_tokens"] == 5000
     engine.cancel(reusing.id)
-    with pytest.raises(
-        SessionConflictError, match=f"cannot reuse session {grouped}: .*differently"
-    ):
-        engine.create(body.model_copy(update={"reuse_from": [sized, grouped]}))
+    with pytest.raises(SessionConflictError, match=f"cannot reuse session {other}: .*differently"):
+        engine.create(body.model_copy(update={"reuse_from": [sized, other]}))
 
 
 def test_the_answer_names_the_pool_it_measured() -> None:

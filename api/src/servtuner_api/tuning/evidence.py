@@ -85,10 +85,9 @@ def reused_evidence(
 
 
 def reused_pool(body: SessionCreate, repository: RunRepository) -> SessionCreate:
-    """body with the pool the reused sessions fixed, when body names none: the reused runs
-    measured it, so this session's runs must too. Sessions that fixed different pools are
-    refused."""
-    chosen = body.pool
+    """body with the pool the reused sessions fixed: the reused runs measured it, so this
+    session's runs must too. Sessions that fixed different pools are refused."""
+    chosen = None
     for session_id in dict.fromkeys(body.reuse_from):
         prior = repository.get_tuning_session(session_id)
         pool = SessionCreate.model_validate(prior.request).pool if prior else None
