@@ -1087,6 +1087,62 @@ func (j *CatalogResult) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A difference of two configurations' means across their runs, with a 95% Welch
+// interval when each has at least two runs (method repeats), or no interval
+// (method single_sample); or the reason it is unavailable, never both.
+type ChangeInterval struct {
+	// The baseline's runs.
+	BaselineSamples int `json:"baseline_samples"`
+
+	// CiHigh corresponds to the JSON schema field "ci_high".
+	CiHigh *float64 `json:"ci_high,omitempty,omitzero"`
+
+	// CiLow corresponds to the JSON schema field "ci_low".
+	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
+
+	// Method corresponds to the JSON schema field "method".
+	Method *IntervalMethod `json:"method,omitempty,omitzero"`
+
+	// The configuration's runs.
+	Samples int `json:"samples"`
+
+	// UnavailableReason corresponds to the JSON schema field "unavailable_reason".
+	UnavailableReason *string `json:"unavailable_reason,omitempty,omitzero"`
+
+	// Value corresponds to the JSON schema field "value".
+	Value *float64 `json:"value,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ChangeInterval) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["baseline_samples"]; raw != nil && !ok {
+		return fmt.Errorf("field baseline_samples in ChangeInterval: required")
+	}
+	if _, ok := raw["samples"]; raw != nil && !ok {
+		return fmt.Errorf("field samples in ChangeInterval: required")
+	}
+	type Plain ChangeInterval
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.BaselineSamples {
+		return fmt.Errorf("field %s: must be >= %v", "baseline_samples", 0)
+	}
+	if 0 > plain.Samples {
+		return fmt.Errorf("field %s: must be >= %v", "samples", 0)
+	}
+	if plain.UnavailableReason != nil && utf8.RuneCountInString(string(*plain.UnavailableReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "unavailable_reason", 1)
+	}
+	*j = ChangeInterval(plain)
+	return nil
+}
+
 type CheckName string
 
 const CheckNameAuth CheckName = "auth"
@@ -1535,6 +1591,13 @@ type Comparison struct {
 	// The runs' experiment name, when they all share one.
 	Experiment *string `json:"experiment,omitempty,omitzero"`
 
+	// What KV offload changed in mean response time: one entry for each configuration
+	// with a KV offload layer that has a baseline, the configuration with the same
+	// knobs but no layer. Read at reference_stage_index, so both offered the same
+	// rate. Absent when the runs are not comparable, there is no reference stage, or
+	// no configuration with a layer has a baseline.
+	KvOffloadChanges []KvOffloadChange `json:"kv_offload_changes,omitempty,omitzero"`
+
 	// The primary objective: the one the recommendation and the Pareto set use.
 	Objective ObjectiveName `json:"objective"`
 
@@ -1703,6 +1766,9 @@ func (j *Comparison) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Experiment != nil && utf8.RuneCountInString(string(*plain.Experiment)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "experiment", 1)
+	}
+	if plain.KvOffloadChanges != nil && len(plain.KvOffloadChanges) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kv_offload_changes", 1)
 	}
 	if plain.ReferenceStageIndex != nil && 0 > *plain.ReferenceStageIndex {
 		return fmt.Errorf("field %s: must be >= %v", "reference_stage_index", 0)
@@ -4477,6 +4543,77 @@ func (j *KvOffloadAuth) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = KvOffloadAuth(plain)
+	return nil
+}
+
+// Each part is the configuration's mean minus its baseline's, in seconds, from the
+// runs' response_time_split at the reference stage (analysis.json): the client's
+// mean end-to-end time and the server's mean queue, prefill and decode times, with
+// other the rest. The parts' changes add up to the end-to-end change, because
+// means add up. Negative is faster with the layer.
+type KvOffloadChange struct {
+	// BaselineConfigurationId corresponds to the JSON schema field
+	// "baseline_configuration_id".
+	BaselineConfigurationId string `json:"baseline_configuration_id"`
+
+	// ConfigurationId corresponds to the JSON schema field "configuration_id".
+	ConfigurationId string `json:"configuration_id"`
+
+	// Decode corresponds to the JSON schema field "decode".
+	Decode ChangeInterval `json:"decode"`
+
+	// E2E corresponds to the JSON schema field "e2e".
+	E2E ChangeInterval `json:"e2e"`
+
+	// Other corresponds to the JSON schema field "other".
+	Other ChangeInterval `json:"other"`
+
+	// Prefill corresponds to the JSON schema field "prefill".
+	Prefill ChangeInterval `json:"prefill"`
+
+	// Queue corresponds to the JSON schema field "queue".
+	Queue ChangeInterval `json:"queue"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["baseline_configuration_id"]; raw != nil && !ok {
+		return fmt.Errorf("field baseline_configuration_id in KvOffloadChange: required")
+	}
+	if _, ok := raw["configuration_id"]; raw != nil && !ok {
+		return fmt.Errorf("field configuration_id in KvOffloadChange: required")
+	}
+	if _, ok := raw["decode"]; raw != nil && !ok {
+		return fmt.Errorf("field decode in KvOffloadChange: required")
+	}
+	if _, ok := raw["e2e"]; raw != nil && !ok {
+		return fmt.Errorf("field e2e in KvOffloadChange: required")
+	}
+	if _, ok := raw["other"]; raw != nil && !ok {
+		return fmt.Errorf("field other in KvOffloadChange: required")
+	}
+	if _, ok := raw["prefill"]; raw != nil && !ok {
+		return fmt.Errorf("field prefill in KvOffloadChange: required")
+	}
+	if _, ok := raw["queue"]; raw != nil && !ok {
+		return fmt.Errorf("field queue in KvOffloadChange: required")
+	}
+	type Plain KvOffloadChange
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain.BaselineConfigurationId)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "baseline_configuration_id", 1)
+	}
+	if utf8.RuneCountInString(string(plain.ConfigurationId)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "configuration_id", 1)
+	}
+	*j = KvOffloadChange(plain)
 	return nil
 }
 

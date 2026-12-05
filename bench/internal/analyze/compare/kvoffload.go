@@ -1,9 +1,11 @@
 package compare
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -175,4 +177,135 @@ func priming(run Run) string {
 		return "primed"
 	}
 	return "cold start"
+}
+
+// lmcacheKnobPrefix starts every LMCache knob, read from its frontend or
+// declared in a RunSpec.
+const lmcacheKnobPrefix = "lmcache."
+
+// isKVOffloadKnob reports whether a knob belongs to the KV offload layer, so a
+// configuration and its baseline may differ in it.
+func isKVOffloadKnob(name string) bool {
+	return name == KVOffloadKnob || name == kvOffloadStorageKnob || strings.HasPrefix(name, lmcacheKnobPrefix)
+}
+
+// responseTimeParts are the parts of a response time split that a change
+// reports, by how kvOffloadChange names them.
+var responseTimeParts = []struct {
+	into func(*spec.KvOffloadChange) *spec.ChangeInterval
+	of   func(spec.ResponseTimeSplit) float64
+}{
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.E2E }, func(s spec.ResponseTimeSplit) float64 { return s.E2EMeanSeconds }},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Other }, func(s spec.ResponseTimeSplit) float64 { return s.OtherMeanSeconds }},
+}
+
+// kvOffloadChanges is what each configuration with a KV offload layer changed
+// in mean response time against its baseline, the configuration with the same
+// knobs apart from the layer's and no layer, at the reference stage; nil when
+// there is no reference stage or no such pair.
+func kvOffloadChanges(configurations []configuration, reference *int) []spec.KvOffloadChange {
+	if reference == nil {
+		return nil
+	}
+	baselines := map[string]configuration{}
+	withLayer := []configuration{}
+	for _, config := range configurations {
+		layer, ok := config.knobs[KVOffloadKnob]
+		if !ok {
+			return nil // the layer does not vary
+		}
+		if layer == kvOffloadNone {
+			baselines[withoutKVOffloadKnobs(config.knobs)] = config
+		} else {
+			withLayer = append(withLayer, config)
+		}
+	}
+	var changes []spec.KvOffloadChange
+	for _, config := range withLayer {
+		baseline, ok := baselines[withoutKVOffloadKnobs(config.knobs)]
+		if !ok {
+			continue
+		}
+		change := spec.KvOffloadChange{ConfigurationId: config.id, BaselineConfigurationId: baseline.id}
+		for _, part := range responseTimeParts {
+			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of)
+		}
+		changes = append(changes, change)
+	}
+	return changes
+}
+
+// withoutKVOffloadKnobs is the key of the knobs that are not the KV offload
+// layer's, which a configuration and its baseline share.
+func withoutKVOffloadKnobs(knobs spec.RunSpecKnobs) string {
+	rest := spec.RunSpecKnobs{}
+	for name, value := range knobs {
+		if !isKVOffloadKnob(name) {
+			rest[name] = value
+		}
+	}
+	return canonical(rest)
+}
+
+// meanChange is the runs' mean of a response time part at a stage minus the
+// baseline runs' mean, with a Welch 95% interval when each side has two runs
+// or more; unavailable when a run has no split there.
+func meanChange(runs, baseline []Run, stageIndex int, part func(spec.ResponseTimeSplit) float64) spec.ChangeInterval {
+	change := spec.ChangeInterval{Samples: len(runs), BaselineSamples: len(baseline)}
+	values := func(runs []Run) ([]float64, string) {
+		out := make([]float64, 0, len(runs))
+		for _, run := range runs {
+			stage, ok := stageAggregate(run, stageIndex)
+			if !ok || stage.ResponseTimeSplit == nil {
+				return nil, fmt.Sprintf("run %s has no response time split at stage %d", run.ID, stageIndex)
+			}
+			out = append(out, part(*stage.ResponseTimeSplit))
+		}
+		return out, ""
+	}
+	with, reason := values(runs)
+	if reason == "" {
+		var without []float64
+		if without, reason = values(baseline); reason == "" {
+			return welchChange(change, with, without)
+		}
+	}
+	change.UnavailableReason = &reason
+	return change
+}
+
+// welchRounding keeps a whole Welch-Satterthwaite figure that floating point
+// put a hair below it (1.9999999 for 2) from losing a degree of freedom.
+const welchRounding = 1e-9
+
+// welchChange fills change with mean(with) - mean(without) and, with two
+// values or more on each side, Welch's 95% interval.
+func welchChange(change spec.ChangeInterval, with, without []float64) spec.ChangeInterval {
+	meanWith, meanWithout := aggregate.Mean(with), aggregate.Mean(without)
+	difference := meanWith - meanWithout
+	change.Value = &difference
+	method := spec.IntervalMethodSingleSample
+	change.Method = &method
+	if len(with) < 2 || len(without) < 2 {
+		return change
+	}
+	varianceWith := math.Pow(standardDeviation(with, meanWith), 2) / float64(len(with))
+	varianceWithout := math.Pow(standardDeviation(without, meanWithout), 2) / float64(len(without))
+	standardError := math.Sqrt(varianceWith + varianceWithout)
+	// Welch-Satterthwaite degrees of freedom, rounded down so the interval errs wide; at
+	// least the smaller side's runs minus one when both sides have no spread.
+	degrees := min(len(with), len(without)) - 1
+	if standardError > 0 {
+		satterthwaite := math.Pow(standardError, 4) /
+			(varianceWith*varianceWith/float64(len(with)-1) + varianceWithout*varianceWithout/float64(len(without)-1))
+		degrees = max(int(math.Floor(satterthwaite+welchRounding)), 1)
+	}
+	half := studentT975(degrees) * standardError
+	low, high := difference-half, difference+half
+	method = spec.IntervalMethodRepeats
+	change.CiLow, change.CiHigh, change.Method = &low, &high, &method
+	return change
 }

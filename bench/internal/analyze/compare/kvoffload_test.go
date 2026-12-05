@@ -1,7 +1,9 @@
 package compare
 
 import (
+	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -251,5 +253,111 @@ func TestSnapshotKVOffloadPrefersAReadFrontend(t *testing.T) {
 	}
 	if SnapshotKVOffload(nil) != nil || SnapshotKVOffload(&spec.TargetSnapshot{}) != nil {
 		t.Error("no snapshot or no layer gave one")
+	}
+}
+
+// withSplit gives a run a response time split at its top stage, the reference
+// stage of runs with two valid stages; other is what the parts leave.
+func withSplit(run Run, e2e, queue, prefill, decode float64) Run {
+	top := len(run.Analysis.Stages) - 1
+	run.Analysis.Stages[top].ResponseTimeSplit = &spec.ResponseTimeSplit{
+		E2EMeanSeconds: e2e, QueueMeanSeconds: queue, PrefillMeanSeconds: prefill, DecodeMeanSeconds: decode,
+		OtherMeanSeconds: e2e - queue - prefill - decode,
+	}
+	return run
+}
+
+func changeOf(t *testing.T, result spec.Comparison, runID string) spec.KvOffloadChange {
+	t.Helper()
+	id := configurationOf(t, result, runID).Id
+	for _, change := range result.KvOffloadChanges {
+		if change.ConfigurationId == id {
+			return change
+		}
+	}
+	t.Fatalf("no KV offload change for %s's configuration in %+v", runID, result.KvOffloadChanges)
+	return spec.KvOffloadChange{}
+}
+
+// TestKVOffloadChangeSplitsTheEndToEndChange: two repeats with LMCache against
+// two without. End to end fell 0.4s, all of it prefill; each side's spread of
+// 0.0707 gives a standard error of 0.0707 with Welch's 2 degrees of freedom
+// (t 4.303), so the interval is -0.4 +/- 0.304.
+func TestKVOffloadChangeSplitsTheEndToEndChange(t *testing.T) {
+	result := mustExperiment(t, []Run{
+		withSplit(plainRun("A1", 100), 1.0, 0.1, 0.5, 0.3), withSplit(plainRun("A2", 100), 1.1, 0.1, 0.6, 0.3),
+		withSplit(lmcacheRun("B1", 140, 20, 256), 0.6, 0.1, 0.1, 0.3), withSplit(lmcacheRun("B2", 140, 20, 256), 0.7, 0.1, 0.2, 0.3),
+	}, "")
+	if len(result.KvOffloadChanges) != 1 {
+		t.Fatalf("changes %+v, want one", result.KvOffloadChanges)
+	}
+	change := changeOf(t, result, "B1")
+	if change.BaselineConfigurationId != configurationOf(t, result, "A1").Id {
+		t.Errorf("baseline %s, want A's configuration", change.BaselineConfigurationId)
+	}
+	for name, part := range map[string]struct {
+		got        spec.ChangeInterval
+		value, low float64
+	}{
+		"e2e":     {change.E2E, -0.4, -0.4 - 4.303*math.Sqrt(0.005)},
+		"prefill": {change.Prefill, -0.4, -0.4 - 4.303*math.Sqrt(0.005)},
+		"queue":   {change.Queue, 0, 0},
+		"decode":  {change.Decode, 0, 0},
+		"other":   {change.Other, 0, 0},
+	} {
+		got := part.got
+		if got.Value == nil || math.Abs(*got.Value-part.value) > 1e-9 || got.Method == nil || *got.Method != spec.IntervalMethodRepeats ||
+			got.CiLow == nil || math.Abs(*got.CiLow-part.low) > 1e-9 || got.Samples != 2 || got.BaselineSamples != 2 {
+			t.Errorf("%s: %+v (value %v, ci_low %v), want %v from %v", name, got, deref(got.Value), deref(got.CiLow), part.value, part.low)
+		}
+	}
+}
+
+func deref(value *float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+// TestEachLMCacheConfigurationHasTheSameBaseline: two memory tiers are two
+// configurations, each against the run without a layer; single runs have no
+// interval.
+func TestEachLMCacheConfigurationHasTheSameBaseline(t *testing.T) {
+	result := mustExperiment(t, []Run{
+		withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3),
+		withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3),
+		withSplit(lmcacheRun("C", 150, 40, 256), 0.7, 0.1, 0.2, 0.3),
+	}, "")
+	if len(result.KvOffloadChanges) != 2 {
+		t.Fatalf("changes %+v, want two", result.KvOffloadChanges)
+	}
+	baseline := configurationOf(t, result, "A").Id
+	for runID, want := range map[string]float64{"B": -0.2, "C": -0.3} {
+		change := changeOf(t, result, runID)
+		if change.BaselineConfigurationId != baseline || change.E2E.Value == nil || math.Abs(*change.E2E.Value-want) > 1e-9 ||
+			*change.E2E.Method != spec.IntervalMethodSingleSample || change.E2E.CiLow != nil {
+			t.Errorf("%s: %+v, want %v against %s with no interval", runID, change, want, baseline)
+		}
+	}
+}
+
+// TestKVOffloadChangeNeedsEverySplit: a run without a split at the reference
+// stage makes each part unavailable, naming it; a comparison without a layer
+// that varies, or that is not comparable, has no changes.
+func TestKVOffloadChangeNeedsEverySplit(t *testing.T) {
+	result := mustExperiment(t, []Run{withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), lmcacheRun("B", 140, 20, 256)}, "")
+	change := changeOf(t, result, "B")
+	if change.E2E.Value != nil || change.E2E.UnavailableReason == nil || !strings.Contains(*change.E2E.UnavailableReason, "run B") {
+		t.Errorf("e2e %+v, want unavailable for run B", change.E2E)
+	}
+	same := mustExperiment(t, []Run{withSplit(lmcacheRun("A", 100, 20, 256), 1.0, 0.1, 0.5, 0.3), withSplit(lmcacheRun("B", 140, 20, 128), 0.8, 0.1, 0.3, 0.3)}, "")
+	if same.KvOffloadChanges != nil {
+		t.Errorf("no baseline: %+v", same.KvOffloadChanges)
+	}
+	other := plainRun("A", 100)
+	other.Model.Identity.WorkloadHash = "sha256:other"
+	if result := mustExperiment(t, []Run{withSplit(other, 1.0, 0.1, 0.5, 0.3), withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3)}, ""); result.Comparability.IsComparable || result.KvOffloadChanges != nil {
+		t.Errorf("not comparable: %+v, changes %+v", result.Comparability, result.KvOffloadChanges)
 	}
 }
