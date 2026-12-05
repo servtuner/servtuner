@@ -26,12 +26,13 @@ func TestLatencyByCachedShareGroupsRequests(t *testing.T) {
 	var rows []engine.RequestRow
 	for range 100 { // p50 needs 100 samples (Rule A)
 		rows = append(rows,
-			cachedRow(0.40, 1.4, 2000, 0),    // none
+			cachedRow(0.40, 1.4, 2000, 32),   // none: the shared lead only
 			cachedRow(0.10, 1.1, 2000, 1536), // most: 0.77
 			cachedRow(0.12, 1.1, 2000, 1000), // most: exactly half
 		)
 	}
 	rows = append(rows, cachedRow(0.30, 1.3, 2000, 256)) // some: 0.13
+	rows = append(rows, cachedRow(0.20, 0.3, 60, 64))    // none: under the floor, though over half a short prompt
 	failed := cachedRow(9, 9, 2000, 0)
 	failed.Status = 503
 	unreported := row(5, 5, 200) // no cached_input_tokens
@@ -42,7 +43,7 @@ func TestLatencyByCachedShareGroupsRequests(t *testing.T) {
 	want := []struct {
 		share    spec.CachedShareLatencyShare
 		requests int
-	}{{spec.CachedShareLatencyShareNone, 100}, {spec.CachedShareLatencyShareSome, 1}, {spec.CachedShareLatencyShareMost, 200}}
+	}{{spec.CachedShareLatencyShareNone, 101}, {spec.CachedShareLatencyShareSome, 1}, {spec.CachedShareLatencyShareMost, 200}}
 	if len(groups) != len(want) {
 		t.Fatalf("groups %+v", groups)
 	}
@@ -52,7 +53,10 @@ func TestLatencyByCachedShareGroupsRequests(t *testing.T) {
 		}
 	}
 	none, most := groups[0], groups[2]
-	if none.Ttft == nil || most.Ttft == nil || *none.Ttft.P50Seconds.Value != 0.40 || *most.Ttft.P50Seconds.Value > 0.12 {
+	if most.MeanInputTokens != 2000 || most.MeanCachedInputTokens != (1536+1000)/2 {
+		t.Errorf("most means: %v input, %v cached", most.MeanInputTokens, most.MeanCachedInputTokens)
+	}
+	if none.Ttft == nil || most.Ttft == nil || *none.Ttft.P50Seconds.Value != 0.40 || *most.Ttft.P50Seconds.Value != 0.10 {
 		t.Errorf("TTFT p50: none %+v, most %+v", none.Ttft, most.Ttft)
 	}
 	if *none.E2E.P50Seconds.Value != 1.4 || *most.E2E.P50Seconds.Value != 1.1 {
@@ -69,9 +73,17 @@ func TestLatencyByCachedShareGroupsRequests(t *testing.T) {
 	}
 }
 
-// TestCachedShareOfNeedsInputTokens: a request without input tokens, or whose
+// TestCachedShareOf: the floor and the half-way boundary; a request without input tokens, or whose
 // server did not report cached tokens, has no share.
-func TestCachedShareOfNeedsInputTokens(t *testing.T) {
+func TestCachedShareOf(t *testing.T) {
+	for _, c := range []struct {
+		input, cached int64
+		want          spec.CachedShareLatencyShare
+	}{{2000, 65, spec.CachedShareLatencyShareSome}, {2000, 999, spec.CachedShareLatencyShareSome}, {2000, 1000, spec.CachedShareLatencyShareMost}, {100, 120, spec.CachedShareLatencyShareMost}} {
+		if got, _ := CachedShareOf(engine.RequestRow{InputTokens: &c.input, CachedInputTokens: &c.cached}); got != c.want {
+			t.Errorf("%d of %d cached: %s, want %s", c.cached, c.input, got, c.want)
+		}
+	}
 	zero, cached := int64(0), int64(5)
 	if _, known := CachedShareOf(engine.RequestRow{InputTokens: &zero, CachedInputTokens: &cached}); known {
 		t.Error("a share of no input tokens")

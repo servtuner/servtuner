@@ -7,6 +7,13 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
+// missCachedTokens is the most cached tokens a miss still reports. Every
+// prompt of a run starts with the same lead (the chat template and the run's
+// salt), and vLLM caches and reports whole 16-token blocks, so a request whose
+// prefix was never cached still reports a block or two. 64 is four vLLM blocks,
+// well under one 256-token LMCache chunk: real reuse is far above it.
+const missCachedTokens = 64
+
 // mostCachedShare is where "some" ends and "most" begins: half the prompt.
 // Below it a hit saves less prefill than it leaves; at or above it the prompt
 // is mostly loaded, so the groups split requests by whether caching carried
@@ -16,24 +23,26 @@ const mostCachedShare = 0.5
 // cachedShares collects TTFT and end-to-end time by how much of each prompt the
 // server served from cache (latency_by_cached_share).
 type cachedShares struct {
-	recorded bool
 	ttft     map[spec.CachedShareLatencyShare][]float64
 	e2e      map[spec.CachedShareLatencyShare][]float64
 	requests map[spec.CachedShareLatencyShare]int
+	// inputTokens and cachedTokens are each group's totals, for its means.
+	inputTokens, cachedTokens map[spec.CachedShareLatencyShare]int64
 }
 
 // cachedShareOrder is the order of the groups in analysis.json.
 var cachedShareOrder = []spec.CachedShareLatencyShare{spec.CachedShareLatencyShareNone, spec.CachedShareLatencyShareSome, spec.CachedShareLatencyShareMost}
 
-// CachedShareOf groups a request by the share of its prompt served from cache,
-// or reports false when the server did not say (no cached_input_tokens, or no
-// input tokens to share).
+// CachedShareOf groups a request by how much of its prompt was served from
+// cache: none up to missCachedTokens, then by share of the prompt. It reports
+// false when the server did not say (no cached_input_tokens, or no input
+// tokens to share).
 func CachedShareOf(row engine.RequestRow) (spec.CachedShareLatencyShare, bool) {
 	if row.CachedInputTokens == nil || row.InputTokens == nil || *row.InputTokens <= 0 {
 		return "", false
 	}
 	switch share := float64(*row.CachedInputTokens) / float64(*row.InputTokens); {
-	case share <= 0:
+	case *row.CachedInputTokens <= missCachedTokens:
 		return spec.CachedShareLatencyShareNone, true
 	case share < mostCachedShare:
 		return spec.CachedShareLatencyShareSome, true
@@ -50,9 +59,11 @@ func (c *cachedShares) add(row engine.RequestRow) {
 	}
 	if c.requests == nil {
 		c.ttft, c.e2e, c.requests = map[spec.CachedShareLatencyShare][]float64{}, map[spec.CachedShareLatencyShare][]float64{}, map[spec.CachedShareLatencyShare]int{}
+		c.inputTokens, c.cachedTokens = map[spec.CachedShareLatencyShare]int64{}, map[spec.CachedShareLatencyShare]int64{}
 	}
-	c.recorded = true
 	c.requests[share]++
+	c.inputTokens[share] += *row.InputTokens
+	c.cachedTokens[share] += *row.CachedInputTokens
 	if finite(row.E2ESeconds) {
 		c.e2e[share] = append(c.e2e[share], row.E2ESeconds)
 	}
@@ -63,7 +74,7 @@ func (c *cachedShares) add(row engine.RequestRow) {
 
 // groups summarizes each non-empty group, nil when no request said.
 func (c *cachedShares) groups(runID string, stageIndex int) []spec.CachedShareLatency {
-	if !c.recorded {
+	if c.requests == nil {
 		return nil
 	}
 	var groups []spec.CachedShareLatency
@@ -74,8 +85,10 @@ func (c *cachedShares) groups(runID string, stageIndex int) []spec.CachedShareLa
 		label := func(metric string) string { return fmt.Sprintf("stage-%d/cached-%s/%s", stageIndex, share, metric) }
 		groups = append(groups, spec.CachedShareLatency{
 			Share: share, Requests: c.requests[share],
-			Ttft: Summarize(runID, label("ttft"), c.ttft[share]),
-			E2E:  Summarize(runID, label("e2e"), c.e2e[share]),
+			MeanInputTokens:       float64(c.inputTokens[share]) / float64(c.requests[share]),
+			MeanCachedInputTokens: float64(c.cachedTokens[share]) / float64(c.requests[share]),
+			Ttft:                  Summarize(runID, label("ttft"), c.ttft[share]),
+			E2E:                   Summarize(runID, label("e2e"), c.e2e[share]),
 		})
 	}
 	return groups

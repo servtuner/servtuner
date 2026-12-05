@@ -101,6 +101,12 @@ func cleanLadder() Scenario {
 // tokens.
 func kvOffloadTokenSources() Scenario {
 	s := healthy("kv-offload-token-sources", stage60(4), stage60(6), stage60(8))
+	// The server reports cached tokens per request: a third are misses with only
+	// the shared lead cached (16), the rest most of their 128-token prompt (the
+	// stage's latency_by_cached_share has none and most, no some).
+	for i := range s.Stages {
+		s.Stages[i].CachedInputTokens = []int64{16, 96, 112}
+	}
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.PromptTokens = []PromptTokenRates{
 		{Computed: 1000, GPUCache: 2500, KVOffload: 500, WithLMCache: true, Memory: 800, Storage: 200, Stores: 4, StoreGBps: 6, Loads: 2, LoadGBps: 12},

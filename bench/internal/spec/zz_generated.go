@@ -691,11 +691,20 @@ type CachedShareLatency struct {
 	// E2E corresponds to the JSON schema field "e2e".
 	E2E *LatencySummary `json:"e2e,omitempty,omitzero"`
 
+	// Mean of the group's cached prompt tokens.
+	MeanCachedInputTokens float64 `json:"mean_cached_input_tokens"`
+
+	// Mean prompt tokens of the group's requests. Prompt length moves TTFT too (a
+	// conversation's later turns are both longer and more cached), so groups are
+	// compared with it in view.
+	MeanInputTokens float64 `json:"mean_input_tokens"`
+
 	// Successful requests in the group.
 	Requests int `json:"requests"`
 
-	// none: nothing of the prompt was cached; some: under half of it; most: half or
-	// more.
+	// none: at most 64 cached tokens, the lead every prompt of a run shares (chat
+	// template and run salt, a few 16-token vLLM blocks), so a miss; some: more than
+	// that and under half the prompt; most: half the prompt or more.
 	Share CachedShareLatencyShare `json:"share"`
 
 	// Ttft corresponds to the JSON schema field "ttft".
@@ -740,6 +749,12 @@ func (j *CachedShareLatency) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
+	if _, ok := raw["mean_cached_input_tokens"]; raw != nil && !ok {
+		return fmt.Errorf("field mean_cached_input_tokens in CachedShareLatency: required")
+	}
+	if _, ok := raw["mean_input_tokens"]; raw != nil && !ok {
+		return fmt.Errorf("field mean_input_tokens in CachedShareLatency: required")
+	}
 	if _, ok := raw["requests"]; raw != nil && !ok {
 		return fmt.Errorf("field requests in CachedShareLatency: required")
 	}
@@ -750,6 +765,12 @@ func (j *CachedShareLatency) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if 0 > plain.MeanCachedInputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "mean_cached_input_tokens", 0)
+	}
+	if 0 > plain.MeanInputTokens {
+		return fmt.Errorf("field %s: must be >= %v", "mean_input_tokens", 0)
 	}
 	if 1 > plain.Requests {
 		return fmt.Errorf("field %s: must be >= %v", "requests", 1)
@@ -11321,12 +11342,12 @@ type StageAggregate struct {
 	// KvOffloadTransfer corresponds to the JSON schema field "kv_offload_transfer".
 	KvOffloadTransfer *KvOffloadTransfer `json:"kv_offload_transfer,omitempty,omitzero"`
 
-	// The stage's successful requests grouped by the share of their prompt the server
-	// served from cache (cached_input_tokens over input_tokens: vLLM's prefix cache
-	// and, with KV offload, what LMCache loaded), with each group's TTFT and
-	// end-to-end time: whether a hit makes a request faster here, and by how much.
-	// Groups in the order none, some, most; a group with no request is left out.
-	// Present when the server reported cached tokens for at least one successful
+	// The stage's successful requests grouped by how much of their prompt the server
+	// served from cache (cached_input_tokens, as a share of input_tokens: vLLM's
+	// prefix cache and, with KV offload, what LMCache loaded), with each group's TTFT
+	// and end-to-end time: whether a hit makes a request faster here, and by how
+	// much. Groups in the order none, some, most; a group with no request is left
+	// out. Present when the server reported cached tokens for at least one successful
 	// request of the stage.
 	LatencyByCachedShare []CachedShareLatency `json:"latency_by_cached_share,omitempty,omitzero"`
 
