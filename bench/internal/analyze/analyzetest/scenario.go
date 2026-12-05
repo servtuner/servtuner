@@ -31,6 +31,9 @@ var StartTime = time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 const SyntheticRequestBytes = 600
 
 // PromptTokenRates is one stage's prompt tokens per second by source.
+// PhaseSeconds is one stage's mean time in each of vLLM's request phases.
+type PhaseSeconds struct{ Queue, Prefill, Decode float64 }
+
 type PromptTokenRates struct {
 	Computed, GPUCache, KVOffload float64
 	// WithLMCache renders LMCache's hit counters: Memory tokens per second from
@@ -103,6 +106,10 @@ type Scenario struct {
 	// QueueMeanSeconds is the LiteLLM mean queue time in each stage, rendered as
 	// a cumulative sum and count histogram.
 	QueueMeanSeconds []float64
+	// PhaseSeconds is vLLM's mean queue, prefill and decode time in each stage,
+	// rendered as its request-phase histograms counting every request the stage
+	// offered; a stage beyond the end takes the last.
+	PhaseSeconds []PhaseSeconds
 	// PromptTokens is where each stage's prompt tokens came from, in tokens per
 	// second, rendered as vLLM's prompt_tokens_by_source counter (and LMCache's hit
 	// counters when WithLMCache) split over the target pods; a stage beyond the end
