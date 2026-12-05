@@ -1163,6 +1163,7 @@ const CheckNameAuth CheckName = "auth"
 const CheckNameConnect CheckName = "connect"
 const CheckNameGenerate CheckName = "generate"
 const CheckNameGpuMetrics CheckName = "gpu_metrics"
+const CheckNameKvOffload CheckName = "kv_offload"
 const CheckNameMetrics CheckName = "metrics"
 const CheckNameModel CheckName = "model"
 const CheckNameResolve CheckName = "resolve"
@@ -1179,6 +1180,7 @@ var enumValues_CheckName = []interface{}{
 	"metrics",
 	"gpu_metrics",
 	"workload",
+	"kv_offload",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -1319,6 +1321,11 @@ type CheckTargetResult struct {
 	// sized preset's pool against it. Absent when the target was not reached or does
 	// not say.
 	KvCapacityTokens *int `json:"kv_capacity_tokens,omitempty,omitzero"`
+
+	// What the KV offload layer's frontend (target.kv_offload) reported, in part or
+	// whole, as a run's snapshot records it. Absent without target.kv_offload, or
+	// when the frontend did not answer.
+	KvOffload *KvOffloadServer `json:"kv_offload,omitempty,omitzero"`
 
 	// Status corresponds to the JSON schema field "status".
 	Status CheckStatus `json:"status"`

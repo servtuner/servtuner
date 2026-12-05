@@ -16,6 +16,10 @@
       "type": "integer",
       "minimum": 1
     },
+    "kv_offload": {
+      "description": "What the KV offload layer's frontend (target.kv_offload) reported, in part or whole, as a run's snapshot records it. Absent without target.kv_offload, or when the frontend did not answer.",
+      "$ref": "bundle/target-snapshot.schema.json#/definitions/kvOffloadServer"
+    },
     "checks": { "type": "array", "items": { "$ref": "#/definitions/targetCheck" } }
   },
   "definitions": {
@@ -31,7 +35,7 @@
     },
     "checkName": {
       "type": "string",
-      "enum": ["resolve", "connect", "tls", "auth", "model", "generate", "metrics", "gpu_metrics", "workload"]
+      "enum": ["resolve", "connect", "tls", "auth", "model", "generate", "metrics", "gpu_metrics", "workload", "kv_offload"]
     },
     "targetCheck": {
       "type": "object",

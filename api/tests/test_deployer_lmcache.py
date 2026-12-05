@@ -21,6 +21,7 @@ from servtuner_api.deployer.lmcache import ENTRYPOINT_NAME, HEALTH_CHECK, KvOffl
 from servtuner_api.managed_targets.runs import lmcache_key_secret_name, run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec, SecretKeyRef
 from servtuner_api.secret_store import FileSecretStore
+from tests.support.deployments import deployment
 from tests.support.managed import (
     NAME,
     NAMESPACE,
@@ -176,7 +177,7 @@ def test_ready_copies_the_key_for_bench_and_runs_read_the_frontend(tmp_path: Pat
     deployed, _ = deployer(cluster, tmp_path)
     args = deployed.deploy(NAME, NAMESPACE, OFFLOADED, {})
     rolled_out(cluster, args)
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, args).state == "ready"
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, deployment(args)).state == "ready"
     assert deployed.store is not None
     assert deployed.store.read(lmcache_key_secret_name(NAME)) == {"token": "s3cret"}
     target = deployed.checker.requests[-1]["target"]  # type: ignore[attr-defined]
@@ -197,12 +198,12 @@ def test_the_key_copy_goes_when_the_spec_drops_kv_offload(tmp_path: Path) -> Non
     assert deployed.store is not None
     args = deployed.deploy(NAME, NAMESPACE, OFFLOADED, {})
     rolled_out(cluster, args)
-    deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, args)
+    deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, deployment(args))
     plain = ManagedTargetSpec.model_validate(BASE)
     # Redeployed without it: the next ready poll removes the copy.
     args = deployed.deploy(NAME, NAMESPACE, plain, {})
     rolled_out(cluster, args)
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, plain, args).state == "ready"
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, plain, deployment(args)).state == "ready"
     assert deployed.store.read(lmcache_key_secret_name(NAME)) is None
     # Torn down after the spec dropped it: the copy goes too.
     deployed.store.put(lmcache_key_secret_name(NAME), {"token": "s3cret"}, TARGET_ID)
@@ -375,7 +376,7 @@ def test_a_tier_no_node_can_hold_is_an_infeasible_boot(tmp_path: Path) -> None:
             },
         }
     ]
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, args)
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, deployment(args))
     assert readiness.state == "infeasible" and unschedulable in readiness.reason
     assert readiness.failure is not None and readiness.failure.rule == LMCACHE_TIER_UNSCHEDULABLE
     # The tuning loop records it against the tier alone, ruling out that tier and larger ones.
@@ -384,7 +385,10 @@ def test_a_tier_no_node_can_hold_is_an_infeasible_boot(tmp_path: Path) -> None:
     assert infeasible_knobs(knobs, None) == knobs
     # Deployed without LMCache, a pod short of memory is still pending: no tier is the cause.
     plain_args = [arg for arg in args if not arg.startswith("--kv-transfer-config")]
-    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, plain_args).state == "pending"
+    assert (
+        deployed.poll(TARGET_ID, NAME, NAMESPACE, OFFLOADED, deployment(plain_args)).state
+        == "pending"
+    )
 
 
 def test_kv_offload_none_deploys_the_server_without_lmcache(tmp_path: Path) -> None:

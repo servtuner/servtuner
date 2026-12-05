@@ -19,6 +19,7 @@ from servtuner_api.managed_targets.spec import (
     deployed_with_offload,
 )
 from servtuner_api.resources.targets import CredentialStatus
+from servtuner_api.targets.common import Slot
 
 # What a tuning session may rank by, by what the target's runs will know. Token
 # cost needs a router in front of priced providers, never a vLLM. Infrastructure cost needs the
@@ -181,10 +182,32 @@ def run_target(
     return target
 
 
+def deployed_run_target(
+    name: str,
+    namespace: str,
+    spec: ManagedTargetSpec | HostTargetSpec,
+    deployment: Mapping[str, Any] | None,
+    hardware: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
+    """The run target of what is deployed now: its vLLM args say whether LMCache runs, and a host's
+    deployment says whether it opened LMCache's frontend. Without a deployment, what a deploy of
+    this spec would give. The resource, readiness and boot probes all read the target this way."""
+    if deployment is None:
+        return run_target(name, namespace, spec, hardware)
+    return run_target(
+        name,
+        namespace,
+        spec,
+        hardware,
+        deployed_args=deployment["args"],
+        frontend_open=bool(deployment.get("lmcache_frontend_open")),
+    )
+
+
 # A host target's write-only credentials (as saved targets keep keys), by
 # slot, and the spec field each one fills: lmcache_api_key is kv_offload's api_key, a copy of the
 # key the host's launcher gives LMCache (--lmcache-api-key-file).
-LMCACHE_KEY_SLOT = "lmcache_api_key"
+LMCACHE_KEY_SLOT = Slot.LMCACHE_API_KEY.value
 HOST_CREDENTIAL_FIELDS = {
     "launcher_token": "launcher_token",
     "api_key": "auth",

@@ -18,6 +18,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -73,6 +74,9 @@ type checker struct {
 	workload  *spec.TargetCheck
 	// kvTokens is the KV capacity the target reported, nil when it said none.
 	kvTokens *int
+	// kvOffload is what the KV offload layer's frontend reported, nil when it
+	// did not answer.
+	kvOffload *spec.KvOffloadServer
 }
 
 // CheckTarget answers whether a run could reach, authenticate to and observe
@@ -100,12 +104,13 @@ func CheckTarget(ctx context.Context, opts CheckOptions, request spec.CheckTarge
 	c.readWorkload(ctx)
 	c.metrics(ctx)
 	c.gpuMetrics(ctx)
+	c.kvOffloadLayer(ctx)
 	if c.workload != nil {
 		c.checks = append(c.checks, *c.workload)
 	}
 	return spec.CheckTargetResult{
 		Status: overallStatus(c.checks), CheckedAt: spec.NewUTCTimestamp(checkedAt),
-		TargetType: c.target.Type, Endpoint: c.target.Endpoint, Checks: c.checks, KvCapacityTokens: c.kvTokens,
+		TargetType: c.target.Type, Endpoint: c.target.Endpoint, Checks: c.checks, KvCapacityTokens: c.kvTokens, KvOffload: c.kvOffload,
 	}
 }
 
@@ -566,5 +571,89 @@ func (c *checker) gpuMetrics(ctx context.Context) {
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusWarning, started, "No DCGM series for the target's GPU host, so GPU panels will be empty. %s.", detailOf(result))
 	default:
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusWarning, started, "Asking Prometheus for DCGM series failed: %s.", detailOf(result))
+	}
+}
+
+// kvOffloadLayer reads the KV offload layer's frontend (target.kv_offload) and
+// looks for its metrics catalog, which a run with the layer requires. The
+// frontend is a connection of its own, so the target's checks do not block it.
+// It fails only where a run would fail at resolve, on a hop that cannot be
+// built. A missing Secret, a frontend that does not answer or refuses the key,
+// and missing series are warnings: a run goes on without them and records why.
+func (c *checker) kvOffloadLayer(ctx context.Context) {
+	offload := c.target.KvOffload
+	if offload == nil {
+		return
+	}
+	started := time.Now()
+	endpoint, unavailable, err := c.secrets.kvOffloadEndpoint(offload, checkRequestTimeout)
+	if err != nil {
+		c.record(spec.CheckNameKvOffload, spec.CheckStepStatusFailed, started, "The KV offload frontend's connection is not usable, so a run would not start: %v.", err)
+		return
+	}
+	var problems []string
+	if unavailable != nil {
+		problems = append(problems, fmt.Sprintf("a Secret it needs is not there (%v)", unavailable))
+	}
+	server, err := target.FetchKVOffloadServer(ctx, endpoint)
+	switch {
+	case server == nil:
+		problems = append(problems, fmt.Sprintf("the frontend at %s did not answer (%v)", offload.Endpoint, err))
+	case err != nil:
+		problems = append(problems, fmt.Sprintf("the frontend answered in part (%v)", err))
+	}
+	c.kvOffload = server
+	if problem := c.kvOffloadMetrics(ctx, offload); problem != "" {
+		problems = append(problems, problem)
+	}
+	if len(problems) > 0 {
+		c.record(spec.CheckNameKvOffload, spec.CheckStepStatusWarning, started, "%s: %s.", kvOffloadSummary(offload, server), strings.Join(problems, "; "))
+		return
+	}
+	c.record(spec.CheckNameKvOffload, spec.CheckStepStatusOk, started, "%s.", kvOffloadSummary(offload, server))
+}
+
+// kvOffloadSummary says what the frontend reported, or that nothing came back.
+func kvOffloadSummary(offload *spec.KvOffload, server *spec.KvOffloadServer) string {
+	if server == nil {
+		return fmt.Sprintf("%s was not read", offload.Type)
+	}
+	summary := fmt.Sprintf("%s %s answered", offload.Type, server.Version)
+	if tier := server.MemoryTier; tier != nil {
+		summary += fmt.Sprintf(", memory tier %.3g GB", float64(tier.CapacityBytes)/analyze.LMCacheBytesPerGB)
+		if tier.UsedBytes != nil && tier.CapacityBytes > 0 {
+			summary += fmt.Sprintf(" (%.0f%% used)", 100*float64(*tier.UsedBytes)/float64(tier.CapacityBytes))
+		}
+	}
+	if server.ChunkSizeTokens != nil {
+		summary += fmt.Sprintf(", chunk %d tokens", *server.ChunkSizeTokens)
+	}
+	return summary
+}
+
+// kvOffloadMetrics looks for the layer's catalog by its marker query, as the
+// metrics check does for the target type's own catalog; "" when its series are
+// there or there is no Prometheus to ask.
+func (c *checker) kvOffloadMetrics(ctx context.Context, offload *spec.KvOffload) string {
+	catalog := spec.CatalogName(target.KVOffloadCatalog(string(offload.Type)))
+	client, _, err := c.prometheusClient()
+	switch {
+	case err != nil:
+		return fmt.Sprintf("Prometheus is not usable (%v)", err)
+	case client == nil:
+		return ""
+	}
+	selectors, err := c.selectors()
+	if err != nil {
+		return fmt.Sprintf("its series cannot be selected (%v)", err)
+	}
+	result := c.probe(ctx, client, catalog, selectors)
+	switch result.Result {
+	case spec.CatalogResultCollected:
+		return ""
+	case spec.CatalogResultAbsent:
+		return fmt.Sprintf("Prometheus has no %s series for this target, which a run requires: is LMCache scraped, with the target's labels? %s", catalog, detailOf(result))
+	default:
+		return fmt.Sprintf("asking Prometheus for the %s series failed (%s)", catalog, detailOf(result))
 	}
 }

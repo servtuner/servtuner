@@ -322,3 +322,93 @@ def test_deleting_a_target_deletes_its_managed_secrets(
     assert targets.delete(f"/targets/{target_id}").status_code == 204
     assert targets.get(f"/targets/{target_id}").status_code == 404
     assert store.read(f"servtuner-target-{str(target_id).lower()}-api-key") is None
+
+
+LMCACHE_KEY = "lmc-live-0123456789abcdefghijKLMN"
+OFFLOAD = {"type": "lmcache", "endpoint": "http://vllm.example:8090", "tls": {"enabled": False}}
+VLLM_LMCACHE: dict[str, Any] = {**VLLM, "target": {**VLLM["target"], "kv_offload": OFFLOAD}}
+
+
+def test_lmcaches_key_has_a_slot_only_with_kv_offload(
+    targets: TestClient, store: FileSecretStore
+) -> None:
+    plain_id = create(targets)["id"]
+    refused = targets.put(f"/targets/{plain_id}/credentials/lmcache_api_key", json={"value": KEY})
+    assert refused.status_code == 422
+    assert "kv_offload" in refused.text
+
+    created = create(targets, {**VLLM_LMCACHE, "name": "vllm-lmcache"})
+    assert created["slots"] == ["api_key", "lmcache_api_key"]
+    target_id = created["id"]
+    response = targets.put(
+        f"/targets/{target_id}/credentials/lmcache_api_key", json={"value": LMCACHE_KEY}
+    )
+    assert response.status_code == 204, response.text
+    secret = f"servtuner-target-{str(target_id).lower()}-lmcache-api-key"
+    shown = targets.get(f"/targets/{target_id}").json()
+    assert shown["credentials"]["lmcache_api_key"]["form"] == "token"
+    reference = {"secretRef": {"name": secret, "key": "token"}}
+    assert shown["target"]["kv_offload"]["auth"] == reference
+    assert shown["run_target"]["kv_offload"]["auth"] == reference
+    assert LMCACHE_KEY not in everything_readable(targets, target_id)
+
+    # Saving the target again keeps the key; dropping kv_offload forgets it and its Secret.
+    assert (
+        targets.put(
+            f"/targets/{target_id}", json={**VLLM_LMCACHE, "name": "vllm-lmcache"}
+        ).status_code
+        == 200
+    )
+    assert targets.get(f"/targets/{target_id}").json()["credentials"]["lmcache_api_key"]["is_set"]
+    assert (
+        targets.put(f"/targets/{target_id}", json={**VLLM, "name": "vllm-lmcache"}).status_code
+        == 200
+    )
+    assert store.read(secret) is None
+    after = targets.get(f"/targets/{target_id}").json()
+    assert "lmcache_api_key" not in after["credentials"]
+    assert "kv_offload" not in after["target"]
+
+
+def test_lmcaches_key_in_the_body_is_refused(targets: TestClient) -> None:
+    offload = {**OFFLOAD, "auth": {"secretRef": {"name": "x", "key": "k"}}}
+    body = {**VLLM, "target": {**VLLM["target"], "kv_offload": offload}}
+    response = targets.post("/targets", json=body)
+    assert response.status_code == 422
+    assert "kv_offload.auth" in response.text
+
+
+def test_lmcaches_key_can_name_an_external_secret(targets: TestClient) -> None:
+    target_id = create(targets, VLLM_LMCACHE)["id"]
+    admin_shape = targets.put(
+        f"/targets/{target_id}/credentials/lmcache_api_key",
+        json={"external": {"name": "lmcache-key", "token_key": "token"}},
+    )
+    assert admin_shape.status_code == 422
+    assert "names its Secret's key with key" in admin_shape.text
+    basic = targets.put(
+        f"/targets/{target_id}/credentials/lmcache_api_key",
+        json={"username": "admin", "password": PASSWORD},
+    )
+    assert basic.status_code == 422
+    response = targets.put(
+        f"/targets/{target_id}/credentials/lmcache_api_key",
+        json={"external": {"name": "lmcache-key", "key": "api-key"}},
+    )
+    assert response.status_code == 204, response.text
+    shown = targets.get(f"/targets/{target_id}").json()
+    auth = shown["target"]["kv_offload"]["auth"]
+    assert auth == {"secretRef": {"name": "lmcache-key", "key": "api-key"}}
+
+
+def test_a_check_names_lmcaches_key(
+    targets: TestClient, record_dir: Path, store: FileSecretStore
+) -> None:
+    target_id = create(targets, VLLM_LMCACHE)["id"]
+    targets.put(f"/targets/{target_id}/credentials/lmcache_api_key", json={"value": LMCACHE_KEY})
+    assert targets.post(f"/targets/{target_id}/check", json={}).status_code == 200
+    request = json.loads((record_dir / "request.json").read_text())
+    secret = f"servtuner-target-{str(target_id).lower()}-lmcache-api-key"
+    assert request["target"]["kv_offload"]["auth"]["secretRef"]["name"] == secret
+    assert LMCACHE_KEY in (record_dir / "key-seen.txt").read_text(), "its Secret was materialized"
+    assert LMCACHE_KEY not in json.dumps(request)

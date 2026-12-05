@@ -2107,7 +2107,7 @@ export interface components {
          * CheckName
          * @enum {string}
          */
-        CheckName: "resolve" | "connect" | "tls" | "auth" | "model" | "generate" | "metrics" | "gpu_metrics" | "workload";
+        CheckName: "resolve" | "connect" | "tls" | "auth" | "model" | "generate" | "metrics" | "gpu_metrics" | "workload" | "kv_offload";
         /**
          * CheckStatus
          * @enum {string}
@@ -2130,6 +2130,8 @@ export interface components {
              * @description A vLLM or SGLang target's KV cache in tokens, as a boot probe reads it (vLLM's num_gpu_blocks x block_size, SGLang's max_total_num_tokens). New run sizes a sized preset's pool against it. Absent when the target was not reached or does not say.
              */
             kv_capacity_tokens?: number | null;
+            /** @description What the KV offload layer's frontend (target.kv_offload) reported, in part or whole, as a run's snapshot records it. Absent without target.kv_offload, or when the frontend did not answer. */
+            kv_offload?: components["schemas"]["KvOffloadServer"] | null;
             status: components["schemas"]["CheckStatus"];
             target_type: components["schemas"]["TargetType"];
         };

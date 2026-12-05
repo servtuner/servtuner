@@ -43,6 +43,12 @@ PREVIEW_SHOWN = 4
 class Slot(StrEnum):
     API_KEY = "api_key"  # target.auth
     ADMIN = "admin"  # target.admin
+    LMCACHE_API_KEY = "lmcache_api_key"  # target.kv_offload.auth: the LMCache frontend's key
+
+
+# The slots that hold one bearer key under one Secret key (a secretKeyRef), as
+# opposed to admin, which may also be basic auth.
+BEARER_KEY_SLOTS = frozenset({Slot.API_KEY, Slot.LMCACHE_API_KEY})
 
 
 SLOTS_BY_TYPE: dict[str, tuple[Slot, ...]] = {
@@ -94,8 +100,12 @@ def managed_secret_name(target_id: str, slot: Slot) -> str:
     return f"servtuner-target-{target_id.lower()}-{slot.value.replace('_', '-')}"
 
 
-def slots_for(target_type: str) -> list[str]:
-    return [slot.value for slot in SLOTS_BY_TYPE.get(target_type, (Slot.API_KEY,))]
+def slots_for(target: dict[str, Any]) -> list[str]:
+    """A target's credential slots: its type's, and LMCache's key when it has kv_offload."""
+    slots = list(SLOTS_BY_TYPE.get(target["type"], (Slot.API_KEY,)))
+    if target.get("kv_offload") is not None:
+        slots.append(Slot.LMCACHE_API_KEY)
+    return [slot.value for slot in slots]
 
 
 def parse_body[Model: BaseModel](raw: bytes, model: type[Model]) -> Model:
@@ -130,10 +140,18 @@ def apply_credentials(target: dict[str, Any], credentials: dict[str, Any]) -> di
     filled = {key: value for key, value in target.items() if key not in {"auth", "admin"}}
     api_key = credentials.get(Slot.API_KEY)
     if api_key is not None:
-        filled["auth"] = {
-            "secretRef": {"name": api_key["secret_name"], "key": api_key["keys"]["key"]}
-        }
+        filled["auth"] = _key_ref(api_key)
     admin = credentials.get(Slot.ADMIN)
     if admin is not None:
         filled["admin"] = {"secretRef": {"name": admin["secret_name"], **admin["keys"]}}
+    if (offload := target.get("kv_offload")) is not None:
+        filled["kv_offload"] = {key: value for key, value in offload.items() if key != "auth"}
+        lmcache_key = credentials.get(Slot.LMCACHE_API_KEY)
+        if lmcache_key is not None:
+            filled["kv_offload"]["auth"] = _key_ref(lmcache_key)
     return filled
+
+
+def _key_ref(stored: dict[str, Any]) -> dict[str, Any]:
+    """A bearer-key slot's stored credential as the RunSpec's secretRef."""
+    return {"secretRef": {"name": stored["secret_name"], "key": stored["keys"]["key"]}}

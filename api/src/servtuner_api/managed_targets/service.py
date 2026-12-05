@@ -188,7 +188,7 @@ class ManagedTargetService:
             return ReadinessView(state="failed", reason="not deployed yet")
         spec = parse_spec(row.spec)
         readiness = self._require_deployer(spec).poll(
-            row.id, row.name, row.namespace, spec, list(row.deployment["args"])
+            row.id, row.name, row.namespace, spec, row.deployment
         )
         return ReadinessView.of(readiness)
 
