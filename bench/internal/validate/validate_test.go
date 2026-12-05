@@ -377,3 +377,19 @@ func TestALongPrimingPhaseWarns(t *testing.T) {
 		t.Errorf("a cold start warned: %v", found)
 	}
 }
+
+// TestAPoolNeedsAPreset: workload.pool sizes a preset's pool, so a RunSpec
+// that writes its workload out cannot carry one; an expanded preset can.
+func TestAPoolNeedsAPreset(t *testing.T) {
+	groups := 10
+	runSpec := runSpecWithStages("90s")
+	runSpec.Workload.Pool = &spec.WorkloadPool{Groups: &groups}
+	message := "workload.pool sizes a preset's shared prefix pool"
+	if errors := Check(runSpec).Errors; !strings.Contains(strings.Join(errors, "\n"), message) {
+		t.Errorf("errors %v, want one containing %q", errors, message)
+	}
+	runSpec.WorkloadPreset = &spec.PresetRef{Name: "prefix-overflow", Version: 1}
+	if errors := Check(runSpec).Errors; strings.Contains(strings.Join(errors, "\n"), message) {
+		t.Errorf("an expanded preset's pool refused: %v", errors)
+	}
+}

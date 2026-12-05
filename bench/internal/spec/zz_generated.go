@@ -13281,11 +13281,12 @@ func (j *UtcTimestamp) UnmarshalJSON(value []byte) error {
 
 // The request mix. Either a preset ("preset": "name@version"), which supplies the
 // dataset, conversation and api, or those fields written out; never both, so a
-// preset name always means one exact workload. bench expands a preset when it
-// resolves the spec. streaming is required either way, and seed may accompany a
-// preset. api has a default that the generated types write back, so the schema
-// cannot forbid it beside a preset; bench rejects an api that differs from the
-// preset's.
+// preset name always means one exact workload, except that a sized preset's pool
+// (pool) sets its prefix groups, which the workload hash covers. bench expands a
+// preset when it resolves the spec. streaming is required either way, and seed may
+// accompany a preset. api has a default that the generated types write back, so
+// the schema cannot forbid it beside a preset; bench rejects an api that differs
+// from the preset's.
 type Workload struct {
 	// Api corresponds to the JSON schema field "api".
 	Api WorkloadApi `json:"api,omitempty,omitzero"`
@@ -13296,8 +13297,12 @@ type Workload struct {
 	// Dataset corresponds to the JSON schema field "dataset".
 	Dataset *Dataset `json:"dataset,omitempty,omitzero"`
 
+	// Pool corresponds to the JSON schema field "pool".
+	Pool *WorkloadPool `json:"pool,omitempty,omitzero"`
+
 	// A workload preset, name@version (schema/presets). Mutually exclusive with
-	// dataset and conversation; an api must match the preset's.
+	// dataset and conversation; an api must match the preset's, and pool may size a
+	// preset with pool_sizing.
 	Preset *PresetReference `json:"preset,omitempty,omitzero"`
 
 	// Seed corresponds to the JSON schema field "seed".
@@ -13382,11 +13387,54 @@ func (j *WorkloadInfo) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The size of a sized preset's shared prefix pool (a preset with pool_sizing),
+// beside workload.preset: groups, or kv_capacity_tokens from which bench sizes it
+// when it expands the preset, groups = ceil(overflow_factor x kv_capacity_tokens /
+// shared_prefix.tokens), so the pool is that many times the KV cache it is
+// measured against. Without it the preset's own groups apply. The expanded
+// workload carries the groups, so the workload hash covers them and two pool sizes
+// are two workloads; kv_capacity_tokens and overflow_factor are kept beside them
+// to say how the pool was sized. Only with a preset that has pool_sizing.
+type WorkloadPool struct {
+	// The number of prefix groups. Not with kv_capacity_tokens, except in a resolved
+	// RunSpec, where bench has written the groups it sized.
+	Groups *int `json:"groups,omitempty,omitzero"`
+
+	// The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks
+	// x block_size, or what a boot probe or target check measured.
+	KvCapacityTokens *int `json:"kv_capacity_tokens,omitempty,omitzero"`
+
+	// How many times kv_capacity_tokens the pool holds; default the preset's
+	// pool_sizing.overflow_factor. Only with kv_capacity_tokens.
+	OverflowFactor *float64 `json:"overflow_factor,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkloadPool) UnmarshalJSON(value []byte) error {
+	type Plain WorkloadPool
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Groups != nil && 1 > *plain.Groups {
+		return fmt.Errorf("field %s: must be >= %v", "groups", 1)
+	}
+	if plain.KvCapacityTokens != nil && 1 > *plain.KvCapacityTokens {
+		return fmt.Errorf("field %s: must be >= %v", "kv_capacity_tokens", 1)
+	}
+	if plain.OverflowFactor != nil && 0 >= *plain.OverflowFactor {
+		return fmt.Errorf("field %s: must be > %v", "overflow_factor", 0)
+	}
+	*j = WorkloadPool(plain)
+	return nil
+}
+
 // A named, versioned workload with suggested SLOs. Files live in
 // schema/presets/<name>.v<version>.yaml. The workload block is immutable once
 // released (a change is a new version), so a preset name always means one request
-// mix; slos and rps_hint are suggestions outside the workload hash and may be
-// corrected in place.
+// mix (a preset with pool_sizing, one mix whose pool a RunSpec sizes); slos and
+// rps_hint are suggestions outside the workload hash and may be corrected in
+// place.
 type WorkloadPreset struct {
 	// Description corresponds to the JSON schema field "description".
 	Description string `json:"description"`
@@ -13396,6 +13444,13 @@ type WorkloadPreset struct {
 
 	// Lower-case words joined by hyphens; the file name starts with it.
 	Name string `json:"name"`
+
+	// A preset whose shared prefix pool is sized against the KV cache it runs on: a
+	// RunSpec gives workload.pool (kv_capacity_tokens, or groups) beside the preset,
+	// and bench sizes the pool to overflow_factor times that capacity. The workload's
+	// shared_prefix.groups apply when the RunSpec gives no pool. Only with
+	// dataset.shared_prefix.
+	PoolSizing *WorkloadPresetPoolSizing `json:"pool_sizing,omitempty,omitzero"`
 
 	// Hand-written starting points per GPU class for the load ladder, not measured
 	// capacity.
@@ -13410,6 +13465,38 @@ type WorkloadPreset struct {
 
 	// Workload corresponds to the JSON schema field "workload".
 	Workload PresetWorkload `json:"workload"`
+}
+
+// A preset whose shared prefix pool is sized against the KV cache it runs on: a
+// RunSpec gives workload.pool (kv_capacity_tokens, or groups) beside the preset,
+// and bench sizes the pool to overflow_factor times that capacity. The workload's
+// shared_prefix.groups apply when the RunSpec gives no pool. Only with
+// dataset.shared_prefix.
+type WorkloadPresetPoolSizing struct {
+	// How many times the KV cache the pool holds, so the cache is full and evicting
+	// before the first measured stage.
+	OverflowFactor float64 `json:"overflow_factor"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *WorkloadPresetPoolSizing) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["overflow_factor"]; raw != nil && !ok {
+		return fmt.Errorf("field overflow_factor in WorkloadPresetPoolSizing: required")
+	}
+	type Plain WorkloadPresetPoolSizing
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.OverflowFactor {
+		return fmt.Errorf("field %s: must be >= %v", "overflow_factor", 1)
+	}
+	*j = WorkloadPresetPoolSizing(plain)
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

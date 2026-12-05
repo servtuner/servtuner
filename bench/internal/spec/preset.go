@@ -4,6 +4,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,7 +112,17 @@ func ExpandPreset(runSpec RunSpec) (RunSpec, error) {
 		return RunSpec{}, fmt.Errorf("workload.api %s conflicts with preset %s, which uses %s: a preset cannot be partly overridden", runSpec.Workload.Api, reference, presetAPI)
 	}
 	dataset := preset.Workload.Dataset
+	pool, err := sizePool(reference, preset, runSpec.Workload.Pool)
+	if err != nil {
+		return RunSpec{}, err
+	}
+	if pool != nil {
+		prefix := *dataset.SharedPrefix
+		prefix.Groups = *pool.Groups
+		dataset.SharedPrefix = &prefix
+	}
 	expanded := runSpec
+	expanded.Workload.Pool = pool
 	expanded.Workload.Preset = nil
 	expanded.Workload.Dataset = &dataset
 	expanded.Workload.Api = presetAPI
@@ -122,4 +133,36 @@ func ExpandPreset(runSpec RunSpec) (RunSpec, error) {
 	}
 	expanded.WorkloadPreset = &PresetRef{Name: name, Version: version}
 	return expanded, nil
+}
+
+// sizePool resolves a sized preset's pool (workload.pool): the groups given, or
+// ceil(overflow_factor x kv_capacity_tokens / shared_prefix.tokens), the factor
+// defaulting to the preset's. It returns the pool with its groups written, or
+// nil when the RunSpec gives none (the preset's own groups apply).
+func sizePool(reference string, preset WorkloadPreset, pool *WorkloadPool) (*WorkloadPool, error) {
+	if pool == nil {
+		return nil, nil
+	}
+	if preset.PoolSizing == nil {
+		return nil, fmt.Errorf("workload.pool sizes a preset's shared prefix pool, and %s has no pool_sizing", reference)
+	}
+	switch {
+	case pool.Groups != nil && pool.KvCapacityTokens != nil:
+		return nil, errors.New("workload.pool: give groups or kv_capacity_tokens, not both")
+	case pool.Groups == nil && pool.KvCapacityTokens == nil:
+		return nil, errors.New("workload.pool: give groups or kv_capacity_tokens")
+	case pool.OverflowFactor != nil && pool.KvCapacityTokens == nil:
+		return nil, errors.New("workload.pool: overflow_factor sizes the pool against kv_capacity_tokens, which is not given")
+	}
+	sized := *pool
+	if pool.KvCapacityTokens != nil {
+		factor := preset.PoolSizing.OverflowFactor
+		if pool.OverflowFactor != nil {
+			factor = *pool.OverflowFactor
+		}
+		groups := int(math.Ceil(factor * float64(*pool.KvCapacityTokens) / float64(preset.Workload.Dataset.SharedPrefix.Tokens)))
+		sized.Groups = &groups
+		sized.OverflowFactor = &factor
+	}
+	return &sized, nil
 }

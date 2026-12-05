@@ -4973,6 +4973,14 @@ export interface components {
             /** Node */
             node?: string | null;
         };
+        /** PoolSizing */
+        PoolSizing: {
+            /**
+             * Overflow Factor
+             * @description How many times the KV cache the pool holds, so the cache is full and evicting before the first measured stage.
+             */
+            overflow_factor: number;
+        };
         /** PresetRef */
         PresetRef: {
             /** Name */
@@ -5756,8 +5764,10 @@ export interface components {
             conversation: components["schemas"]["Conversation"] | null;
             /** @default null */
             dataset: components["schemas"]["RunSpec_Dataset"] | null;
+            /** @default null */
+            pool: components["schemas"]["WorkloadPool"] | null;
             /**
-             * @description A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's.
+             * @description A workload preset, name@version (schema/presets). Mutually exclusive with dataset and conversation; an api must match the preset's, and pool may size a preset with pool_sizing.
              * @default null
              */
             preset: components["schemas"]["PresetReference"] | null;
@@ -7763,6 +7773,27 @@ export interface components {
             /** Hash */
             hash: string;
         };
+        /** WorkloadPool */
+        WorkloadPool: {
+            /**
+             * Groups
+             * @description The number of prefix groups. Not with kv_capacity_tokens, except in a resolved RunSpec, where bench has written the groups it sized.
+             * @default null
+             */
+            groups: number | null;
+            /**
+             * Kv Capacity Tokens
+             * @description The KV cache the pool is sized against, in tokens: the server's num_gpu_blocks x block_size, or what a boot probe or target check measured.
+             * @default null
+             */
+            kv_capacity_tokens: number | null;
+            /**
+             * Overflow Factor
+             * @description How many times kv_capacity_tokens the pool holds; default the preset's pool_sizing.overflow_factor. Only with kv_capacity_tokens.
+             * @default null
+             */
+            overflow_factor: number | null;
+        };
         /** WorkloadPreset */
         WorkloadPreset: {
             /** Description */
@@ -7777,6 +7808,8 @@ export interface components {
              * @description Lower-case words joined by hyphens; the file name starts with it.
              */
             name: string;
+            /** @description A preset whose shared prefix pool is sized against the KV cache it runs on: a RunSpec gives workload.pool (kv_capacity_tokens, or groups) beside the preset, and bench sizes the pool to overflow_factor times that capacity. The workload's shared_prefix.groups apply when the RunSpec gives no pool. Only with dataset.shared_prefix. */
+            pool_sizing?: components["schemas"]["PoolSizing"] | null;
             /**
              * Rps Hint
              * @description Hand-written starting points per GPU class for the load ladder, not measured capacity.
