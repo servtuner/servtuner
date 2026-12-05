@@ -357,7 +357,7 @@ func TestEachLMCacheConfigurationHasTheSameBaseline(t *testing.T) {
 func TestKVOffloadChangeNeedsEverySplit(t *testing.T) {
 	result := mustExperiment(t, []Run{withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), withE2E(lmcacheRun("B", 140, 20, 256), 0.8)}, "")
 	change := changeOf(t, result, "B")
-	if change.Prefill.Value != nil || change.Prefill.UnavailableReason == nil || !strings.Contains(*change.Prefill.UnavailableReason, "run B has no response time split") {
+	if change.Prefill.Value != nil || change.Prefill.UnavailableReason == nil || !strings.Contains(*change.Prefill.UnavailableReason, "run B: no response time split") {
 		t.Errorf("prefill %+v, want unavailable for run B", change.Prefill)
 	}
 	if change.E2E.Value == nil || math.Abs(*change.E2E.Value+0.2) > 1e-9 {
@@ -496,6 +496,64 @@ func TestPairingNeedsNumberedRequests(t *testing.T) {
 		change := changeOf(t, mustExperiment(t, []Run{numbered, testCase.with}, ""), "B")
 		if change.PairedE2E.UnavailableReason == nil || !strings.Contains(*change.PairedE2E.UnavailableReason, testCase.want) || change.PairedE2E.Value != nil {
 			t.Errorf("%s: %+v, want %q", name, change.PairedE2E, testCase.want)
+		}
+	}
+}
+
+// atValidStage gives a run a mean end-to-end time at its SLO-max's valid stage.
+func atValidStage(run Run, e2e float64) Run {
+	run.Analysis.Stages[run.Analysis.Capacity.SloMax.ValidStageIndex].E2E = &spec.LatencySummary{MeanSeconds: &e2e}
+	return run
+}
+
+// TestKVOffloadChangeInCapacity: SLO-max rates of 100 and 104 against 140 and
+// 144 change by +40; at the valid stage (50 rps), mean end-to-end times of 0.4s
+// against 0.3s are 20 and 15 requests in flight, a change of -5.
+func TestKVOffloadChangeInCapacity(t *testing.T) {
+	result := mustExperiment(t, []Run{
+		atValidStage(withE2E(plainRun("A1", 100), 1), 0.4), atValidStage(withE2E(plainRun("A2", 104), 1), 0.4),
+		atValidStage(withE2E(lmcacheRun("B1", 140, 20, 256), 1), 0.3), atValidStage(withE2E(lmcacheRun("B2", 144, 20, 256), 1), 0.3),
+	}, "")
+	change := changeOf(t, result, "B1")
+	if rps := change.SloMaxRps; rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.CiLow == nil || rps.Samples != 2 || rps.BaselineSamples != 2 {
+		t.Errorf("slo_max_rps %+v, want +40 with an interval over 2 and 2 runs", rps)
+	}
+	if concurrency := change.SloMaxConcurrency; concurrency.Value == nil || math.Abs(*concurrency.Value+5) > 1e-9 {
+		t.Errorf("slo_max_concurrency %+v (value %v), want -5", concurrency, deref(concurrency.Value))
+	}
+}
+
+// TestKVOffloadCapacityNeedsAnUpperBound: a run that held its SLOs at every
+// stage has only a lower bound for its capacity, a run without an SLO-max has
+// none, and a valid stage without a mean end-to-end time has no concurrency:
+// each leaves the change unavailable, naming the run.
+func TestKVOffloadCapacityNeedsAnUpperBound(t *testing.T) {
+	baseline := atValidStage(withE2E(plainRun("A", 100), 1), 0.4)
+	neverFailed := atValidStage(withE2E(lmcacheRun("B", 140, 20, 256), 1), 0.3)
+	neverFailed.Analysis.Capacity.SloMax.FailedStageIndex, neverFailed.Analysis.Capacity.SloMax.IsInterpolated = nil, false
+	noSLOMax := withE2E(lmcacheRun("B", 140, 20, 256), 1)
+	noSLOMax.Analysis.Capacity.SloMax = nil
+	for name, testCase := range map[string]struct {
+		with              Run
+		rps, concurrency string
+	}{
+		"never failed": {neverFailed, "run B: it held the SLOs at every stage", "run B: it held the SLOs at every stage"},
+		"no SLO-max":   {noSLOMax, "run B: no stage is valid", "run B: no stage is valid"},
+		"no e2e":       {withE2E(lmcacheRun("B", 140, 20, 256), 1), "", "run B: no mean end-to-end time at stage 0"},
+	} {
+		change := changeOf(t, mustExperiment(t, []Run{baseline, testCase.with}, ""), "B")
+		for _, check := range []struct {
+			name, want string
+			got        spec.ChangeInterval
+		}{{"rps", testCase.rps, change.SloMaxRps}, {"concurrency", testCase.concurrency, change.SloMaxConcurrency}} {
+			reason := check.got.UnavailableReason
+			if check.want == "" {
+				if reason != nil {
+					t.Errorf("%s %s: unavailable (%s), want a value", name, check.name, *reason)
+				}
+			} else if reason == nil || !strings.Contains(*reason, check.want) {
+				t.Errorf("%s %s: %+v, want %q", name, check.name, check.got, check.want)
+			}
 		}
 	}
 }

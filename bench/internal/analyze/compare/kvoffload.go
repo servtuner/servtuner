@@ -209,6 +209,14 @@ func splitPart(of func(spec.ResponseTimeSplit) float64) stagePart {
 	}
 }
 
+// e2eMean is the stage's mean end-to-end time, the client's own.
+func e2eMean(stage spec.StageAggregate) (float64, bool) {
+	if stage.E2E == nil || stage.E2E.MeanSeconds == nil {
+		return 0, false
+	}
+	return *stage.E2E.MeanSeconds, true
+}
+
 // responseTimeParts are the parts a change reports, by how kvOffloadChange
 // names them. End to end is the client's own mean, the split's e2e, so it is
 // there when the server's phases are not.
@@ -217,12 +225,7 @@ var responseTimeParts = []struct {
 	of      stagePart
 	missing string
 }{
-	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.E2E }, func(stage spec.StageAggregate) (float64, bool) {
-		if stage.E2E == nil || stage.E2E.MeanSeconds == nil {
-			return 0, false
-		}
-		return *stage.E2E.MeanSeconds, true
-	}, "mean end-to-end time"},
+	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.E2E }, e2eMean, "mean end-to-end time"},
 	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Queue }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.QueueMeanSeconds }), splitMissing},
 	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Prefill }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.PrefillMeanSeconds }), splitMissing},
 	{func(c *spec.KvOffloadChange) *spec.ChangeInterval { return &c.Decode }, splitPart(func(s spec.ResponseTimeSplit) float64 { return s.DecodeMeanSeconds }), splitMissing},
@@ -268,6 +271,8 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		for _, part := range responseTimeParts {
 			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
 		}
+		change.SloMaxRps = runsChange(config.runs, baseline.runs, uncensored(sloMax))
+		change.SloMaxConcurrency = runsChange(config.runs, baseline.runs, uncensored(sloMaxConcurrency))
 		without, ok := baselineSides[baseline.id]
 		if !ok {
 			var err error
@@ -380,14 +385,55 @@ func withoutKVOffloadKnobs(knobs spec.RunSpecKnobs) string {
 // baseline runs' mean, with a Welch 95% interval when each side has two runs
 // or more; unavailable, naming what is missing, when a run has no such part.
 func meanChange(runs, baseline []Run, stageIndex int, part stagePart, missing string) spec.ChangeInterval {
+	return runsChange(runs, baseline, func(run Run) (float64, string) {
+		stage, ok := stageAggregate(run, stageIndex)
+		value, has := part(stage)
+		if !ok || !has {
+			return 0, fmt.Sprintf("no %s at stage %d", missing, stageIndex)
+		}
+		return value, ""
+	})
+}
+
+// uncensored is a capacity value, unavailable for a run that held its SLOs at
+// every stage: its capacity is only a lower bound, and a change of means
+// against a lower bound has no direction to trust.
+func uncensored(of perRunValue) perRunValue {
+	return func(run Run) (float64, string) {
+		if isCensored(run) {
+			return 0, "it held the SLOs at every stage, so its capacity is only a lower bound"
+		}
+		return of(run)
+	}
+}
+
+// sloMaxConcurrency is the mean number of requests in flight at the highest
+// valid stage where every SLO held, by Little's law: its achieved rate times
+// its mean end-to-end time. It is that measured stage's, not the interpolated
+// SLO-max rate's, which no stage ran at.
+func sloMaxConcurrency(run Run) (float64, string) {
+	sloMax := run.Analysis.Capacity.SloMax
+	if sloMax == nil {
+		return 0, "no stage is valid and meets the SLOs, so there is no SLO-max"
+	}
+	stage, ok := stageAggregate(run, sloMax.ValidStageIndex)
+	mean, has := e2eMean(stage)
+	if !ok || !has {
+		return 0, fmt.Sprintf("no mean end-to-end time at stage %d", sloMax.ValidStageIndex)
+	}
+	return stage.AchievedRps * mean, ""
+}
+
+// runsChange is the change of a per-run value, unavailable with the first
+// run's reason, as acrossRepeats words it, when a run has none.
+func runsChange(runs, baseline []Run, of perRunValue) spec.ChangeInterval {
 	change := spec.ChangeInterval{Samples: len(runs), BaselineSamples: len(baseline)}
 	values := func(runs []Run) ([]float64, string) {
 		out := make([]float64, 0, len(runs))
 		for _, run := range runs {
-			stage, ok := stageAggregate(run, stageIndex)
-			value, has := part(stage)
-			if !ok || !has {
-				return nil, fmt.Sprintf("run %s has no %s at stage %d", run.ID, missing, stageIndex)
+			value, reason := of(run)
+			if reason != "" {
+				return nil, fmt.Sprintf("run %s: %s", run.ID, reason)
 			}
 			out = append(out, value)
 		}

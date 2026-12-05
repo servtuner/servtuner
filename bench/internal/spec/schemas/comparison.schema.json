@@ -388,7 +388,7 @@
       "description": "Each part is the configuration's mean minus its baseline's, in seconds, at the reference stage (analysis.json): e2e from the stage's own e2e.mean_seconds (the client's, so present without the server's phases), and queue, prefill, decode and other from the runs' response_time_split. Configurations without a layer that differ only in a layer knob are one baseline, under the first one's id, with all their runs. The parts' changes add up to the end-to-end change, because means add up. Negative is faster with the layer.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e"],
+      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e", "slo_max_rps", "slo_max_concurrency"],
       "properties": {
         "configuration_id": { "type": "string", "minLength": 1 },
         "baseline_configuration_id": { "type": "string", "minLength": 1 },
@@ -398,7 +398,15 @@
         "decode": { "$ref": "#/definitions/changeInterval" },
         "other": { "$ref": "#/definitions/changeInterval" },
         "paired_ttft": { "$ref": "#/definitions/pairedDifference" },
-        "paired_e2e": { "$ref": "#/definitions/pairedDifference" }
+        "paired_e2e": { "$ref": "#/definitions/pairedDifference" },
+        "slo_max_rps": {
+          "description": "The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second, as a change of means. Positive is more capacity with the layer.",
+          "$ref": "#/definitions/changeInterval"
+        },
+        "slo_max_concurrency": {
+          "description": "The change in the highest concurrency that held the SLOs: each run's mean requests in flight at its highest valid stage where every SLO held (capacity.slo_max.valid_stage_index), by Little's law, the stage's achieved rate times its mean end-to-end time. The measured stage's, not the interpolated SLO-max rate's. Positive is more requests in flight within the SLOs with the layer.",
+          "$ref": "#/definitions/changeInterval"
+        }
       }
     },
     "pairedDifference": {
