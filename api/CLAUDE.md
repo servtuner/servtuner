@@ -187,8 +187,8 @@ POST   /tuning-sessions           {managed_target_id, preset, streaming, slos, s
                                   session (409 while another is active); GET lists, GET /{id} one; POST /{id}/approve
                                   (manual mode) and /{id}/cancel. A background loop advances active sessions;
                                   reuse_from seeds it with earlier sessions' evidence (a host: same vLLM version)
-                                  a sized preset's pool (pool_sizing) is fixed once: from the first feasible boot's
-                                  c_kv x tokens per request, or a reused session's; every run of the session uses it
+                                  a sized preset's pool (pool_sizing) is fixed once by the session, never the caller:
+                                  a reused session's, else the largest c_kv x tokens per request its boots measured
 POST   /managed-targets/{id}/boot-probe  {tokens_per_request}: readiness, plus the tuningBootResult once the
                                   boot ended (`servtuner boot-probe` when ready; the failure when infeasible)
 POST   /plans                     {request, run_ids}: servtuner plan over the runs' capacity_model.json
