@@ -6307,6 +6307,11 @@
           "e2e": {
             "$ref": "#/components/schemas/ChangeInterval"
           },
+          "is_no_reuse_cost": {
+            "description": "True when the workload reuses no KV cache (no shared prefix, no conversation): the layer can serve no prompt token, so the change is what it costs, storing every request's KV cache and the connector's own work, with nothing back. Runs salt their prompts, so nothing hits by chance either. Compare it with the change on a workload that reuses, on the same model and GPU.",
+            "title": "Is No Reuse Cost",
+            "type": "boolean"
+          },
           "other": {
             "$ref": "#/components/schemas/ChangeInterval"
           },
@@ -6337,6 +6342,7 @@
           "other",
           "paired_ttft",
           "paired_e2e",
+          "is_no_reuse_cost",
           "slo_max_rps"
         ],
         "title": "KvOffloadChange",

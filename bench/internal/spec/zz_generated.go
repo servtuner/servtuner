@@ -4581,6 +4581,13 @@ type KvOffloadChange struct {
 	// E2E corresponds to the JSON schema field "e2e".
 	E2E ChangeInterval `json:"e2e"`
 
+	// True when the workload reuses no KV cache (no shared prefix, no conversation):
+	// the layer can serve no prompt token, so the change is what it costs, storing
+	// every request's KV cache and the connector's own work, with nothing back. Runs
+	// salt their prompts, so nothing hits by chance either. Compare it with the
+	// change on a workload that reuses, on the same model and GPU.
+	IsNoReuseCost bool `json:"is_no_reuse_cost"`
+
 	// Other corresponds to the JSON schema field "other".
 	Other ChangeInterval `json:"other"`
 
@@ -4623,6 +4630,9 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["e2e"]; raw != nil && !ok {
 		return fmt.Errorf("field e2e in KvOffloadChange: required")
+	}
+	if _, ok := raw["is_no_reuse_cost"]; raw != nil && !ok {
+		return fmt.Errorf("field is_no_reuse_cost in KvOffloadChange: required")
 	}
 	if _, ok := raw["other"]; raw != nil && !ok {
 		return fmt.Errorf("field other in KvOffloadChange: required")
