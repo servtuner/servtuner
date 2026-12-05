@@ -207,7 +207,7 @@ class PairedDifference(RootModel[PairedDifference1 | PairedDifference2]):
     root: Annotated[
         PairedDifference1 | PairedDifference2,
         Field(
-            description="The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there (a request that failed has no end-to-end time). A Student t 95% interval over the pairs; requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load. Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair."
+            description="The mean of per-request differences, in seconds, between requests with the same request_index at the reference stage: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there and had it succeed. A Student t 95% interval over the pairs, which describes these runs' requests only: requests in one stage share the server's queues, so they are not independent and the interval is narrower than the truth under load, and the variation from one run to the next is not in it (the Welch interval on e2e is the one across runs). Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than two indices pair."
         ),
     ]
 

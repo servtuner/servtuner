@@ -245,11 +245,11 @@ func (s Scenario) stageRecords(index int, stage Stage, offeredHits float64) []en
 		ttft := microseconds(stage.TTFT * (1 + variation(i, 1)))
 		e2e := microseconds(stage.E2E * (1 + variation(i, 2)))
 		inputTokens, outputTokens, requestBytes := int64(128), int64(64), int64(SyntheticRequestBytes)
-		sendLag, stageIndex := microseconds(lag), int64(index)
+		sendLag, stageIndex, requestIndex := microseconds(lag), int64(index), int64(i)
 		row := engine.RequestRow{
 			ScheduledAt: &scheduled, SentAt: sent, SendLagSeconds: &sendLag,
 			TTFTSeconds: &ttft, E2ESeconds: e2e, InputTokens: &inputTokens, OutputTokens: &outputTokens, RequestBytes: &requestBytes,
-			Status: 200, Phase: engine.RowPhaseStage, StageIndex: &stageIndex,
+			Status: 200, Phase: engine.RowPhaseStage, StageIndex: &stageIndex, RequestIndex: &requestIndex,
 		}
 		if n := len(stage.CachedInputTokens); n > 0 {
 			cached := stage.CachedInputTokens[i%n]

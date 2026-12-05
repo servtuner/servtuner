@@ -65,10 +65,9 @@ type Run struct {
 type Request struct {
 	// Index is the record's request_index, nil when the engine did not number it.
 	Index *int64
-	// TTFT is the time to first token, nil without one.
-	TTFT *float64
-	// E2E is the end-to-end time of a request that succeeded, nil otherwise.
-	E2E *float64
+	// TTFT and E2E are the time to first token and end-to-end time of a request
+	// that succeeded, nil otherwise (TTFT also without a first token).
+	TTFT, E2E *float64
 }
 
 // Ladder tolerance: offered rates within this fraction are the same stage.
