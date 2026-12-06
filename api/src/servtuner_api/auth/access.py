@@ -66,6 +66,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("GET", "/runs/{run_id}/capacity"): READ,
     ("GET", "/runs/{run_id}/charts/client_timeseries"): READ,
     ("GET", "/runs/{run_id}/environment"): READ,
+    ("GET", "/runs/{run_id}/phases"): READ,
     ("GET", "/runs/{run_id}/snapshot"): READ,
     ("GET", "/runs/{run_id}/charts/inflight"): READ,
     ("GET", "/runs/{run_id}/charts/server"): READ,

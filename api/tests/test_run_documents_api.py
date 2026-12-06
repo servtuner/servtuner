@@ -23,6 +23,7 @@ DOCUMENTS = {
     "charts/inflight": ("charts/inflight.json", "chart-inflight", "two-stages"),
     "charts/server": ("charts/server.json", "chart-server", "kv-and-cpu"),
     "environment": ("environment.json", "environment", "pod-namespace-knobs"),
+    "phases": ("phases.json", "phases", "warmup-stage-cooldown"),
     "snapshot": ("target/snapshot-pre.json", "target-snapshot", "router-with-upstream-pre"),
 }
 UNKNOWN_RUN = "01ARZ3NDEKTSV4RRFFQ69G5FAV"

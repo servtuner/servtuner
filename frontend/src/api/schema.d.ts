@@ -1047,6 +1047,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/phases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Phases
+         * @description When each phase ran, the validation warnings, and how priming went.
+         */
+        get: operations["get_phases_runs__run_id__phases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}/recommendations": {
         parameters: {
             query?: never;
@@ -3592,6 +3612,11 @@ export interface components {
             name: string;
         };
         /**
+         * JobRole
+         * @enum {string}
+         */
+        JobRole: "target" | "cadvisor" | "kube_state_metrics" | "dcgm" | "other";
+        /**
          * Kind
          * @enum {string}
          */
@@ -4083,7 +4108,7 @@ export interface components {
              * @description Priming, for a workload that reuses KV cache (dataset.shared_prefix or conversation), so a cache is measured at steady state instead of while it fills. auto: after warmup, send the priming requests with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. For shared_prefix, each prefix group once. For conversation, one whole cycle (turns x concurrent of the sequence's requests), so every conversation in progress has finished and restarted and the cache holds what a cycle leaves behind; the stages go on from there in the sequence. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes, and not yet in a sharded run (engine.shards above 1: the shards would need a common end to priming); a workload without shared_prefix or conversation has nothing to prime. phases.json records how many priming requests were sent and answered.
              * @default auto
              */
-            prime: components["schemas"]["Prime"];
+            prime: components["schemas"]["RunSpec_Prime"];
             /** @default stages */
             profile: components["schemas"]["LoadProfile"];
             /**
@@ -4915,6 +4940,51 @@ export interface components {
             new_password: string;
         };
         /**
+         * PercentileName
+         * @enum {string}
+         */
+        PercentileName: "p50" | "p90" | "p95" | "p99";
+        /** Phase */
+        Phase: {
+            end: components["schemas"]["UtcTimestamp"];
+            kind: components["schemas"]["PhaseKind"];
+            /**
+             * Name
+             * @description warmup, prime (kind warmup: each shared prefix sent once, or one cycle of a conversation workload), stage-<index>, or cooldown.
+             */
+            name: string;
+            /** Offered Rps */
+            offered_rps?: number | null;
+            /**
+             * Stage Index
+             * @description Zero-based; present when kind is stage.
+             */
+            stage_index?: number | null;
+            start: components["schemas"]["UtcTimestamp"];
+        };
+        /**
+         * PhaseKind
+         * @enum {string}
+         */
+        PhaseKind: "warmup" | "stage" | "cooldown";
+        /** Phases */
+        Phases: {
+            /** Phases */
+            phases: components["schemas"]["Phase"][];
+            /** @description The priming phase's outcome, present when the run primed (load.prime): how many priming requests it had to send (groups: one per shared prefix group, or turns x concurrent for a conversation workload) and how many were answered without error. A request that failed, was shed or was never sent left its part of the cache cold for the first stage. */
+            prime?: components["schemas"]["Prime"] | null;
+            /**
+             * Scrape Warnings
+             * @description Relevant Prometheus scrape roles that have no job, found when the scrape interval was resolved (the structured form of the text warning servtuner validate prints). The run still ran; series of that role may be missing or scraped more slowly than reported.
+             */
+            scrape_warnings?: components["schemas"]["ScrapeWarning"][] | null;
+            /**
+             * Warnings
+             * @description Stage-length rule violations found by servtuner validate. The run still ran; the analyzer marks the affected stages.
+             */
+            warnings?: components["schemas"]["StageLengthWarning"][] | null;
+        };
+        /**
          * PipelineStep
          * @enum {string}
          */
@@ -5265,11 +5335,13 @@ export interface components {
             /** Updated By */
             updated_by?: string | null;
         };
-        /**
-         * Prime
-         * @enum {string}
-         */
-        Prime: "auto" | "off";
+        /** Prime */
+        Prime: {
+            /** Groups */
+            groups: number;
+            /** Primed */
+            primed: number;
+        };
         /** ProbeRp */
         ProbeRp: number;
         /** Prometheus */
@@ -5860,6 +5932,11 @@ export interface components {
             tls: components["schemas"]["RunSpec_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
+        /**
+         * Prime
+         * @enum {string}
+         */
+        RunSpec_Prime: "auto" | "off";
         /** Target */
         RunSpec_Target: {
             /**
@@ -6283,6 +6360,23 @@ export interface components {
         };
         /** ScopeItem */
         ScopeItem: string;
+        /**
+         * ScrapeIntervalSource
+         * @enum {string}
+         */
+        ScrapeIntervalSource: "discovered" | "assumed";
+        /** ScrapeWarning */
+        ScrapeWarning: {
+            /** Message */
+            message: string;
+            role: components["schemas"]["JobRole"];
+            rule: components["schemas"]["ScrapeWarningRule"];
+        };
+        /**
+         * ScrapeWarningRule
+         * @enum {string}
+         */
+        ScrapeWarningRule: "missing_scrape_role";
         /** ScreenFactor */
         ScreenFactor: number;
         /** SearchSpace */
@@ -6773,6 +6867,47 @@ export interface components {
             /** Stage Index */
             stage_index: number;
             ttft_counts?: components["schemas"]["HistogramCounts"] | null;
+        };
+        /**
+         * StageLengthRule
+         * @enum {string}
+         */
+        StageLengthRule: "min_stage_duration" | "warmup_duration" | "percentile_sample_count" | "request_duration_ratio";
+        /** StageLengthWarning */
+        StageLengthWarning: {
+            /** Actual Duration Seconds */
+            actual_duration_seconds: number;
+            /**
+             * Job
+             * @description The Prometheus job whose interval limits resolution. Absent when the interval was assumed.
+             */
+            job?: string | null;
+            /** Message */
+            message: string;
+            /** @description Rule A: the percentile that lacks samples. */
+            percentile?: components["schemas"]["PercentileName"] | null;
+            /**
+             * Required Duration Seconds
+             * @description The minimum length the rule demands of the stage (or of the warmup).
+             */
+            required_duration_seconds: number;
+            /**
+             * Required Requests
+             * @description Rule A: requests the stage needs for that percentile.
+             */
+            required_requests?: number | null;
+            rule: components["schemas"]["StageLengthRule"];
+            /**
+             * Scrape Interval Seconds
+             * @description The scrape interval the rule was evaluated with: that of the slowest relevant job.
+             */
+            scrape_interval_seconds: number;
+            scrape_interval_source: components["schemas"]["ScrapeIntervalSource"];
+            /**
+             * Stage Index
+             * @description Absent for the warmup_duration rule, required for every other rule.
+             */
+            stage_index?: number | null;
         };
         /** StageQuality */
         StageQuality: {
@@ -10104,6 +10239,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_phases_runs__run_id__phases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Phases"];
                 };
             };
             /** @description Validation Error */

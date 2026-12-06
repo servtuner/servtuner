@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import {
 } from "../../test/bundles";
 import type { Environment, Phases } from "../../api/types";
 import {
+  failedPrimingPhases,
   partlyPrimedPhases,
   primedPhases,
   succeededRun,
@@ -31,6 +32,12 @@ import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
 const RUN = `${TEST_API_BASE_URL}/runs/:runId`;
+// A conversation run, and the workload environment.json records for it.
+const CONVERSATION = {
+  ...degradedAnalysis,
+  kv_cache_fit: { reuse: "conversation" as const, reused_pool_tokens: 9000 },
+};
+const WORKLOAD = { generator: "loadgen", hash: "sha256:bbbb" };
 
 /** The run as a router's (Bifrost): routers scale out, so their capacity is a replica table. */
 function serveRouterRun() {
@@ -47,7 +54,7 @@ function serveAnalysed(analysis = degradedAnalysis, extra: { phases?: Phases; en
     http.get(`${RUN}/recommendations`, () => HttpResponse.json(recommendations)),
     http.get(`${RUN}/capacity`, () => HttpResponse.json(capacity)),
     http.get(`${RUN}/files`, () => HttpResponse.json(files)),
-    http.get(`${RUN}/files/phases.json`, () => HttpResponse.json(extra.phases)),
+    http.get(`${RUN}/phases`, () => HttpResponse.json(extra.phases)),
     http.get(`${RUN}/environment`, () => HttpResponse.json(extra.environment ?? environment)),
     http.get(`${RUN}/charts/inflight`, () => HttpResponse.json(inflight)),
     http.get(`${RUN}/charts/server`, () => HttpResponse.json(serverChart)),
@@ -529,6 +536,23 @@ describe("run detail tabs", () => {
     expect(within(row).getByText("2.29 s")).toBeInTheDocument();
   });
 
+  it("signs a faster change with a minus and leaves an equal one plain", async () => {
+    const [first, ...rest] = kvOffloadAnalysis.stages;
+    const [miss, most] = first!.latency_by_cached_share!;
+    // Mostly cached: TTFT 50 ms below the miss, end-to-end exactly the miss's.
+    const faster = {
+      ...most!,
+      ttft: { ...most!.ttft!, mean_seconds: miss!.ttft!.mean_seconds! - 0.05 },
+      e2e: { ...most!.e2e!, mean_seconds: miss!.e2e!.mean_seconds },
+    };
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, latency_by_cached_share: [miss!, faster] }, ...rest] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
+    const row = within(table).getByRole("row", { name: /^Stage 0/ });
+    expect(within(row).getByText("−50 ms")).toBeInTheDocument();
+    expect(within(row).getByText("0 ms")).toBeInTheDocument();
+  });
+
   it("sets prefill speed against LMCache's load speed in a part of its own", async () => {
     serveAnalysed(kvOffloadAnalysis);
     renderApp(`/runs/${succeededRun.id}?tab=server`);
@@ -542,6 +566,13 @@ describe("run detail tabs", () => {
     }
     expect(within(speeds).getByText("3,333")).toBeInTheDocument();
     expect(within(speeds).getByText(/not a trend in LMCache itself/)).toBeInTheDocument();
+  });
+
+  it("shows no speeds for a cold cache: LMCache loaded, but nothing prefilled to set against it", async () => {
+    serveAnalysed(coldFirstStageAnalysis);
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    expect(await screen.findByRole("heading", { name: "Where prompt tokens came from" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Prefill against LMCache load" })).toBeNull();
   });
 
   it("signs a saving that is negative: loading slower than prefilling", async () => {
@@ -559,6 +590,11 @@ describe("run detail tabs", () => {
       "partly",
       partlyPrimedPhases,
       "Primed partly: 90 of 96 requests answered. The rest of the cache was cold for stage 0.",
+    ],
+    [
+      "with every request failing",
+      failedPrimingPhases,
+      "Priming failed: 0 of 96 requests answered. The cache was cold for stage 0.",
     ],
     ["not at all", unprimedPhases, "Not primed."],
   ])("says the cache was primed %s", async (_, phases, line) => {
@@ -589,26 +625,52 @@ describe("run detail tabs", () => {
   it.each([
     [
       "staggered",
-      { ...environment, workload: { generator: "loadgen", hash: "sha256:bbbb", conversation_layout: "staggered" } },
+      { ...environment, workload: { ...WORKLOAD, conversation_layout: "staggered" } },
       "Conversations staggered: slots are at mixed depths.",
     ],
-    // A bundle from before staggering has no layout: it was aligned.
-    ["aligned", environment, "Conversations aligned (before staggering): the hit share swings within each stage."],
+    // A bundle from before staggering recorded its workload with no layout: it was aligned.
+    [
+      "aligned",
+      { ...environment, workload: WORKLOAD },
+      "Conversations aligned (before staggering): the hit share swings within each stage.",
+    ],
   ] as const)("says a conversation run's slots were %s", async (_, env, line) => {
-    serveAnalysed(
-      { ...degradedAnalysis, kv_cache_fit: { reuse: "conversation", reused_pool_tokens: 9000 } },
-      { environment: env },
-    );
+    serveAnalysed(CONVERSATION, { environment: env });
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
     expect(within(state).getByText(line)).toBeInTheDocument();
   });
 
-  it("asks for no phases.json on the Resources tab", async () => {
+  it("says nothing about a conversation's layout when environment.json could not be read", async () => {
+    // Primed, so the note shows: the layout line is what is missing.
+    serveAnalysed(CONVERSATION, { phases: primedPhases });
+    let answered = false;
+    server.use(
+      http.get(`${RUN}/environment`, () => {
+        answered = true;
+        return HttpResponse.json({ detail: "broken" }, { status: 500 });
+      }),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    await waitFor(() => expect(answered).toBe(true));
+    expect(within(state).queryByText(/^Conversations/)).toBeNull();
+  });
+
+  it("says when how priming went could not be read", async () => {
+    // A run with nothing else for the note: the failure alone shows it.
+    serveAnalysed(degradedAnalysis, { phases: primedPhases });
+    server.use(http.get(`${RUN}/phases`, () => HttpResponse.json({ detail: "broken" }, { status: 500 })));
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    expect(within(state).getByText(/^Could not load how priming went/)).toBeInTheDocument();
+  });
+
+  it("asks for no phases on the Resources tab", async () => {
     serveAnalysed(kvOffloadAnalysis, { phases: primedPhases });
     let asked = false;
     server.use(
-      http.get(`${RUN}/files/phases.json`, () => {
+      http.get(`${RUN}/phases`, () => {
         asked = true;
         return HttpResponse.json(primedPhases);
       }),

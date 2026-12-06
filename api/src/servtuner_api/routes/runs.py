@@ -31,6 +31,7 @@ from servtuner_api.models import (
     Event,
     InFlightChart,
     LatencyHistograms,
+    Phases,
     Recommendations,
     RunSpec,
     ServerChart,
@@ -286,6 +287,12 @@ def get_client_timeseries(run_id: str, service: Service) -> ClientTimeseries:
 def get_environment(run_id: str, service: Service) -> Environment:
     """What ran the benchmark: bench, engine, transport per hop, captured knobs."""
     return _run_document(service, run_id, "environment.json", "environment", Environment)
+
+
+@router.get("/runs/{run_id}/phases", response_model_exclude_none=True)
+def get_phases(run_id: str, service: Service) -> Phases:
+    """When each phase ran, the validation warnings, and how priming went."""
+    return _run_document(service, run_id, "phases.json", "phases", Phases)
 
 
 @router.get("/runs/{run_id}/snapshot", response_model_exclude_none=True)

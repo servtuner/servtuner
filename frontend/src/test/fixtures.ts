@@ -359,7 +359,9 @@ export const knobCatalog: KnobCatalog = {
   ],
 };
 
-// phases.json's priming outcome: every request answered, some lost, and a run that did not prime.
-export const primedPhases: Phases = { prime: { groups: 96, primed: 96 } };
-export const partlyPrimedPhases: Phases = { prime: { groups: 96, primed: 90 } };
-export const unprimedPhases: Phases = {};
+// phases.json's priming outcome: every request answered, some lost, none answered, and a run that did not prime.
+// The phase windows themselves do not matter to the run page, so they are left out.
+export const primedPhases: Phases = { phases: [], prime: { groups: 96, primed: 96 } };
+export const partlyPrimedPhases: Phases = { phases: [], prime: { groups: 96, primed: 90 } };
+export const failedPrimingPhases: Phases = { phases: [], prime: { groups: 96, primed: 0 } };
+export const unprimedPhases: Phases = { phases: [] };
