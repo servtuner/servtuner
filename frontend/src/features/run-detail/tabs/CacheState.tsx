@@ -1,5 +1,6 @@
 import { List, Stack, Text, Title } from "@mantine/core";
 import { useRunDocument } from "../../../api/hooks";
+import { failedToLoad } from "../../../api/queryClient";
 import type { AnalysisResult, RunStatus } from "../../../api/types";
 import { DocsLink } from "../../../components/PageIntro";
 
@@ -47,7 +48,9 @@ export function CacheState({
   }
 
   // A failed read is said, not skipped: silence here would read as "nothing to report".
-  const phasesFailed = phases.isError;
+  // Only for a run that reuses KV cache, where priming matters; and as the other tabs judge a failure, so a failed
+  // background refresh keeps the priming line it loaded instead.
+  const phasesFailed = fit != null && failedToLoad(phases);
   if (lines.length === 0 && !phasesFailed) return null;
   return (
     <Stack gap="xs">
@@ -61,7 +64,7 @@ export function CacheState({
       )}
       {phasesFailed && (
         <Text size="sm" c="dimmed">
-          Could not load how priming went: {phases.error.message}
+          Could not load how priming went: {phases.error?.message}
         </Text>
       )}
       <Text size="xs" c="dimmed">
