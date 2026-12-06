@@ -8,13 +8,14 @@ export function formatSeconds(seconds: number | null | undefined, digits = 3): s
 }
 
 /** A range in one unit, chosen by its upper end: "125–126 ms", "1.2–1.4 s"; "125.3–125.4 ms" when three figures
- * would round both ends alike; "200 ms" when both ends are the same. */
+ * would round both ends alike; empty when both ends are the same. */
 export function formatSecondsRange(low: number | null | undefined, high: number | null | undefined): string {
   if (low == null || high == null) return "–";
   const [scale, unit] = high < 1 ? [1000, "ms"] : [1, "s"];
   const end = (value: number, digits: number) => trim((value * scale).toPrecision(digits));
-  // An interval with no width is its value alone, as the experiment page shows one.
-  if (low === high) return `${end(low, 3)} ${unit}`;
+  // An interval with no width adds nothing to the value its callers print beside it, so it is left out, as on
+  // the experiment page.
+  if (low === high) return "";
   const digits = distinctDigits(low, high, end, 3);
   return `${end(low, digits)}–${end(high, digits)} ${unit}`;
 }

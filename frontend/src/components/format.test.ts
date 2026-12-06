@@ -111,9 +111,9 @@ describe("formatSecondsRange", () => {
     expect(formatSecondsRange(0.1253, 0.1254)).toBe("125.3–125.4 ms");
   });
 
-  it("shows an interval with no width as its value alone", () => {
-    expect(formatSecondsRange(0.2, 0.2)).toBe("200 ms");
-    expect(formatSecondsRange(1.5, 1.5)).toBe("1.5 s");
+  it("leaves out an interval with no width, which the value beside it already says", () => {
+    expect(formatSecondsRange(0.2, 0.2)).toBe("");
+    expect(formatSecondsRange(1.5, 1.5)).toBe("");
   });
 });
 
