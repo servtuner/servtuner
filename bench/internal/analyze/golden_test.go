@@ -1,7 +1,6 @@
 package analyze_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"os"
@@ -50,35 +49,15 @@ func TestGoldenAnalyses(t *testing.T) {
 	}
 }
 
-// compareGolden compares a written file, compacted, with its expected copy,
-// or rewrites the expected copy under -update.
+// compareGolden compares a written file with its expected copy, or rewrites
+// the expected copy under -update.
 func compareGolden(t *testing.T, writtenPath, expected string) {
 	t.Helper()
 	written, err := os.ReadFile(writtenPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, written); err != nil {
-		t.Fatal(err)
-	}
-	compact.WriteByte('\n')
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(expected), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(expected, compact.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(expected)
-	if err != nil {
-		t.Fatalf("no expected file (run with -update): %v", err)
-	}
-	if !bytes.Equal(want, compact.Bytes()) {
-		t.Errorf("%s differs from %s; review and run with -update if intended", writtenPath, expected)
-	}
+	analyzetest.CompareGolden(t, written, expected, *update)
 }
 
 // internalDocReference matches a citation of servtuner's own design documents,
