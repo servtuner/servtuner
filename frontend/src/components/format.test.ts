@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatHertz, formatUsd, formatWhole, scaleBytes } from "./format";
+import {
+  formatBytes,
+  formatHertz,
+  formatNumber,
+  formatSeconds,
+  formatSecondsRange,
+  distinctDigits,
+  formatSigned,
+  formatUsd,
+  formatWhole,
+  scaleBytes,
+} from "./format";
 
 describe("formatUsd", () => {
   it("shows cents from a dollar up and three significant figures below", () => {
@@ -50,5 +61,53 @@ describe("formatWhole", () => {
     expect(formatWhole(3333.3333)).toBe("3,333");
     expect(formatWhole(976562.5)).toBe("976,563");
     expect(formatWhole(null)).toBe("–");
+  });
+});
+
+describe("formatSigned", () => {
+  it("writes a real minus sign before the magnitude, and plus only when asked", () => {
+    expect(formatSigned(-0.375, formatSeconds)).toBe("−375 ms");
+    expect(formatSigned(0.0625, formatSeconds)).toBe("62.5 ms");
+    expect(formatSigned(0.0625, formatSeconds, { plus: true })).toBe("+62.5 ms");
+    expect(formatSigned(-1.5, formatSeconds, { plus: true })).toBe("−1.5 s");
+    expect(formatSigned(40, (rps) => `${formatNumber(rps, 3)} RPS`, { plus: true })).toBe("+40 RPS");
+  });
+
+  it("gives zero no sign", () => {
+    expect(formatSigned(0, formatSeconds, { plus: true })).toBe("0 ms");
+  });
+});
+
+describe("formatSeconds", () => {
+  it("keeps three significant figures unless asked for more", () => {
+    expect(formatSeconds(0.3734)).toBe("373 ms");
+    expect(formatSeconds(0.3734, 4)).toBe("373.4 ms");
+    expect(formatSeconds(1.23456, 5)).toBe("1.2346 s");
+  });
+});
+
+describe("distinctDigits", () => {
+  const seconds = (value: number, digits: number) => formatSeconds(value, digits);
+
+  it("keeps the digits when the ends already read differently, or are the same number", () => {
+    expect(distinctDigits(0.125, 0.126, seconds, 3)).toBe(3);
+    expect(distinctDigits(0.2, 0.2, seconds, 3)).toBe(3);
+  });
+
+  it("adds figures until the ends differ", () => {
+    expect(distinctDigits(0.3734, 0.3726, seconds, 3)).toBe(4);
+    expect(distinctDigits(0.37341, 0.37344, seconds, 3)).toBe(5);
+  });
+
+  it("stops at six figures, past which only floating point's noise differs", () => {
+    expect(distinctDigits(0.1, 0.1 + 1e-12, seconds, 3)).toBe(6);
+  });
+});
+
+describe("formatSecondsRange", () => {
+  it("shows three figures, and more only when they would round both ends alike", () => {
+    expect(formatSecondsRange(0.125, 0.126)).toBe("125–126 ms");
+    expect(formatSecondsRange(1.2, 1.4)).toBe("1.2–1.4 s");
+    expect(formatSecondsRange(0.1253, 0.1254)).toBe("125.3–125.4 ms");
   });
 });

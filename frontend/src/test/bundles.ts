@@ -20,6 +20,8 @@ import hostSpaceJson from "../../../schema/examples/search-space-template/valid/
 import serverChartJson from "../../../schema/examples/chart-server/valid/kv-and-cpu.json?raw";
 import goldenAnalysisJson from "../../../bench/testdata/analysis/bifrost-concurrency-bound.json?raw";
 import kvOffloadAnalysisJson from "../../../bench/testdata/analysis/kv-offload-token-sources.json?raw";
+import kvOffloadComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload.json?raw";
+import kvOffloadNoReuseComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-no-reuse.json?raw";
 import coldFirstStageAnalysisJson from "../../../bench/testdata/analysis/kv-offload-cold-first-stage.json?raw";
 import type {
   SearchSpaceTemplate,
@@ -66,6 +68,11 @@ export const bundleFiles: BundleFile[] = [
 
 export const winnerComparison: Comparison = JSON.parse(winnerComparisonJson);
 export const notComparableComparison: Comparison = JSON.parse(notComparableJson);
+// Two LMCache configurations against one without a layer, on a shared prefix: repeats (c2), and a single run with
+// no split, unnumbered requests and SLOs held at every stage (c3).
+export const kvOffloadComparison: Comparison = JSON.parse(kvOffloadComparisonJson);
+// One run with LMCache against one without on a workload that reuses nothing; the baseline held its SLOs throughout.
+export const kvOffloadNoReuseComparison: Comparison = JSON.parse(kvOffloadNoReuseComparisonJson);
 
 export const environment: Environment = JSON.parse(environmentJson);
 export const snapshot: TargetSnapshot = JSON.parse(snapshotJson);

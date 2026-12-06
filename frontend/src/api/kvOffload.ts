@@ -21,6 +21,20 @@ export const KV_OFFLOAD_KNOB: KnobDescription = {
   negative_flags: [],
 };
 
+// bench's pseudo knob for the storage tiers LMCache's frontend reported (compare's kvOffloadStorageKnob): their
+// types in cascade order, comma-joined, or none. It names configurations in a comparison; no knob sets it, so no
+// catalog has it and nothing edits it.
+export const KV_OFFLOAD_STORAGE_KNOB: KnobDescription = {
+  ...KV_OFFLOAD_KNOB,
+  name: "kv_offload.storage_tiers",
+  label: "Storage tiers",
+  flag: "kv_offload.storage_tiers",
+  kind: "text",
+  choices: null,
+  default: null,
+  help: "The storage tiers LMCache's frontend reported, below its memory tier.",
+};
+
 // LMCache's knobs (servtuner knobs --server lmcache): its server flags and connector settings.
 const LMCACHE_KNOB_PREFIX = "lmcache.";
 

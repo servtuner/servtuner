@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 // The user documentation; each page links its own guide.
 export const DOCS_BASE = "https://docs.servtuner.dev";
+// The LMCache guide, which explains the run report's and the experiment page's KV offload numbers.
+export const LMCACHE_GUIDE = "guides/targets/lmcache/";
 
 /** "Learn more" on a docs page, from the docs root: "guides/targets/", "concepts/workloads/#measuring-a-cache". */
 export function DocsLink({ path, size = "xs" }: { path: string; size?: MantineSize }) {
