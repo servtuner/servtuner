@@ -194,11 +194,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         <Stack gap="sm">
           <Title order={4}>KV offload</Title>
           <CheckedKvOffload
-            view={
-              target.deployment && !target.deployment.scaled_down_at && readiness.data?.state === "ready"
-                ? readiness.data.check
-                : undefined
-            }
+            view={isUp && readiness.data?.state === "ready" ? readiness.data.check : undefined}
             waiting="LMCache's settings appear once the server is ready."
           />
         </Stack>

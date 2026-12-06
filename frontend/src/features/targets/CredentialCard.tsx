@@ -29,7 +29,7 @@ const SLOT_HELP: Record<string, string> = {
   lmcache_api_key: "lmcache server --api-key-file: sent as Authorization: Bearer to its HTTP frontend.",
 };
 
-/** Slots holding one bearer key, stored as {key} like the api's is_bearer_key; others are admin shapes. */
+/** Slots holding one bearer key, stored as {key} like the api's BEARER_KEY_SLOTS; others are admin shapes. */
 const BEARER_SLOTS = new Set(["api_key", "lmcache_api_key"]);
 
 /** What is stored, never the value: a masked preview, or the Secret a user manages. */
@@ -139,7 +139,7 @@ export function CredentialCard({
         )}
         {form !== "external" ? (
           <PasswordInput
-            label={form === "basic" ? "Password" : `New ${SLOT_TITLES[slot]?.toLowerCase() ?? "key"}`}
+            label={form === "basic" ? "Password" : `New ${SLOT_TITLES[slot] ?? "key"}`}
             description="Write-only: servtuner stores it in a Kubernetes Secret and never shows it again."
             autoComplete="new-password"
             value={value}

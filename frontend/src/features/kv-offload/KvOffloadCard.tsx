@@ -101,17 +101,15 @@ export function KvOffloadCard({
 }
 
 /**
- * The card from a check's read of the frontend; before a check, what brings one; after a check that
- * did not read it, the kv_offload step's own message.
+ * The card from a check's read of the frontend; after a check that did not read it, the kv_offload
+ * step's own message; otherwise, what brings one.
  */
 export function CheckedKvOffload({ view, waiting }: { view?: TargetCheckView | null; waiting: string }) {
   if (view?.result.kv_offload) return <KvOffloadCard server={view.result.kv_offload} />;
   return (
     <Text size="sm" c="dimmed">
-      {view
-        ? (view.result.checks.find((step) => step.name === "kv_offload")?.message ??
-          "The check did not read LMCache's frontend.")
-        : waiting}
+      {/* A check from before kv_offload was set has no such step: it never tried, so say what brings one. */}
+      {view?.result.checks.find((step) => step.name === "kv_offload")?.message ?? waiting}
     </Text>
   );
 }
