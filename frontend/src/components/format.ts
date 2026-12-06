@@ -1,17 +1,47 @@
 // Number formatting shared by tables and charts: units always shown, three
 // significant figures, milliseconds below one second.
 
-export function formatSeconds(seconds: number | null | undefined): string {
+export function formatSeconds(seconds: number | null | undefined, digits = 3): string {
   if (seconds == null) return "–";
-  if (seconds < 1) return `${trim((seconds * 1000).toPrecision(3))} ms`;
-  return `${trim(seconds.toPrecision(3))} s`;
+  if (seconds < 1) return `${trim((seconds * 1000).toPrecision(digits))} ms`;
+  return `${trim(seconds.toPrecision(digits))} s`;
 }
 
-/** A range in one unit, chosen by its upper end: "125–126 ms", "1.2–1.4 s". */
+/** A range in one unit, chosen by its upper end: "125–126 ms", "1.2–1.4 s"; "125.3–125.4 ms" when three figures
+ * would round both ends alike. */
 export function formatSecondsRange(low: number | null | undefined, high: number | null | undefined): string {
   if (low == null || high == null) return "–";
   const [scale, unit] = high < 1 ? [1000, "ms"] : [1, "s"];
-  return `${trim((low * scale).toPrecision(3))}–${trim((high * scale).toPrecision(3))} ${unit}`;
+  const end = (value: number, digits: number) => trim((value * scale).toPrecision(digits));
+  const digits = distinctDigits(low, high, end, 3);
+  return `${end(low, digits)}–${end(high, digits)} ${unit}`;
+}
+
+// Six significant figures tell apart any two interval ends worth showing; ends that still read alike are closer
+// than a millionth of their size, and more figures would only show floating point's noise.
+const MAX_INTERVAL_DIGITS = 6;
+
+/**
+ * The significant figures an interval's ends need to read differently, from digits up: the same digits when they
+ * already differ, or when the numbers are equal, so a range like "−373 ms to −373 ms" never hides two ends.
+ */
+export function distinctDigits(
+  low: number,
+  high: number,
+  format: (value: number, digits: number) => string,
+  digits: number,
+): number {
+  while (low !== high && digits < MAX_INTERVAL_DIGITS && format(low, digits) === format(high, digits)) digits++;
+  return digits;
+}
+
+/**
+ * A value with a real minus sign when negative ("−125 ms"); plus marks a positive one too ("+40 RPS"), for a change
+ * whose direction is the point. format writes the magnitude, unit included.
+ */
+export function formatSigned(value: number, format: (magnitude: number) => string, { plus = false } = {}): string {
+  if (value < 0) return `−${format(-value)}`;
+  return plus && value > 0 ? `+${format(value)}` : format(value);
 }
 
 export function formatNumber(value: number | null | undefined, digits = 4): string {

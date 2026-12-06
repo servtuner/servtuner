@@ -13,15 +13,7 @@ export function EstimateValue({ objective, estimate }: { objective: ObjectiveNam
         –
       </Text>
     );
-  if (estimate.value == null) {
-    return (
-      <Tooltip label={estimate.unavailable_reason ?? "Unavailable"} multiline w={320}>
-        <Text span c="dimmed">
-          unavailable
-        </Text>
-      </Tooltip>
-    );
-  }
+  if (estimate.value == null) return <Unavailable reason={estimate.unavailable_reason} />;
   const how =
     estimate.method === "repeats"
       ? `mean of ${estimate.samples} runs, Student t 95% interval`
@@ -50,4 +42,16 @@ function boundText(how: string, estimate: Estimate): string {
   if (estimate.is_upper_bound)
     return `${how}. An upper bound: some run never failed its SLOs, so the cost may be lower.`;
   return how;
+}
+
+/** A value bench could not compute: "unavailable", with its reason on hover. */
+export function Unavailable({ reason }: { reason: string | null | undefined }) {
+  return (
+    <Tooltip label={reason ?? "Unavailable"} multiline w={320}>
+      {/* The size of the cell around it, as a value beside it has. */}
+      <Text span c="dimmed" fz="inherit">
+        unavailable
+      </Text>
+    </Tooltip>
+  );
 }

@@ -1,0 +1,196 @@
+import { Alert, Paper, SimpleGrid, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import type { components } from "../../api/schema";
+import type { Comparison } from "../../api/types";
+import { distinctDigits, formatNumber, formatSeconds, formatSigned, plural } from "../../components/format";
+import { DocsLink, LMCACHE_GUIDE } from "../../components/PageIntro";
+import { KnobValues } from "../knobs/KnobValues";
+import { Unavailable } from "./EstimateValue";
+
+type KvOffloadChange = components["schemas"]["KvOffloadChange"];
+type ChangeInterval = components["schemas"]["ChangeInterval"];
+type PairedDifference = components["schemas"]["PairedDifference"];
+
+// How each unit writes a change's magnitude: times in ms or s as everywhere, rates to three significant figures by
+// default; an interval asks for more when its ends would read alike.
+const UNITS = {
+  seconds: (seconds: number, digits = 3) => formatSeconds(seconds, digits),
+  rps: (rps: number, digits = 3) => `${formatNumber(rps, digits)} RPS`,
+};
+type Unit = keyof typeof UNITS;
+
+// A change always shows its direction: "+40 RPS", "−375 ms".
+function signed(value: number, unit: Unit, digits?: number): string {
+  return formatSigned(value, (magnitude) => UNITS[unit](magnitude, digits), { plus: true });
+}
+
+// An interval of changes, each end signed, as it may cross zero: "−755 ms to +5.34 ms", with the figures its ends
+// need to differ ("−373.4 ms to −372.9 ms"); null when it has no width, as the value alone says it all.
+function signedRange(low: number, high: number, unit: Unit): string | null {
+  if (low === high) return null;
+  const digits = distinctDigits(low, high, (value, digits) => signed(value, unit, digits), 3);
+  return `${signed(low, unit, digits)} to ${signed(high, unit, digits)}`;
+}
+
+/**
+ * What each LMCache configuration changed against its baseline, the same knobs without a KV offload layer: where
+ * the mean end-to-end change came from, the paired per-request change, and the change in SLO-max rate. Shown only
+ * when bench's comparison has such changes.
+ */
+export function KvOffloadChanges({ comparison }: { comparison: Comparison }) {
+  const changes = comparison.kv_offload_changes;
+  if (!changes?.length) return null;
+  return (
+    <Stack gap="xs">
+      <Title order={4}>With and without KV offload</Title>
+      {comparison.workload_reuses_kv_cache === false && (
+        <Alert variant="light" color="gray" title="This workload reuses no KV cache">
+          LMCache can serve no prompt token here, so these changes are what it costs. The same pair on a workload that
+          reuses cache gives its benefit.
+        </Alert>
+      )}
+      <SimpleGrid cols={{ base: 1, lg: 2 }}>
+        {changes.map((change) => (
+          <ChangeBlock key={change.configuration_id} comparison={comparison} change={change} />
+        ))}
+      </SimpleGrid>
+      <Stack gap={2}>
+        <Text size="xs" c="dimmed">
+          End-to-end and its parts are means at stage {comparison.reference_stage_index} (the reference stage), the
+          configuration&apos;s minus its baseline&apos;s. The parts add up to the end-to-end change. Negative is faster
+          with LMCache.
+        </Text>
+        <Text size="xs" c="dimmed">
+          Paired by request compares requests of the same shape at that stage. Its interval is narrower than the truth
+          under load, and leaves out the variation from one run to the next.
+        </Text>
+        <Text size="xs" c="dimmed">
+          For the SLO-max rate, positive is more capacity with LMCache. It is a bound when a side held its SLOs at every
+          stage. <DocsLink path={`${LMCACHE_GUIDE}#compare-runs-with-and-without-it`} />
+        </Text>
+      </Stack>
+    </Stack>
+  );
+}
+
+function ChangeBlock({ comparison, change }: { comparison: Comparison; change: KvOffloadChange }) {
+  const rows: [string, React.ReactNode][] = [
+    ["End-to-end", <ChangeValue change={change.e2e} unit="seconds" />],
+    ["Queue", <ChangeValue change={change.queue} unit="seconds" />],
+    ["Prefill", <ChangeValue change={change.prefill} unit="seconds" />],
+    ["Decode", <ChangeValue change={change.decode} unit="seconds" />],
+    ["Other", <ChangeValue change={change.other} unit="seconds" />],
+    ["TTFT, paired by request", <PairedValue paired={change.paired_ttft} />],
+    ["End-to-end, paired by request", <PairedValue paired={change.paired_e2e} />],
+    ["SLO-max rate", <ChangeValue change={change.slo_max_rps} unit="rps" />],
+  ];
+  return (
+    <Paper withBorder p="md" radius="sm" aria-label={`KV offload change of ${change.configuration_id}`}>
+      <Stack gap="xs">
+        <Text size="sm" fw={600}>
+          <ConfigurationName comparison={comparison} id={change.configuration_id} /> against{" "}
+          <ConfigurationName comparison={comparison} id={change.baseline_configuration_id} />
+        </Text>
+        <Table verticalSpacing={4} style={{ fontVariantNumeric: "tabular-nums" }}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Measure</Table.Th>
+              <Table.Th>Change with LMCache</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map(([label, value]) => (
+              <Table.Tr key={label}>
+                <Table.Td>{label}</Table.Td>
+                <Table.Td>{value}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Stack>
+    </Paper>
+  );
+}
+
+// A configuration's varied knobs, only those it has (a baseline has no LMCache settings), then its id dimmed.
+function ConfigurationName({ comparison, id }: { comparison: Comparison; id: string }) {
+  const configuration = comparison.configurations.find((candidate) => candidate.id === id);
+  return (
+    <>
+      {configuration && (
+        <>
+          <KnobValues
+            knobs={configuration.knobs}
+            names={comparison.varied_knobs.filter((name) => name in configuration.knobs)}
+          />{" "}
+        </>
+      )}
+      <Text span size="xs" c="dimmed" fw={400}>
+        {id}
+      </Text>
+    </>
+  );
+}
+
+/**
+ * A change between two configurations' means: signed, with its Welch interval from repeats, "single run" without
+ * one, or a bound with no interval, as a bound's far end means nothing. How it was found is on hover.
+ */
+function ChangeValue({ change, unit }: { change: ChangeInterval; unit: Unit }) {
+  if (change.value == null) return <Unavailable reason={change.unavailable_reason} />;
+  const runs = `${plural(change.samples, "run")} against ${change.baseline_samples}`;
+  const how = change.method === "repeats" ? `Mean of ${runs}, Welch 95% interval.` : `${runs}: no interval.`;
+  const bound = change.is_lower_bound
+    ? " A lower bound: the runs with LMCache held their SLOs at every stage."
+    : change.is_upper_bound
+      ? " An upper bound: the runs without it held their SLOs at every stage."
+      : "";
+  const value = signed(change.value, unit);
+  // An interval with no width adds nothing to its value.
+  const detail =
+    change.ci_low != null && change.ci_high != null ? signedRange(change.ci_low, change.ci_high, unit) : "single run";
+  return (
+    <Tooltip label={how + bound} multiline w={300}>
+      <span>
+        {change.is_lower_bound ? (
+          `at least ${value}`
+        ) : change.is_upper_bound ? (
+          `at most ${value}`
+        ) : (
+          <>
+            {value}
+            {detail && (
+              <>
+                {" "}
+                <Text span size="xs" c="dimmed">
+                  {detail}
+                </Text>
+              </>
+            )}
+          </>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The mean per-request change over requests both sides sent, with its interval and how many pairs. */
+function PairedValue({ paired }: { paired: PairedDifference }) {
+  if (paired.value == null || paired.ci_low == null || paired.ci_high == null)
+    return <Unavailable reason={paired.unavailable_reason} />;
+  return (
+    <Tooltip
+      label={`Mean difference over ${plural(paired.pairs, "pair")} of requests, Student t 95% interval.`}
+      multiline
+      w={300}
+    >
+      <span>
+        {signed(paired.value, "seconds")}{" "}
+        <Text span size="xs" c="dimmed">
+          {[signedRange(paired.ci_low, paired.ci_high, "seconds"), plural(paired.pairs, "pair")]
+            .filter(Boolean)
+            .join(", ")}
+        </Text>
+      </span>
+    </Tooltip>
+  );
+}

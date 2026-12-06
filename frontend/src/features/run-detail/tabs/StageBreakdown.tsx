@@ -1,8 +1,8 @@
 import { Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
-import { formatNumber, formatSeconds, formatWhole } from "../../../components/format";
-import { DocsLink } from "../../../components/PageIntro";
+import { formatNumber, formatSeconds, formatSigned, formatWhole } from "../../../components/format";
+import { DocsLink, LMCACHE_GUIDE } from "../../../components/PageIntro";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
@@ -14,8 +14,6 @@ function share(fraction: number | null | undefined): string {
   return fraction == null ? "–" : `${formatNumber(fraction * 100, 3)}%`;
 }
 
-// The guide that explains these numbers.
-const LMCACHE_GUIDE = "guides/targets/lmcache/";
 const READ_THE_REPORT = `${LMCACHE_GUIDE}#read-the-run-report`;
 
 /**
@@ -195,7 +193,7 @@ function GroupCell({ group, measure }: { group: CachedShareGroup | undefined; me
 function change(miss: CachedShareGroup | undefined, most: CachedShareGroup | undefined, measure: Measure): string {
   const from = miss?.[measure]?.mean_seconds;
   const to = most?.[measure]?.mean_seconds;
-  return from == null || to == null ? "–" : signedSeconds(to - from, { plus: true });
+  return from == null || to == null ? "–" : formatSigned(to - from, formatSeconds, { plus: true });
 }
 
 function TimeSplit({ stages }: { stages: Stage[] }) {
@@ -224,7 +222,7 @@ function TimeSplit({ stages }: { stages: Stage[] }) {
                   <Table.Td>{formatSeconds(split.queue_mean_seconds)}</Table.Td>
                   <Table.Td>{formatSeconds(split.prefill_mean_seconds)}</Table.Td>
                   <Table.Td>{formatSeconds(split.decode_mean_seconds)}</Table.Td>
-                  <Table.Td>{signedSeconds(split.other_mean_seconds)}</Table.Td>
+                  <Table.Td>{formatSigned(split.other_mean_seconds, formatSeconds)}</Table.Td>
                 </Table.Tr>
               );
             })}
@@ -264,7 +262,7 @@ function Speeds({ stages }: { stages: Stage[] }) {
                   <Table.Td>{formatWhole(stage.response_time_split?.prefill_tokens_per_second)}</Table.Td>
                   <Table.Td>{formatWhole(transfer.load_tokens_per_second)}</Table.Td>
                   {/* bench reports milliseconds; negative when a load is slower than computing the tokens. */}
-                  <Table.Td>{signedSeconds(transfer.saved_ms_per_1k_tokens! / 1000)}</Table.Td>
+                  <Table.Td>{formatSigned(transfer.saved_ms_per_1k_tokens! / 1000, formatSeconds)}</Table.Td>
                 </Table.Tr>
               );
             })}
@@ -278,12 +276,6 @@ function Speeds({ stages }: { stages: Stage[] }) {
       </Text>
     </Stack>
   );
-}
-
-// A minus on a negative time; plus marks a positive one too, for a change whose direction is the point.
-function signedSeconds(seconds: number, { plus = false } = {}): string {
-  if (seconds < 0) return `−${formatSeconds(-seconds)}`;
-  return plus && seconds > 0 ? `+${formatSeconds(seconds)}` : formatSeconds(seconds);
 }
 
 function CacheFit({ fit }: { fit: Fit }) {

@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Comparison, ExperimentAnalysis, ExperimentDetail, ExperimentResource } from "../../api/types";
-import { notComparableComparison, winnerComparison } from "../../test/bundles";
+import {
+  kvOffloadComparison,
+  kvOffloadNoReuseComparison,
+  notComparableComparison,
+  winnerComparison,
+} from "../../test/bundles";
+import { formatSeconds } from "../../components/format";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { signedInAs } from "../../test/auth";
@@ -70,6 +76,8 @@ describe("experiments", () => {
       screen.getByRole("img", { name: /SLO RPS per CPU core against p95 time to first token/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Left out/)).toBeInTheDocument();
+    // Nothing varied a KV offload layer, so there are no changes to show.
+    expect(screen.queryByRole("heading", { name: "With and without KV offload" })).not.toBeInTheDocument();
   });
 
   it("names the workload preset every run used", async () => {
@@ -118,5 +126,89 @@ describe("experiments", () => {
     const button = await screen.findByRole("button", { name: "Compare configurations" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+  });
+});
+
+// One block of the KV offload section, by its configuration's id, and a row of it by its first cell.
+function changeBlock(id: string) {
+  return screen.getByLabelText(`KV offload change of ${id}`);
+}
+function rowOf(block: HTMLElement, label: string) {
+  return within(block)
+    .getAllByRole("row")
+    .find((row) => row.firstElementChild?.textContent === label)!;
+}
+const SPLIT = ["End-to-end", "Queue", "Prefill", "Decode", "Other"]; // the mean end-to-end change and its parts
+const PAIRED = ["TTFT, paired by request", "End-to-end, paired by request"];
+
+describe("experiments with and without KV offload", () => {
+  it("shows each LMCache configuration against its baseline, with intervals from repeats", async () => {
+    serveExperiment(analysisOf(kvOffloadComparison));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByRole("heading", { name: "With and without KV offload" })).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^KV offload change of/)).toHaveLength(2);
+    expect(screen.queryByText("This workload reuses no KV cache")).not.toBeInTheDocument();
+    const block = changeBlock("c2");
+    // The baseline has no LMCache settings, so its name is its layer alone.
+    expect(block).toHaveTextContent(
+      "KV offload lmcache, Storage tiers none, Memory tier (GB) 20 c2 against KV offload none c1",
+    );
+    // c2's end-to-end change in the golden, faster with LMCache.
+    const e2e = kvOffloadComparison.kv_offload_changes!.find((change) => change.configuration_id === "c2")!.e2e.value!;
+    expect(rowOf(block, "End-to-end")).toHaveTextContent(`−${formatSeconds(-e2e)} −755 ms to +5.34 ms`);
+    expect(rowOf(block, "Prefill")).toHaveTextContent(/ to /);
+    // Queue, decode and other did not move on any run: an interval with no width shows the value alone, and still
+    // says how it was found.
+    for (const part of ["Queue", "Decode", "Other"])
+      expect(rowOf(block, part).lastElementChild).toHaveTextContent(/^0 ms$/);
+    await userEvent.hover(within(rowOf(block, "Queue")).getByText("0 ms"));
+    expect(await screen.findByText("Mean of 2 runs against 2, Welch 95% interval.")).toBeInTheDocument();
+    await userEvent.unhover(within(rowOf(block, "Queue")).getByText("0 ms"));
+    // Three figures would round both ends of the tight paired TTFT interval to −373 ms.
+    expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −373.4 ms to −372.6 ms, 100 pairs");
+    expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −359 ms to −351 ms, 100 pairs");
+    expect(rowOf(block, "SLO-max rate")).toHaveTextContent("+40 RPS +27.8 RPS to +52.2 RPS");
+    await userEvent.hover(within(rowOf(block, "SLO-max rate")).getByText("+40 RPS", { exact: false }));
+    expect(await screen.findByText("Mean of 2 runs against 2, Welch 95% interval.")).toBeInTheDocument();
+  });
+
+  it("says single run, unavailable with its reason, and a lower bound with no interval", async () => {
+    serveExperiment(analysisOf(kvOffloadComparison));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const block = changeBlock("c3");
+    expect(block).toHaveTextContent("Storage tiers fs_native, Memory tier (GB) 40 c3 against");
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("−500 ms single run");
+    for (const part of SPLIT.slice(1)) expect(rowOf(block, part)).toHaveTextContent("unavailable");
+    await userEvent.hover(within(rowOf(block, "Queue")).getByText("unavailable"));
+    expect(await screen.findByText("run C1: no response time split at stage 1")).toBeInTheDocument();
+    for (const row of PAIRED) expect(rowOf(block, row)).toHaveTextContent("unavailable");
+    await userEvent.hover(within(rowOf(block, PAIRED[0]!)).getByText("unavailable"));
+    expect(await screen.findByText("run C1 does not number its requests")).toBeInTheDocument();
+    const rate = rowOf(block, "SLO-max rate");
+    expect(rate.lastElementChild).toHaveTextContent(/^at least \+48 RPS$/);
+    await userEvent.hover(within(rate).getByText("at least +48 RPS"));
+    expect(
+      await screen.findByText(
+        "1 run against 2: no interval. A lower bound: the runs with LMCache held their SLOs at every stage.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("calls the changes LMCache's cost on a workload that reuses nothing, and shows an upper bound", async () => {
+    serveExperiment(analysisOf(kvOffloadNoReuseComparison));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText("This workload reuses no KV cache")).toBeInTheDocument();
+    const block = changeBlock("c2");
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("+62.5 ms single run");
+    expect(rowOf(block, "SLO-max rate").lastElementChild).toHaveTextContent(/^at most −10 RPS$/);
+  });
+
+  it("labels the KV offload knobs in the configurations table", async () => {
+    serveExperiment(analysisOf(kvOffloadComparison));
+    renderApp(`/experiments/${NAME}`);
+    const table = (await screen.findByRole("heading", { name: "Configurations" })).parentElement!;
+    const rows = within(table).getAllByRole("row");
+    expect(rows[3]).toHaveTextContent("KV offload lmcache, Storage tiers fs_native, Memory tier (GB) 40");
   });
 });

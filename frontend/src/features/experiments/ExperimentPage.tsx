@@ -15,6 +15,7 @@ import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { EstimateValue } from "./EstimateValue";
+import { KvOffloadChanges } from "./KvOffloadChanges";
 import { KnobValues } from "../knobs/KnobValues";
 import { type KnobText, useKnobText } from "../knobs/knobText";
 import { estimateOf, formatObjective, knobLabel, OBJECTIVE_LABELS } from "./objectives";
@@ -122,6 +123,7 @@ function AnalysisView({ analysis }: { analysis: ExperimentAnalysis }) {
       <Verdict comparison={comparison} />
       <Comparability comparison={comparison} />
       <Configurations comparison={comparison} />
+      <KvOffloadChanges comparison={comparison} />
       <ParetoChart comparison={comparison} />
       <OtherRankings comparison={comparison} />
       <Text size="xs" c="dimmed">
