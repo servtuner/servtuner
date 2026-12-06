@@ -58,6 +58,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/runs/{run_id}/charts/server",
         "/runs/{run_id}/followup",
         "/runs/{run_id}/environment",
+        "/runs/{run_id}/phases",
         "/runs/{run_id}/snapshot",
         "/runs/{run_id}/confirm-applied",
         "/specs/validate",

@@ -1,8 +1,8 @@
-import { Anchor, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
 import { formatNumber, formatSeconds, formatWhole } from "../../../components/format";
-import { DOCS_BASE } from "../../../components/PageIntro";
+import { DocsLink } from "../../../components/PageIntro";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
@@ -15,7 +15,8 @@ function share(fraction: number | null | undefined): string {
 }
 
 // The guide that explains these numbers.
-const LMCACHE_GUIDE = `${DOCS_BASE}/guides/targets/lmcache/`;
+const LMCACHE_GUIDE = "guides/targets/lmcache/";
+const READ_THE_REPORT = `${LMCACHE_GUIDE}#read-the-run-report`;
 
 /**
  * What the server's own counters say about each stage, beside the client's numbers: where prompt tokens came
@@ -28,15 +29,9 @@ export function StageBreakdown({ analysis }: { analysis: AnalysisResult }) {
   const sourced = analysis.stages.filter((stage) => stage.prompt_token_sources || stage.kv_offload_transfer);
   const shared = analysis.stages.filter((stage) => stage.latency_by_cached_share?.length);
   const split = analysis.stages.filter((stage) => stage.response_time_split);
-  // Prefill speed alone (a vLLM without LMCache) has nothing to stand against, so speeds need a load speed.
-  const loads = analysis.stages.some((stage) => stage.kv_offload_transfer?.load_tokens_per_second != null);
-  const speeds = loads
-    ? analysis.stages.filter(
-        (stage) =>
-          stage.response_time_split?.prefill_tokens_per_second != null ||
-          stage.kv_offload_transfer?.load_tokens_per_second != null,
-      )
-    : [];
+  // A stage's speeds compare only with both: prefill alone (a vLLM without LMCache) or a load alone (a cold
+  // cache, nothing prefilled to time) has nothing to set against. bench writes the saving exactly then.
+  const speeds = analysis.stages.filter((stage) => stage.kv_offload_transfer?.saved_ms_per_1k_tokens != null);
   const fit = analysis.kv_cache_fit;
   if (sourced.length === 0 && shared.length === 0 && split.length === 0 && speeds.length === 0 && !fit) return null;
   return (
@@ -109,7 +104,7 @@ function TokenSources({ stages, run }: { stages: Stage[]; run?: Sources }) {
         Shares of the prompt tokens vLLM counted by source, inside each stage.
         {hasTiers && " The tier split is a proportion from LMCache's own lookup counters."}
         {hasTransfer && " LMCache's transfer speeds are means of the GB/s it reports per transfer."}{" "}
-        <GuideLink section="where-prompt-tokens-came-from" />
+        <DocsLink path={`${LMCACHE_GUIDE}#where-prompt-tokens-came-from`} />
       </Text>
     </Stack>
   );
@@ -176,7 +171,7 @@ function CachedShare({ stages }: { stages: Stage[] }) {
         Mean response times, with requests grouped by how much of their prompt the server reported as cached. In a
         conversation, longer prompts are both more cached and slower, so check each group&apos;s prompt length: hover a
         value for its requests and prompt length. A negative change is faster when mostly cached.{" "}
-        <GuideLink section="read-the-run-report" />
+        <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
   );
@@ -256,19 +251,20 @@ function Speeds({ stages }: { stages: Stage[] }) {
               <Table.Th>Stage</Table.Th>
               <Table.Th>Prefill, tokens/s per request</Table.Th>
               <Table.Th>LMCache load, tokens/s</Table.Th>
-              <Table.Th>Saved per 1k tokens, up to</Table.Th>
+              <Table.Th>Saved per 1k tokens (upper estimate)</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {stages.map((stage) => {
-              const saved = stage.kv_offload_transfer?.saved_ms_per_1k_tokens;
+              // Only stages with a saving are listed, and bench writes one with both speeds.
+              const transfer = stage.kv_offload_transfer!;
               return (
                 <Table.Tr key={stage.stage_index}>
                   <Table.Td>Stage {stage.stage_index}</Table.Td>
                   <Table.Td>{formatWhole(stage.response_time_split?.prefill_tokens_per_second)}</Table.Td>
-                  <Table.Td>{formatWhole(stage.kv_offload_transfer?.load_tokens_per_second)}</Table.Td>
+                  <Table.Td>{formatWhole(transfer.load_tokens_per_second)}</Table.Td>
                   {/* bench reports milliseconds; negative when a load is slower than computing the tokens. */}
-                  <Table.Td>{saved == null ? "–" : signedSeconds(saved / 1000)}</Table.Td>
+                  <Table.Td>{signedSeconds(transfer.saved_ms_per_1k_tokens! / 1000)}</Table.Td>
                 </Table.Tr>
               );
             })}
@@ -276,20 +272,11 @@ function Speeds({ stages }: { stages: Stage[] }) {
         </Table>
       </Table.ScrollContainer>
       <Text size="xs" c="dimmed">
-        Saved per 1k tokens follows the stage&apos;s prefill speed per request, which falls as load rises, so the stages
-        are not a trend in LMCache itself. It is an upper estimate: prefill time in a run that loads can include waiting
-        for loads. <GuideLink section="read-the-run-report" />
+        Saved per 1k tokens is what loading them saves over prefilling them. It follows the stage&apos;s prefill speed
+        per request, which falls as load rises, so the stages are not a trend in LMCache itself. It is an upper
+        estimate: prefill time in a run that loads can include waiting for loads. <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
-  );
-}
-
-/** A Learn more link to one section of the LMCache guide. */
-function GuideLink({ section }: { section: string }) {
-  return (
-    <Anchor href={`${LMCACHE_GUIDE}#${section}`} target="_blank" rel="noreferrer" size="xs">
-      Learn more
-    </Anchor>
   );
 }
 

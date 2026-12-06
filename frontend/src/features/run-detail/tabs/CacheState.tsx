@@ -1,7 +1,7 @@
-import { Anchor, List, Stack, Text, Title } from "@mantine/core";
+import { List, Stack, Text, Title } from "@mantine/core";
 import { useRunDocument } from "../../../api/hooks";
 import type { AnalysisResult, RunStatus } from "../../../api/types";
-import { DOCS_BASE } from "../../../components/PageIntro";
+import { DocsLink } from "../../../components/PageIntro";
 
 /**
  * What bench recorded about the cache the stages ran against: how priming went, the stages it excluded because
@@ -25,11 +25,7 @@ export function CacheState({
 
   const prime = phases.data?.prime;
   if (prime) {
-    lines.push(
-      prime.primed === prime.groups
-        ? `Primed: ${prime.primed} of ${prime.groups} requests answered before stage 0.`
-        : `Primed partly: ${prime.primed} of ${prime.groups} requests answered. The rest of the cache was cold for stage 0.`,
-    );
+    lines.push(primingLine(prime.primed, prime.groups));
   } else if (phases.data && fit) {
     // Nothing about a cold cache: warmup may have filled it.
     lines.push("Not primed.");
@@ -40,29 +36,43 @@ export function CacheState({
     if (issue) lines.push(`Stage ${stage.stage_index} excluded: ${issue.message}.`);
   }
 
-  // Only once the environment has settled, so "aligned" never flashes while it loads.
-  if (fit?.reuse === "conversation" && !environment.isPending) {
+  // Only from an environment that loaded: no recorded layout means aligned, but a failed or missing
+  // environment.json says nothing (and nothing flashes while it loads).
+  if (fit?.reuse === "conversation" && environment.data) {
     lines.push(
-      environment.data?.workload?.conversation_layout === "staggered"
+      environment.data.workload?.conversation_layout === "staggered"
         ? "Conversations staggered: slots are at mixed depths."
         : "Conversations aligned (before staggering): the hit share swings within each stage.",
     );
   }
 
-  if (lines.length === 0) return null;
+  // A failed read is said, not skipped: silence here would read as "nothing to report".
+  const phasesFailed = phases.isError;
+  if (lines.length === 0 && !phasesFailed) return null;
   return (
     <Stack gap="xs">
       <Title order={4}>Cache state</Title>
-      <List size="sm">
-        {lines.map((line) => (
-          <List.Item key={line}>{line}</List.Item>
-        ))}
-      </List>
+      {lines.length > 0 && (
+        <List size="sm">
+          {lines.map((line) => (
+            <List.Item key={line}>{line}</List.Item>
+          ))}
+        </List>
+      )}
+      {phasesFailed && (
+        <Text size="sm" c="dimmed">
+          Could not load how priming went: {phases.error.message}
+        </Text>
+      )}
       <Text size="xs" c="dimmed">
-        <Anchor href={`${DOCS_BASE}/concepts/workloads/#measuring-a-cache`} target="_blank" rel="noreferrer" size="xs">
-          Learn more
-        </Anchor>
+        <DocsLink path="concepts/workloads/#measuring-a-cache" />
       </Text>
     </Stack>
   );
+}
+
+function primingLine(primed: number, groups: number): string {
+  if (primed === groups) return `Primed: ${primed} of ${groups} requests answered before stage 0.`;
+  if (primed === 0) return `Priming failed: 0 of ${groups} requests answered. The cache was cold for stage 0.`;
+  return `Primed partly: ${primed} of ${groups} requests answered. The rest of the cache was cold for stage 0.`;
 }

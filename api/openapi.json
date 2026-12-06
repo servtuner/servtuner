@@ -5660,6 +5660,17 @@
         "title": "IssuerRef",
         "type": "object"
       },
+      "JobRole": {
+        "enum": [
+          "target",
+          "cadvisor",
+          "kube_state_metrics",
+          "dcgm",
+          "other"
+        ],
+        "title": "JobRole",
+        "type": "string"
+      },
       "Kind": {
         "enum": [
           "resource",
@@ -7004,7 +7015,7 @@
             "description": "How requests are spaced inside a stage. profile says how stages are generated; pacing says how arrivals are scheduled. constant: evenly spaced at the stage rate. poisson: exponential gaps with the stage rate as mean. linear: the rate ramps from the previous stage's rate to this stage's rate across the stage; stage 0 has no previous stage and holds its rate. sine: the rate oscillates around the stage rate; requires sine."
           },
           "prime": {
-            "$ref": "#/components/schemas/Prime",
+            "$ref": "#/components/schemas/RunSpec_Prime",
             "default": "auto",
             "description": "Priming, for a workload that reuses KV cache (dataset.shared_prefix or conversation), so a cache is measured at steady state instead of while it fills. auto: after warmup, send the priming requests with max_tokens 1, at the first stage's rate, and start the first stage when they have all finished; they are warmup rows and the phase is named prime. For shared_prefix, each prefix group once. For conversation, one whole cycle (turns x concurrent of the sequence's requests), so every conversation in progress has finished and restarted and the cache holds what a cycle leaves behind; the stages go on from there in the sequence. off: no priming, for measuring a cold start (set warmup to 0s as well for an empty cache). Runs never share a prefix (their prompts are salted per run), so priming is what fills a cache, never an earlier run. Only the loadgen engine primes, and not yet in a sharded run (engine.shards above 1: the shards would need a common end to priming); a workload without shared_prefix or conversation has nothing to prime. phases.json records how many priming requests were sent and answered."
           },
@@ -9121,6 +9132,136 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "PercentileName": {
+        "enum": [
+          "p50",
+          "p90",
+          "p95",
+          "p99"
+        ],
+        "title": "PercentileName",
+        "type": "string"
+      },
+      "Phase": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PhaseKind"
+          },
+          "name": {
+            "description": "warmup, prime (kind warmup: each shared prefix sent once, or one cycle of a conversation workload), stage-<index>, or cooldown.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "offered_rps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered Rps"
+          },
+          "stage_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zero-based; present when kind is stage.",
+            "title": "Stage Index"
+          },
+          "start": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "Phase",
+        "type": "object"
+      },
+      "PhaseKind": {
+        "enum": [
+          "warmup",
+          "stage",
+          "cooldown"
+        ],
+        "title": "PhaseKind",
+        "type": "string"
+      },
+      "Phases": {
+        "additionalProperties": false,
+        "properties": {
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/Phase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "prime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Prime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The priming phase's outcome, present when the run primed (load.prime): how many priming requests it had to send (groups: one per shared prefix group, or turns x concurrent for a conversation workload) and how many were answered without error. A request that failed, was shed or was never sent left its part of the cache cold for the first stage."
+          },
+          "scrape_warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ScrapeWarning"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Relevant Prometheus scrape roles that have no job, found when the scrape interval was resolved (the structured form of the text warning servtuner validate prints). The run still ran; series of that role may be missing or scraped more slowly than reported.",
+            "title": "Scrape Warnings"
+          },
+          "warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StageLengthWarning"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stage-length rule violations found by servtuner validate. The run still ran; the analyzer marks the affected stages.",
+            "title": "Warnings"
+          }
+        },
+        "required": [
+          "phases"
+        ],
+        "title": "Phases",
+        "type": "object"
+      },
       "PipelineStep": {
         "enum": [
           "resolve",
@@ -10101,12 +10242,25 @@
         "type": "object"
       },
       "Prime": {
-        "enum": [
-          "auto",
-          "off"
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "minimum": 1.0,
+            "title": "Groups",
+            "type": "integer"
+          },
+          "primed": {
+            "minimum": 0.0,
+            "title": "Primed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups",
+          "primed"
         ],
         "title": "Prime",
-        "type": "string"
+        "type": "object"
       },
       "ProbeRp": {
         "exclusiveMinimum": 0.0,
@@ -11856,6 +12010,14 @@
         "title": "KvOffload",
         "type": "object"
       },
+      "RunSpec_Prime": {
+        "enum": [
+          "auto",
+          "off"
+        ],
+        "title": "Prime",
+        "type": "string"
+      },
       "RunSpec_Target": {
         "additionalProperties": false,
         "properties": {
@@ -12949,6 +13111,44 @@
       "ScopeItem": {
         "minLength": 1,
         "title": "ScopeItem",
+        "type": "string"
+      },
+      "ScrapeIntervalSource": {
+        "enum": [
+          "discovered",
+          "assumed"
+        ],
+        "title": "ScrapeIntervalSource",
+        "type": "string"
+      },
+      "ScrapeWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/JobRole"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/ScrapeWarningRule"
+          }
+        },
+        "required": [
+          "rule",
+          "role",
+          "message"
+        ],
+        "title": "ScrapeWarning",
+        "type": "object"
+      },
+      "ScrapeWarningRule": {
+        "enum": [
+          "missing_scrape_role"
+        ],
+        "title": "ScrapeWarningRule",
         "type": "string"
       },
       "ScreenFactor": {
@@ -14329,6 +14529,109 @@
           "e2e_counts"
         ],
         "title": "StageHistograms",
+        "type": "object"
+      },
+      "StageLengthRule": {
+        "enum": [
+          "min_stage_duration",
+          "warmup_duration",
+          "percentile_sample_count",
+          "request_duration_ratio"
+        ],
+        "title": "StageLengthRule",
+        "type": "string"
+      },
+      "StageLengthWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Actual Duration Seconds",
+            "type": "number"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Prometheus job whose interval limits resolution. Absent when the interval was assumed.",
+            "title": "Job"
+          },
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PercentileName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rule A: the percentile that lacks samples."
+          },
+          "required_duration_seconds": {
+            "description": "The minimum length the rule demands of the stage (or of the warmup).",
+            "exclusiveMinimum": 0.0,
+            "title": "Required Duration Seconds",
+            "type": "number"
+          },
+          "required_requests": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rule A: requests the stage needs for that percentile.",
+            "title": "Required Requests"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/StageLengthRule"
+          },
+          "scrape_interval_seconds": {
+            "description": "The scrape interval the rule was evaluated with: that of the slowest relevant job.",
+            "exclusiveMinimum": 0.0,
+            "title": "Scrape Interval Seconds",
+            "type": "number"
+          },
+          "scrape_interval_source": {
+            "$ref": "#/components/schemas/ScrapeIntervalSource"
+          },
+          "stage_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent for the warmup_duration rule, required for every other rule.",
+            "title": "Stage Index"
+          }
+        },
+        "required": [
+          "rule",
+          "required_duration_seconds",
+          "actual_duration_seconds",
+          "scrape_interval_seconds",
+          "scrape_interval_source",
+          "message"
+        ],
+        "title": "StageLengthWarning",
         "type": "object"
       },
       "StageQuality": {
@@ -20822,6 +21125,46 @@
           }
         },
         "summary": "Run Logs"
+      }
+    },
+    "/runs/{run_id}/phases": {
+      "get": {
+        "description": "When each phase ran, the validation warnings, and how priming went.",
+        "operationId": "get_phases_runs__run_id__phases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Phases"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phases"
       }
     },
     "/runs/{run_id}/recommendations": {
