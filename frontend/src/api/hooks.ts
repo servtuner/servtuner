@@ -21,6 +21,7 @@ import type {
   ClientTimeseries,
   Environment,
   InFlightChart,
+  Phases,
   ServerChart,
   LatencyHistograms,
   ListRunsQuery,
@@ -98,6 +99,7 @@ interface RunDocuments {
   getInFlight: InFlightChart;
   getServerChart: ServerChart;
   getSnapshot: TargetSnapshot;
+  getPhases: Phases;
 }
 
 // The bundle file each document is read from (bench's bundle names): a document whose file is not
@@ -112,6 +114,7 @@ const RUN_DOCUMENT_FILES: Record<keyof RunDocuments, string> = {
   getInFlight: "charts/inflight.json",
   getServerChart: "charts/server.json",
   getSnapshot: "target/snapshot-pre.json",
+  getPhases: "phases.json",
 };
 
 // About one poll of an active run: the documents opened together share one listing.

@@ -46,6 +46,12 @@ export type Followup = components["schemas"]["FollowupResource"];
 
 // What ran the benchmark, and the target as captured (the Config tab).
 export type Environment = components["schemas"]["Environment"];
+/** The part of a bundle's phases.json the run page reads (schema/json/bundle/phases.schema.json). Written by
+ * hand: no api route returns the file, so the OpenAPI document has no model of it. */
+export interface Phases {
+  /** Present when the run primed: priming requests it had to send, and how many were answered. */
+  prime?: { groups: number; primed: number };
+}
 export type TargetSnapshot = components["schemas"]["TargetSnapshot"];
 export type InFlightChart = components["schemas"]["InFlightChart"];
 export type ServerChart = components["schemas"]["ServerChart"];

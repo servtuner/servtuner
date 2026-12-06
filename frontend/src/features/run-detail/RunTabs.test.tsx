@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   bundleFiles,
   capacity,
+  coldFirstStageAnalysis,
   pricedCapacity,
   bifrostRecommendations,
   degradedAnalysis,
@@ -18,7 +19,14 @@ import {
   recommendations,
   timeseries,
 } from "../../test/bundles";
-import { succeededRun, succeededRunDetail } from "../../test/fixtures";
+import type { Environment, Phases } from "../../api/types";
+import {
+  partlyPrimedPhases,
+  primedPhases,
+  succeededRun,
+  succeededRunDetail,
+  unprimedPhases,
+} from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -29,15 +37,18 @@ function serveRouterRun() {
   server.use(http.get(RUN, () => HttpResponse.json({ ...succeededRunDetail, target_type: "bifrost" })));
 }
 
-function serveAnalysed(analysis = degradedAnalysis) {
+/** An analysed run; phases.json joins the bundle only when given, so other tests ask for nothing new. */
+function serveAnalysed(analysis = degradedAnalysis, extra: { phases?: Phases; environment?: Environment } = {}) {
+  const files = extra.phases ? [...bundleFiles, { path: "phases.json", size_bytes: 512 }] : bundleFiles;
   server.use(
     http.get(`${RUN}/analysis`, () => HttpResponse.json(analysis)),
     http.get(`${RUN}/charts/client_timeseries`, () => HttpResponse.json(timeseries)),
     http.get(`${RUN}/charts/histograms`, () => HttpResponse.json(histograms)),
     http.get(`${RUN}/recommendations`, () => HttpResponse.json(recommendations)),
     http.get(`${RUN}/capacity`, () => HttpResponse.json(capacity)),
-    http.get(`${RUN}/files`, () => HttpResponse.json(bundleFiles)),
-    http.get(`${RUN}/environment`, () => HttpResponse.json(environment)),
+    http.get(`${RUN}/files`, () => HttpResponse.json(files)),
+    http.get(`${RUN}/files/phases.json`, () => HttpResponse.json(extra.phases)),
+    http.get(`${RUN}/environment`, () => HttpResponse.json(extra.environment ?? environment)),
     http.get(`${RUN}/charts/inflight`, () => HttpResponse.json(inflight)),
     http.get(`${RUN}/charts/server`, () => HttpResponse.json(serverChart)),
     http.get(`${RUN}/snapshot`, () => HttpResponse.json(snapshot)),
@@ -430,8 +441,11 @@ describe("run detail tabs", () => {
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     expect(await screen.findByRole("img", { name: "KV cache usage" })).toBeInTheDocument();
     for (const heading of [
+      "Cache state",
       "Where prompt tokens came from",
+      "Response time by cached share",
       "Where end-to-end time went",
+      "Prefill against LMCache load",
       "Reused KV cache against the caches",
     ]) {
       expect(screen.queryByRole("heading", { name: heading })).toBeNull();
@@ -467,6 +481,7 @@ describe("run detail tabs", () => {
       prefill_mean_seconds: 0.2,
       decode_mean_seconds: 0.68,
       other_mean_seconds: -0.03,
+      prefill_tokens_per_second: 4000,
     };
     serveAnalysed({ ...degradedAnalysis, stages: [stage] });
     renderApp(`/runs/${succeededRun.id}?tab=server`);
@@ -476,6 +491,131 @@ describe("run detail tabs", () => {
       expect(within(row).getByText(cell)).toBeInTheDocument();
     }
     expect(screen.queryByRole("heading", { name: "Where prompt tokens came from" })).toBeNull();
+    // Speeds have their own part, and a prefill speed with no LMCache load to set it against shows none.
+    expect(within(split).getAllByRole("columnheader")).toHaveLength(6);
+    expect(screen.queryByRole("heading", { name: "Prefill against LMCache load" })).toBeNull();
+  });
+
+  it("sets each stage's mean response time on a miss beside mostly cached", async () => {
+    serveAnalysed(kvOffloadAnalysis);
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
+    // Stage 0: TTFT 229.5 ms on a miss and 230.4 ms mostly cached (+0.873 ms); end-to-end 2.290 s and 2.308 s.
+    const row = within(table).getByRole("row", { name: /^Stage 0/ });
+    expect(within(row).getAllByText("230 ms")).toHaveLength(2);
+    for (const cell of ["+0.873 ms", "2.29 s", "2.31 s", "+17.5 ms"]) {
+      expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    // The golden has no partly cached group, so no such columns.
+    expect(within(table).queryByRole("columnheader", { name: "Partly cached" })).toBeNull();
+    expect(within(table).getAllByRole("columnheader", { name: "Miss" })).toHaveLength(2);
+    // What the columns leave out is on hover.
+    await userEvent.hover(within(row).getByText("2.29 s"));
+    expect(await screen.findByText("80 requests, 128 prompt tokens (mean), 16 cached")).toBeInTheDocument();
+  });
+
+  it("adds partly cached columns when a stage has the group, and a dash where a stage lacks one", async () => {
+    const [first, ...rest] = kvOffloadAnalysis.stages;
+    const [miss, most] = first!.latency_by_cached_share!;
+    // Stage 0 with partly cached requests and no misses: no change to show without a miss.
+    const partly = { ...first!, latency_by_cached_share: [{ ...miss!, share: "some" as const }, most!] };
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [partly, ...rest] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
+    expect(within(table).getAllByRole("columnheader", { name: "Partly cached" })).toHaveLength(2);
+    const row = within(table).getByRole("row", { name: /^Stage 0/ });
+    // Miss and change, for each of TTFT and end-to-end.
+    expect(within(row).getAllByText("–")).toHaveLength(4);
+    expect(within(row).getByText("2.29 s")).toBeInTheDocument();
+  });
+
+  it("sets prefill speed against LMCache's load speed in a part of its own", async () => {
+    serveAnalysed(kvOffloadAnalysis);
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const split = (await screen.findByRole("heading", { name: "Where end-to-end time went" })).parentElement!;
+    expect(within(split).getAllByRole("columnheader")).toHaveLength(6);
+    const speeds = screen.getByRole("heading", { name: "Prefill against LMCache load" }).parentElement!;
+    // 5,000 prefill tokens/s per request, LMCache loads at 976,562.5 tokens/s, saving 198.976 ms per 1k tokens.
+    const row = within(speeds).getByRole("row", { name: /^Stage 0/ });
+    for (const cell of ["5,000", "976,563", "199 ms"]) {
+      expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    expect(within(speeds).getByText("3,333")).toBeInTheDocument();
+    expect(within(speeds).getByText(/not a trend in LMCache itself/)).toBeInTheDocument();
+  });
+
+  it("signs a saving that is negative: loading slower than prefilling", async () => {
+    const [first, ...rest] = kvOffloadAnalysis.stages;
+    const slower = { ...first!, kv_offload_transfer: { ...first!.kv_offload_transfer, saved_ms_per_1k_tokens: -42 } };
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [slower, ...rest] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const speeds = (await screen.findByRole("heading", { name: "Prefill against LMCache load" })).parentElement!;
+    expect(within(within(speeds).getByRole("row", { name: /^Stage 0/ })).getByText("−42 ms")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["in full", primedPhases, "Primed: 96 of 96 requests answered before stage 0."],
+    [
+      "partly",
+      partlyPrimedPhases,
+      "Primed partly: 90 of 96 requests answered. The rest of the cache was cold for stage 0.",
+    ],
+    ["not at all", unprimedPhases, "Not primed."],
+  ])("says the cache was primed %s", async (_, phases, line) => {
+    serveAnalysed(kvOffloadAnalysis, { phases });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    expect(within(state).getByText(line)).toBeInTheDocument();
+    // A steady run: bench excluded no stage, so no steady-state line.
+    expect(within(state).queryByText(/excluded/)).toBeNull();
+  });
+
+  it("has no cache state for a run that neither reuses KV cache nor primed", async () => {
+    serveAnalysed(degradedAnalysis, { phases: unprimedPhases });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    expect(await screen.findByRole("img", { name: "KV cache usage" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cache state" })).toBeNull();
+  });
+
+  it("lists the stages bench excluded because the cache was still filling", async () => {
+    serveAnalysed(coldFirstStageAnalysis);
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    const issue = coldFirstStageAnalysis.quality.stages[0]!.issues!.find((each) => each.code === "cache_not_steady")!;
+    expect(within(state).getByText(`Stage 0 excluded: ${issue.message}.`)).toBeInTheDocument();
+    expect(within(state).queryByText(/^Stage [12] excluded/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "staggered",
+      { ...environment, workload: { generator: "loadgen", hash: "sha256:bbbb", conversation_layout: "staggered" } },
+      "Conversations staggered: slots are at mixed depths.",
+    ],
+    // A bundle from before staggering has no layout: it was aligned.
+    ["aligned", environment, "Conversations aligned (before staggering): the hit share swings within each stage."],
+  ] as const)("says a conversation run's slots were %s", async (_, env, line) => {
+    serveAnalysed(
+      { ...degradedAnalysis, kv_cache_fit: { reuse: "conversation", reused_pool_tokens: 9000 } },
+      { environment: env },
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    expect(within(state).getByText(line)).toBeInTheDocument();
+  });
+
+  it("asks for no phases.json on the Resources tab", async () => {
+    serveAnalysed(kvOffloadAnalysis, { phases: primedPhases });
+    let asked = false;
+    server.use(
+      http.get(`${RUN}/files/phases.json`, () => {
+        asked = true;
+        return HttpResponse.json(primedPhases);
+      }),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=resources`);
+    expect(await screen.findByRole("img", { name: "CPU, llm/vllm" })).toBeInTheDocument();
+    expect(asked).toBe(false);
   });
 
   it("says why a group has no series", async () => {

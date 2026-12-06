@@ -15,6 +15,7 @@ import {
   formatSeconds,
 } from "../../../components/format";
 import { WithDocument } from "./NotAnalysed";
+import { CacheState } from "./CacheState";
 import { StageBreakdown } from "./StageBreakdown";
 
 type Panel = ServerChart["panels"][number];
@@ -46,8 +47,15 @@ export function ServerPanels({ runId, status, group }: { runId: string; status: 
           document.panels.filter((panel) => panel.group === group),
           analysis.data ?? undefined,
         );
-        // The server's own breakdown of each stage reads its counters too, so it leads the Server tab.
-        const breakdown = group === "server" && analysis.data ? <StageBreakdown analysis={analysis.data} /> : null;
+        // The server's own breakdown of each stage reads its counters too, so it leads the Server tab, after
+        // the state of the cache those stages ran against.
+        const breakdown =
+          group === "server" && analysis.data ? (
+            <>
+              <CacheState runId={runId} status={status} analysis={analysis.data} />
+              <StageBreakdown analysis={analysis.data} />
+            </>
+          ) : null;
         return (
           <Stack gap="xl">
             {breakdown}

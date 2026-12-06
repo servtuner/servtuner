@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatHertz, formatUsd, scaleBytes } from "./format";
+import { formatBytes, formatHertz, formatUsd, formatWhole, scaleBytes } from "./format";
 
 describe("formatUsd", () => {
   it("shows cents from a dollar up and three significant figures below", () => {
@@ -41,5 +41,14 @@ describe("formatHertz", () => {
     expect(formatHertz(810e6)).toBe("810 MHz");
     expect(formatHertz(1.905e9)).toBe("1.91 GHz");
     expect(formatHertz(null)).toBe("–");
+  });
+});
+
+describe("formatWhole", () => {
+  it("rounds to a whole number and groups thousands at any size", () => {
+    expect(formatWhole(5000)).toBe("5,000");
+    expect(formatWhole(3333.3333)).toBe("3,333");
+    expect(formatWhole(976562.5)).toBe("976,563");
+    expect(formatWhole(null)).toBe("–");
   });
 });
