@@ -31,6 +31,7 @@ import type {
   PriceBook,
   PriceBookResource,
   InFlightChart,
+  Phases,
   KnobCatalog,
   KnobServer,
   LatencyHistograms,
@@ -154,6 +155,8 @@ export interface ApiClient {
   getInFlight(runId: string): Promise<InFlightChart>;
   getServerChart(runId: string): Promise<ServerChart>;
   getSnapshot(runId: string): Promise<TargetSnapshot>;
+  /** The bundle's phases.json, read as a bundle file: no route of its own. */
+  getPhases(runId: string): Promise<Phases>;
   listFiles(runId: string): Promise<BundleFile[]>;
   /** The URL that downloads one bundle file (the API may redirect to a presigned link). */
   fileUrl(runId: string, path: string): string;
@@ -348,6 +351,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     getInFlight: (runId) => get<InFlightChart>(`${run(runId)}/charts/inflight`),
     getEnvironment: (runId) => get<Environment>(`${run(runId)}/environment`),
     getSnapshot: (runId) => get<TargetSnapshot>(`${run(runId)}/snapshot`, { phase: "pre" }),
+    getPhases: (runId) => get<Phases>(`${run(runId)}/files/phases.json`),
     listFiles: (runId) => get<BundleFile[]>(`${run(runId)}/files`),
     createFollowup: (runId, request) => post<Followup>(`${run(runId)}/followup`, request),
     evaluateScenario: (body) => post<Plan>("/scenarios/evaluate", body),

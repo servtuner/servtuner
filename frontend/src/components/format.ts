@@ -16,8 +16,14 @@ export function formatSecondsRange(low: number | null | undefined, high: number 
 
 export function formatNumber(value: number | null | undefined, digits = 4): string {
   if (value == null) return "–";
-  if (Math.abs(value) >= 10 ** digits) return Math.round(value).toLocaleString("en-US");
+  if (Math.abs(value) >= 10 ** digits) return formatWhole(value);
   return trim(value.toPrecision(digits));
+}
+
+/** A whole number with thousands grouped ("5,000", "976,563"), so a column of large values reads alike. */
+export function formatWhole(value: number | null | undefined): string {
+  if (value == null) return "–";
+  return Math.round(value).toLocaleString("en-US");
 }
 
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];

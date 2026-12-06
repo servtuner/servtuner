@@ -20,6 +20,7 @@ import hostSpaceJson from "../../../schema/examples/search-space-template/valid/
 import serverChartJson from "../../../schema/examples/chart-server/valid/kv-and-cpu.json?raw";
 import goldenAnalysisJson from "../../../bench/testdata/analysis/bifrost-concurrency-bound.json?raw";
 import kvOffloadAnalysisJson from "../../../bench/testdata/analysis/kv-offload-token-sources.json?raw";
+import coldFirstStageAnalysisJson from "../../../bench/testdata/analysis/kv-offload-cold-first-stage.json?raw";
 import type {
   SearchSpaceTemplate,
   AnalysisResult,
@@ -39,6 +40,8 @@ import type {
 export const goldenAnalysis: AnalysisResult = JSON.parse(goldenAnalysisJson);
 // A vLLM with LMCache: prompt token sources, LMCache's transfer speeds and the reused KV cache's fit.
 export const kvOffloadAnalysis: AnalysisResult = JSON.parse(kvOffloadAnalysisJson);
+// The same server with stage 0's prefix cache still filling: bench excluded that stage alone.
+export const coldFirstStageAnalysis: AnalysisResult = JSON.parse(coldFirstStageAnalysisJson);
 export const degradedAnalysis: AnalysisResult = JSON.parse(degradedAnalysisJson);
 export const unusableAnalysis: AnalysisResult = JSON.parse(unusableAnalysisJson);
 export const timeseries: ClientTimeseries = JSON.parse(timeseriesJson);

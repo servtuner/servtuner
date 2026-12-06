@@ -3,6 +3,7 @@ import type {
   KnobCatalog,
   ListRunEventsResponse,
   ManagedTarget,
+  Phases,
   RunDetail,
   RunResource,
   WorkloadPreset,
@@ -357,3 +358,8 @@ export const knobCatalog: KnobCatalog = {
     },
   ],
 };
+
+// phases.json's priming outcome: every request answered, some lost, and a run that did not prime.
+export const primedPhases: Phases = { prime: { groups: 96, primed: 96 } };
+export const partlyPrimedPhases: Phases = { prime: { groups: 96, primed: 90 } };
+export const unprimedPhases: Phases = {};
