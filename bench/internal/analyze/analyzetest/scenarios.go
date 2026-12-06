@@ -17,7 +17,8 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), lmcacheSetupRisk(), lmcacheTierPressure(),
+		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), lmcacheSetupRisk(),
+		lmcacheTierPressure(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -119,6 +120,13 @@ func kvOffloadTokenSources() Scenario {
 	// 1000 prefixes of 64 tokens (64000) overflow the GPU's 3328 blocks of 16 tokens
 	// (53248) and fit LMCache's 1 GiB memory tier below its 0.8 eviction watermark
 	// at 12288 bytes a token (69905).
+	withSharedPrefixesAndLMCache(&s)
+	return s
+}
+
+// withSharedPrefixesAndLMCache gives a scenario 1000 shared prefixes of 64 tokens and a vLLM with
+// LMCache to hold them: 3328 GPU blocks of 16 tokens, and a 1 GiB memory tier at 12288 bytes a token.
+func withSharedPrefixesAndLMCache(s *Scenario) {
 	s.SharedPrefix = map[string]any{"tokens": 64, "groups": 1000}
 	gpuBlocks, kvBytesPerToken := 3328, 12288
 	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
@@ -130,6 +138,19 @@ func kvOffloadTokenSources() Scenario {
 			}},
 		}
 	}
+}
+
+// kvOffloadColdFirstStage: the same vLLM with LMCache, met with its caches still filling. The
+// first stage caches a fifth of its prompt tokens and the later ones three quarters, so the
+// steady-state check excludes the first (cache_not_steady) and two steady stages remain.
+func kvOffloadColdFirstStage() Scenario {
+	s := healthy("kv-offload-cold-first-stage", stage60(4), stage60(6), stage60(8))
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.PromptTokens = []PromptTokenRates{
+		{Computed: 3200, GPUCache: 400, KVOffload: 400, WithLMCache: true, Memory: 400, Stores: 4, StoreGBps: 6, Loads: 2, LoadGBps: 12},
+		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 1500, Stores: 2, StoreGBps: 6, Loads: 6, LoadGBps: 12},
+	}
+	withSharedPrefixesAndLMCache(&s)
 	return s
 }
 

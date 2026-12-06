@@ -163,6 +163,16 @@ func TestGoldenBundles(t *testing.T) {
 		"kv-offload-token-sources": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 		},
+		// Stage 0's prefix cache was still filling, so only it is excluded; two steady stages keep the
+		// run in comparisons.
+		"kv-offload-cold-first-stage": {
+			grade:          spec.QualityGradeDegraded,
+			runIssues:      []spec.QualityIssueCode{spec.QualityIssueCodeCacheNotSteady},
+			excluded:       []int{0},
+			stageIssues:    map[int][]spec.QualityIssueCode{0: {spec.QualityIssueCodeCacheNotSteady}},
+			notStageIssues: map[int][]spec.QualityIssueCode{1: {spec.QualityIssueCodeCacheNotSteady}, 2: {spec.QualityIssueCodeCacheNotSteady}},
+			sloMax:         &sloExpectation{validStage: 2, failedStage: -1},
+		},
 		"lmcache-tier-pressure": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 			advice: []string{"K2", "K3", "K6", "K7"},
