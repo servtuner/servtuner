@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   bundleFiles,
   capacity,
@@ -642,28 +642,53 @@ describe("run detail tabs", () => {
   });
 
   it("says nothing about a conversation's layout when environment.json could not be read", async () => {
-    // Primed, so the note shows: the layout line is what is missing.
+    // Nothing on the Server tab shows the environment's failure, so the priming line is held back until the
+    // environment query has failed: the render that shows it has read the failed environment too.
     serveAnalysed(CONVERSATION, { phases: primedPhases });
-    let answered = false;
+    // Called by the phases handler, which runs only once the page (and so queryClient) exists.
+    const environmentFailed = () =>
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["run", succeededRun.id, "getEnvironment"] })
+        .some((query) => query.state.status === "error");
     server.use(
-      http.get(`${RUN}/environment`, () => {
-        answered = true;
+      http.get(`${RUN}/environment`, () => HttpResponse.json({ detail: "broken" }, { status: 500 })),
+      http.get(`${RUN}/phases`, async () => {
+        await vi.waitFor(() => expect(environmentFailed()).toBe(true));
+        return HttpResponse.json(primedPhases);
+      }),
+    );
+    const { queryClient } = renderApp(`/runs/${succeededRun.id}?tab=server`);
+    expect(await screen.findByText("Primed: 96 of 96 requests answered before stage 0.")).toBeInTheDocument();
+    const state = screen.getByRole("heading", { name: "Cache state" }).parentElement!;
+    expect(within(state).queryByText(/^Conversations/)).toBeNull();
+  });
+
+  it("says when how priming went could not be read, for a run that reuses KV cache", async () => {
+    // A conversation run with nothing else for the note: the failure alone shows it.
+    serveAnalysed(CONVERSATION, { phases: primedPhases });
+    server.use(
+      http.get(`${RUN}/environment`, () => HttpResponse.json(environment)),
+      http.get(`${RUN}/phases`, () => HttpResponse.json({ detail: "broken" }, { status: 500 })),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
+    expect(await within(state).findByText(/^Could not load how priming went/)).toBeInTheDocument();
+  });
+
+  it("keeps a run without cache reuse as it was when phases could not be read", async () => {
+    serveAnalysed(degradedAnalysis, { phases: primedPhases });
+    let failed = false;
+    server.use(
+      http.get(`${RUN}/phases`, () => {
+        failed = true;
         return HttpResponse.json({ detail: "broken" }, { status: 500 });
       }),
     );
     renderApp(`/runs/${succeededRun.id}?tab=server`);
-    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
-    await waitFor(() => expect(answered).toBe(true));
-    expect(within(state).queryByText(/^Conversations/)).toBeNull();
-  });
-
-  it("says when how priming went could not be read", async () => {
-    // A run with nothing else for the note: the failure alone shows it.
-    serveAnalysed(degradedAnalysis, { phases: primedPhases });
-    server.use(http.get(`${RUN}/phases`, () => HttpResponse.json({ detail: "broken" }, { status: 500 })));
-    renderApp(`/runs/${succeededRun.id}?tab=server`);
-    const state = (await screen.findByRole("heading", { name: "Cache state" })).parentElement!;
-    expect(within(state).getByText(/^Could not load how priming went/)).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "KV cache usage" })).toBeInTheDocument();
+    await waitFor(() => expect(failed).toBe(true));
+    expect(screen.queryByRole("heading", { name: "Cache state" })).toBeNull();
   });
 
   it("asks for no phases on the Resources tab", async () => {
