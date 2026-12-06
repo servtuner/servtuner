@@ -56,16 +56,16 @@ export function KvOffloadChanges({ comparison }: { comparison: Comparison }) {
       <Stack gap={2}>
         <Text size="xs" c="dimmed">
           End-to-end and its parts are means at stage {comparison.reference_stage_index} (the reference stage), the
-          configuration&apos;s minus its baseline&apos;s. The parts add up to the end-to-end change. Negative is faster
-          with LMCache.
+          configuration&apos;s minus its baseline&apos;s, with a 95% interval when each has two runs or more. The parts
+          add up to the end-to-end change. Negative is faster with LMCache.
         </Text>
         <Text size="xs" c="dimmed">
           Paired by request compares requests of the same shape at that stage. Its interval is narrower than the truth
           under load, and leaves out the variation from one run to the next.
         </Text>
         <Text size="xs" c="dimmed">
-          For the SLO-max rate, positive is more capacity with LMCache. It is a bound when a side held its SLOs at every
-          stage. <DocsLink path={`${LMCACHE_GUIDE}#compare-runs-with-and-without-it`} />
+          For the SLO-max rate, positive is more capacity with LMCache. It is a bound when a run on one side held its
+          SLOs at every stage. <DocsLink path={`${LMCACHE_GUIDE}#compare-runs-with-and-without-it`} />
         </Text>
       </Stack>
     </Stack>
@@ -84,7 +84,7 @@ function ChangeBlock({ comparison, change }: { comparison: Comparison; change: K
     ["SLO-max rate", <ChangeValue change={change.slo_max_rps} unit="rps" />],
   ];
   return (
-    <Paper withBorder p="md" radius="sm" aria-label={`KV offload change of ${change.configuration_id}`}>
+    <Paper withBorder p="md" radius="sm" role="group" aria-label={`KV offload change of ${change.configuration_id}`}>
       <Stack gap="xs">
         <Text size="sm" fw={600}>
           <ConfigurationName comparison={comparison} id={change.configuration_id} /> against{" "}
@@ -137,13 +137,16 @@ function ConfigurationName({ comparison, id }: { comparison: Comparison; id: str
  */
 function ChangeValue({ change, unit }: { change: ChangeInterval; unit: Unit }) {
   if (change.value == null) return <Unavailable reason={change.unavailable_reason} />;
-  const runs = `${plural(change.samples, "run")} against ${change.baseline_samples}`;
-  const how = change.method === "repeats" ? `Mean of ${runs}, Welch 95% interval.` : `${runs}: no interval.`;
+  // A bound shows no interval, even from repeats, so its tooltip names none. Some run on that side never failed its
+  // SLOs, which makes its rate, and so the change, only a bound.
   const bound = change.is_lower_bound
-    ? " A lower bound: the runs with LMCache held their SLOs at every stage."
+    ? " A lower bound: a run with LMCache held its SLOs at every stage."
     : change.is_upper_bound
-      ? " An upper bound: the runs without it held their SLOs at every stage."
+      ? " An upper bound: a run without it held its SLOs at every stage."
       : "";
+  const runs = `${plural(change.samples, "run")} against ${change.baseline_samples}`;
+  const interval = bound ? "" : change.method === "repeats" ? ", Welch 95% interval" : ": no interval";
+  const how = `${change.method === "repeats" ? `Mean of ${runs}` : runs}${interval}.`;
   const value = signed(change.value, unit);
   // An interval with no width adds nothing to its value.
   const detail =

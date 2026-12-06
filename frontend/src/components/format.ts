@@ -8,11 +8,13 @@ export function formatSeconds(seconds: number | null | undefined, digits = 3): s
 }
 
 /** A range in one unit, chosen by its upper end: "125–126 ms", "1.2–1.4 s"; "125.3–125.4 ms" when three figures
- * would round both ends alike. */
+ * would round both ends alike; "200 ms" when both ends are the same. */
 export function formatSecondsRange(low: number | null | undefined, high: number | null | undefined): string {
   if (low == null || high == null) return "–";
   const [scale, unit] = high < 1 ? [1000, "ms"] : [1, "s"];
   const end = (value: number, digits: number) => trim((value * scale).toPrecision(digits));
+  // An interval with no width is its value alone, as the experiment page shows one.
+  if (low === high) return `${end(low, 3)} ${unit}`;
   const digits = distinctDigits(low, high, end, 3);
   return `${end(low, digits)}–${end(high, digits)} ${unit}`;
 }
@@ -47,7 +49,11 @@ export function formatSigned(value: number, format: (magnitude: number) => strin
 export function formatNumber(value: number | null | undefined, digits = 4): string {
   if (value == null) return "–";
   if (Math.abs(value) >= 10 ** digits) return formatWhole(value);
-  return trim(value.toPrecision(digits));
+  const text = trim(value.toPrecision(digits));
+  // Decimals after thousands group them as formatWhole does ("1,234.5", beside a "1,235" at fewer figures). A whole
+  // number below 10^digits stays as written ("1235" at four figures), as every page has always shown it.
+  const [whole, fraction] = text.split(".");
+  return fraction == null ? text : `${Number(whole).toLocaleString("en-US")}.${fraction}`;
 }
 
 /** A whole number with thousands grouped ("5,000", "976,563"), so a column of large values reads alike. */

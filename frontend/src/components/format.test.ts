@@ -110,4 +110,21 @@ describe("formatSecondsRange", () => {
     expect(formatSecondsRange(1.2, 1.4)).toBe("1.2–1.4 s");
     expect(formatSecondsRange(0.1253, 0.1254)).toBe("125.3–125.4 ms");
   });
+
+  it("shows an interval with no width as its value alone", () => {
+    expect(formatSecondsRange(0.2, 0.2)).toBe("200 ms");
+    expect(formatSecondsRange(1.5, 1.5)).toBe("1.5 s");
+  });
+});
+
+describe("formatNumber", () => {
+  it("groups thousands before decimals, and leaves a whole number below 10^digits as it always read", () => {
+    expect(formatNumber(1234.2, 5)).toBe("1,234.2");
+    expect(formatNumber(-12345.67, 7)).toBe("-12,345.67");
+    expect(formatNumber(1234.5)).toBe("1235");
+    expect(formatNumber(12345)).toBe("12,345");
+    expect(formatNumber(1234.5, 3)).toBe("1,235");
+    expect(formatNumber(0.001234)).toBe("0.001234");
+    expect(formatNumber(12.5)).toBe("12.5");
+  });
 });

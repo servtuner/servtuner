@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitForElementToBeRemoved, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,6 @@ import {
   notComparableComparison,
   winnerComparison,
 } from "../../test/bundles";
-import { formatSeconds } from "../../components/format";
 import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { signedInAs } from "../../test/auth";
@@ -154,22 +153,24 @@ describe("experiments with and without KV offload", () => {
       "KV offload lmcache, Storage tiers none, Memory tier (GB) 20 c2 against KV offload none c1",
     );
     // c2's end-to-end change in the golden, faster with LMCache.
-    const e2e = kvOffloadComparison.kv_offload_changes!.find((change) => change.configuration_id === "c2")!.e2e.value!;
-    expect(rowOf(block, "End-to-end")).toHaveTextContent(`−${formatSeconds(-e2e)} −755 ms to +5.34 ms`);
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
     expect(rowOf(block, "Prefill")).toHaveTextContent(/ to /);
     // Queue, decode and other did not move on any run: an interval with no width shows the value alone, and still
     // says how it was found.
     for (const part of ["Queue", "Decode", "Other"])
       expect(rowOf(block, part).lastElementChild).toHaveTextContent(/^0 ms$/);
+    const repeats = "Mean of 2 runs against 2, Welch 95% interval.";
     await userEvent.hover(within(rowOf(block, "Queue")).getByText("0 ms"));
-    expect(await screen.findByText("Mean of 2 runs against 2, Welch 95% interval.")).toBeInTheDocument();
+    expect(await screen.findByText(repeats)).toBeInTheDocument();
+    // The rate's tooltip has the same words, so this one must be gone before its hover proves anything.
     await userEvent.unhover(within(rowOf(block, "Queue")).getByText("0 ms"));
+    await waitForElementToBeRemoved(() => screen.queryByText(repeats));
     // Three figures would round both ends of the tight paired TTFT interval to −373 ms.
     expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −373.4 ms to −372.6 ms, 100 pairs");
     expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −359 ms to −351 ms, 100 pairs");
     expect(rowOf(block, "SLO-max rate")).toHaveTextContent("+40 RPS +27.8 RPS to +52.2 RPS");
     await userEvent.hover(within(rowOf(block, "SLO-max rate")).getByText("+40 RPS", { exact: false }));
-    expect(await screen.findByText("Mean of 2 runs against 2, Welch 95% interval.")).toBeInTheDocument();
+    expect(await screen.findByText(repeats)).toBeInTheDocument();
   });
 
   it("says single run, unavailable with its reason, and a lower bound with no interval", async () => {
@@ -189,8 +190,25 @@ describe("experiments with and without KV offload", () => {
     expect(rate.lastElementChild).toHaveTextContent(/^at least \+48 RPS$/);
     await userEvent.hover(within(rate).getByText("at least +48 RPS"));
     expect(
+      await screen.findByText("1 run against 2. A lower bound: a run with LMCache held its SLOs at every stage."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a bound from repeats without the interval bench computed before it knew", async () => {
+    // bench marks a bound after its Welch interval, so a bound from two runs a side keeps one; c2 with a run that
+    // held its SLOs throughout would be this.
+    const bounded = structuredClone(kvOffloadComparison);
+    const rate = bounded.kv_offload_changes!.find((change) => change.configuration_id === "c2")!.slo_max_rps;
+    rate.is_lower_bound = true;
+    serveExperiment(analysisOf(bounded));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const row = rowOf(changeBlock("c2"), "SLO-max rate");
+    expect(row.lastElementChild).toHaveTextContent(/^at least \+40 RPS$/);
+    await userEvent.hover(within(row).getByText("at least +40 RPS"));
+    expect(
       await screen.findByText(
-        "1 run against 2: no interval. A lower bound: the runs with LMCache held their SLOs at every stage.",
+        "Mean of 2 runs against 2. A lower bound: a run with LMCache held its SLOs at every stage.",
       ),
     ).toBeInTheDocument();
   });
