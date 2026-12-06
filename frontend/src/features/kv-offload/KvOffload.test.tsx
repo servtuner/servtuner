@@ -34,8 +34,12 @@ const target = {
   tls: { enabled: false },
   kv_offload: {
     type: "lmcache",
-    endpoint: "http://vllm.example:8090",
-    tls: { enabled: false },
+    endpoint: "https://vllm.example:8090",
+    tls: {
+      enabled: true,
+      clientCert: { secretRef: { name: "lmcache-client" } },
+      caSecretRef: { name: "lmcache-ca" },
+    },
     // As apply_credentials stores it: the form must never send it back.
     auth: { secretRef: { name: "servtuner-target-k-lmcache", key: "key" } },
   },
@@ -141,8 +145,12 @@ describe("KV offload on a saved target", () => {
     await screen.findByRole("button", { name: "Edit" });
     expect(updates[0]?.target.kv_offload).toEqual({
       type: "lmcache",
-      endpoint: "http://vllm.example:8090",
-      tls: { enabled: false },
+      endpoint: "https://vllm.example:8090",
+      tls: {
+        enabled: true,
+        clientCert: { secretRef: { name: "lmcache-client" } },
+        caSecretRef: { name: "lmcache-ca" },
+      },
     });
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
@@ -231,5 +239,16 @@ describe("KV offload on a managed server", () => {
     serve(withOffload, { state: "ready", reason: "ready", check: checkView(undefined, "LMCache did not answer.") });
     renderApp(`/managed-targets/${managedTarget.id}`);
     expect(await screen.findAllByText("LMCache did not answer.")).not.toHaveLength(0);
+  });
+
+  it("shows no card from a ready readiness once the server is stopped", async () => {
+    const stopped = {
+      ...withOffload,
+      deployment: { ...withOffload.deployment!, scaled_down_at: "2026-12-05T10:00:00Z" },
+    } as ManagedTarget;
+    serve(stopped, { state: "ready", reason: "ready", check: checkView(lmcacheServer, "LMCache answered") });
+    renderApp(`/managed-targets/${managedTarget.id}`);
+    expect(await screen.findByText("LMCache's settings appear once the server is ready.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("KV offload")).toBeNull();
   });
 });

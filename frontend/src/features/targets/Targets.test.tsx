@@ -156,7 +156,7 @@ describe("targets", () => {
       }),
     );
     renderApp(`/targets/${ID}`);
-    const field = await screen.findByLabelText(/^New api key/);
+    const field = await screen.findByLabelText(/^New API key/);
     await userEvent.type(field, "sk-typed");
     // The tab loses and regains focus while the api is down: React Query refetches the stale target.
     failed = true;
@@ -166,7 +166,7 @@ describe("targets", () => {
       expect(await screen.findByText("Could not refresh the target: showing it as last loaded")).toBeInTheDocument();
       expect(refused).toBeGreaterThan(0);
       expect(screen.queryByText("Could not load the target")).toBeNull();
-      expect(screen.getByLabelText(/^New api key/)).toHaveValue("sk-typed");
+      expect(screen.getByLabelText(/^New API key/)).toHaveValue("sk-typed");
     } finally {
       act(() => focusManager.setFocused(undefined));
     }
@@ -184,14 +184,14 @@ describe("targets", () => {
       }),
     );
     renderApp(`/targets/${ID}`);
-    const field = await screen.findByLabelText(/^New api key/);
+    const field = await screen.findByLabelText(/^New API key/);
     expect(field).toHaveValue("");
     await userEvent.type(field, KEY);
     await userEvent.click(screen.getByRole("button", { name: "Set key" }));
 
     expect(await screen.findByLabelText("Masked key")).toHaveTextContent("sk-l************************KLMN");
     expect(puts).toEqual([{ value: KEY }]);
-    expect(screen.getByLabelText(/^New api key/)).toHaveValue("");
+    expect(screen.getByLabelText(/^New API key/)).toHaveValue("");
     expect(document.body.textContent).not.toContain(KEY);
     expect(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
   });
@@ -200,7 +200,7 @@ describe("targets", () => {
     signedInAs("operator");
     server.use(http.get(`${API}/targets/${ID}`, () => HttpResponse.json(withKey)));
     renderApp(`/targets/${ID}`);
-    await userEvent.type(await screen.findByLabelText(/^New api key/), KEY);
+    await userEvent.type(await screen.findByLabelText(/^New API key/), KEY);
     expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
     for (const name of ["Replace key", "Remove"]) {
       const button = screen.getByRole("button", { name });
@@ -219,7 +219,7 @@ describe("targets", () => {
       }),
     );
     renderApp(`/targets/${ID}`);
-    await userEvent.type(await screen.findByLabelText(/^New api key/), "sk-typo");
+    await userEvent.type(await screen.findByLabelText(/^New API key/), "sk-typo");
     await userEvent.click(screen.getByRole("button", { name: "Test key" }));
 
     const result = await screen.findByLabelText("Check result");
