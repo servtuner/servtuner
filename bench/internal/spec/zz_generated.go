@@ -5062,13 +5062,15 @@ type KvOffloadTransfer struct {
 	// speeds overstates the load speed. LMCache's lookup and the wait for a load to
 	// be scheduled are in neither. The fair figure sets the load speed against the
 	// prefill speed of the same workload without the connector. It is the answer to
-	// how long a prefix must be before a hit pays: LMCache stores and loads whole
-	// chunks only (its chunk size, 256 tokens by default, may be rounded up by the
-	// connector; the snapshot has the negotiated size), so a hit of a whole chunk or
-	// more pays whenever this is positive. No break-even prefix length is reported:
-	// LMCache (0.5.8) exports no lookup or retrieve latency, and a shared-prefix
-	// workload has one hit length per run, so a fixed cost per hit cannot be
-	// separated from this per-token saving. Present with both speeds.
+	// how long a prefix must be before a hit pays. LMCache stores and loads whole
+	// chunks only (its chunk size, 256 tokens by default, may be rounded up to fit
+	// the model's block size; the snapshot has the negotiated size), so a prefix
+	// shorter than one chunk never hits; a longer one pays whenever this is positive,
+	// less a fixed cost per hit (LMCache's lookup and the wait for the load to be
+	// scheduled) that is not measured, so a small positive figure can still be a
+	// loss. No break-even prefix length is reported because that fixed cost is not
+	// measured: LMCache (0.5.8) exports no lookup or retrieve latency, and servtuner
+	// does not fit it from response times. Present with both speeds.
 	SavedMsPer1KTokens *float64 `json:"saved_ms_per_1k_tokens,omitempty,omitzero"`
 
 	// GPU to memory tier.
