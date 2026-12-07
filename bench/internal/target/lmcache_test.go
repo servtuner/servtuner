@@ -323,8 +323,9 @@ func vllmSnapshot(info *spec.TargetInfo) *spec.TargetSnapshot {
 // TestLMCacheKnobsAreCapturedFromTheFrontendConfig: the knobs LMCache's /config
 // reports are captured under their catalog names, the memory tier in LMCache's
 // GB (2^30 bytes), even with no pod args to read, and so are the connector's
-// options and kv_offload, since the connector was read. Neither a setting that is no knob (mp.transport) nor one LMCache
-// changes after parsing (use_lazy) is.
+// options and kv_offload, since the connector was read. Neither a setting
+// that is no knob (mp.transport) nor one LMCache changes after parsing
+// (use_lazy) is.
 func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
 	server := &spec.KvOffloadServer{Version: "0.5.8", Config: spec.KvOffloadServerConfig{
 		lmcacheL1SizeKey: 268435456.0, "mp.chunk_size": 256.0, "mp.transport": "zmq",
