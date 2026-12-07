@@ -98,6 +98,7 @@ def test_plain_http_manifests() -> None:
         "--host=0.0.0.0",
         "--port=8000",
         "--download-dir=/models/hf",
+        "--enable-prompt-tokens-details",
         "--max-model-len=32768",
         "--max-num-seqs=256",
     ]
@@ -951,6 +952,35 @@ def test_sglang_manifests_run_its_server_with_metrics_on() -> None:
     assert serving["args"] == args
     # /health answers 503 while SGLang starts, so the probes work as they do for vLLM.
     assert serving["startupProbe"]["httpGet"]["path"] == "/health"
+
+
+# A vLLM reports cached prompt tokens only with this flag, so the deployer adds it once: before the
+# base flags when neither they nor the knobs name it, and not at all when they do, in any spelling.
+@pytest.mark.parametrize(
+    ("base_flags", "knob_args", "expected"),
+    [
+        ([], [], ["--enable-prompt-tokens-details"]),
+        (
+            ["--max-model-len=32768"],
+            ["--max-num-seqs=256"],
+            ["--enable-prompt-tokens-details", "--max-model-len=32768", "--max-num-seqs=256"],
+        ),
+        (["--enable-prompt-tokens-details"], [], ["--enable-prompt-tokens-details"]),
+        (["--enable-prompt-tokens-details=true"], [], ["--enable-prompt-tokens-details=true"]),
+        (["--disable-prompt-tokens-details"], [], ["--disable-prompt-tokens-details"]),
+        # The knob vllm.enable_prompt_tokens_details renders the flag or its off spelling.
+        ([], ["--enable-prompt-tokens-details"], ["--enable-prompt-tokens-details"]),
+        ([], ["--disable-prompt-tokens-details"], ["--disable-prompt-tokens-details"]),
+    ],
+)
+def test_vllm_gets_prompt_tokens_details_once(
+    base_flags: list[str], knob_args: list[str], expected: list[str]
+) -> None:
+    spec = ManagedTargetSpec.model_validate(BASE | {"base_flags": base_flags})
+    args = serving_args(NAME, spec, knob_args)
+    assert args[4:] == expected
+    sglang = ManagedTargetSpec.model_validate(SGLANG)
+    assert not any("prompt-tokens-details" in flag for flag in serving_args(NAME, sglang, []))
 
 
 def test_sglang_tls_is_a_reloaded_server_certificate() -> None:

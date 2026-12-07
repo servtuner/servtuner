@@ -288,3 +288,20 @@ def offline_env(env: Mapping[str, str], offline: bool) -> dict[str, str]:
     if offline and FLASHINFER_NO_DOWNLOAD not in env:
         return {**env, FLASHINFER_NO_DOWNLOAD: "1"}
     return dict(env)
+
+
+# vLLM reports each response's cached prompt tokens (usage.prompt_tokens_details) only with this
+# flag, and the analysis's response time by cached share needs them, so every managed vLLM gets it.
+PROMPT_TOKENS_DETAILS_FLAG = "--enable-prompt-tokens-details"
+# Its spellings a base flag or knob may already use, on or off: the user's own stands.
+PROMPT_TOKENS_DETAILS_FLAGS = frozenset(
+    {PROMPT_TOKENS_DETAILS_FLAG, "--disable-prompt-tokens-details"}
+)
+
+
+def with_prompt_tokens_details(flags: list[str]) -> list[str]:
+    """A vLLM's base flags and knobs, after the prompt tokens details flag unless they already
+    name it (bare or with a value), so it is there once and the knobs stay last."""
+    if any(flag.split("=", 1)[0] in PROMPT_TOKENS_DETAILS_FLAGS for flag in flags):
+        return flags
+    return [PROMPT_TOKENS_DETAILS_FLAG, *flags]
