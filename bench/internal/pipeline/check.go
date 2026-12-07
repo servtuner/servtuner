@@ -683,7 +683,7 @@ func (c *checker) kvOffloadMetrics(ctx context.Context, offload *spec.KvOffload)
 	case spec.CatalogResultCollected:
 		return ""
 	case spec.CatalogResultAbsent:
-		return fmt.Sprintf("Prometheus has no %s series for this target, which a run requires: is LMCache scraped, with the target's labels? %s", catalog, detailOf(result))
+		return fmt.Sprintf("Prometheus has no %s series for this target, so a run's report will have no LMCache metrics: is LMCache scraped, with the target's labels? %s", catalog, detailOf(result))
 	default:
 		return fmt.Sprintf("asking Prometheus for the %s series failed (%s)", catalog, detailOf(result))
 	}

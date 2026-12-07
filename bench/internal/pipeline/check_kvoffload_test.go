@@ -147,7 +147,7 @@ func TestCheckTargetKVOffloadWarnings(t *testing.T) {
 		"no key Secret":   {plainOffload(full.URL, true), false, true, false, "Secret"},
 		"unreachable":     {plainOffload(closed.URL, true), true, true, false, "did not answer"},
 		"answers in part": {plainOffload(versionOnly.URL, true), true, true, true, "in part"},
-		"no series":       {plainOffload(full.URL, true), true, false, true, "lmcache series"},
+		"no series":       {plainOffload(full.URL, true), true, false, true, "report will have no LMCache metrics"},
 	} {
 		secretsDir := offloadSecrets(t, c.withKey)
 		if name == "wrong key" {
