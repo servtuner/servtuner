@@ -46,6 +46,18 @@ export const KV_OFFLOAD_STORAGE_KNOB: KnobDescription = {
   help: "The storage tiers LMCache's frontend reported, below its memory tier.",
 };
 
+// bench's pseudo knob for where LMCache's server ran beside vLLM (compare's kvOffloadPlacementKnob), as the snapshot
+// found it or the RunSpec stated it: the same LMCache in each placement is two configurations in a comparison.
+export const KV_OFFLOAD_PLACEMENT_KNOB: KnobDescription = {
+  ...KV_OFFLOAD_KNOB,
+  name: "kv_offload.placement",
+  label: "LMCache placement",
+  flag: "kv_offload.placement",
+  choices: ["container", "sidecar"],
+  default: null,
+  help: "Where LMCache's server ran: container, a second process in vLLM's own container; sidecar, a container of its own in vLLM's pod.",
+};
+
 // LMCache's knobs (servtuner knobs --server lmcache): its server flags and connector settings.
 const LMCACHE_KNOB_PREFIX = "lmcache.";
 

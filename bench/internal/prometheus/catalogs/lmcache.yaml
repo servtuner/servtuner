@@ -7,8 +7,10 @@
 # Collected by every run whose target has kv_offload (type lmcache), and by name
 # otherwise (prometheus.catalogs, or optional_catalogs to probe it). Its
 # series must carry the run's selector: the scrape has to give LMCache's server
-# the target's job, namespace and pod labels, as a sidecar in the vLLM pod gets
-# them. It is not probed for every vLLM run: an absent optional catalog lowers a
+# the target's job, namespace and pod labels, which a scrape of the vLLM pod's
+# port gives it whether the server runs in vLLM's container or in a sidecar (a
+# container of its own, its port named lmcache). No query names a container, so
+# both layouts read the same. It is not probed for every vLLM run: an absent optional catalog lowers a
 # run's grade.
 #
 # Most series appear only after the first store or retrieve: an idle server exports

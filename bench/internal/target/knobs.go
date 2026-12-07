@@ -365,11 +365,10 @@ func negatedFlags(name string) []string {
 	return negated
 }
 
-// booleanFlagValue reads a boolean flag in each of vLLM's spellings: the flag
-// or an alias, a negated form (negatedFlags) and "--flag=false". The last
-// occurrence wins.
-func booleanFlagValue(args []string, names []string) (bool, bool) {
-	negated := negatedFlags(names[0])
+// booleanFlagValue reads a boolean flag in each of its spellings: the flag or
+// an alias, a negated form (vLLM's are negatedFlags) and "--flag=false". The
+// last occurrence wins.
+func booleanFlagValue(args []string, names, negated []string) (bool, bool) {
 	var value, found bool
 	for _, argument := range args {
 		switch {
@@ -394,7 +393,7 @@ func vllmKnobsFromArgs(args []string) Knobs {
 	for _, flag := range vllmFlags {
 		switch flag.kind {
 		case knobBoolean:
-			if value, found := booleanFlagValue(args, flag.flags); found {
+			if value, found := booleanFlagValue(args, flag.flags, negatedFlags(flag.flags[0])); found {
 				knobs[flag.knob] = value
 			}
 			continue
@@ -464,13 +463,43 @@ func CommandLinePods(workload spec.Workload_2) []spec.Pod {
 // launcherPodName names the stand-in pod of CommandLinePods; it is never written.
 const launcherPodName = "launcher"
 
-// podKnobs extracts knobs per pod and requires the pods to agree.
+// podKnobs extracts the server's knobs from its containers' args per pod and
+// requires the pods to agree. An LMCache server in a container of its own is
+// not the server: its flags are LMCache's (lmcacheProcessKnobs).
 func podKnobs(workload spec.Workload_2, extract func(args []string) Knobs) Knobs {
+	return agreedPodKnobs(workload, func(container spec.Container) Knobs {
+		if lmcacheSidecar(container) {
+			return nil
+		}
+		return extract(container.Args)
+	})
+}
+
+// lmcacheSidecar reports whether a container runs LMCache's server and not
+// vLLM: its args are LMCache's, never the server's.
+func lmcacheSidecar(container spec.Container) bool {
+	return container.LmcacheServer != nil && container.LmcacheServer.Placement == spec.KvOffloadPlacementSidecar
+}
+
+// lmcacheProcessKnobs are the LMCache knobs the server's arguments set, where
+// the pods agree, whichever container runs it.
+func lmcacheProcessKnobs(workload spec.Workload_2) Knobs {
+	return agreedPodKnobs(workload, func(container spec.Container) Knobs {
+		if container.LmcacheServer == nil {
+			return nil
+		}
+		return LMCacheServerKnobs(container.LmcacheServer.Args)
+	})
+}
+
+// agreedPodKnobs extracts knobs from each pod's containers and requires the
+// pods to agree.
+func agreedPodKnobs(workload spec.Workload_2, extract func(container spec.Container) Knobs) Knobs {
 	var perContainer []Knobs
 	for _, pod := range CommandLinePods(workload) {
 		podSet := Knobs{}
 		for _, container := range pod.Containers {
-			podSet = overlayKnobs(podSet, extract(container.Args))
+			podSet = overlayKnobs(podSet, extract(container))
 		}
 		perContainer = append(perContainer, podSet)
 	}

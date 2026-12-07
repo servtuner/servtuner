@@ -313,6 +313,11 @@
       "type": "string",
       "enum": ["lmcache"]
     },
+    "kvOffloadPlacement": {
+      "description": "Where a KV offload layer runs beside vLLM on Kubernetes: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs).",
+      "type": "string",
+      "enum": ["container", "sidecar"]
+    },
     "kvOffload": {
       "description": "A KV cache offload layer the target's vLLM attaches to (LMCache, through --kv-transfer-config). servtuner reads the layer's version, configuration and status from its HTTP frontend into the target snapshot; its metrics come from Prometheus, through the catalog named after the layer (lmcache), which the run collects without prometheus.catalogs naming it. Only on a vllm target (not on a vllm upstream behind a router). servtuner never clears the layer's cache: runs salt their prompts, so one run never hits another's entries.",
       "type": "object",
@@ -321,9 +326,8 @@
       "properties": {
         "type": { "$ref": "#/definitions/kvOffloadType" },
         "placement": {
-          "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).",
-          "type": "string",
-          "enum": ["container", "sidecar"]
+          "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).",
+          "$ref": "#/definitions/kvOffloadPlacement"
         },
         "endpoint": {
           "description": "The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.",

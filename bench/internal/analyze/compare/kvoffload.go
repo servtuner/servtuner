@@ -18,8 +18,9 @@ import (
 // the same workload, model, GPU and SLOs, answer "what does KV offload do
 // here?", so KV offload is a varied pseudo-knob like the server, never a
 // reason the runs are not comparable. LMCache's own settings, as its frontend
-// reported them, are varied knobs too, so two LMCache configurations are two
-// configurations even when the RunSpecs declared no knobs.
+// reported them, and where it ran (in vLLM's container or a sidecar) are varied
+// knobs too, so two LMCache configurations are two configurations even when
+// the RunSpecs declared no knobs.
 const (
 	// KVOffloadKnob names a run's KV offload layer ("lmcache"), or kvOffloadNone.
 	KVOffloadKnob = target.KnobKVOffload
@@ -32,6 +33,9 @@ const (
 	// kvOffloadStorageKnob lists the storage tiers' types in cascade order; no
 	// one knob sets them.
 	kvOffloadStorageKnob = "kv_offload.storage_tiers"
+	// kvOffloadPlacementKnob is where LMCache's server ran beside vLLM:
+	// container or sidecar.
+	kvOffloadPlacementKnob = "kv_offload.placement"
 )
 
 // kvOffloadKnobs are the KV offload pseudo-knobs of each run, keyed by run
@@ -62,7 +66,7 @@ func kvOffloadKnobs(runs []Run) (knobs map[string]spec.RunSpecKnobs, unknown []R
 		names = append(names, KVOffloadKnob)
 	}
 	isUnknown := map[int]bool{}
-	for _, name := range []string{kvOffloadMemoryTierKnob, kvOffloadChunkKnob, kvOffloadStorageKnob} {
+	for _, name := range []string{kvOffloadMemoryTierKnob, kvOffloadChunkKnob, kvOffloadStorageKnob, kvOffloadPlacementKnob} {
 		if !varies(name, isLMCache) {
 			continue
 		}
@@ -107,9 +111,13 @@ func kvOffloadKind(run Run) string {
 }
 
 // candidateKVOffloadKnobs are every KV offload pseudo-knob the run has a value
-// for: its layer, and the settings its LMCache frontend reported.
+// for: its layer, where LMCache ran, and the settings its LMCache frontend
+// reported.
 func candidateKVOffloadKnobs(run Run) spec.RunSpecKnobs {
 	knobs := spec.RunSpecKnobs{KVOffloadKnob: kvOffloadKind(run)}
+	if placement := kvOffloadPlacement(run); placement != nil {
+		knobs[kvOffloadPlacementKnob] = string(*placement)
+	}
 	if run.KVOffload == nil || run.KVOffload.Server == nil {
 		return knobs
 	}
@@ -126,6 +134,18 @@ func candidateKVOffloadKnobs(run Run) spec.RunSpecKnobs {
 		knobs[kvOffloadStorageKnob] = strings.Join(server.StorageTiers, ",")
 	}
 	return knobs
+}
+
+// kvOffloadPlacement is where the run's LMCache server ran: as its snapshot
+// found it, else as its RunSpec stated it; nil when neither says.
+func kvOffloadPlacement(run Run) *spec.KvOffloadPlacement {
+	if run.KVOffload != nil && run.KVOffload.Placement != nil {
+		return run.KVOffload.Placement
+	}
+	if offload := run.Spec.Target.KvOffload; offload != nil {
+		return offload.Placement
+	}
+	return nil
 }
 
 // SnapshotKVOffload is the KV offload a snapshot found on the target's
@@ -183,7 +203,7 @@ const lmcacheKnobPrefix = "lmcache."
 // isKVOffloadKnob reports whether a knob belongs to the KV offload layer, so a
 // configuration and its baseline may differ in it.
 func isKVOffloadKnob(name string) bool {
-	return name == KVOffloadKnob || name == kvOffloadStorageKnob || strings.HasPrefix(name, lmcacheKnobPrefix)
+	return name == KVOffloadKnob || name == kvOffloadStorageKnob || name == kvOffloadPlacementKnob || strings.HasPrefix(name, lmcacheKnobPrefix)
 }
 
 // stagePart reads one part of a stage's mean response time, false when the

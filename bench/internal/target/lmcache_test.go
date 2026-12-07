@@ -317,9 +317,14 @@ func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
 // knob, yet they were read, so naming no connector means vLLM ran without one,
 // when every container has args. A container with none (vLLM from its command
 // or image default, which the snapshot does not keep) leaves it uncaptured, even
-// beside a proxy with args; a host's launcher args are its one container.
+// beside a proxy with args; a host's launcher args are its one container. An
+// LMCache server in a container of its own is not vLLM: its args neither stand
+// in for vLLM's nor, missing (lmcache server as its command), hide them.
 func TestArgsWithoutAKnobStillSayNoConnector(t *testing.T) {
 	proxy := spec.Container{Name: "proxy", Args: []string{"--listen=:9100"}}
+	sidecar := func(args ...string) spec.Container {
+		return spec.Container{Name: "lmcache", Args: args, LmcacheServer: &spec.LmcacheServerProcess{Placement: spec.KvOffloadPlacementSidecar}}
+	}
 	for name, testCase := range map[string]struct {
 		containers []spec.Container
 		want       any
@@ -328,6 +333,9 @@ func TestArgsWithoutAKnobStillSayNoConnector(t *testing.T) {
 		"no args":                  {[]spec.Container{{}}, nil},
 		"vllm without args, proxy": {[]spec.Container{{Name: "vllm"}, proxy}, nil},
 		"all with args":            {[]spec.Container{{Name: "vllm", Args: []string{"m"}}, proxy}, KVOffloadOff},
+		"vllm args, lmcache sidecar without args": {[]spec.Container{{Name: "vllm", Args: []string{"m"}}, sidecar()}, KVOffloadOff},
+		"vllm without args, lmcache sidecar args": {[]spec.Container{{Name: "vllm"}, sidecar("server", "--port=65432")}, nil},
+		"lmcache sidecar alone":                   {[]spec.Container{sidecar("server", "--port=65432")}, nil},
 	} {
 		snapshot := vllmSnapshot(nil)
 		snapshot.Workloads[0].Pods[0].Containers = testCase.containers

@@ -141,3 +141,31 @@ func TestLMCacheEntriesThatMustExistAreExportedIdle(t *testing.T) {
 		}
 	}
 }
+
+// TestLMCacheQueriesFindTheServerInEitherLayout: the lmcache catalog selects
+// the target's job, namespace and pod only, never a container or port, so the
+// series of a server in vLLM's container and in a sidecar (container
+// "lmcache", scraped from its own port) are the same series to it, and it
+// never sums or groups by container, which would split them.
+func TestLMCacheQueriesFindTheServerInEitherLayout(t *testing.T) {
+	catalog, err := CatalogFor(spec.CatalogNameLmcache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := catalog.Render(renderInputFor(catalog, 5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := []string{catalog.Marker.Query}
+	for _, query := range rendered {
+		queries = append(queries, query.Query)
+		queries = append(queries, query.Alternates...)
+	}
+	for _, query := range queries {
+		for _, label := range []string{"container", "endpoint", "instance"} {
+			if regexp.MustCompile(`\b` + label + `\b`).MatchString(query) {
+				t.Errorf("query names %s, which differs between the layouts: %s", label, query)
+			}
+		}
+	}
+}

@@ -2340,11 +2340,17 @@ export interface components {
              */
             last_termination_reason?: string | null;
             limits?: components["schemas"]["ResourceQuantities"] | null;
+            lmcache_server?: components["schemas"]["LmcacheServerProcess"] | null;
             /** Name */
             name: string;
             requests?: components["schemas"]["ResourceQuantities"] | null;
             /** Restart Count */
             restart_count?: number | null;
+            /**
+             * Sidecar
+             * @description true for a native sidecar: an init container with restartPolicy Always, which runs beside the pod's containers for the pod's life. Its restart_count comes from the pod's init container statuses. Init containers that run to completion before the others start are not recorded.
+             */
+            sidecar?: boolean | null;
         };
         /** Conversation */
         Conversation: {
@@ -3113,7 +3119,7 @@ export interface components {
              */
             min_gpus?: number | null;
             /** Placements */
-            placements: components["schemas"]["servtuner_api__models__generated__search_space_template_schema__Placement"][];
+            placements: components["schemas"]["Placement"][];
             /**
              * Servers
              * @description The model servers it tunes (its knobs are theirs); vLLM when absent.
@@ -3973,8 +3979,8 @@ export interface components {
              * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
              */
             endpoint: string;
-            /** @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host). */
-            placement?: components["schemas"]["servtuner_api__models__generated__runspec_schema__Placement"] | null;
+            /** @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host). */
+            placement?: components["schemas"]["KvOffloadPlacement"] | null;
             tls: components["schemas"]["Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -4041,6 +4047,8 @@ export interface components {
         /** KvOffloadInfo */
         KvOffloadInfo: {
             connector?: components["schemas"]["KvConnector"] | null;
+            /** @description Where LMCache's server ran, as the snapshot found it in the target's pods (the container whose lmcache_server it is), where every pod agrees; absent without a cluster or when no container runs `lmcache server`. */
+            placement?: components["schemas"]["KvOffloadPlacement"] | null;
             server?: components["schemas"]["KvOffloadServer"] | null;
             /**
              * Server Absent Reason
@@ -4069,6 +4077,11 @@ export interface components {
              */
             used_bytes?: number | null;
         };
+        /**
+         * KvOffloadPlacement
+         * @enum {string}
+         */
+        KvOffloadPlacement: "container" | "sidecar";
         /** KvOffloadServer */
         KvOffloadServer: {
             /**
@@ -4243,6 +4256,16 @@ export interface components {
             stage_index: number;
             /** Start Offset Seconds */
             start_offset_seconds: number;
+        };
+        /** LmcacheServerProcess */
+        LmcacheServerProcess: {
+            /**
+             * Args
+             * @description The server's arguments, redacted, which the snapshot reads LMCache's settings from.
+             */
+            args: string[];
+            /** @description container when this container also runs vLLM (its args hold --kv-transfer-config, or it runs vllm serve), sidecar otherwise. */
+            placement: components["schemas"]["KvOffloadPlacement"];
         };
         /** Load */
         Load: {
@@ -5197,7 +5220,7 @@ export interface components {
          * Placement
          * @enum {string}
          */
-        Placement: "container" | "sidecar";
+        Placement: "kubernetes" | "host";
         /**
          * PlainTransport
          * @description Plain HTTP (the default): no TLS from vLLM. Use it where a mesh or an encrypted network
@@ -6146,10 +6169,10 @@ export interface components {
              */
             endpoint: string;
             /**
-             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
              * @default null
              */
-            placement: components["schemas"]["Placement"] | null;
+            placement: components["schemas"]["KvOffloadPlacement"] | null;
             tls: components["schemas"]["RunSpec_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -7466,10 +7489,10 @@ export interface components {
              */
             endpoint: string;
             /**
-             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
              * @default null
              */
-            placement: components["schemas"]["Placement"] | null;
+            placement: components["schemas"]["KvOffloadPlacement"] | null;
             tls: components["schemas"]["TargetCreate_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -8117,10 +8140,10 @@ export interface components {
              */
             endpoint: string;
             /**
-             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
              * @default null
              */
-            placement: components["schemas"]["Placement"] | null;
+            placement: components["schemas"]["KvOffloadPlacement"] | null;
             tls: components["schemas"]["UnsavedTargetCheck_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -8551,11 +8574,6 @@ export interface components {
             /** Min Replicas */
             min_replicas: number;
         };
-        /**
-         * Placement
-         * @enum {string}
-         */
-        servtuner_api__models__generated__runspec_schema__Placement: "container" | "sidecar";
         /** SecretKeyRef */
         servtuner_api__models__generated__runspec_schema__SecretKeyRef: {
             /** Key */
@@ -8571,11 +8589,6 @@ export interface components {
             max_error_rate?: number | null;
             ttft_p95?: components["schemas"]["Duration"] | null;
         };
-        /**
-         * Placement
-         * @enum {string}
-         */
-        servtuner_api__models__generated__search_space_template_schema__Placement: "kubernetes" | "host";
     };
     responses: never;
     parameters: never;

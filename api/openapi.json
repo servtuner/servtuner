@@ -1985,6 +1985,16 @@
               }
             ]
           },
+          "lmcache_server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LmcacheServerProcess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "minLength": 1,
             "title": "Name",
@@ -2011,6 +2021,18 @@
               }
             ],
             "title": "Restart Count"
+          },
+          "sidecar": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true for a native sidecar: an init container with restartPolicy Always, which runs beside the pod's containers for the pod's life. Its restart_count comes from the pod's init container statuses. Init containers that run to completion before the others start are not recorded.",
+            "title": "Sidecar"
           }
         },
         "required": [
@@ -4217,7 +4239,7 @@
           },
           "placements": {
             "items": {
-              "$ref": "#/components/schemas/servtuner_api__models__generated__search_space_template_schema__Placement"
+              "$ref": "#/components/schemas/Placement"
             },
             "minItems": 1,
             "title": "Placements",
@@ -6521,13 +6543,13 @@
           "placement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/servtuner_api__models__generated__runspec_schema__Placement"
+                "$ref": "#/components/schemas/KvOffloadPlacement"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
+            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
           },
           "tls": {
             "$ref": "#/components/schemas/Tls"
@@ -6746,6 +6768,17 @@
               }
             ]
           },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KvOffloadPlacement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where LMCache's server ran, as the snapshot found it in the target's pods (the container whose lmcache_server it is), where every pod agrees; absent without a cluster or when no container runs `lmcache server`."
+          },
           "server": {
             "anyOf": [
               {
@@ -6828,6 +6861,14 @@
         ],
         "title": "KvOffloadMemoryTier",
         "type": "object"
+      },
+      "KvOffloadPlacement": {
+        "enum": [
+          "container",
+          "sidecar"
+        ],
+        "title": "KvOffloadPlacement",
+        "type": "string"
       },
       "KvOffloadServer": {
         "additionalProperties": false,
@@ -7341,6 +7382,29 @@
           "arrival_rps"
         ],
         "title": "LittleCheck",
+        "type": "object"
+      },
+      "LmcacheServerProcess": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "description": "The server's arguments, redacted, which the snapshot reads LMCache's settings from.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/KvOffloadPlacement",
+            "description": "container when this container also runs vLLM (its args hold --kv-transfer-config, or it runs vllm serve), sidecar otherwise."
+          }
+        },
+        "required": [
+          "args",
+          "placement"
+        ],
+        "title": "LmcacheServerProcess",
         "type": "object"
       },
       "Load": {
@@ -9717,8 +9781,8 @@
       },
       "Placement": {
         "enum": [
-          "container",
-          "sidecar"
+          "kubernetes",
+          "host"
         ],
         "title": "Placement",
         "type": "string"
@@ -12462,14 +12526,14 @@
           "placement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Placement"
+                "$ref": "#/components/schemas/KvOffloadPlacement"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
+            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
           },
           "tls": {
             "$ref": "#/components/schemas/RunSpec_Tls"
@@ -15979,14 +16043,14 @@
           "placement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Placement"
+                "$ref": "#/components/schemas/KvOffloadPlacement"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
+            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
           },
           "tls": {
             "$ref": "#/components/schemas/TargetCreate_Tls"
@@ -17810,14 +17874,14 @@
           "placement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Placement"
+                "$ref": "#/components/schemas/KvOffloadPlacement"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
+            "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured. servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
           },
           "tls": {
             "$ref": "#/components/schemas/UnsavedTargetCheck_Tls"
@@ -19149,14 +19213,6 @@
         "title": "Hpa",
         "type": "object"
       },
-      "servtuner_api__models__generated__runspec_schema__Placement": {
-        "enum": [
-          "container",
-          "sidecar"
-        ],
-        "title": "Placement",
-        "type": "string"
-      },
       "servtuner_api__models__generated__runspec_schema__SecretKeyRef": {
         "additionalProperties": false,
         "properties": {
@@ -19227,14 +19283,6 @@
         },
         "title": "Slos",
         "type": "object"
-      },
-      "servtuner_api__models__generated__search_space_template_schema__Placement": {
-        "enum": [
-          "kubernetes",
-          "host"
-        ],
-        "title": "Placement",
-        "type": "string"
       }
     }
   },

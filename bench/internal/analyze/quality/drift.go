@@ -121,13 +121,22 @@ func compareContainers(drift *Drift, where string, before, after spec.Pod) {
 			drift.Changes = append(drift.Changes, label+": resources changed")
 		}
 		if restarts(now) > restarts(was) {
-			drift.Changes = append(drift.Changes, fmt.Sprintf("%s: restarted %d time(s) during the run", label, restarts(now)-restarts(was)))
+			change := fmt.Sprintf("%s: restarted %d time(s) during the run", label, restarts(now)-restarts(was))
+			if server := now.LmcacheServer; server != nil && server.Placement == spec.KvOffloadPlacementSidecar {
+				// vLLM kept running and its own cache stayed warm: only LMCache's emptied.
+				change += lmcacheSidecarRestart
+			}
+			drift.Changes = append(drift.Changes, change)
 			if now.LastTerminationReason != nil && *now.LastTerminationReason == oomKilledReason {
 				drift.OOMKills = append(drift.OOMKills, label)
 			}
 		}
 	}
 }
+
+// lmcacheSidecarRestart explains a restart of LMCache's server in a container
+// of its own.
+const lmcacheSidecarRestart = ": LMCache's server, beside a vLLM that kept running, so LMCache's cache started over empty and what followed measured it refilling, not a cold start"
 
 func restarts(container spec.Container) int {
 	if container.RestartCount == nil {

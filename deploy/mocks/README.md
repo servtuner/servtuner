@@ -127,6 +127,9 @@ The chart runs the mock this way with `lmcache.enabled: true`: `vllm serve` with
 LMCache's connector (the copy vLLM vendors, so the advisor names that risk), LMCache's frontend on
 `lmcache.port` (8090) on the Service, and the tier's size and chunk from `lmcache.l1SizeGb` and
 `lmcache.chunkSize`. `lmcache.gpuBlocks` makes vLLM's cache small, so a modest prefix pool overflows to LMCache.
+`lmcache.placement: sidecar` runs LMCache's server in a native sidecar instead (an init container named `lmcache`
+that restarts on its own, the image's `lmcache` as `lmcache server`), with vLLM reaching it on the pod's loopback
+through LMCache's own connector, as servtuner's deployer runs `kv_offload` placement sidecar.
 With `podMonitor.enabled: true` a PodMonitor scrapes `/metrics` and the frontend under the `servtuner-targets`
 job, for a cluster that runs the Prometheus Operator. Plain HTTP only. `just e2e-lmcache` runs a short run
 against it on kind.

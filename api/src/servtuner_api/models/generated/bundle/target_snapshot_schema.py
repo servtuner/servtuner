@@ -54,36 +54,22 @@ class EnvVar(RootModel[EnvVar1 | EnvVar2]):
     ]
 
 
-class Container(BaseModel):
+class LmcacheServerProcess(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: Annotated[str, Field(min_length=1)]
-    image: Annotated[str, Field(min_length=1)]
-    image_digest: Annotated[
-        str | None,
+    args: Annotated[
+        list[str],
         Field(
-            description="The resolved digest, from the pod's container status.",
-            pattern="^sha256:[0-9a-f]{64}$",
+            description="The server's arguments, redacted, which the snapshot reads LMCache's settings from."
         ),
-    ] = None
-    args: list[str] | None = None
-    env: list[EnvVar] | None = None
-    requests: ResourceQuantities | None = None
-    limits: ResourceQuantities | None = None
-    restart_count: Annotated[int | None, Field(ge=0)] = None
-    last_termination_reason: Annotated[
-        str | None, Field(description="For example OOMKilled.", min_length=1)
-    ] = None
-
-
-class Pod(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    name: Annotated[str, Field(min_length=1)]
-    node: Annotated[str | None, Field(min_length=1)] = None
-    containers: Annotated[list[Container], Field(min_length=1)]
+    ]
+    placement: Annotated[
+        runspec_schema.KvOffloadPlacement,
+        Field(
+            description="container when this container also runs vLLM (its args hold --kv-transfer-config, or it runs vllm serve), sidecar otherwise."
+        ),
+    ]
 
 
 class Replicas(BaseModel):
@@ -298,6 +284,45 @@ class HardwareProfile(RootModel[HardwareProfile1 | HardwareProfile2]):
     ]
 
 
+class Container(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    image: Annotated[str, Field(min_length=1)]
+    image_digest: Annotated[
+        str | None,
+        Field(
+            description="The resolved digest, from the pod's container status.",
+            pattern="^sha256:[0-9a-f]{64}$",
+        ),
+    ] = None
+    args: list[str] | None = None
+    env: list[EnvVar] | None = None
+    requests: ResourceQuantities | None = None
+    limits: ResourceQuantities | None = None
+    restart_count: Annotated[int | None, Field(ge=0)] = None
+    last_termination_reason: Annotated[
+        str | None, Field(description="For example OOMKilled.", min_length=1)
+    ] = None
+    sidecar: Annotated[
+        bool | None,
+        Field(
+            description="true for a native sidecar: an init container with restartPolicy Always, which runs beside the pod's containers for the pod's life. Its restart_count comes from the pod's init container statuses. Init containers that run to completion before the others start are not recorded."
+        ),
+    ] = None
+    lmcache_server: LmcacheServerProcess | None = None
+
+
+class Pod(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    node: Annotated[str | None, Field(min_length=1)] = None
+    containers: Annotated[list[Container], Field(min_length=1)]
+
+
 class KvOffloadInfo(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -310,6 +335,12 @@ class KvOffloadInfo(BaseModel):
         Field(
             description="Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
             min_length=1,
+        ),
+    ] = None
+    placement: Annotated[
+        runspec_schema.KvOffloadPlacement | None,
+        Field(
+            description="Where LMCache's server ran, as the snapshot found it in the target's pods (the container whose lmcache_server it is), where every pod agrees; absent without a cluster or when no container runs `lmcache server`."
         ),
     ] = None
 

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useKnobsByName } from "../../api/hooks";
-import { KV_OFFLOAD_KNOB, KV_OFFLOAD_STORAGE_KNOB } from "../../api/kvOffload";
+import { KV_OFFLOAD_KNOB, KV_OFFLOAD_PLACEMENT_KNOB, KV_OFFLOAD_STORAGE_KNOB } from "../../api/kvOffload";
 import type { KnobDescription } from "../../api/types";
 import { displayValue, type KnobValue } from "./knobValues";
 
@@ -26,7 +26,7 @@ export function knobTextOf(catalog: Map<string, KnobDescription>): KnobText {
 }
 
 /** Knob text for vLLM's knobs and LMCache's (their names never collide: lmcache.*), kv_offload, and the storage
- * tiers a comparison varies. */
+ * tiers and placement a comparison varies. */
 export function useKnobText(): KnobText {
   const { catalog: vllm } = useKnobsByName();
   const { catalog: lmcache } = useKnobsByName("lmcache");
@@ -38,6 +38,7 @@ export function useKnobText(): KnobText {
           ...lmcache,
           [KV_OFFLOAD_KNOB.name, KV_OFFLOAD_KNOB],
           [KV_OFFLOAD_STORAGE_KNOB.name, KV_OFFLOAD_STORAGE_KNOB],
+          [KV_OFFLOAD_PLACEMENT_KNOB.name, KV_OFFLOAD_PLACEMENT_KNOB],
         ]),
       ),
     [vllm, lmcache],

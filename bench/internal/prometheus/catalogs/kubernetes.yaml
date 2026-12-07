@@ -88,11 +88,15 @@ queries:
     query: max by (namespace, pod, container) (max_over_time(container_memory_rss{<<.CadvisorSelector>>}[<<.Window>>]))
 
   # OOM kills and restarts inside the window. A restart creates a new series, so
-  # counters are summed per container.
+  # counters are summed per container. Restarts count native sidecars too (init
+  # containers that restart on their own, such as an LMCache server), which
+  # kube-state-metrics reports apart.
   - name: oom_events
     query: sum by (namespace, pod, container) (increase(container_oom_events_total{<<.CadvisorSelector>>}[<<.Window>>]))
   - name: restarts
-    query: max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{<<.WorkloadSelector>>}[<<.KubeStateWindow>>]))
+    query: >-
+      max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{<<.WorkloadSelector>>}[<<.KubeStateWindow>>])
+      or increase(kube_pod_init_container_status_restarts_total{<<.WorkloadSelector>>}[<<.KubeStateWindow>>]))
   - name: oom_killed
     may_be_empty: true
     query: >-

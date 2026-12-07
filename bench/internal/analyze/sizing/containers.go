@@ -53,6 +53,9 @@ func containersOf(runSpec spec.RunSpec, pre, post *spec.TargetSnapshot) []contai
 			role = fmt.Sprintf("%s%d", role, *workload.UpstreamIndex)
 		}
 		for _, container := range workload.Pods[0].Containers {
+			if container.Sidecar != nil && *container.Sidecar {
+				continue // a native sidecar is an init container, which a patch of containers would not reach
+			}
 			name := container.Name
 			ref := containerRef{
 				key:       role + "." + nodeIDUnsafe.ReplaceAllString(name, "_"),

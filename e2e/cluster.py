@@ -10,9 +10,10 @@ it. With ``mutual-tls`` it also shows that the api refuses a connection without 
 certificate.
 With ``--runner kubernetes`` bench runs as a Job (namespace suffix ``-jobs``), and the run must be
 seen to have been a Job that completed.
-With ``--lmcache`` (tls-off, alone) the mock runs as vLLM with LMCache beside it, scraped through a
-PodMonitor by kube-prometheus-stack, and one short real-load run must show the snapshot's KV
-offload section, prompt tokens by source with some loaded through LMCache, and the advisor's K8.
+With ``--lmcache`` (tls-off, alone) the mock runs as vLLM with LMCache in a native sidecar, scraped
+through a PodMonitor by kube-prometheus-stack, and one short real-load run must show the snapshot's
+KV offload section with the sidecar found, and prompt tokens by source with some loaded through
+LMCache.
 The local counterpart (no cluster) is ``e2e/local.py``; the run exercise is shared in ``common.py``.
 
 Safety, because the cluster may be shared:
@@ -102,7 +103,8 @@ TUNING_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-tuning-values.yaml"
 PODMONITOR_CRD = "podmonitors.monitoring.coreos.com"
 TUNING_IMAGE_NAME = "servtuner-mock"
 TUNING_IMAGE_RECIPE = "_image-mock"
-# --lmcache: the mock as vLLM with LMCache beside it (mock chart lmcache.enabled, with a PodMonitor)
+# --lmcache: the mock as vLLM with LMCache in a native sidecar (mock chart lmcache.enabled and
+# lmcache.placement sidecar, with a PodMonitor)
 # in the release namespace, and one short real-load run that reads LMCache
 # (deploy/kind/e2e-lmcache-values.yaml).
 LMCACHE_VALUES = REPOSITORY / "deploy" / "kind" / "e2e-lmcache-values.yaml"
@@ -826,12 +828,13 @@ def install_sglang_mock(deployment: Deployment, stack: ExitStack) -> None:
 
 
 def install_lmcache_mock(deployment: Deployment, stack: ExitStack) -> None:
-    """--lmcache: the mock as vLLM with LMCache's connector, its LMCache frontend beside it and a
-    PodMonitor for both (kube-prometheus-stack on kind has no annotation-based job)."""
+    """--lmcache: the mock as vLLM with LMCache's connector, LMCache's server in a native sidecar
+    and a PodMonitor for both (kube-prometheus-stack on kind has no annotation-based job)."""
     install_mock(
         deployment,
         stack,
         "--set=lmcache.enabled=true",
+        "--set=lmcache.placement=sidecar",
         f"--set=lmcache.gpuBlocks={LMCACHE_GPU_BLOCKS}",
         "--set=podMonitor.enabled=true",
     )
@@ -883,10 +886,11 @@ def lmcache_runspec(deployment: Deployment) -> dict[str, Any]:
 
 
 def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
-    """The snapshot read LMCache's connector and frontend, the analysis split prompt tokens by
-    source with some loaded through LMCache, some stage has a response time split (from the mock's
-    vLLM request histograms), and the LMCache advisor named the vendored connector (K8). Each check
-    has a wide margin: nothing depends on how fast the mock answered."""
+    """The snapshot read LMCache's connector and frontend and found its server in the native
+    sidecar, with the memory tier from its args; the analysis split prompt tokens by source with
+    some loaded through LMCache, and some stage has a response time split (from the mock's vLLM
+    request histograms). Each check has a wide margin: nothing depends on how fast the mock
+    answered."""
     snapshot = api.get(f"/runs/{run_id}/files/target/snapshot-pre.json").json()
     offloads: list[dict[str, Any]] = [
         info["kv_offload"]
@@ -905,6 +909,21 @@ def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
         and (server.get("memory_tier") or {}).get("capacity_bytes", 0) > 0,
         f"it read LMCache's frontend: version and memory tier ({server.get('version')})",
     )
+    check(
+        offload.get("placement") == "sidecar",
+        f"it found LMCache in a sidecar ({offload.get('placement')})",
+    )
+    sidecars = [
+        container
+        for workload in snapshot["workloads"]
+        for pod in workload["pods"]
+        for container in pod["containers"]
+        if container.get("sidecar") and container.get("lmcache_server")
+    ]
+    check(
+        bool(sidecars) and "--l1-size-gb=1" in sidecars[0]["lmcache_server"]["args"],
+        f"it recorded the native sidecar with the server's args ({sidecars})",
+    )
     analysis = api.get(f"/runs/{run_id}/analysis").json()
     sources = analysis.get("prompt_token_sources") or {}
     check(
@@ -913,9 +932,6 @@ def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
     )
     splits = [split for stage in analysis["stages"] if (split := stage.get("response_time_split"))]
     check(bool(splits), f"the analysis splits response time by vLLM's request phases ({splits})")
-    recommendations = api.get(f"/runs/{run_id}/recommendations").json()["recommendations"]
-    rules = {item["rule"] for item in recommendations}
-    check("K8" in rules, f"the LMCache advisor names the vendored connector, K8 ({sorted(rules)})")
 
 
 def sglang_runspec(deployment: Deployment) -> dict[str, Any]:
