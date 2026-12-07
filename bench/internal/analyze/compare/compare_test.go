@@ -375,6 +375,21 @@ func TestALowerBoundRunnerUpCannotBeBeaten(t *testing.T) {
 	}
 }
 
+// TestATopOfLadderSLOMaxIsAFloor: one run that held its SLOs at its top stage (the SLO-max is that
+// stage's rate, not interpolated, no stage failed) has an SLO-max that is only a floor; a run that
+// failed a stage has a measured one.
+func TestATopOfLadderSLOMaxIsAFloor(t *testing.T) {
+	floor := fixture{id: "A", knobs: knobs(1), offered: []float64{2, 4, 8}, sloMax: 8.24, neverFailed: true}
+	measured := fixture{id: "B", knobs: knobs(2), offered: []float64{7.5, 10.71, 13.92}, sloMax: 13.4}
+	result := mustCompare(t, runs(floor, measured), spec.ObjectiveNameSloMaxRps)
+	if estimate, _ := objectiveOf(result.Configurations[0], spec.ObjectiveNameSloMaxRps); estimate.Value == nil || !estimate.IsLowerBound || estimate.Samples != 1 {
+		t.Errorf("the run that never failed: %+v", estimate)
+	}
+	if estimate, _ := objectiveOf(result.Configurations[1], spec.ObjectiveNameSloMaxRps); estimate.Value == nil || estimate.IsLowerBound {
+		t.Errorf("the run that failed a stage: %+v", estimate)
+	}
+}
+
 // TestTheSharedPresetIsNamed: the comparison names the workload preset only
 // when every run named the same one.
 func TestTheSharedPresetIsNamed(t *testing.T) {

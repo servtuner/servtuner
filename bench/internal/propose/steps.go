@@ -260,10 +260,44 @@ func everyKnob(KnobSpec) bool { return true }
 
 // structuralStep screens every surviving value of the structural knobs, and
 // of the feasibility knobs that survived the boot probes.
+//
+// Once they are, a leader without KV offload has beaten offload only as the A/B found it: a memory
+// tier too small for the workload's reuse can lose to no offload where a bigger one wins. So the
+// LMCache advisor moves (a bigger tier, a smaller chunk, lazy offload) on the best configuration
+// with offload run before kv_offload counts as settled, still against the leader.
 func (s *state) structuralStep() ([]Proposed, string, []string) {
 	b := newBatch(s)
 	s.abTest(b, []Tier{TierFeasibility, TierStructural}, KindStructural, everyKnob)
-	return b.proposals, "every surviving value has been screened against the leader", b.notes
+	if len(b.proposals) > 0 {
+		return b.proposals, "", b.notes
+	}
+	converged := "every surviving value has been screened against the leader"
+	if rival := s.offloadRival(); rival != nil {
+		subject := rival.id + ", the best configuration with KV offload"
+		s.followAdvisorsOn(b, rival, TierStructural, subject, func(move advisorMove) bool {
+			return strings.HasPrefix(move.knob, target.LMCacheKnobPrefix)
+		})
+		converged += ", and no LMCache advisor move is left on " + subject
+	}
+	return b.proposals, converged, b.notes
+}
+
+// offloadRival is, when the leader runs without KV offload, the best-scoring screened configuration
+// with it (the first in run order on a tie); nil otherwise.
+func (s *state) offloadRival() *configuration {
+	if s.leader.knobs[target.KnobKVOffload] != target.KVOffloadOff {
+		return nil
+	}
+	var rival *configuration
+	for _, config := range s.screened {
+		if config.excluded || config.knobs[target.KnobKVOffload] != target.KVOffloadOn {
+			continue
+		}
+		if rival == nil || config.score > rival.score {
+			rival = config
+		}
+	}
+	return rival
 }
 
 func (s *state) fineTuningStep() ([]Proposed, string, []string) {
