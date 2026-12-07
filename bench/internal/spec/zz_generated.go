@@ -1615,12 +1615,13 @@ type Comparison struct {
 	// What KV offload changed in mean response time: one entry for each configuration
 	// with a KV offload layer that has a baseline, the configuration with the same
 	// knobs but no layer. Each is read on the runs of the pair that share one ladder,
-	// at the highest stage all of them sustained (the change says which runs and
-	// which stage), so both sides offered the same rate and kept up with it: runs on
-	// other ladders, such as a tuning session's probe and screening runs, are not
-	// paired. Present when the runs measured the same thing apart from their ladders;
-	// absent when they did not, or no configuration with a layer has a baseline that
-	// shares a ladder with it.
+	// at the highest stage where all of them met their SLOs, or the highest valid one
+	// when they have no SLO results (the change says which runs and which stage, and
+	// slos_judged which rule), so both sides offered the same rate: runs on other
+	// ladders, such as a tuning session's probe and screening runs, are not paired.
+	// Present when the runs measured the same thing apart from their ladders; absent
+	// when they did not, or no configuration with a layer has a baseline that shares
+	// a ladder with it.
 	KvOffloadChanges []KvOffloadChange `json:"kv_offload_changes,omitempty,omitzero"`
 
 	// The primary objective: the one the recommendation and the Pareto set use.
@@ -4634,13 +4635,13 @@ type KvOffloadChange struct {
 	Queue ChangeInterval `json:"queue"`
 
 	// The highest stage valid in every run of run_ids and baseline_run_ids with every
-	// SLO met (slo_results in analysis.json) in all of them: where the response time
-	// parts and the pairing are read. Past a server's capacity, response times in a
-	// stage grow with its backlog, so a change read there would depend on how long
-	// the stage ran. Absent when no stage was sustained by every run; the parts and
-	// the pairing are then unavailable, and slo_max_rps, which reads no stage, is
-	// not. It can differ from the comparison's own reference_stage_index, which asks
-	// only that the stage be valid.
+	// SLO met (slo_results in analysis.json) in all of them, or only valid when
+	// slos_judged is false: where the response time parts and the pairing are read.
+	// Past a server's capacity, response times in a stage grow with its backlog, so a
+	// change read there would depend on how long the stage ran. Absent when there is
+	// no such stage; the parts and the pairing are then unavailable, and slo_max_rps,
+	// which reads no stage, is not. It can differ from the comparison's own
+	// reference_stage_index, which asks only that the stage be valid.
 	ReferenceStageIndex *int `json:"reference_stage_index,omitempty,omitzero"`
 
 	// The configuration's runs the change was measured on: those on the ladder
@@ -4658,6 +4659,15 @@ type KvOffloadChange struct {
 	// layer. A lower bound when some run with the layer held its SLOs at every stage,
 	// an upper bound when some baseline run did, unavailable when both did.
 	SloMaxRps ChangeInterval `json:"slo_max_rps"`
+
+	// True when some run of run_ids or baseline_run_ids has SLO results (slo_results
+	// in analysis.json), so reference_stage_index is the highest valid stage where
+	// every run met its SLOs; an SLO that could not be measured, with too few
+	// requests for its percentile, counts as missed. False when none has any: the
+	// stage is then the highest valid one, which may be past the server's capacity.
+	// Absent in comparisons from before analyzer 1.42.0, whose stage is the highest
+	// valid one.
+	SlosJudged *bool `json:"slos_judged,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -6963,13 +6973,18 @@ func (j *Pacing) UnmarshalJSON(value []byte) error {
 // had it succeed. The 95% interval is from batch means, because requests in one
 // stage share the server's queues, so neighbouring differences move together: the
 // differences, in request_index order (the schedule's), are cut into 20 contiguous
-// batches as equal as the count allows, and a Student t interval on 19 degrees of
-// freedom over the batch means is set around the mean of all pairs. It describes
-// these runs' requests only: the variation from one run to the next is not in it
-// (the Welch interval on e2e is the one across runs). Negative is faster with the
-// layer. Unavailable when a run has no request records or does not number its
-// requests, or fewer than 40 indices pair (two a batch).
+// batches (batches) as equal as the count allows, and a Student t interval on 19
+// degrees of freedom over the batch means is set around the mean of all pairs. It
+// describes these runs' requests only: the variation from one run to the next is
+// not in it (the Welch interval on e2e is the one across runs). Negative is faster
+// with the layer. Unavailable when a run has no request records or does not number
+// its requests, or fewer than 40 indices pair (two a batch).
 type PairedDifference struct {
+	// How many batch means the interval is from. Absent without an interval, and in
+	// comparisons from before analyzer 1.42.0, whose interval is a Student t interval
+	// over the pairs.
+	Batches *int `json:"batches,omitempty,omitzero"`
+
 	// CiHigh corresponds to the JSON schema field "ci_high".
 	CiHigh *float64 `json:"ci_high,omitempty,omitzero"`
 
@@ -6999,6 +7014,9 @@ func (j *PairedDifference) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Batches != nil && 2 > *plain.Batches {
+		return fmt.Errorf("field %s: must be >= %v", "batches", 2)
 	}
 	if 0 > plain.Pairs {
 		return fmt.Errorf("field %s: must be >= %v", "pairs", 0)

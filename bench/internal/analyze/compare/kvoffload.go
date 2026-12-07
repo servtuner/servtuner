@@ -267,10 +267,17 @@ func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, e
 			SloMaxRps: sloMaxChange(runs, baselineRuns),
 		}
 		// Past capacity a stage's response times measure how fast its backlog grew, which a
-		// longer stage would make worse: the changes are read where every run kept up.
-		sustained := sustainedStage(slices.Concat(runs, baselineRuns))
+		// longer stage would make worse: the changes are read where every run met its SLOs.
+		// Runs without SLO results judged none, so any valid stage holds for them.
+		paired := slices.Concat(runs, baselineRuns)
+		judged := slices.ContainsFunc(paired, hasSLOResults)
+		change.SlosJudged = &judged
+		sustained := sustainedStage(paired)
 		if sustained == nil {
-			reason := "no stage was sustained by every run: none is valid with its SLOs met in all of them"
+			reason := "no stage is valid in every run"
+			if judged {
+				reason = "no stage where every run met its SLOs: an SLO that could not be measured, with too few requests, counts as missed"
+			}
 			for _, part := range responseTimeParts {
 				*part.into(&change) = spec.ChangeInterval{Samples: len(runs), BaselineSamples: len(baselineRuns), UnavailableReason: &reason}
 			}
@@ -408,11 +415,13 @@ func pairedChanges(with, without side) (ttft, e2e spec.PairedDifference) {
 
 // pairedBatches is how many contiguous batches of request index the paired
 // differences are cut into for their interval: enough degrees of freedom (19)
-// for a Student t interval, few enough that each batch spans many requests.
+// for a Student t interval. A batch spans as many neighbours as the stage has
+// pairs to spare, from minPairsPerBatch up: the more requests, the less
+// queueing correlates one batch's mean with the next.
 const pairedBatches = 20
 
 // minPairsPerBatch is the fewest differences a batch may hold, so each batch
-// mean averages over neighbours.
+// mean averages over more than one request.
 const minPairsPerBatch = 2
 
 // pairedDifference is the mean of mean(with) - mean(without) over the indices
@@ -449,7 +458,13 @@ func batchMeansInterval(differences []float64) spec.PairedDifference {
 	mean := aggregate.Mean(differences)
 	half := studentT975(pairedBatches-1) * standardDeviation(means, aggregate.Mean(means)) / math.Sqrt(pairedBatches)
 	low, high := mean-half, mean+half
-	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: count}
+	batches := pairedBatches
+	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: count, Batches: &batches}
+}
+
+// hasSLOResults reports whether any stage of the run was judged against an SLO.
+func hasSLOResults(run Run) bool {
+	return slices.ContainsFunc(run.Analysis.Stages, func(stage spec.StageAggregate) bool { return len(stage.SloResults) > 0 })
 }
 
 // withoutKVOffloadKnobs is the key of the knobs that are not the KV offload

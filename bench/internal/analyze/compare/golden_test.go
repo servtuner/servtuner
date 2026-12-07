@@ -23,13 +23,19 @@ func sharingAPrefix(run Run) Run {
 	return run
 }
 
+// burstRequests is how many neighbouring requests one burst slows, in turn
+// with as many it does not.
+const burstRequests = 10
+
 // pairedRequests numbers 100 requests (indices 0-99) whose times grow with
 // their index, as requests of different shapes do, from ttft and e2e on this
-// side; jitter seconds on every other request give the pairs a spread.
+// side; jitter seconds on bursts of neighbouring requests give the pairs a
+// spread that neighbours share, as queueing does, so batch means are wider
+// than an interval over independent requests.
 func pairedRequests(run Run, ttft, e2e, jitter float64) Run {
 	return withRequests(run, indexRange(0, 100), func(index int64) (float64, float64) {
 		shape := float64(index) / 100                       // up to a second a longer request adds
-		noise := jitter * float64(index%2)                  // odd indices only
+		noise := jitter * float64(index/burstRequests%2)    // every other burst
 		return ttft + (shape+noise)/10, e2e + shape + noise // TTFT moves a tenth as much
 	})
 }
