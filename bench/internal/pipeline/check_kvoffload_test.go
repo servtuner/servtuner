@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 	"github.com/servtuner/servtuner/bench/internal/tlstest"
 )
 
@@ -232,7 +233,8 @@ func TestCheckTargetKVOffloadTLS(t *testing.T) {
 }
 
 // TestKVOffloadSummaryWritesSizesPlainly: a tier of a terabyte or more reads in
-// whole GB, never in exponent form.
+// whole GB, never in exponent form, and in LMCache's GB (2^30 bytes), the unit
+// --l1-size-gb was given in.
 func TestKVOffloadSummaryWritesSizesPlainly(t *testing.T) {
 	for gb, want := range map[float64]string{0.5: "0.5", 12.34: "12.3", 512: "512", 1024: "1024", 2000: "2000", 1536.6: "1537"} {
 		if got := formatGB(gb); got != want {
@@ -240,7 +242,7 @@ func TestKVOffloadSummaryWritesSizesPlainly(t *testing.T) {
 		}
 	}
 	offload := &spec.KvOffload{Type: "lmcache"}
-	server := &spec.KvOffloadServer{Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 2_000_000_000_000}}
+	server := &spec.KvOffloadServer{Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 2000 * target.LMCacheSizeBytesPerGB}}
 	if got := kvOffloadSummary(offload, server); !strings.Contains(got, "memory tier 2000 GB") {
 		t.Errorf("summary %q", got)
 	}
