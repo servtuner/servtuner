@@ -159,6 +159,31 @@ panel reads.
   servtuner's managed target then uses port 9123 for the launcher and 8080 for
   vLLM's endpoint. Allow both in the Windows firewall. Mirrored networking
   (`networkingMode=mirrored` in `.wslconfig`) removes the proxies instead.
+- With LMCache and its key (`kv_offload` with `lmcache_api_key`), servtuner
+  and Prometheus also read LMCache's frontend at the vLLM endpoint's host and
+  the target's `kv_offload.http_port`, so that port needs a proxy and a
+  firewall rule too. LMCache listens on that same port inside WSL, so its
+  proxy forwards to WSL's own address rather than `127.0.0.1`. Pick an
+  `http_port` no other proxy listens on: the default, 8080, is vLLM's proxy
+  above. In an administrator PowerShell, with `<http_port>` the target's
+  `kv_offload.http_port` and `<WSL IP>` the first address `wsl hostname -I`
+  prints:
+
+  ```
+  netsh interface portproxy add v4tov4 listenport=<http_port> listenaddress=0.0.0.0 connectport=<http_port> connectaddress=<WSL IP>
+  New-NetFirewallRule -DisplayName "LMCache frontend" -Direction Inbound -Protocol TCP -LocalPort <http_port> -Action Allow
+  ```
+
+  WSL's address changes when WSL restarts; re-point the proxy after each
+  restart (the same Task Scheduler task can run it):
+
+  ```
+  $wsl = (wsl hostname -I).Trim().Split(" ")[0]
+  netsh interface portproxy set v4tov4 listenport=<http_port> listenaddress=0.0.0.0 connectport=<http_port> connectaddress=$wsl
+  ```
+
+  Without the proxy or the rule, the target's readiness fails with "LMCache's
+  frontend at ... is not reachable from servtuner".
 
 ## TLS
 
