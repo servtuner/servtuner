@@ -96,7 +96,12 @@ class ProposalLeader(BaseModel):
     knobs: search_space_schema.TuningKnobSet
     slo_max_rps: float
     objective_value: float
-    run_ids: list[str]
+    run_ids: Annotated[
+        list[str],
+        Field(
+            description="The runs its values come from: its screening runs, or once the confirmation runs are ranked, its confirmation runs."
+        ),
+    ]
 
 
 class ProposalLadder(BaseModel):

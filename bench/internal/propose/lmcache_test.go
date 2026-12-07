@@ -427,7 +427,7 @@ func TestAFloorDoesNotSplitTheLeaderFromTheWinner(t *testing.T) {
 	if winner == nil || winner.Knobs[target.KnobKVOffload] != target.KVOffloadOn || leader.ConfigId != winner.ConfigId {
 		t.Fatalf("winner %+v, leader %+v: both LMCache", winner, leader)
 	}
-	if leader.ObjectiveValue != winner.ObjectiveValue || leader.SloMaxRps != 16.96 || len(leader.RunIds) != 3 ||
+	if leader.ObjectiveValue != winner.ObjectiveValue || leader.SloMaxRps != 16.96 || !slices.Equal(leader.RunIds, winner.RunIds) ||
 		!strings.Contains(proposal.Done.Reason, "(0 to 34.24)") {
 		t.Errorf("leader %+v, reason %q: 16.96 RPS from the two confirmation runs", leader, proposal.Done.Reason)
 	}

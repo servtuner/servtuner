@@ -533,8 +533,10 @@ func TestOneServerComparisonsAreUnchanged(t *testing.T) {
 // TestAFloorIsLeftOutBesideMeasuredRuns: a tuning session's runs of LMCache on and off. Each
 // configuration's first run held its SLOs at its ladder's top (8.24 and 14.38 RPS, floors); the
 // confirmation runs on a shared ladder measured 18.32 and 15.60 with LMCache, 13.42 and 13.38
-// without. Each pools only its measured runs, says how many floors it left out, and is not a
-// lower bound; a configuration with only a floor still is one.
+// without. LMCache's floor is below its measured mean, so it says nothing: it is left out, counted,
+// and the estimate is measured. Without LMCache, the floor is above the measured mean, a rate the
+// configuration held: it stays pooled, and the estimate stays a lower bound. A configuration with
+// only a floor is a lower bound too.
 func TestAFloorIsLeftOutBesideMeasuredRuns(t *testing.T) {
 	confirm := []float64{13.08, 18.69, 24.3}
 	lmcache := []fixture{
@@ -548,12 +550,16 @@ func TestAFloorIsLeftOutBesideMeasuredRuns(t *testing.T) {
 		{id: "B2", knobs: knobs(2), offered: confirm, sloMax: 13.38},
 	}
 	result := mustCompare(t, runs(append(lmcache, none...)...), spec.ObjectiveNameSloMaxRps)
-	for i, want := range []struct{ value, low, high float64 }{{16.96, 0, 34.24}, {13.40, 13.15, 13.65}} {
+	for i, want := range []struct {
+		value, low, high float64
+		samples, left    int
+		lowerBound       bool
+	}{{16.96, 0, 34.24, 2, 1, false}, {13.7267, 12.32, 15.13, 3, 0, true}} {
 		estimate, _ := objectiveOf(result.Configurations[i], spec.ObjectiveNameSloMaxRps)
 		if estimate.Value == nil || math.Abs(*estimate.Value-want.value) > 0.005 || estimate.CiLow == nil ||
 			math.Abs(*estimate.CiLow-want.low) > 0.01 || math.Abs(*estimate.CiHigh-want.high) > 0.01 ||
-			estimate.Samples != 2 || estimate.FloorsLeftOut != 1 || estimate.IsLowerBound {
-			t.Errorf("%s: %+v, want %.2f (%.2f to %.2f) from 2 runs, 1 floor left out, not a lower bound", result.Configurations[i].Id, estimate, want.value, want.low, want.high)
+			estimate.Samples != want.samples || estimate.FloorsLeftOut != want.left || estimate.IsLowerBound != want.lowerBound {
+			t.Errorf("%s: %+v, want %+v", result.Configurations[i].Id, estimate, want)
 		}
 	}
 	if ranking := result.Rankings[0]; ranking.Order[0].ConfigurationId != "c1" {

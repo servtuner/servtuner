@@ -603,17 +603,21 @@ func TestKVOffloadChangeInCapacity(t *testing.T) {
 	}
 }
 
-// TestKVOffloadCapacityLeavesFloorsOut: a floor beside a measured run of the
-// same side is left out, as in the configuration's estimate, so the change is
-// measured, not a bound.
+// TestKVOffloadCapacityLeavesFloorsOut: a floor at or below its side's
+// measured run is left out, as in the configuration's estimate, so the change
+// is measured, not a bound; a floor above it stays and makes it one.
 func TestKVOffloadCapacityLeavesFloorsOut(t *testing.T) {
-	result := mustExperiment(t, []Run{
-		withE2E(plainRun("A1", 100), 1), withE2E(censored(plainRun("A2", 150)), 1),
-		withE2E(censored(lmcacheRun("B1", 90, 20, 256)), 1), withE2E(lmcacheRun("B2", 140, 20, 256), 1),
-	}, "")
-	rps := changeOf(t, result, "B1").SloMaxRps
-	if rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.Samples != 1 || rps.BaselineSamples != 1 || rps.IsLowerBound || rps.IsUpperBound {
-		t.Errorf("slo_max_rps %+v, want +40 from the measured runs, not a bound", rps)
+	change := func(baselineFloor float64) spec.ChangeInterval {
+		return changeOf(t, mustExperiment(t, []Run{
+			withE2E(plainRun("A1", 100), 1), withE2E(censored(plainRun("A2", baselineFloor)), 1),
+			withE2E(censored(lmcacheRun("B1", 90, 20, 256)), 1), withE2E(lmcacheRun("B2", 140, 20, 256), 1),
+		}, ""), "B1").SloMaxRps
+	}
+	if rps := change(90); rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.Samples != 1 || rps.BaselineSamples != 1 || rps.IsLowerBound || rps.IsUpperBound {
+		t.Errorf("floors below: slo_max_rps %+v, want +40 from the measured runs, not a bound", rps)
+	}
+	if rps := change(150); rps.Value == nil || math.Abs(*rps.Value-15) > 1e-9 || rps.Samples != 1 || rps.BaselineSamples != 2 || !rps.IsUpperBound {
+		t.Errorf("a baseline floor above: slo_max_rps %+v, want +15 over 1 and 2 runs, an upper bound", rps)
 	}
 }
 
