@@ -164,3 +164,34 @@ def test_a_hosts_tier_says_what_it_holds_without_a_node_check() -> None:
     )
     assert host.memory_tier_tokens == int(16 * GIB * 0.8) // KV_BYTES_PER_TOKEN
     assert host.memory_verdict is None and host.container_memory_bytes is None
+
+
+def test_a_sidecar_asks_for_the_tier_in_its_own_container() -> None:
+    # vLLM's container keeps its 48 GiB; LMCache's asks for the 16 GiB tier and its 2 GiB: the pod
+    # asks for 66 GiB, as the container does with LMCache in it.
+    sidecar = fit(
+        Nodes(sized("64Gi")),
+        memory="48Gi",
+        kv_offload_memory_tier_gb=16,
+        kv_offload_placement="sidecar",
+    )
+    assert sidecar.container_memory_bytes == 48 * GIB
+    assert sidecar.sidecar_memory_bytes == 16 * GIB + LMCACHE_OVERHEAD_BYTES
+    assert sidecar.memory_verdict == "does_not_fit"
+    assert sidecar.memory_reason is not None and sidecar.memory_reason.startswith(
+        "The pod asks for 66.0 GiB"
+    )
+    assert any(
+        line.startswith("Pod memory 66.0 GiB: vLLM's container 48Gi") for line in sidecar.basis
+    )
+    fits = fit(
+        Nodes(sized("80Gi")),
+        memory="48Gi",
+        kv_offload_memory_tier_gb=16,
+        kv_offload_placement="sidecar",
+    )
+    assert fits.memory_verdict == "fits"
+    # In vLLM's container (the default), there is no sidecar.
+    assert fit(Nodes(sized("80Gi")), memory="48Gi").sidecar_memory_bytes is None
+    with pytest.raises(ValidationError):
+        body(placement="host", host_id="01HOST", kv_offload_placement="sidecar")

@@ -2764,6 +2764,12 @@ export interface components {
              */
             kv_offload_memory_tier_gb: number | null;
             /**
+             * Kv Offload Placement
+             * @default container
+             * @enum {string}
+             */
+            kv_offload_placement: "container" | "sidecar";
+            /**
              * Max Model Len
              * @default null
              */
@@ -2923,6 +2929,8 @@ export interface components {
             readable: boolean;
             /** Reason */
             reason?: string | null;
+            /** Sidecar Memory Bytes */
+            sidecar_memory_bytes?: number | null;
             /** Spare Bytes */
             spare_bytes?: number | null;
             /** Verdict */
@@ -3106,7 +3114,7 @@ export interface components {
              */
             min_gpus?: number | null;
             /** Placements */
-            placements: components["schemas"]["Placement"][];
+            placements: components["schemas"]["servtuner_api__models__generated__search_space_template_schema__Placement"][];
             /**
              * Servers
              * @description The model servers it tunes (its knobs are theirs); vLLM when absent.
@@ -3917,6 +3925,8 @@ export interface components {
              * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
              */
             endpoint: string;
+            /** @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host). */
+            placement?: components["schemas"]["servtuner_api__models__generated__runspec_schema__Placement"] | null;
             tls: components["schemas"]["Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -4052,12 +4062,15 @@ export interface components {
         /**
          * KvOffloadSpec
          * @description A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
-         *     server runs in vLLM's own container, from the target's image, which must carry LMCache: it
-         *     reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
-         *     its cache empty.
+         *     server runs in vLLM's own container (placement container), from the target's image, which
+         *     must carry LMCache: it reaches vLLM's KV cache through the GPU and /dev/shm the two share; or
+         *     in a container of its own beside vLLM's (placement sidecar). Every deployment starts its cache
+         *     empty.
          */
         KvOffloadSpec: {
             api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            /** Device Class */
+            device_class?: string | null;
             /** Disk Tier Gb */
             disk_tier_gb?: number | null;
             /** Http Port */
@@ -4070,8 +4083,16 @@ export interface components {
             kind: "lmcache";
             /** Memory Tier Gb */
             memory_tier_gb: number;
+            /**
+             * Placement
+             * @default container
+             * @enum {string}
+             */
+            placement: "container" | "sidecar";
             /** Port */
             port?: number | null;
+            /** Sidecar Image */
+            sidecar_image?: string | null;
         };
         /** KvOffloadTransfer */
         KvOffloadTransfer: {
@@ -4297,13 +4318,19 @@ export interface components {
         /**
          * KvOffloadSpec
          * @description A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
-         *     server runs in vLLM's own container, from the target's image, which must carry LMCache: it
-         *     reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
-         *     its cache empty.
+         *     server runs in vLLM's own container (placement container), from the target's image, which
+         *     must carry LMCache: it reaches vLLM's KV cache through the GPU and /dev/shm the two share; or
+         *     in a container of its own beside vLLM's (placement sidecar). Every deployment starts its cache
+         *     empty.
          */
         ManagedTargetCreate_KvOffloadSpec: {
             /** @default null */
             api_key: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
+            /**
+             * Device Class
+             * @default null
+             */
+            device_class: string | null;
             /**
              * Disk Tier Gb
              * @default null
@@ -4323,10 +4350,21 @@ export interface components {
             /** Memory Tier Gb */
             memory_tier_gb: number;
             /**
+             * Placement
+             * @default container
+             * @enum {string}
+             */
+            placement: "container" | "sidecar";
+            /**
              * Port
              * @default null
              */
             port: number | null;
+            /**
+             * Sidecar Image
+             * @default null
+             */
+            sidecar_image: string | null;
         };
         /**
          * ManagedTargetSpec
@@ -5072,7 +5110,7 @@ export interface components {
          * Placement
          * @enum {string}
          */
-        Placement: "kubernetes" | "host";
+        Placement: "container" | "sidecar";
         /**
          * PlainTransport
          * @description Plain HTTP (the default): no TLS from vLLM. Use it where a mesh or an encrypted network
@@ -6008,6 +6046,11 @@ export interface components {
              * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
              */
             endpoint: string;
+            /**
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @default null
+             */
+            placement: components["schemas"]["Placement"] | null;
             tls: components["schemas"]["RunSpec_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -7320,6 +7363,11 @@ export interface components {
              * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
              */
             endpoint: string;
+            /**
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @default null
+             */
+            placement: components["schemas"]["Placement"] | null;
             tls: components["schemas"]["TargetCreate_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -7964,6 +8012,11 @@ export interface components {
              * @description The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.
              */
             endpoint: string;
+            /**
+             * @description Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).
+             * @default null
+             */
+            placement: components["schemas"]["Placement"] | null;
             tls: components["schemas"]["UnsavedTargetCheck_Tls"];
             type: components["schemas"]["KvOffloadType"];
         };
@@ -8390,6 +8443,11 @@ export interface components {
             /** Min Replicas */
             min_replicas: number;
         };
+        /**
+         * Placement
+         * @enum {string}
+         */
+        servtuner_api__models__generated__runspec_schema__Placement: "container" | "sidecar";
         /** SecretKeyRef */
         servtuner_api__models__generated__runspec_schema__SecretKeyRef: {
             /** Key */
@@ -8405,6 +8463,11 @@ export interface components {
             max_error_rate?: number | null;
             ttft_p95?: components["schemas"]["Duration"] | null;
         };
+        /**
+         * Placement
+         * @enum {string}
+         */
+        servtuner_api__models__generated__search_space_template_schema__Placement: "kubernetes" | "host";
     };
     responses: never;
     parameters: never;

@@ -123,8 +123,10 @@ async def update_managed_target(
 ) -> ManagedTargetResource:
     body = await request.body()
     _refuse_while_tuning(service, target_id)
-    with target_errors():
-        return service.managed_targets.resource(service.managed_targets.update(target_id, body))
+    # A change of LMCache's placement redeploys a running target, so deploy's errors too.
+    with target_errors(), deploy_errors():
+        row = await run_in_threadpool(service.managed_targets.update, target_id, body)
+    return service.managed_targets.resource(row)
 
 
 @router.delete("/managed-targets/{target_id}", status_code=status.HTTP_204_NO_CONTENT)

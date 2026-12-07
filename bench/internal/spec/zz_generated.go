@@ -4625,6 +4625,13 @@ type KvOffload struct {
 	// request port vLLM connects to.
 	Endpoint string `json:"endpoint"`
 
+	// Where the layer ran beside vLLM on Kubernetes, so a report says which layout it
+	// measured: container (a second process in vLLM's own container) or sidecar (a
+	// container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it
+	// for the Kubernetes servers it deploys; absent when nobody stated it (a target
+	// servtuner does not deploy, or a host).
+	Placement *KvOffloadPlacement `json:"placement,omitempty,omitzero"`
+
 	// Tls corresponds to the JSON schema field "tls".
 	Tls Tls `json:"tls"`
 
@@ -4962,6 +4969,36 @@ func (j *KvOffloadMemoryTier) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "used_bytes", 0)
 	}
 	*j = KvOffloadMemoryTier(plain)
+	return nil
+}
+
+type KvOffloadPlacement string
+
+const KvOffloadPlacementContainer KvOffloadPlacement = "container"
+const KvOffloadPlacementSidecar KvOffloadPlacement = "sidecar"
+
+var enumValues_KvOffloadPlacement = []interface{}{
+	"container",
+	"sidecar",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *KvOffloadPlacement) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_KvOffloadPlacement {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_KvOffloadPlacement, v)
+	}
+	*j = KvOffloadPlacement(v)
 	return nil
 }
 

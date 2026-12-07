@@ -46,6 +46,7 @@ from servtuner_api.managed_targets.spec import (
     MAX_KV_OFFLOAD_GB,
     QUANTITY,
     HubModel,
+    KvOffloadPlacement,
     MirrorModel,
     ModelSource,
     ObjectStoreModel,
@@ -106,6 +107,9 @@ class EstimateRequest(BaseModel):
     # (kv_offload.memory_tier_gb): the deployer adds the tier and LMCache's overhead to it.
     memory: str | None = Field(default=None, pattern=QUANTITY)
     kv_offload_memory_tier_gb: float | None = Field(default=None, gt=0, le=MAX_KV_OFFLOAD_GB)
+    # kv_offload.placement: with sidecar, the tier and LMCache's overhead are a container of their
+    # own beside vLLM's.
+    kv_offload_placement: KvOffloadPlacement = "container"
 
     @model_validator(mode="after")
     def _memory_and_kv_offload(self) -> EstimateRequest:
@@ -115,6 +119,8 @@ class EstimateRequest(BaseModel):
         # The spec's own rule: KV offload sits beside vLLM.
         if self.kv_offload_memory_tier_gb is not None and self.server != "vllm":
             raise ValueError("kv_offload_memory_tier_gb: KV offload runs beside vLLM only")
+        if self.kv_offload_placement == "sidecar" and self.placement != "kubernetes":
+            raise ValueError("kv_offload_placement sidecar is for Kubernetes targets")
         return self
 
 
@@ -153,9 +159,12 @@ class EstimateView(BaseModel):
     # The model cache must hold the model's files (a Kubernetes server with a cache).
     minimum_cache: str | None = None
     # The container's memory request (vLLM's, plus the memory tier and LMCache's overhead with
-    # KV offload), against the matching nodes' allocatable memory: the smallest node's, and
-    # whether a node can give it (does_not_fit when none can; absent when a figure is unknown).
+    # KV offload in vLLM's container), and, with LMCache in a sidecar, the sidecar's (the tier and
+    # the overhead); together, against the matching nodes' allocatable memory: the smallest
+    # node's, and whether a node can give it (does_not_fit when none can; absent when a figure is
+    # unknown).
     container_memory_bytes: int | None = None
+    sidecar_memory_bytes: int | None = None
     node_memory_bytes: int | None = None
     memory_verdict: Verdict | None = None
     # The KV offload memory tier, and the tokens it holds before it evicts (with the model's KV
@@ -260,12 +269,14 @@ def _memory_request(body: EstimateRequest) -> MemoryRequest:
         node_selector=body.node_selector,
         tolerations=body.tolerations,
         gpus=body.gpus,
+        sidecar=body.kv_offload_placement == "sidecar",
     )
 
 
 def _memory_fields(fit: MemoryFit) -> dict[str, Any]:
     return {
         "container_memory_bytes": fit.container,
+        "sidecar_memory_bytes": fit.sidecar,
         "node_memory_bytes": fit.node,
         "memory_verdict": fit.verdict,
         "memory_tier_bytes": fit.tier,

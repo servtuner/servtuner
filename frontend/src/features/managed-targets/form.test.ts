@@ -165,7 +165,12 @@ describe("managed target form body", () => {
       memory_tier_gb: 8,
       api_key: { name: "lmcache-key", key: "token" },
     });
-    const offload = { kind: "lmcache" as const, memory_tier_gb: 8, api_key: { name: "lmcache-key", key: "token" } };
+    const offload = {
+      kind: "lmcache" as const,
+      placement: "container" as const,
+      memory_tier_gb: 8,
+      api_key: { name: "lmcache-key", key: "token" },
+    };
     const named: ManagedTarget = {
       ...hostTarget,
       spec: { ...hostTarget.spec, kv_offload: offload },
