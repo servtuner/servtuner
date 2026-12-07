@@ -156,17 +156,21 @@ func kvOffloadColdFirstStage() Scenario {
 
 // conversationColdFirstStage: a conversation workload with staggered turns and no priming
 // (load.prime off), so the first stage met an empty cache: it caches a fifth of its prompt tokens
-// and the later ones three quarters. Concurrent conversations match the turns, so the staggered
-// layout spreads them over every depth and the share should be level. The steady-state check
+// and the later ones three quarters, all from vLLM's own cache (no offload layer). A cold slot
+// misses only its first request, so the cold deficit is about one round of concurrent requests:
+// 192 concurrent conversations against the 240 requests of stage 0 leave about a fifth of them
+// cold, where a few conversations would dip the share by only a few points. The conversations
+// outnumber the turns, so the staggered layout spreads them over every depth and the share should
+// be level afterwards. The steady-state check
 // excludes stage 0 (cache_not_steady) and two steady stages remain.
 func conversationColdFirstStage() Scenario {
 	s := healthy("conversation-cold-first-stage", stage60(4), stage60(6), stage60(8))
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.PromptTokens = []PromptTokenRates{
-		{Computed: 3200, GPUCache: 400, KVOffload: 400},
-		{Computed: 1000, GPUCache: 1500, KVOffload: 1500},
+		{Computed: 3200, GPUCache: 800},
+		{Computed: 1000, GPUCache: 3000},
 	}
-	s.Conversation = map[string]any{"turns": 4, "concurrent": 8}
+	s.Conversation = map[string]any{"turns": 4, "concurrent": 192}
 	s.ConversationLayout = spec.WorkloadInfoConversationLayoutStaggered
 	s.PrimeOff = true
 	return s

@@ -28,7 +28,8 @@ type RunInput struct {
 	BurstStages map[int]bool
 	// ExpectLevelHitShare is true when the workload's hit share should stay level across stages, so the
 	// prefix cache must be at steady state: shared prefixes (dataset.shared_prefix), or a
-	// conversation workload recorded with the staggered layout.
+	// conversation workload recorded with the staggered layout and at least as many concurrent
+	// conversations as turns.
 	ExpectLevelHitShare bool
 }
 
