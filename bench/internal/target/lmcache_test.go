@@ -79,6 +79,12 @@ func TestFetchKVOffloadServerReadsTheRecordedFrontend(t *testing.T) {
 	if server.Config["mp.chunk_size"] != float64(256) || server.Config["storage_manager.l1_manager_config.memory_config.size_in_bytes"] != float64(1<<30) {
 		t.Errorf("config %v", server.Config)
 	}
+	// The recorded server ran --l1-size-gb 1 --chunk-size 256, and its /config
+	// reports every knob the table names.
+	knobs := LMCacheConfigKnobs(server.Config)
+	if knobs[KnobLMCacheL1SizeGB] != 1.0 || knobs[KnobLMCacheChunkSize] != 256.0 || len(knobs) != len(lmcacheConfigKnobs) {
+		t.Errorf("knobs %v, want all %d", knobs, len(lmcacheConfigKnobs))
+	}
 	if len(server.StorageTiers) != 0 {
 		t.Errorf("storage tiers %v, want none (no adapter)", server.StorageTiers)
 	}
@@ -261,5 +267,94 @@ func TestCaptureKVOffloadRoles(t *testing.T) {
 	if offload == nil || offload.Type != spec.KvOffloadKindOther || offload.Server != nil || len(asked()) != 0 ||
 		len(result.Problems) != 1 || !strings.Contains(result.Problems[0], "NixlConnector") {
 		t.Errorf("other connector: %+v, asked %v, problems %v", offload, asked(), result.Problems)
+	}
+}
+
+// TestKVOffloadIsCapturedFromTheConnector: a vLLM's captured knobs say whether
+// it ran with LMCache, from the connector in its args, so a declared
+// kv_offload is verified.
+func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
+	connected := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: &spec.KvConnector{Name: "LMCacheMPConnector"}}}
+	// A frontend the RunSpec named, with no connector in the args: vLLM ran without it.
+	named := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}}
+	for name, testCase := range map[string]struct {
+		info *spec.TargetInfo
+		want string
+	}{"connected": {connected, KVOffloadOn}, "named only": {named, KVOffloadOff}, "plain": {nil, KVOffloadOff}} {
+		knobs, err := SnapshotKnobs(spec.TargetTypeVllm, vllmSnapshot(testCase.info))
+		if err != nil || knobs[KnobKVOffload] != testCase.want {
+			t.Errorf("%s: kv_offload %v (%v), want %s", name, knobs[KnobKVOffload], err, testCase.want)
+		}
+	}
+}
+
+func vllmSnapshot(info *spec.TargetInfo) *spec.TargetSnapshot {
+	return &spec.TargetSnapshot{Workloads: []spec.Workload_2{{
+		Role: spec.WorkloadRoleTarget, TargetInfo: info,
+		Pods: []spec.Pod{{Containers: []spec.Container{{Args: []string{"m", "--max-num-seqs=64"}}}}},
+	}}}
+}
+
+// TestLMCacheKnobsAreCapturedFromTheFrontendConfig: the knobs LMCache's /config
+// reports are captured under their catalog names, the memory tier in LMCache's
+// GB (2^30 bytes), even with no pod args to read; a setting that is no knob is
+// not.
+func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
+	server := &spec.KvOffloadServer{Version: "0.5.8", Config: spec.KvOffloadServerConfig{
+		lmcacheL1SizeKey: 268435456.0, "mp.chunk_size": 256.0, "mp.transport": "zmq",
+		"storage_manager.l1_manager_config.memory_config.use_lazy": true,
+		"storage_manager.eviction_config.eviction_policy":          "LRU",
+	}}
+	info := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: server}}
+	snapshot := vllmSnapshot(info)
+	snapshot.Workloads[0].Pods = nil // a server outside Kubernetes: only the frontend was read
+	knobs, err := SnapshotKnobs(spec.TargetTypeVllm, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Knobs{KnobLMCacheL1SizeGB: 0.25, KnobLMCacheChunkSize: 256.0, "lmcache.l1_use_lazy": true, "lmcache.eviction_policy": "LRU"}
+	if len(knobs) != len(want) {
+		t.Fatalf("knobs %v, want %v", knobs, want)
+	}
+	for name, value := range want {
+		if knobs[name] != value {
+			t.Errorf("%s = %v, want %v", name, knobs[name], value)
+		}
+	}
+}
+
+// TestLMCacheMemoryTierReadsBackAsTyped: LMCache allocates int(G x 2^30) bytes,
+// so the size read back from those bytes is the G that was typed.
+func TestLMCacheMemoryTierReadsBackAsTyped(t *testing.T) {
+	for _, gb := range []float64{0.25, 0.1, 1.1, 2.5, 19.5, 0.123456, 512} {
+		bytes := float64(int64(gb * LMCacheSizeBytesPerGB)) // Python's int() truncates
+		if got, _ := lmcacheConfigKnobValue(lmcacheL1SizeKey, bytes); got != gb {
+			t.Errorf("%v GB as %v bytes reads back as %v", gb, bytes, got)
+		}
+	}
+	if _, ok := lmcacheConfigKnobValue(lmcacheL1SizeKey, "big"); ok {
+		t.Error("a size that is not a number was converted")
+	}
+}
+
+// TestLMCacheConfigKnobsAreCatalogKnobs: every knob /config reports is one the
+// LMCache catalog offers, and every field that reports one is copied into the
+// snapshot.
+func TestLMCacheConfigKnobsAreCatalogKnobs(t *testing.T) {
+	catalog, err := LMCacheKnobCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]bool{}
+	for _, knob := range catalog.Knobs {
+		offered[knob.Name] = true
+	}
+	for key, name := range lmcacheConfigKnobs {
+		if !offered[name] {
+			t.Errorf("/config field %s reports %s, which the LMCache catalog does not offer", key, name)
+		}
+		if !lmcacheConfigKeys[key] {
+			t.Errorf("/config field %s reports a knob but is not copied", key)
+		}
 	}
 }

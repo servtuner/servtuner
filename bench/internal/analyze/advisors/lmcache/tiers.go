@@ -68,8 +68,8 @@ func (in Input) currentTierGB() float64 {
 	return math.Round(float64(in.MemoryTierBytes)/gibibyte*100) / 100 // to the 0.01 GB a user would type
 }
 
-// gibibyte is LMCache's GB: --l1-size-gb allocates size x 1024^3 bytes.
-const gibibyte = 1 << 30
+// gibibyte is LMCache's GB in a size: --l1-size-gb allocates size x 2^30 bytes.
+const gibibyte = target.LMCacheSizeBytesPerGB
 
 // neededTokens is what the memory tier must hold before it evicts for every
 // reuse to hit. For shared prefixes, a prefix comes back once every group of
