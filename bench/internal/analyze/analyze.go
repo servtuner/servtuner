@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.47.0" // 1.47.0: the cached-share change's interval is from batch means over the stage's requests in send order, not a bootstrap that takes them as independent
+const AnalyzerVersion = "1.48.0" // 1.48.0: a host target's kv_offload and LMCache knobs are captured from its KV offload info, so a declared one is verified
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

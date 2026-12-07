@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"time"
@@ -269,10 +270,11 @@ func RefsFromRunSpec(runTarget spec.Target, client *http.Client, authorization s
 // SnapshotKnobs reads the knobs back out of a snapshot with the adapter of the
 // target type that wrote it (KnobsFromWorkload), so the extraction rules live
 // in one place; nil without a snapshot. For vLLM it adds whether vLLM ran with
-// LMCache (its connector in the captured args, so a declared kv_offload is
-// verified, not merely named) and the LMCache knobs its connector's options
-// and its frontend's /config reported. Knobs that only the live endpoints
-// reveal are not in the snapshot document; environment.json carries those.
+// LMCache (kvOffloadKnob, so a declared kv_offload is verified, not merely
+// named) and the LMCache knobs its connector's options and its frontend's
+// /config reported, whatever the runner: a host target has no pods, only its
+// target_info. Knobs that only the live endpoints reveal are not in the
+// snapshot document; environment.json carries those.
 func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (Knobs, error) {
 	if snapshot == nil {
 		return nil, nil
@@ -293,19 +295,34 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 		if info := workload.TargetInfo; info != nil {
 			offload = info.KvOffload
 		}
-		if len(knobs) > 0 {
-			knobs[KnobKVOffload] = KVOffloadOff
-			if offload != nil && offload.Connector != nil {
-				knobs[KnobKVOffload] = KVOffloadOn
-			}
+		if knobs == nil {
+			knobs = Knobs{}
 		}
-		for name, value := range LMCacheKnobs(offload) {
-			if knobs == nil {
-				knobs = Knobs{}
-			}
-			knobs[name] = value
+		if value, ok := kvOffloadKnob(offload, len(knobs) > 0); ok {
+			knobs[KnobKVOffload] = value
+		}
+		maps.Copy(knobs, LMCacheKnobs(offload))
+		if len(knobs) == 0 {
+			return nil, nil
 		}
 		return knobs, nil
 	}
 	return nil, nil
+}
+
+// kvOffloadKnob is the kv_offload a vLLM ran with: on with a KV connector (from
+// its args or /server_info); off when its args were read (hasArgs) and name
+// none; else on when the LMCache frontend lists an engine registered with it,
+// which only a vLLM running the connector does. A frontend that answered with
+// no engine, or the RunSpec's naming one alone, proves nothing.
+func kvOffloadKnob(offload *spec.KvOffloadInfo, hasArgs bool) (string, bool) {
+	switch {
+	case offload != nil && offload.Connector != nil:
+		return KVOffloadOn, true
+	case hasArgs:
+		return KVOffloadOff, true
+	case offload != nil && offload.Server != nil && len(offload.Server.Engines) > 0:
+		return KVOffloadOn, true
+	}
+	return "", false
 }
