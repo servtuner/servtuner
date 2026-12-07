@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError
-from servtuner_api.deployer.launcher import LauncherDeployer, LauncherError, host_args
+from servtuner_api.deployer.launcher import LauncherDeployer, LauncherError
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
@@ -161,18 +161,12 @@ def test_deploy_starts_vllm_with_the_rendered_args(tmp_path: Path) -> None:
         "Qwen/Qwen2.5-0.5B-Instruct",
         "--host=0.0.0.0",
         "--port=8000",
-        "--served-model-name=tiny",
         "--enable-prompt-tokens-details",
+        "--served-model-name=tiny",
         "--max-model-len=4096",
         "--max-num-seqs=64",
     ]
     assert launcher.requests == [("PUT", "/server", {"server": "vllm", "args": args, "env": {}})]
-
-
-def test_a_host_vllm_keeps_the_base_flags_prompt_tokens_details() -> None:
-    spec = SPEC.model_copy(update={"base_flags": ["--enable-prompt-tokens-details=true"]})
-    args = host_args(spec, ["--max-num-seqs=64"])
-    assert args[4:] == ["--enable-prompt-tokens-details=true", "--max-num-seqs=64"]
 
 
 SGLANG_SPEC = SPEC.model_copy(update={"server": "sglang", "base_flags": ["--schedule-policy=lpm"]})

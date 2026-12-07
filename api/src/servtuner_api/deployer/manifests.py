@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from servtuner_api.deployer.base import offline_env, with_prompt_tokens_details
+from servtuner_api.deployer.base import PROMPT_TOKENS_DETAILS_FLAG, offline_env
 from servtuner_api.deployer.lmcache import (
     LMCACHE_DISK_MOUNT,
     LMCACHE_DISK_VOLUME,
@@ -152,8 +152,8 @@ def sglang_serving_args(name: str, spec: ManagedTargetSpec, knob_args: list[str]
 
 
 def serving_args(name: str, spec: ManagedTargetSpec, knob_args: list[str]) -> list[str]:
-    """The container args: what the deployer owns (with vLLM's prompt tokens details unless the
-    flags set it), then the base flags, then the knobs."""
+    """The container args: what the deployer owns (vLLM's prompt tokens details last), then the
+    base flags, then the knobs."""
     if spec.server == "sglang":
         return sglang_serving_args(name, spec, knob_args)
     source = spec.model_source
@@ -178,7 +178,7 @@ def serving_args(name: str, spec: ManagedTargetSpec, knob_args: list[str]) -> li
     if tls_secret_name(name, spec) is not None:
         # Server certificate only: --ssl-cert-reqs stays 0 and no client CA is set.
         args += [f"--ssl-certfile={TLS_MOUNT}/tls.crt", f"--ssl-keyfile={TLS_MOUNT}/tls.key"]
-    return args + with_prompt_tokens_details(spec.base_flags + knob_args)
+    return [*args, PROMPT_TOKENS_DETAILS_FLAG] + spec.base_flags + knob_args
 
 
 def _probe(scheme: str, period: int, failures: int) -> dict[str, Any]:
