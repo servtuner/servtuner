@@ -13,21 +13,25 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
+	"github.com/servtuner/servtuner/bench/internal/workload"
 )
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
 const AnalyzerVersion = "1.39.0" // 1.39.0: the steady-state check covers conversation workloads recorded with the staggered layout
 
-// reusesCacheAtSteadyState is true when the workload's prefix-cache hit share should stay level across
-// stages: shared prefixes, or conversation slots at staggered turns. An aligned conversation run's share
-// swings per cycle by design, so it is not checked.
-func reusesCacheAtSteadyState(run input.Run) bool {
-	workload := run.Spec.Workload
-	if workload.Dataset != nil && workload.Dataset.SharedPrefix != nil {
+// expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
+// stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as
+// turns (with fewer, staggering cannot spread the slots over the depths and the share swings per
+// cycle). An aligned conversation run's share swings by design, so it is not checked.
+func expectsLevelHitShare(run input.Run) bool {
+	workloadSpec := run.Spec.Workload
+	if workloadSpec.Dataset != nil && workloadSpec.Dataset.SharedPrefix != nil {
 		return true
 	}
-	return workload.Conversation != nil && run.ConversationLayout == spec.WorkloadInfoConversationLayoutStaggered
+	conversation := workloadSpec.Conversation
+	return conversation != nil && run.ConversationLayout == spec.WorkloadInfoConversationLayoutStaggered &&
+		workload.ConcurrentConversations(conversation) >= conversation.Turns
 }
 
 // Analyze turns the raw data of one run into analysis.json's content: the
@@ -87,8 +91,8 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 		Stages: stageInputs, Warnings: run.Phases.Warnings,
 		Declared: run.Spec.Knobs, Captured: run.CapturedKnobs,
 		Pre: run.PreSnapshot, Post: run.PostSnapshot, Series: series, Matrix: matrix, Queries: run.Queries,
-		BurstStages: burstStages(run.Spec.Load),
-		SteadyCache: reusesCacheAtSteadyState(run),
+		BurstStages:         burstStages(run.Spec.Load),
+		ExpectLevelHitShare: expectsLevelHitShare(run),
 	})
 	if err != nil {
 		return spec.AnalysisResult{}, fmt.Errorf("quality gate: %w", err)

@@ -117,6 +117,12 @@ type Scenario struct {
 	PromptTokens []PromptTokenRates
 	// SharedPrefix is the RunSpec's dataset.shared_prefix ({tokens, groups}); nil leaves it out.
 	SharedPrefix map[string]any
+	// Conversation is the RunSpec's workload.conversation ({turns, concurrent}); nil leaves it out.
+	// ConversationLayout is what environment.json records as workload.conversation_layout; "" leaves
+	// the workload block out, as a bundle from before the field. PrimeOff sets load.prime to off.
+	Conversation       map[string]any
+	ConversationLayout spec.WorkloadInfoConversationLayout
+	PrimeOff           bool
 	// Gaps drops the samples of a catalog entry between two offsets from the run start.
 	Gaps map[input.SeriesRef][2]time.Duration
 	// Queries is prometheus/queries.json; nil leaves it out.
@@ -180,6 +186,12 @@ func (s Scenario) RunSpecDocument() map[string]any {
 	}
 	if s.SharedPrefix != nil {
 		document["workload"].(map[string]any)["dataset"].(map[string]any)["shared_prefix"] = s.SharedPrefix
+	}
+	if s.Conversation != nil {
+		document["workload"].(map[string]any)["conversation"] = s.Conversation
+	}
+	if s.PrimeOff {
+		document["load"].(map[string]any)["prime"] = string(spec.LoadPrimeOff)
 	}
 	if s.Bifrost != nil {
 		document["target"] = s.Bifrost.targetDocument()

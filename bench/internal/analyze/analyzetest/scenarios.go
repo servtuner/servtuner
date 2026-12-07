@@ -17,7 +17,7 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), lmcacheSetupRisk(),
+		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
 		lmcacheTierPressure(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
@@ -151,6 +151,33 @@ func kvOffloadColdFirstStage() Scenario {
 		{Computed: 1000, GPUCache: 1500, KVOffload: 1500, WithLMCache: true, Memory: 1500, Stores: 2, StoreGBps: 6, Loads: 6, LoadGBps: 12},
 	}
 	withSharedPrefixesAndLMCache(&s)
+	return s
+}
+
+// conversationColdFirstStage: a conversation workload with staggered turns and no priming
+// (load.prime off), so the first stage met an empty cache: it caches a fifth of its prompt tokens
+// and the later ones three quarters. Concurrent conversations match the turns, so the staggered
+// layout spreads them over every depth and the share should be level. The steady-state check
+// excludes stage 0 (cache_not_steady) and two steady stages remain.
+func conversationColdFirstStage() Scenario {
+	s := healthy("conversation-cold-first-stage", stage60(4), stage60(6), stage60(8))
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.PromptTokens = []PromptTokenRates{
+		{Computed: 3200, GPUCache: 400, KVOffload: 400},
+		{Computed: 1000, GPUCache: 1500, KVOffload: 1500},
+	}
+	s.Conversation = map[string]any{"turns": 4, "concurrent": 8}
+	s.ConversationLayout = spec.WorkloadInfoConversationLayoutStaggered
+	s.PrimeOff = true
+	return s
+}
+
+// conversationAlignedColdFirstStage: the same series from a run without the recorded layout (aligned,
+// as before staggering). Its hit share swings per cycle by design, so the check does not run.
+func conversationAlignedColdFirstStage() Scenario {
+	s := conversationColdFirstStage()
+	s.Name = "conversation-aligned-cold-first-stage"
+	s.ConversationLayout = ""
 	return s
 }
 
