@@ -507,17 +507,15 @@ describe("run detail tabs", () => {
     serveAnalysed(kvOffloadAnalysis);
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
-    // Stage 0: TTFT 229.5 ms on a miss and 230.4 ms mostly cached; end-to-end 2.290 s and 2.308 s. Its 80 misses
-    // are too few for a change, so bench gives the reason and no number.
+    // Stage 0: TTFT 229.5 ms on a miss and 230.4 ms mostly cached; end-to-end 2.290 s and 2.308 s, with bench's
+    // change and its interval, around zero as the golden's latency does not depend on caching.
     const row = within(table).getByRole("row", { name: /^Stage 0/ });
     expect(within(row).getAllByText("230 ms")).toHaveLength(2);
-    for (const cell of ["2.29 s", "2.31 s"]) {
+    for (const cell of ["2.29 s", "2.31 s", "+0.873 ms", "−3.7 ms to +5.44 ms", "+17.5 ms", "−31.4 ms to +66.3 ms"]) {
       expect(within(row).getByText(cell)).toBeInTheDocument();
     }
-    expect(within(row).getAllByText("n/a (n=80)")).toHaveLength(2);
-    // Stage 1: bench's change with its interval, around zero as the golden's latency does not depend on caching.
     const next = within(table).getByRole("row", { name: /^Stage 1/ });
-    for (const cell of ["+0.123 ms", "−3.44 ms to +3.81 ms", "+2.46 ms", "−35.5 ms to +39.7 ms"]) {
+    for (const cell of ["+0.123 ms", "−2.9 ms to +3.15 ms", "+2.46 ms", "−19.8 ms to +24.7 ms"]) {
       expect(within(next).getByText(cell)).toBeInTheDocument();
     }
     // The golden has no partly cached group, so no such columns.
@@ -526,10 +524,23 @@ describe("run detail tabs", () => {
     // What the columns leave out is on hover.
     await userEvent.hover(within(row).getByText("2.29 s"));
     expect(await screen.findByText("80 requests, 128 prompt tokens (mean), 16 cached")).toBeInTheDocument();
+  });
+
+  it("gives bench's reason, and no number, for a change without an interval", async () => {
+    const [first, ...rest] = kvOffloadAnalysis.stages;
+    const reason =
+      "3 of the 20 batches of requests have both mostly cached requests and misses; 10 are needed for an interval";
+    const change = {
+      ttft: { samples: 80, insufficient_samples_reason: reason },
+      e2e: { samples: 80, insufficient_samples_reason: reason },
+    };
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, cached_share_change: change }, ...rest] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
+    const row = within(table).getByRole("row", { name: /^Stage 0/ });
+    expect(within(row).getAllByText("n/a (n=80)")).toHaveLength(2);
     await userEvent.hover(within(row).getAllByText("n/a (n=80)")[0]!);
-    expect(
-      await screen.findByText("80 requests in the smaller group, a change needs at least 100 in each"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(reason)).toBeInTheDocument();
   });
 
   it("adds partly cached columns when a stage has the group, and a dash where a stage lacks one", async () => {
@@ -555,8 +566,8 @@ describe("run detail tabs", () => {
     const [first, ...rest] = kvOffloadAnalysis.stages;
     // Mostly cached: TTFT 50 ms below the miss, end-to-end the same as the miss's.
     const change = {
-      ttft: { value: -0.05, ci_low: -0.07, ci_high: -0.03, samples: 100 },
-      e2e: { value: 0, ci_low: -0.01, ci_high: 0.01, samples: 100 },
+      ttft: { value: -0.05, ci_low: -0.07, ci_high: -0.03, samples: 100, batches: 18 },
+      e2e: { value: 0, ci_low: -0.01, ci_high: 0.01, samples: 100, batches: 18 },
     };
     serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, cached_share_change: change }, ...rest] });
     renderApp(`/runs/${succeededRun.id}?tab=server`);
@@ -568,7 +579,7 @@ describe("run detail tabs", () => {
     await userEvent.hover(within(row).getByText("−50 ms"));
     expect(
       await screen.findByText(
-        "95% interval; the smaller group has 100 requests. It treats them as independent, so under load it is narrower than the truth.",
+        "95% interval from 18 batches of neighbouring requests; the smaller group has 100 requests.",
       ),
     ).toBeInTheDocument();
   });
