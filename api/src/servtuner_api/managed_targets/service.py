@@ -18,6 +18,7 @@ from servtuner_api.managed_targets.runs import (
     managed_credential_name,
     run_target,
     with_host_credential,
+    with_kept_credentials,
 )
 from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
@@ -130,15 +131,17 @@ class ManagedTargetService:
     def update(self, target_id: str, raw: bytes) -> ManagedTargetRow:
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
-        # A Secret servtuner made for a credential the new spec no longer points at (dropped, or
-        # replaced by one the user names) is servtuner's to delete: nothing else would.
-        self._forget_dropped_credentials(row.id, parse_spec(row.spec), body.spec)
+        stored = parse_spec(row.spec)
+        spec = with_kept_credentials(stored, body.spec)
+        # A Secret servtuner made for a credential the new spec no longer points at (removed with
+        # a null, or replaced by one the user names) is servtuner's to delete: nothing else would.
+        self._forget_dropped_credentials(row.id, stored, spec)
         updated = self._repository.update_managed_target(
             target_id,
             name=body.name,
             description=body.description,
             namespace=body.namespace,
-            spec=body.spec.model_dump(mode="json", exclude_none=True),
+            spec=spec.model_dump(mode="json", exclude_none=True),
             updated_at=self._clock(),
         )
         assert updated is not None

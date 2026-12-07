@@ -453,7 +453,7 @@ def test_a_host_keeps_lmcaches_key_and_its_runs_read_the_frontend(
     assert redeployed["deployment"]["lmcache_frontend_open"] is True
     assert redeployed["run_target"]["kv_offload"]["endpoint"] == "http://vllm-host.example:8090"
 
-    # A PUT whose spec drops kv_offload (or its key) deletes the Secret servtuner made for it.
+    # A PUT whose spec drops kv_offload deletes the Secret servtuner made for its key.
     assert FileSecretStore(tmp_path / "store").read(secret) is not None
     dropped = copy.deepcopy(offloading)
     del dropped["spec"]["kv_offload"]
@@ -468,6 +468,72 @@ def test_a_host_keeps_lmcaches_key_and_its_runs_read_the_frontend(
         f"/managed-targets/{plain['id']}/credentials/lmcache_api_key", json={"value": "x"}
     )
     assert refused.status_code == 422 and "give the target kv_offload first" in refused.text
+
+
+def test_an_update_keeps_each_credential_it_leaves_out_and_null_removes_it(
+    client: tuple[TestClient, FakeLauncher], tmp_path: Path
+) -> None:
+    """A PUT that leaves out a credential slot keeps its credential (a spec saved before the key
+    was set, sent back with a small change); an explicit null removes it; a reference replaces it.
+    """
+    api, _ = client
+    store = FileSecretStore(tmp_path / "store")
+    body = copy.deepcopy(HOST)
+    del body["spec"]["launcher_token"], body["spec"]["auth"]
+    body["spec"]["kv_offload"] = {"memory_tier_gb": 2}
+    target = api.post("/managed-targets", json=body).json()
+    route = f"/managed-targets/{target['id']}"
+    for slot in ("launcher_token", "lmcache_api_key"):
+        api.put(f"{route}/credentials/{slot}", json={"value": f"{slot}-value"})
+    api.put(f"{route}/credentials/api_key", json={"external": {"name": "vllm-key"}})
+    secret = {
+        slot: f"servtuner-managed-{target['id'].lower()}-{slot.replace('_', '-')}"
+        for slot in ("launcher_token", "lmcache_api_key")
+    }
+    every_slot_set = {
+        "launcher_token": {
+            "is_set": True,
+            "source": "managed",
+            "secret_name": secret["launcher_token"],
+        },
+        "api_key": {"is_set": True, "source": "external", "secret_name": "vllm-key"},
+        "lmcache_api_key": {
+            "is_set": True,
+            "source": "managed",
+            "secret_name": secret["lmcache_api_key"],
+        },
+    }
+
+    # Left out: every credential is kept, Secrets and all.
+    edited = copy.deepcopy(body)
+    edited["spec"]["base_flags"] = ["--max-model-len=8192"]
+    kept = api.put(route, json=edited)
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["credentials"] == every_slot_set
+    assert kept.json()["spec"]["base_flags"] == ["--max-model-len=8192"]
+    assert all(store.read(name) is not None for name in secret.values())
+
+    # A reference replaces one; servtuner's Secret for it goes.
+    edited["spec"]["launcher_token"] = {"name": "launcher-token", "key": "token"}
+    replaced = api.put(route, json=edited).json()["credentials"]
+    assert replaced["launcher_token"] == {
+        "is_set": True,
+        "source": "external",
+        "secret_name": "launcher-token",
+    }
+    assert store.read(secret["launcher_token"]) is None
+
+    # null removes each kind of slot: a top-level one and kv_offload's.
+    edited["spec"]["auth"] = None
+    edited["spec"]["kv_offload"]["api_key"] = None
+    removed = api.put(route, json=edited)
+    assert removed.status_code == 200, removed.text
+    credentials = removed.json()["credentials"]
+    assert credentials["api_key"] == {"is_set": False}
+    assert credentials["lmcache_api_key"] == {"is_set": False}
+    assert credentials["launcher_token"]["is_set"] is True, "still in the body, so kept"
+    assert store.read(secret["lmcache_api_key"]) is None
+    assert api.get(route).json()["credentials"] == credentials
 
 
 def test_a_hosts_run_target_names_lmcache_only_when_it_runs_with_its_key() -> None:
