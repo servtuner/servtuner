@@ -22,7 +22,8 @@ from servtuner_api.database import (
     upgrade_database,
 )
 from servtuner_api.deployer.base import bench_lmcache_args, bench_server_args
-from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
+from servtuner_api.deployer.cluster import LightkubeManagedCluster
+from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.deployer.launcher import LauncherDeployer
 from servtuner_api.kubernetes_runner.cluster import LightkubeCluster
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig

@@ -24,7 +24,8 @@ from servtuner_api.deployer.boot import (
     classify_boot_failure,
     user_facing,
 )
-from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
+from servtuner_api.deployer.cluster import LightkubeManagedCluster
+from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.deployer.manifests import labels_of, render_manifests, serving_args
 from servtuner_api.deployer.memory_lines import parse_kv_sizing
 from servtuner_api.managed_targets.runs import run_target

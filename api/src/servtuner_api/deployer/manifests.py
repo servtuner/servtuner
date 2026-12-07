@@ -14,6 +14,13 @@ from servtuner_api.deployer.lmcache import (
     LMCACHE_PORT_NAME,
     KvOffloadPod,
 )
+from servtuner_api.deployer.sidecar import (
+    GPU_CLAIM,
+    SIDECAR_UID,
+    gpu_claim_template,
+    gpu_claim_template_name,
+    sidecar_container,
+)
 from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
     LMCACHE_KEY_FILE_ENV,
@@ -212,8 +219,9 @@ def render_manifests(
     ``image_pull_secrets`` are the install's (the chart's global.imagePullSecrets), for an
     image in a private registry. ``offline`` stops FlashInfer fetching a kernel the image
     lacks: the boot fails at once and says so, instead of waiting on a network it cannot reach.
-    ``kv_offload`` runs LMCache's server in vLLM's container (deployer.lmcache): its command, its
-    key, its frontend's port on the Service and the scrape, and the memory it needs.
+    ``kv_offload`` runs LMCache's server in vLLM's container (deployer.lmcache) or in a sidecar
+    (deployer.sidecar): its command, its key, its frontend's port on the Service and the scrape,
+    and the memory it needs. A sidecar adds the GPU claim template both containers share.
     """
     labels = labels_of(name)
     secret = tls_secret_name(name, spec)
@@ -240,10 +248,11 @@ def render_manifests(
         env.append({"name": "HF_HUB_OFFLINE", "value": "1"})
     if isinstance(source, ObjectStoreModel):
         env += object_store_env(source)
-    env += [
+    user_env = [
         {"name": key, "value": value}
         for key, value in sorted(offline_env(spec.env, offline).items())
     ]
+    env += user_env
     # A streamed model needs no volume: its config and tokenizer go to a temporary directory.
     cache_volume: dict[str, Any] = (
         {"emptyDir": {}}
@@ -256,9 +265,11 @@ def render_manifests(
             }
         }
     )
+    # Tensor parallel workers share memory through /dev/shm, and so do vLLM and a sidecar.
+    shm_mount = {"name": "shm", "mountPath": "/dev/shm"}
     mounts: list[dict[str, Any]] = [
         {"name": "model-cache", "mountPath": MODEL_CACHE_MOUNT},
-        {"name": "shm", "mountPath": "/dev/shm"},  # tensor parallel workers share memory through it
+        shm_mount,
     ]
     volumes: list[dict[str, Any]] = [
         {"name": "model-cache", **cache_volume},
@@ -278,12 +289,16 @@ def render_manifests(
         {"name": "http", "port": SERVING_PORT, "targetPort": "http"}
     ]
     memory = spec.memory
+    sidecar = kv_offload.sidecar if kv_offload is not None else None
+    init_containers: list[dict[str, Any]] = []
     if kv_offload is not None:
         key = kv_offload.api_key
-        env.append({"name": LMCACHE_NO_TRACKING_ENV, "value": "1"})
+        no_tracking = {"name": LMCACHE_NO_TRACKING_ENV, "value": "1"}
+        env.append(no_tracking)
         # vLLM's connector sends the key the server's --api-key-file reads, or is refused.
         env.append({"name": LMCACHE_KEY_FILE_ENV, "value": LMCACHE_KEY_FILE})
-        mounts.append({"name": "lmcache-key", "mountPath": LMCACHE_KEY_MOUNT, "readOnly": True})
+        key_mount = {"name": "lmcache-key", "mountPath": LMCACHE_KEY_MOUNT, "readOnly": True}
+        mounts.append(key_mount)
         volumes.append(
             {
                 "name": "lmcache-key",
@@ -293,38 +308,63 @@ def render_manifests(
                 },
             }
         )
-        ports.append({"name": LMCACHE_PORT_NAME, "containerPort": LMCACHE_HTTP_PORT})
+        lmcache_port = {"name": LMCACHE_PORT_NAME, "containerPort": LMCACHE_HTTP_PORT}
         service_ports.append(
             {"name": LMCACHE_PORT_NAME, "port": LMCACHE_HTTP_PORT, "targetPort": LMCACHE_PORT_NAME}
         )
-        memory = kv_offload.memory
+        # The server's own mounts: its key, and its disk tier if it has one.
+        server_mounts = [key_mount]
         if kv_offload.disk_size_limit is not None:
-            mounts.append({"name": LMCACHE_DISK_VOLUME, "mountPath": LMCACHE_DISK_MOUNT})
+            server_mounts.append({"name": LMCACHE_DISK_VOLUME, "mountPath": LMCACHE_DISK_MOUNT})
             volumes.append(
                 {"name": LMCACHE_DISK_VOLUME, "emptyDir": {"sizeLimit": kv_offload.disk_size_limit}}
             )
+        if sidecar is None:
+            ports.append(lmcache_port)
+            mounts += server_mounts[1:]  # the key is in vLLM's mounts already
+            memory = kv_offload.memory
+        else:
+            init_containers.append(
+                sidecar_container(
+                    sidecar.image,
+                    kv_offload.server_args,
+                    kv_offload.memory,
+                    [no_tracking, *user_env],
+                    [shm_mount, *server_mounts],
+                    lmcache_port,
+                )
+            )
     requests: dict[str, str] = {"cpu": spec.cpu, "memory": memory}
     limits: dict[str, str] = {"memory": memory}
-    if spec.gpus:
+    resources: dict[str, Any] = {"requests": requests, "limits": limits}
+    if sidecar is not None:
+        # The GPUs come from the claim both containers name, not the device plugin's resource.
+        resources["claims"] = [{"name": GPU_CLAIM}]
+    elif spec.gpus:
         requests[GPU_RESOURCE] = limits[GPU_RESOURCE] = str(spec.gpus)
-    pod_spec: dict[str, Any] = {
-        "containers": [
-            {
-                "name": CONTAINER,
-                "image": spec.image,
-                "command": kv_offload.command() if kv_offload else serving_command(spec),
-                "args": args,
-                "ports": ports,
-                "env": env,
-                "resources": {"requests": requests, "limits": limits},
-                "volumeMounts": mounts,
-                "startupProbe": _probe(scheme, STARTUP_PERIOD_SECONDS, STARTUP_FAILURE_THRESHOLD),
-                "readinessProbe": _probe(scheme, 5, 3),
-                "livenessProbe": _probe(scheme, 10, 6),
-            }
-        ],
-        "volumes": volumes,
+    container: dict[str, Any] = {
+        "name": CONTAINER,
+        "image": spec.image,
+        "command": (
+            kv_offload.command() if kv_offload and sidecar is None else serving_command(spec)
+        ),
+        "args": args,
+        "ports": ports,
+        "env": env,
+        "resources": resources,
+        "volumeMounts": mounts,
+        "startupProbe": _probe(scheme, STARTUP_PERIOD_SECONDS, STARTUP_FAILURE_THRESHOLD),
+        "readinessProbe": _probe(scheme, 5, 3),
+        "livenessProbe": _probe(scheme, 10, 6),
     }
+    pod_spec: dict[str, Any] = {"containers": [container], "volumes": volumes}
+    if sidecar is not None:
+        # The sidecar's uid, pinned rather than left to vLLM's image.
+        container["securityContext"] = {"runAsUser": SIDECAR_UID}
+        pod_spec["initContainers"] = init_containers
+        pod_spec["resourceClaims"] = [
+            {"name": GPU_CLAIM, "resourceClaimTemplateName": gpu_claim_template_name(name)}
+        ]
     if image_pull_secrets:
         pod_spec["imagePullSecrets"] = [{"name": secret_name} for secret_name in image_pull_secrets]
     if spec.node_selector:
@@ -396,6 +436,10 @@ def render_manifests(
                     "issuerRef": transport.issuer.model_dump(),
                 },
             }
+        )
+    if sidecar is not None:
+        claims.append(
+            gpu_claim_template(meta(gpu_claim_template_name(name)), sidecar.device_class, spec.gpus)
         )
     manifests += [
         *claims,

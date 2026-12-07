@@ -1,11 +1,11 @@
-"""LMCache beside vLLM: on Kubernetes a second process in vLLM's own container; on a host, a
-process the host's launcher starts before vLLM (render_host_kv_offload).
+"""LMCache beside vLLM: on Kubernetes a second process in vLLM's own container (placement
+container) or a container of its own (placement sidecar, deployer.sidecar); on a host, a process
+the host's launcher starts before vLLM (render_host_kv_offload).
 
-The server reaches vLLM's KV cache through the GPU and /dev/shm, which two containers in one pod
-do not share (the device plugin gives a GPU to one container), so both run from the target's
-image, which must carry LMCache. The container's command starts ``lmcache server``, waits for its
-frontend, then starts ``vllm serve`` with the target's args; when either process ends the
-container ends, so kubelet restarts the pair together and the cache starts empty again.
+The server reaches vLLM's KV cache through the GPU and /dev/shm. In vLLM's container both run from
+the target's image, which must carry LMCache: the container's command starts ``lmcache server``,
+waits for its frontend, then starts ``vllm serve`` with the target's args; when either process ends
+the container ends, so kubelet restarts the pair together and the cache starts empty again.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from typing import Any
 
 from servtuner_api.deployer.base import DeployInputError, LMCacheDisk, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
+    DEFAULT_SIDECAR_DEVICE_CLASS,
+    DEFAULT_SIDECAR_IMAGE,
     KV_OFFLOAD_KNOB,
     KV_OFFLOAD_OFF,
     KV_OFFLOAD_ON,
@@ -32,8 +34,8 @@ from servtuner_api.managed_targets.spec import (
 )
 from servtuner_api.version import DEV_VERSION
 
-# LMCache's request port is bound to the pod's loopback: only vLLM, in the same container,
-# connects to it.
+# LMCache's request port is bound to the pod's loopback: only vLLM, in the same container or in
+# the same pod (whose containers share one network namespace), connects to it.
 LMCACHE_SERVER_URL = f"tcp://127.0.0.1:{LMCACHE_PORT}"
 
 
@@ -205,15 +207,27 @@ def released_image(version: str, registry: str | None) -> str | None:
 
 
 @dataclass(frozen=True)
+class KvOffloadSidecar:
+    """LMCache in a container of its own: its image, and the DRA device class of the GPU claim
+    its container and vLLM's share."""
+
+    image: str
+    device_class: str
+
+
+@dataclass(frozen=True)
 class KvOffloadPod:
     """What LMCache adds to vLLM's pod: the server's args (servtuner's then the knobs'), the
-    container's memory with the tier and the server's overhead in it, and the frontend's key."""
+    memory of the container it runs in (in vLLM's, vLLM's own with the tier and the server's
+    overhead; in a sidecar, the tier and the overhead), and the frontend's key."""
 
     server_args: list[str]
     memory: str
     api_key: SecretKeyRef
     # The disk tier's emptyDir sizeLimit; None without a disk tier.
     disk_size_limit: str | None = None
+    # Where LMCache runs: None in vLLM's container.
+    sidecar: KvOffloadSidecar | None = None
 
     def command(self) -> list[str]:
         script = ENTRYPOINT.format(
@@ -272,12 +286,21 @@ def render_kv_offload(
     rendered = render(knobs, LMCACHE_SERVER_URL, disk)
     # The catalog checked the tier's type and range.
     tier_gb = float(knobs[MEMORY_TIER_KNOB])
-    memory = memory_quantity(kv_offload_container_bytes(quantity_value(spec.memory), tier_gb))
+    sidecar: KvOffloadSidecar | None = None
+    if spec.kv_offload.placement == "sidecar":
+        sidecar = KvOffloadSidecar(
+            spec.kv_offload.sidecar_image or DEFAULT_SIDECAR_IMAGE,
+            spec.kv_offload.device_class or DEFAULT_SIDECAR_DEVICE_CLASS,
+        )
+        memory = memory_quantity(kv_offload_server_bytes(tier_gb))
+    else:
+        memory = memory_quantity(kv_offload_container_bytes(quantity_value(spec.memory), tier_gb))
     pod = KvOffloadPod(
         [*OWNED_SERVER_ARGS, *rendered.server_args],
         memory,
         spec.kv_offload.api_key,
         kv_offload_disk_limit(disk_gb) if disk_gb is not None else None,
+        sidecar,
     )
     return pod, rendered.vllm_args
 

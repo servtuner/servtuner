@@ -423,14 +423,6 @@ SIDECAR_KNOB_VALUES: dict[str, tuple[frozenset[str | int | float | bool], str]] 
 }
 
 
-# Why a sidecar target does not deploy yet: the sidecar's pod is not rendered by this servtuner.
-SIDECAR_NOT_YET_SUPPORTED = (
-    "kv_offload placement sidecar is not supported by this servtuner yet: it cannot deploy"
-    " LMCache in a container of its own. Set placement to container (LMCache in vLLM's"
-    " container) to deploy this target"
-)
-
-
 class KvOffloadSpec(BaseModel):
     """A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
     server runs in vLLM's own container (placement container), from the target's image, which
@@ -538,7 +530,6 @@ def kv_offload_session_problem(
                 f"the search space tunes {', '.join(pinned)}, which kv_offload placement sidecar"
                 f" pins ({SIDECAR_TRANSFER_MODE} transfer, no isolated IPC): drop those knobs"
             )
-        return SIDECAR_NOT_YET_SUPPORTED
     return None
 
 

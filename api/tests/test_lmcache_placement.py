@@ -12,7 +12,6 @@ from pydantic import ValidationError
 from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import (
-    SIDECAR_NOT_YET_SUPPORTED,
     HostTargetSpec,
     ManagedTargetSpec,
     kv_offload_session_problem,
@@ -110,26 +109,27 @@ def test_the_sidecar_moves_kv_lmcache_driven_only() -> None:
     assert "isolated IPC fails across two containers" in problems[2]
 
 
-def test_the_deployer_refuses_a_sidecar_until_it_can_render_one(tmp_path: Path) -> None:
+def test_the_deployer_refuses_knobs_a_sidecar_cannot_run(tmp_path: Path) -> None:
     cluster = FakeCluster()
     deployed, _ = deployer(cluster, tmp_path)
     sidecar = kubernetes(placement="sidecar")
     with pytest.raises(DeployInputError) as refused:
-        deployed.deploy(NAME, NAMESPACE, sidecar, {})
-    assert refused.value.problems == [SIDECAR_NOT_YET_SUPPORTED]
-    with pytest.raises(DeployInputError) as both:
-        deployed.deploy(NAME, NAMESPACE, sidecar, {"lmcache.mp.mp_transfer_mode": "auto"})
-    assert both.value.problems[0].startswith("knob lmcache.mp.mp_transfer_mode='auto'")
-    assert both.value.problems[-1] == SIDECAR_NOT_YET_SUPPORTED
+        deployed.deploy(
+            NAME,
+            NAMESPACE,
+            sidecar,
+            {"lmcache.mp.mp_transfer_mode": "auto", "lmcache.isolated_ipc": True},
+        )
+    assert len(refused.value.problems) == 2
+    assert refused.value.problems[0].startswith("knob lmcache.mp.mp_transfer_mode='auto'")
     assert cluster.applied == []
-    # Without LMCache (the kv_offload knob off), nothing sits beside vLLM, so it deploys.
-    deployed.deploy(NAME, NAMESPACE, sidecar, {"kv_offload": "none"})
+    deployed.deploy(NAME, NAMESPACE, sidecar, {"lmcache.mp.mp_transfer_mode": "lmcache_driven"})
     assert cluster.applied
 
 
-def test_a_session_on_a_sidecar_target_is_refused_with_the_reason() -> None:
+def test_a_session_on_a_sidecar_target_refuses_only_the_pinned_knobs() -> None:
     sidecar = kubernetes(placement="sidecar")
-    assert kv_offload_session_problem(sidecar, {"knobs": []}) == SIDECAR_NOT_YET_SUPPORTED
+    assert kv_offload_session_problem(sidecar, {"knobs": []}) is None
     space: dict[str, Any] = {"knobs": [{"name": "lmcache.mp.mp_transfer_mode"}], "base": {}}
     problem = kv_offload_session_problem(sidecar, space)
     assert problem is not None and "lmcache.mp.mp_transfer_mode" in problem

@@ -158,6 +158,7 @@ rendered="$(render -f "$chart/ci/tls-off.yaml" --set managedServers.namespace=gp
 check "managed servers: managedServers.namespace takes the Role and reaches the api, with one bench read Role there" "$([ "$(count 'namespace: gpu-servers$')" -eq 4 ] && grep -qF 'SERVTUNER_MANAGED_NAMESPACE: "gpu-servers"' <<<"$rendered" && echo 0 || echo 1)"
 check "servtuner 0.1's rbac.tuning.namespaces is refused with its replacement" "$({ render -f "$chart/ci/tls-off.yaml" --set 'rbac.tuning.namespaces={a}' 2>&1 || true; } | grep -qF 'replaced in servtuner 0.2 by managedServers.namespace' && echo 0 || echo 1)"
 check "managed targets: the monitor mode reaches the api (podmonitor by default)" "$(grep -qF 'SERVTUNER_TUNING_MONITOR: "podmonitor"' <<<"$rendered" && echo 0 || echo 1)"
+check "managed targets: the api manages DRA claim templates (LMCache in a sidecar)" "$(grep -A1 -F 'resources: [resourceclaimtemplates]' <<<"$rendered" | grep -qF 'verbs: [get, list, watch, create, patch, delete]' && echo 0 || echo 1)"
 check "managed targets: Secrets are get-only in tuning namespaces (never listed or written)" "$(grep -A1 -F 'resources: [secrets]' <<<"$rendered" | grep -qF 'verbs: [get]' && echo 0 || echo 1)"
 check "managed servers: bench reads the managed namespace once, even when also a target namespace" "$([ "$(count 'name: servtuner-bench-read$')" -eq 2 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set rbac.bench.allNamespaces=true --set 'rbac.bench.targetNamespaces={targets}')"
