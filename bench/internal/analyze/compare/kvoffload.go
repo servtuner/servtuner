@@ -412,9 +412,18 @@ func pairedChanges(with, without side) (ttft, e2e spec.PairedDifference) {
 	return pairedDifference(with.ttft, without.ttft), pairedDifference(with.e2e, without.e2e)
 }
 
+// pairedBatches is how many contiguous batches of request index the paired
+// differences are cut into for their interval: enough degrees of freedom (19)
+// for a Student t interval, few enough that each batch spans many requests.
+const pairedBatches = 20
+
+// minPairsPerBatch is the fewest differences a batch may hold, so each batch
+// mean averages over neighbours.
+const minPairsPerBatch = 2
+
 // pairedDifference is the mean of mean(with) - mean(without) over the indices
-// both sides have, with a Student t 95% interval over those pairs, in index
-// order so the sum is reproducible.
+// both sides have, in index order so the sum is reproducible, with its
+// interval from batch means (batchMeansInterval).
 func pairedDifference(with, without indexMeans) spec.PairedDifference {
 	var differences []float64
 	for _, index := range slices.Sorted(maps.Keys(with)) {
@@ -422,14 +431,31 @@ func pairedDifference(with, without indexMeans) spec.PairedDifference {
 			differences = append(differences, with[index].sum/with[index].count-other.sum/other.count)
 		}
 	}
-	if len(differences) < 2 {
-		reason := fmt.Sprintf("%d request indices pair; two are needed", len(differences))
-		return spec.PairedDifference{Pairs: len(differences), UnavailableReason: &reason}
+	return batchMeansInterval(differences)
+}
+
+// batchMeansInterval is the mean of the differences with a 95% interval from
+// batch means. Requests in a stage share the server's queues, so neighbouring
+// differences move together and a t interval over the requests as if they
+// were independent is too narrow. In request index order, which is schedule
+// order, the differences are cut into pairedBatches contiguous batches as
+// equal as the count allows, and the interval is a Student t interval on
+// pairedBatches-1 degrees of freedom over the batch means, around the mean of
+// all of them. Unavailable under minPairsPerBatch differences a batch.
+func batchMeansInterval(differences []float64) spec.PairedDifference {
+	count := len(differences)
+	if needed := pairedBatches * minPairsPerBatch; count < needed {
+		reason := fmt.Sprintf("%d request indices pair; %d are needed for an interval from %d batches", count, needed, pairedBatches)
+		return spec.PairedDifference{Pairs: count, UnavailableReason: &reason}
+	}
+	means := make([]float64, pairedBatches)
+	for batch := range means {
+		means[batch] = aggregate.Mean(differences[batch*count/pairedBatches : (batch+1)*count/pairedBatches])
 	}
 	mean := aggregate.Mean(differences)
-	half := studentT975(len(differences)-1) * standardDeviation(differences, mean) / math.Sqrt(float64(len(differences)))
+	half := studentT975(pairedBatches-1) * standardDeviation(means, aggregate.Mean(means)) / math.Sqrt(pairedBatches)
 	low, high := mean-half, mean+half
-	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: len(differences)}
+	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: count}
 }
 
 // withoutKVOffloadKnobs is the key of the knobs that are not the KV offload

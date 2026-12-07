@@ -63,8 +63,8 @@ export function KvOffloadChanges({ comparison }: { comparison: Comparison }) {
           change. Negative is faster with LMCache.
         </Text>
         <Text size="xs" c="dimmed">
-          Paired by request compares requests of the same shape at that stage. Its interval is narrower than the truth
-          under load, and leaves out the variation from one run to the next.
+          Paired by request compares requests of the same shape at that stage. Its interval leaves out the variation
+          from one run to the next.
         </Text>
         <Text size="xs" c="dimmed">
           For the SLO-max rate, positive is more capacity with LMCache. It is a bound when a run on one side held its
@@ -197,13 +197,16 @@ function ChangeValue({ change, unit }: { change: ChangeInterval; unit: Unit }) {
   );
 }
 
-/** The mean per-request change over requests both sides sent, with its interval and how many pairs. */
+/**
+ * The mean per-request change over requests both sides sent, with its interval and how many pairs. The interval is
+ * from batch means, as neighbouring requests share the server's queues.
+ */
 function PairedValue({ paired }: { paired: PairedDifference }) {
   if (paired.value == null || paired.ci_low == null || paired.ci_high == null)
     return <Unavailable reason={paired.unavailable_reason} />;
   return (
     <Tooltip
-      label={`Mean difference over ${plural(paired.pairs, "pair")} of requests, Student t 95% interval.`}
+      label={`Mean difference over ${plural(paired.pairs, "pair")} of requests, 95% interval from 20 batch means in schedule order.`}
       multiline
       w={300}
     >

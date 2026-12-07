@@ -18,7 +18,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.42.0" // 1.42.0: KV offload changes are read at the highest stage every paired run sustained
+const AnalyzerVersion = "1.42.0" // 1.42.0: KV offload changes are read at the highest stage every paired run sustained, and the paired interval comes from batch means
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

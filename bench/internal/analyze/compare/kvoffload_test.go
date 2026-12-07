@@ -2,10 +2,12 @@ package compare
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -457,48 +459,120 @@ func TestPairedDifferenceLeavesOutTheRequestsSpread(t *testing.T) {
 	}
 }
 
-// TestPairsAreTheIndicesBothSidesSent: indices 0-9 against 5-14 pair five,
-// four once index 9, which failed on both runs, has no latency; two runs on a
+// Simulated paired differences for the batch means tests: replications of
+// stages of requests, each difference's true mean 0.
+const (
+	simulatedStages   = 500  // replications: enough for coverage to within about 0.01
+	simulatedRequests = 2000 // requests a stage, about a 20 s stage at 100 RPS
+)
+
+// differenceSeries is an AR(1) series of differences with lag-1
+// autocorrelation phi and unit variance, from its stationary distribution:
+// neighbouring requests that share the server's queues, or independent ones
+// at phi 0.
+func differenceSeries(random *rand.Rand, phi float64) []float64 {
+	series := make([]float64, simulatedRequests)
+	series[0] = random.NormFloat64()
+	for i := 1; i < len(series); i++ {
+		series[i] = phi*series[i-1] + math.Sqrt(1-phi*phi)*random.NormFloat64()
+	}
+	return series
+}
+
+// naiveHalfWidth is the half-width of a Student t 95% interval over the
+// differences as if they were independent, the interval batch means replaced.
+func naiveHalfWidth(differences []float64) float64 {
+	mean := aggregate.Mean(differences)
+	return studentT975(len(differences)-1) * standardDeviation(differences, mean) / math.Sqrt(float64(len(differences)))
+}
+
+// TestBatchMeansHoldUnderAutocorrelation: with lag-1 autocorrelation 0.8, as
+// neighbouring requests under load have, batch means cover the true change
+// about 95% of the time, where an interval that takes the requests as
+// independent covers it about half the time.
+func TestBatchMeansHoldUnderAutocorrelation(t *testing.T) {
+	random := rand.New(rand.NewPCG(413, 1)) // seeded, so the coverage is the same every run
+	var batched, naive int
+	for range simulatedStages {
+		differences := differenceSeries(random, 0.8)
+		interval := batchMeansInterval(differences)
+		if *interval.CiLow <= 0 && 0 <= *interval.CiHigh {
+			batched++
+		}
+		if math.Abs(*interval.Value) <= naiveHalfWidth(differences) {
+			naive++
+		}
+	}
+	batchedCoverage, naiveCoverage := float64(batched)/simulatedStages, float64(naive)/simulatedStages
+	t.Logf("coverage: batch means %.3f, independent %.3f", batchedCoverage, naiveCoverage)
+	if batchedCoverage < 0.88 || batchedCoverage > 0.99 || naiveCoverage > 0.8 {
+		t.Errorf("coverage: batch means %.3f, want 0.88 to 0.99; independent %.3f, want under 0.8", batchedCoverage, naiveCoverage)
+	}
+}
+
+// TestBatchMeansOfIndependentDifferences: with no autocorrelation, batch
+// means give about the width of the interval that takes the requests as
+// independent, a little wider for their 19 degrees of freedom.
+func TestBatchMeansOfIndependentDifferences(t *testing.T) {
+	random := rand.New(rand.NewPCG(413, 2))
+	var ratios float64
+	for range simulatedStages {
+		differences := differenceSeries(random, 0)
+		interval := batchMeansInterval(differences)
+		ratios += (*interval.CiHigh - *interval.CiLow) / 2 / naiveHalfWidth(differences)
+	}
+	ratio := ratios / simulatedStages
+	t.Logf("batch means half-width over the independent one: %.3f", ratio)
+	if ratio < 0.95 || ratio > 1.15 {
+		t.Errorf("batch means half-width %.3f times the independent one, want about 1", ratio)
+	}
+}
+
+// TestPairsAreTheIndicesBothSidesSent: indices 0-59 against 10-69 pair fifty,
+// 49 once index 59, which failed on both runs, has no latency; two runs on a
 // side average each index.
 func TestPairsAreTheIndicesBothSidesSent(t *testing.T) {
 	result := mustExperiment(t, []Run{
-		withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(5, 15), func(int64) (float64, float64) { return 0.5, 2 }),
-		withRequests(withSplit(lmcacheRun("B1", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 10), func(i int64) (float64, float64) {
-			if i == 9 {
+		withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(10, 70), func(int64) (float64, float64) { return 0.5, 2 }),
+		withRequests(withSplit(lmcacheRun("B1", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 60), func(i int64) (float64, float64) {
+			if i == 59 {
 				return 0.3, 0 // failed
 			}
 			return 0.3, 1.5
 		}),
-		withRequests(withSplit(lmcacheRun("B2", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 10), func(i int64) (float64, float64) {
-			if i == 9 {
+		withRequests(withSplit(lmcacheRun("B2", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 60), func(i int64) (float64, float64) {
+			if i == 59 {
 				return 0.4, 0
 			}
 			return 0.4, 1.7
 		}),
 	}, "")
 	change := changeOf(t, result, "B1")
-	if change.PairedTtft.Pairs != 4 || math.Abs(*change.PairedTtft.Value+0.15) > 1e-9 {
-		t.Errorf("ttft %+v (value %v), want -0.15 over 4 pairs", change.PairedTtft, deref(change.PairedTtft.Value))
+	if change.PairedTtft.Pairs != 49 || math.Abs(*change.PairedTtft.Value+0.15) > 1e-9 {
+		t.Errorf("ttft %+v (value %v), want -0.15 over 49 pairs", change.PairedTtft, deref(change.PairedTtft.Value))
 	}
-	if change.PairedE2E.Pairs != 4 || math.Abs(*change.PairedE2E.Value+0.4) > 1e-9 {
-		t.Errorf("e2e %+v (value %v), want -0.4 over 4 pairs (index 9 failed on both runs)", change.PairedE2E, deref(change.PairedE2E.Value))
+	if change.PairedE2E.Pairs != 49 || math.Abs(*change.PairedE2E.Value+0.4) > 1e-9 {
+		t.Errorf("e2e %+v (value %v), want -0.4 over 49 pairs (index 59 failed on both runs)", change.PairedE2E, deref(change.PairedE2E.Value))
 	}
 }
 
 // TestPairingNeedsNumberedRequests: an engine that does not number its
-// requests, a run without records, or too few pairs leave it unavailable.
+// requests, a run without records, or too few pairs for two in each of the 20
+// batches leave it unavailable.
 func TestPairingNeedsNumberedRequests(t *testing.T) {
-	numbered := withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(0, 10), func(int64) (float64, float64) { return 0.5, 2 })
+	numbered := withRequests(withSplit(plainRun("A", 100), 1.0, 0.1, 0.5, 0.3), indexRange(0, 40), func(int64) (float64, float64) { return 0.5, 2 })
 	noRecords := withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3)
 	noRecords.Requests = nil
-	onePair := withRequests(withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(9, 20), func(int64) (float64, float64) { return 0.3, 1.5 })
+	onePair := withRequests(withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(39, 50), func(int64) (float64, float64) { return 0.3, 1.5 })
+	tooFew := withRequests(withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), indexRange(0, 39), func(int64) (float64, float64) { return 0.3, 1.5 })
 	for name, testCase := range map[string]struct {
 		with Run
 		want string
 	}{
 		"unnumbered": {withSplit(lmcacheRun("B", 140, 20, 256), 0.8, 0.1, 0.3, 0.3), "run B does not number its requests"},
 		"no records": {noRecords, "run B has no request records"},
-		"one pair":   {onePair, "1 request indices pair"},
+		"one pair":   {onePair, "1 request indices pair;"},
+		"39 pairs":   {tooFew, "39 request indices pair; 40 are needed for an interval from 20 batches"},
 	} {
 		change := changeOf(t, mustExperiment(t, []Run{numbered, testCase.with}, ""), "B")
 		if change.PairedE2E.UnavailableReason == nil || !strings.Contains(*change.PairedE2E.UnavailableReason, testCase.want) || change.PairedE2E.Value != nil {
