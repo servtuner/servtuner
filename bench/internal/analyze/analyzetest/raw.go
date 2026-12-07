@@ -251,9 +251,10 @@ func (s Scenario) phaseEntries(entry func(input.SeriesRef) *rawEntry) {
 // target pod, and LMCache's tier hit counters, each pod carrying its share.
 func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 	rates := func(i int) PromptTokenRates { return s.PromptTokens[min(i, len(s.PromptTokens)-1)] }
-	withLMCache := false
+	withLMCache, withOffload := false, false
 	for _, stage := range s.PromptTokens {
 		withLMCache = withLMCache || stage.WithLMCache
+		withOffload = withOffload || stage.KVOffload > 0
 	}
 	for i, pod := range TargetPods {
 		share := podShare(i)
@@ -269,6 +270,12 @@ func (s Scenario) promptTokenEntries(entry func(input.SeriesRef) *rawEntry) {
 			signals.PromptSourceKVOffload: func(r PromptTokenRates) float64 { return r.KVOffload },
 		} {
 			entry(bySource).add(map[string]string{"pod": pod, signals.PromptSourceLabel: source}, counter(rate))
+		}
+		if !withOffload {
+			// No offload layer: vLLM's own prefix-cache counters carry the hit share, GPU cached
+			// tokens out of every prompt token looked up.
+			entry(signals.VLLMPrefixHits).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.GPUCache }))
+			entry(signals.VLLMPrefixQuery).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.GPUCache + r.Computed }))
 		}
 		if withLMCache {
 			entry(ref(spec.CatalogNameLmcache, "lookup_hit_l1_tokens_total")).add(map[string]string{"pod": pod}, counter(func(r PromptTokenRates) float64 { return r.Memory }))
