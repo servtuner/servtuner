@@ -321,6 +321,18 @@ class Source(Enum):
     aws = "aws"
 
 
+class LauncherServer(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    args: Annotated[
+        list[str],
+        Field(
+            description="The server's args after its entry point (vllm serve's model first), as /proc/<pid>/cmdline has them. A flag that carries a secret has its value redacted."
+        ),
+    ]
+
+
 class DeclaredHardware(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -505,6 +517,7 @@ class Target(BaseModel):
     ] = None
     workload: WorkloadSelector | None = None
     hardware: DeclaredHardware | None = None
+    launcher: LauncherServer | None = None
     metrics: TargetMetrics | None = None
     upstreams: Annotated[list[Upstream], Field(validate_default=True)] = []
     kv_offload: KvOffload | None = None

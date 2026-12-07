@@ -295,6 +295,19 @@ class ManagedTargetService:
         )
         return ManagedTargetResource.from_row(row, host, install_pricing)
 
+    def run_target_now(self, row: ManagedTargetRow) -> dict[str, Any]:
+        """The RunSpec target of a run starting now: the resource's, and a host target's with the
+        args its launcher reports the server runs with (target.launcher), so the run's snapshot
+        reads vLLM's knobs and KV connector from them as from a pod's. The launcher's token is
+        used here and goes nowhere else."""
+        target = self.resource(row).run_target.model_dump(mode="json", exclude_none=True)
+        spec = parse_spec(row.spec)
+        if isinstance(spec, HostTargetSpec):
+            args = self._require_host_deployer().running_args(spec)
+            if args is not None:
+                target["launcher"] = {"args": args}
+        return target
+
     def machine(self, target_id: str) -> HostMachine:
         """What a host target's machine is, as its launcher reads it (GET /machine)."""
         row = self.get(target_id)

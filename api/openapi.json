@@ -7235,6 +7235,24 @@
         "title": "LauncherCheckView",
         "type": "object"
       },
+      "LauncherServer": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "description": "The server's args after its entry point (vllm serve's model first), as /proc/<pid>/cmdline has them. A flag that carries a secret has its value redacted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "title": "LauncherServer",
+        "type": "object"
+      },
       "LimitsPolicy": {
         "enum": [
           "follow",
@@ -12471,6 +12489,17 @@
             ],
             "default": null
           },
+          "launcher": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LauncherServer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "metrics": {
             "anyOf": [
               {
@@ -15522,6 +15551,16 @@
               }
             ]
           },
+          "launcher": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LauncherServer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metrics": {
             "anyOf": [
               {
@@ -15995,6 +16034,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/TargetCreate_KvOffload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "launcher": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LauncherServer"
               },
               {
                 "type": "null"
@@ -17828,6 +17878,17 @@
             ],
             "default": null
           },
+          "launcher": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LauncherServer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "metrics": {
             "anyOf": [
               {
@@ -18448,6 +18509,17 @@
                 "type": "null"
               }
             ]
+          },
+          "launcher": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LauncherServer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A target outside Kubernetes (no pods): the args its launcher reported, from the RunSpec's target.launcher, redacted. Knobs and the KV connector are read from them as from a container's args."
           },
           "nodes": {
             "anyOf": [

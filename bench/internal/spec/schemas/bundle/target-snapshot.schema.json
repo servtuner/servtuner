@@ -506,6 +506,10 @@
         },
         "hardware_profile": {
           "$ref": "#/definitions/hardwareProfile"
+        },
+        "launcher": {
+          "description": "A target outside Kubernetes (no pods): the args its launcher reported, from the RunSpec's target.launcher, redacted. Knobs and the KV connector are read from them as from a container's args.",
+          "$ref": "../runspec.schema.json#/definitions/launcherServer"
         }
       },
       "allOf": [

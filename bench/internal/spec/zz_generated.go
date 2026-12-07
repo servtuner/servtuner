@@ -5341,6 +5341,36 @@ func (j *LatencySummary) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The server servtuner launcher runs for a target outside Kubernetes, as the
+// launcher reports it (GET /server) when the api starts the run. With no pods to
+// read, the snapshot keeps these args where a container's go, so the knob check
+// reads vLLM's flags and its KV connector from them. The launcher's token never
+// enters the RunSpec.
+type LauncherServer struct {
+	// The server's args after its entry point (vllm serve's model first), as
+	// /proc/<pid>/cmdline has them. A flag that carries a secret has its value
+	// redacted.
+	Args []string `json:"args"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *LauncherServer) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["args"]; raw != nil && !ok {
+		return fmt.Errorf("field args in LauncherServer: required")
+	}
+	type Plain LauncherServer
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = LauncherServer(plain)
+	return nil
+}
+
 type LimitsPolicy string
 
 const LimitsPolicyFollow LimitsPolicy = "follow"
@@ -12613,6 +12643,9 @@ type Target struct {
 	// KvOffload corresponds to the JSON schema field "kv_offload".
 	KvOffload *KvOffload `json:"kv_offload,omitempty,omitzero"`
 
+	// Launcher corresponds to the JSON schema field "launcher".
+	Launcher *LauncherServer `json:"launcher,omitempty,omitzero"`
+
 	// Metrics corresponds to the JSON schema field "metrics".
 	Metrics *TargetMetrics `json:"metrics,omitempty,omitzero"`
 
@@ -14307,6 +14340,11 @@ type Workload_2 struct {
 
 	// Hpa corresponds to the JSON schema field "hpa".
 	Hpa *Hpa `json:"hpa,omitempty,omitzero"`
+
+	// A target outside Kubernetes (no pods): the args its launcher reported, from the
+	// RunSpec's target.launcher, redacted. Knobs and the KV connector are read from
+	// them as from a container's args.
+	Launcher *LauncherServer `json:"launcher,omitempty,omitzero"`
 
 	// Nodes corresponds to the JSON schema field "nodes".
 	Nodes []Node `json:"nodes,omitempty,omitzero"`

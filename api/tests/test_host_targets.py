@@ -23,9 +23,11 @@ from servtuner_api.deployer.launcher import (
     LauncherDeployer,
     LauncherError,
 )
+from servtuner_api.deployer.redact import REDACTED
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
+from servtuner_api.models.generated.runspec_schema import Target
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
 from tests.support.deployments import deployment
@@ -1065,3 +1067,31 @@ def test_the_winners_command_line_has_vllms_flags_only(
     target = managed.create(json.dumps({**HOST, "spec": spec}).encode())
     knobs = {"kv_offload": "none", "vllm.max_num_seqs": 64, "lmcache.chunk_size": 128}
     assert managed.knob_args(target.id, knobs) == ["--max-num-seqs=64"]
+
+
+def test_a_run_starting_now_carries_the_args_the_launcher_reports(
+    engine: Engine, data_dir: Path, tmp_path: Path
+) -> None:
+    """The api reads GET /server as a run starts and passes vLLM's args in target.launcher, a
+    secret flag's value redacted, so the run's snapshot verifies vLLM's knobs; the token that
+    read them stays out of the RunSpec."""
+    launcher = FakeLauncher()
+    host_deployer = deployer(tmp_path, launcher)
+    managed = ManagedTargetService(
+        build_service(engine, FakeRunner(), data_dir)._repository,  # noqa: SLF001
+        None,
+        host_deployer=host_deployer,
+        secret_store=host_deployer.store,
+    )
+    row = managed.create(json.dumps(HOST).encode())
+    assert "launcher" not in managed.run_target_now(row)  # nothing runs yet
+
+    args = ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000", "--max-num-seqs=64"]
+    launcher.status = {"state": "running", "pid": 42, "args": [*args, "--api-key", "sk-sentinel"]}
+    target = managed.run_target_now(row)
+    assert target["launcher"] == {"args": [*args, "--api-key", REDACTED]}
+    assert "sk-sentinel" not in json.dumps(target) and TOKEN not in json.dumps(target)
+    assert Target.model_validate(target).launcher is not None
+
+    launcher.status = {**launcher.status, "state": "exited", "exit_code": 1}
+    assert "launcher" not in managed.run_target_now(row)  # what ran is not what will run

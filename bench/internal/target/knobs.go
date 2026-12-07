@@ -449,10 +449,25 @@ func overlayKnobs(base, stronger Knobs) Knobs {
 	return merged
 }
 
+// CommandLinePods is the pods whose container args say how a workload's
+// server runs: its pods, or for a server outside Kubernetes (no pods) the args
+// its launcher reported (target.launcher), as one pod of one container. Every
+// reader of a server's args goes through it, so a host's are read exactly as a
+// pod's.
+func CommandLinePods(workload spec.Workload_2) []spec.Pod {
+	if len(workload.Pods) > 0 || workload.Launcher == nil {
+		return workload.Pods
+	}
+	return []spec.Pod{{Name: launcherPodName, Containers: []spec.Container{{Name: launcherPodName, Image: launcherPodName, Args: workload.Launcher.Args}}}}
+}
+
+// launcherPodName names the stand-in pod of CommandLinePods; it is never written.
+const launcherPodName = "launcher"
+
 // podKnobs extracts knobs per pod and requires the pods to agree.
 func podKnobs(workload spec.Workload_2, extract func(args []string) Knobs) Knobs {
 	var perContainer []Knobs
-	for _, pod := range workload.Pods {
+	for _, pod := range CommandLinePods(workload) {
 		podSet := Knobs{}
 		for _, container := range pod.Containers {
 			podSet = overlayKnobs(podSet, extract(container.Args))
