@@ -351,6 +351,12 @@ class Workload(BaseModel):
     hpa: Hpa | None = None
     target_info: TargetInfo | None = None
     hardware_profile: HardwareProfile | None = None
+    launcher: Annotated[
+        runspec_schema.LauncherServer | None,
+        Field(
+            description="A target outside Kubernetes (no pods): the args its launcher reported, from the RunSpec's target.launcher, redacted. Knobs and the KV connector are read from them as from a container's args."
+        ),
+    ] = None
 
 
 class TargetSnapshot(BaseModel):

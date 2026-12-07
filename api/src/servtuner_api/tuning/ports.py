@@ -40,6 +40,8 @@ class ManagedOps(Protocol):
 
     def resource(self, row: ManagedTargetRow) -> ManagedTargetResource: ...
 
+    def run_target_now(self, row: ManagedTargetRow) -> dict[str, Any]: ...
+
 
 class ExperimentAnalyzer(Protocol):
     """What a session needs of the experiments (experiments.ExperimentService)."""

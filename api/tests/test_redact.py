@@ -3,7 +3,7 @@
 import pytest
 
 from servtuner_api.deployer.boot import classify_boot_failure
-from servtuner_api.deployer.redact import REDACTED, redact_secrets
+from servtuner_api.deployer.redact import REDACTED, redact_args, redact_secrets
 
 KEY = "sentinel-secret-api-key"
 
@@ -53,3 +53,16 @@ def test_a_boot_excerpt_never_carries_the_key() -> None:
     )
     failure = classify_boot_failure(log, 137, None, server="sglang")
     assert all(KEY not in line for line in failure.excerpt)
+
+
+def test_a_secret_flags_value_is_redacted_in_argv() -> None:
+    """Both spellings, and a flag given no value leaves the next flag alone."""
+    args = ["q", "--api-key", KEY, f"--admin-api-key={KEY}", "--ssl-keyfile-password", "--port=1"]
+    assert redact_args(args) == [
+        "q",
+        "--api-key",
+        REDACTED,
+        f"--admin-api-key={REDACTED}",
+        "--ssl-keyfile-password",
+        "--port=1",
+    ]

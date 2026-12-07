@@ -30,6 +30,7 @@ from servtuner_api.deployer.lmcache import (
     split_knobs,
     with_offload_choice,
 )
+from servtuner_api.deployer.redact import redact_args
 from servtuner_api.managed_targets.runs import deployed_run_target
 from servtuner_api.managed_targets.spec import (
     HostTargetSpec,
@@ -232,6 +233,15 @@ class LauncherDeployer(BootProbes):
             vllm_state=state,
             vllm_args=status.get("args"),
         )
+
+    def running_args(self, any_spec: AnySpec) -> list[str] | None:
+        """The args the host's server runs with now, as the launcher reports them (GET /server),
+        with every secret flag's value redacted; None when nothing runs or the launcher cannot
+        say. A run's RunSpec carries them (target.launcher), never the token that read them."""
+        check = self.check(any_spec)
+        if check.status != "ok" or check.vllm_state != "running" or check.vllm_args is None:
+            return None
+        return redact_args(check.vllm_args)
 
     @override
     def recent_log(self, name: str, namespace: str, any_spec: AnySpec, tail_lines: int) -> VllmLog:

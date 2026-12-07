@@ -158,6 +158,9 @@ class ScriptedManaged:
     def resource(self, row: Any) -> Any:
         return self.real.resource(row)
 
+    def run_target_now(self, row: Any) -> dict[str, Any]:
+        return self.real.run_target_now(row)
+
     def installed_vllm_version(self, target_id: str) -> str | None:
         return self.vllm_version
 

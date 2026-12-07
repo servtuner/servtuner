@@ -103,7 +103,8 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
    resources, replicas, node labels (instance type, GPU) and HPA. Also capture
    target-reported info (for example vLLM `/v1/models`, `/version`, and
    `/server_info` when dev mode exposes it; vLLM scheduler flags otherwise come
-   from the container args) and any
+   from the container args; a host target's from the launcher args the api puts
+   in the RunSpec's `target.launcher`, read as a container's) and any
    configured config sources. Skip cleanly when no cluster is reachable
    (subprocess mode). Probe optional catalogs such as `dcgm` for their marker
    series, and read effective scrape intervals from `/api/v1/targets`.

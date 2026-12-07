@@ -170,9 +170,9 @@ func connectorEndpoint(extra map[string]any, lmcacheShipped bool) string {
 }
 
 // kvOffloadFromWorkload is the connector of the first target container that
-// has one.
+// has one (CommandLinePods: a host's launcher args too).
 func kvOffloadFromWorkload(workload spec.Workload_2) *spec.KvOffloadInfo {
-	for _, pod := range workload.Pods {
+	for _, pod := range CommandLinePods(workload) {
 		for _, container := range pod.Containers {
 			if info := KVOffloadFromArgs(container.Args); info != nil {
 				return info

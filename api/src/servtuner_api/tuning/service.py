@@ -300,7 +300,7 @@ class TuningService:
         request = SessionCreate.model_validate(row.request)
         target = self._managed.get(row.managed_target_id)
         resource = self._managed.resource(target)
-        run_target = resource.run_target.model_dump(mode="json", exclude_none=True)
+        run_target = self._managed.run_target_now(target)
         spec = build_run_spec(
             row.id,
             request,
