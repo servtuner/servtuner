@@ -39,11 +39,11 @@ from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
 LAUNCHER_TIMEOUT_SECONDS = 60.0  # a request that starts or stops nothing
-# How long readiness waits to connect to a host's LMCache frontend. A port the host's firewall
-# filters never refuses, so without this the check would hang until the gateway in front of the
-# api gives up (the chart sets no timeout: ingress-nginx's default is 60 s, Envoy Gateway's 15 s)
-# and the user would see a 504, not why.
-LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS = 5.0
+# How long the api waits to connect to a host's launcher or LMCache frontend. A port the host's
+# firewall filters never refuses, so without this a request would hang until the gateway in front
+# of the api gives up (the chart sets no timeout: ingress-nginx's default is 60 s, Envoy
+# Gateway's 15 s) and the user would see a 504, not why.
+CONNECT_TIMEOUT_SECONDS = 5.0
 # The launcher's StopGrace: how long it waits for a process to stop before it kills it.
 LAUNCHER_STOP_GRACE_SECONDS = 30.0
 # A PUT or DELETE stops whatever runs first: vLLM, then the LMCache beside it, each up to the stop
@@ -314,7 +314,7 @@ class LauncherDeployer(BootProbes):
         with httpx2.Client(
             base_url=launcher_url.rstrip("/"),
             headers={"Authorization": f"Bearer {token}"},
-            timeout=timeout,
+            timeout=httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECONDS),
             follow_redirects=False,  # a redirect could carry the token elsewhere
             transport=self.transport,
         ) as client:
@@ -341,9 +341,7 @@ class LauncherDeployer(BootProbes):
         endpoint = offload["endpoint"]
         with httpx2.Client(
             headers={"Authorization": f"Bearer {key}"},
-            timeout=httpx2.Timeout(
-                LAUNCHER_TIMEOUT_SECONDS, connect=LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS
-            ),
+            timeout=httpx2.Timeout(LAUNCHER_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
             follow_redirects=False,  # a redirect could carry the key elsewhere
             transport=self.transport,
         ) as client:

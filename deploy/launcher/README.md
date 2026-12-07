@@ -149,7 +149,9 @@ panel reads.
   WSL forwards a Linux listener by opening the same port on Windows'
   `127.0.0.1`, which it cannot do while the proxy holds that port on
   `0.0.0.0`. A launcher restarted after its proxy existed was unreachable
-  until it moved. So in the config:
+  until it moved. The rule is about proxies to `127.0.0.1`: a proxy to WSL's
+  own address, like LMCache's frontend's below, bypasses that forwarding and
+  keeps the same port. So in the config:
 
   ```
   listen: 127.0.0.1:9124   # the proxy listens on 9123 and forwards here
@@ -181,7 +183,9 @@ panel reads.
   ```
 
   WSL's address changes when WSL restarts; re-point the proxy after each
-  restart (the same Task Scheduler task can run it):
+  restart. The same Task Scheduler task can run it, with "Run with highest
+  privileges" checked, since `netsh interface portproxy` needs an
+  administrator:
 
   ```
   $wsl = (wsl hostname -I).Trim().Split(" ")[0]

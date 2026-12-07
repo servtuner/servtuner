@@ -19,7 +19,7 @@ from sqlalchemy import Engine
 from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.deployer.launcher import (
-    LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS,
+    CONNECT_TIMEOUT_SECONDS,
     LauncherDeployer,
     LauncherError,
 )
@@ -288,6 +288,19 @@ def test_refusals_and_failures(tmp_path: Path) -> None:
     down.transport = httpx2.MockTransport(unreachable)
     with pytest.raises(LauncherError, match="unreachable"):
         down.poll("t", "rtx3070", "servtuner-external", SPEC, deployment([]))
+
+    # A filtered launcher port never refuses: the short connect timeout ends the wait and names
+    # the launcher, before the gateway in front of the api answers 504.
+    connect_timeouts: list[float] = []
+
+    def filtered(request: httpx2.Request) -> httpx2.Response:
+        connect_timeouts.append(request.extensions["timeout"]["connect"])
+        raise httpx2.ConnectTimeout("timed out", request=request)
+
+    down.transport = httpx2.MockTransport(filtered)
+    with pytest.raises(LauncherError, match="the launcher at .* is unreachable"):
+        down.poll("t", "rtx3070", "servtuner-external", SPEC, deployment([]))
+    assert connect_timeouts == [CONNECT_TIMEOUT_SECONDS]
 
 
 # --- through the api
@@ -873,7 +886,7 @@ def test_a_filtered_lmcache_frontend_port_is_not_reachable_before_the_gateway_gi
     filtered = host.poll("01T", "rtx3070", "servtuner-external", keyed, opened)
     assert filtered.state == "failed"
     assert "http://vllm-host.example:8090 is not reachable from servtuner" in filtered.reason
-    assert launcher.lmcache_connect_timeouts == [LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS]
+    assert launcher.lmcache_connect_timeouts == [CONNECT_TIMEOUT_SECONDS]
 
 
 def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
