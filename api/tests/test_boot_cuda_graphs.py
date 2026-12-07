@@ -28,6 +28,8 @@ GENUINE = (
 
 # The same model at 0.30 (a 2.4 GiB budget), where it fits with 576 blocks, in a boot whose profile
 # counted another process's allocation: 4.13 GiB of CUDA graphs, against 0.39 GiB on the next boot.
+# Built by putting the inflated boot's profile figures into the genuine log above, so its "Memory
+# after warmup" line is the genuine boot's (only the requested 2.4 GiB is changed).
 INFLATED = (
     GENUINE.replace("(0.25, 2.0 GiB)", "(0.3, 2.4 GiB)")
     .replace("1.14 GiB for consumed", "1.18 GiB for consumed")
