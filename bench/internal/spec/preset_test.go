@@ -38,14 +38,14 @@ func TestEmbeddedPresetsAreTheCatalog(t *testing.T) {
 	for _, preset := range presets {
 		got = append(got, spec.FormatPresetReference(preset.Name, preset.Version))
 	}
-	want := "agent-prefix@1 chat-long@1 chat-multiturn@1 chat-short@1 decode-long@1 prefix-overflow@1 rag-prefill@1 summarize@1"
+	want := "agent-prefix@1 chat-long@1 chat-multiturn@1 chat-short@1 decode-long@1 no-reuse@1 prefix-overflow@1 rag-prefill@1 summarize@1"
 	if strings.Join(got, " ") != want {
 		t.Errorf("presets = %v, want %s", got, want)
 	}
 }
 
 func TestExpandPresetIsByteStable(t *testing.T) {
-	for _, reference := range []string{"chat-short@1", "chat-multiturn@1", "decode-long@1", "summarize@1", "rag-prefill@1", "agent-prefix@1", "chat-long@1", "prefix-overflow@1"} {
+	for _, reference := range []string{"chat-short@1", "chat-multiturn@1", "decode-long@1", "summarize@1", "rag-prefill@1", "agent-prefix@1", "chat-long@1", "prefix-overflow@1", "no-reuse@1"} {
 		t.Run(reference, func(t *testing.T) {
 			runSpec, _, err := spec.LoadRunSpec(presetRunSpec("loadgen", `{"preset": "`+reference+`", "streaming": true, "seed": 3}`))
 			if err != nil {
