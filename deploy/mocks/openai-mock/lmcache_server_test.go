@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -108,7 +109,7 @@ func TestRemoteLMCacheServesWhatTheGPUCacheEvicted(t *testing.T) {
 	if _, body := httpGet(t, frontendURL+"/metrics", "k3y"); strings.Contains(body, "lmcache_mp_lookup_hit_tokens_total") {
 		t.Error("lookup series before an engine registered")
 	}
-	client := newLMCacheClient(requestURL)
+	client := newLMCacheClient(requestURL, "k3y")
 	if err := client.register(lmcacheEngine{Model: "mock/vllm", GPUBlocks: 8, BlockSize: 16}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +143,49 @@ func TestRemoteLMCacheServesWhatTheGPUCacheEvicted(t *testing.T) {
 	}
 }
 
+// TestTheRequestPortNeedsTheKey: as LMCache 0.5.8, the server's --api-key-file guards the request port too.
+// The mock vLLM sends the key from LMCACHE_API_KEY_FILE; without it, or with another, the server refuses it
+// and vLLM fails to boot with the connector's PermissionError.
+func TestTheRequestPortNeedsTheKey(t *testing.T) {
+	offload := &offloadEmulation{ChunkTokens: 64, MemoryBytes: 1 << 20, BytesPerToken: 1024, APIKey: "k3y"}
+	requestURL, _ := startLMCacheServer(t, offload)
+	engine := lmcacheEngine{Model: "mock/vllm", GPUBlocks: 8, BlockSize: 16}
+	for _, key := range []string{"", "other"} {
+		if err := newLMCacheClient(requestURL, key).register(engine); !errors.Is(err, errLMCacheUnauthenticated) {
+			t.Errorf("key %q: %v, want refused", key, err)
+		}
+	}
+	if _, err := newLMCacheClient(requestURL, "k3y").lookup([]string{"a"}, 0); err != nil {
+		t.Errorf("a lookup with the key: %v", err)
+	}
+
+	keyFile := filepath.Join(t.TempDir(), "lmcache-key")
+	if err := os.WriteFile(keyFile, []byte("k3y\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	transfer := `{"kv_connector":"LMCacheMPConnector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.server_urls":"` + requestURL + `"}}`
+	args := []string{"serve", "mock/vllm", "--kv-transfer-config", transfer}
+	parsed, err := parseVLLMArgs(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := vllmConfig(parsed, envOf(map[string]string{lmcacheKeyFileEnv: keyFile}))
+	if err != nil || cfg.VLLM.LMCacheKey != "k3y" {
+		t.Fatalf("vLLM's LMCache key %q (%v), want the file's", cfg.VLLM.LMCacheKey, err)
+	}
+	var stderr strings.Builder
+	if code := runVLLM(args, noEnv, io.Discard, &stderr, noSleep); code != vllmFailureExit ||
+		!strings.Contains(stderr.String(), "PermissionError: ZMQ request authentication failed") {
+		t.Errorf("vLLM without LMCache's key: exit %d, %s", code, stderr.String())
+	}
+}
+
 // TestRemoteLookupFailureIsAMiss: a server that does not answer leaves the prompt computed, not failed.
 func TestRemoteLookupFailureIsAMiss(t *testing.T) {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
 	kv := newKVCacheModel(8, 16, time.Microsecond, nil)
-	kv.remote = newLMCacheClient("tcp://" + strings.TrimPrefix(gone.URL, "http://"))
+	kv.remote = newLMCacheClient("tcp://"+strings.TrimPrefix(gone.URL, "http://"), "")
 	lookup := kv.serve(prompt("a", 64, "q"))
 	if lookup.offloadTokens != 0 || lookup.computedTokens() != lookup.promptTokens {
 		t.Errorf("lookup %+v, want every token computed", lookup)

@@ -86,7 +86,7 @@ func newLauncherCommand(streams streams) *cobra.Command {
 	set.StringVar(&flags.SGLang, "sglang", "", "the Python of SGLang's virtualenv; empty runs no SGLang (sglang)")
 	set.StringVar(&flags.LMCache, "lmcache", "", "the lmcache executable, for a KV offload layer beside vLLM; empty runs none (lmcache)")
 	set.StringVar(&flags.LMCacheAPIKeyFile, "lmcache-api-key-file", "",
-		"file holding LMCache's frontend key, given to it as --api-key-file (lmcache_api_key_file)")
+		"file holding LMCache's key, given to it as --api-key-file and to vLLM's connector as LMCACHE_API_KEY_FILE (lmcache_api_key_file)")
 	set.StringVar(&flags.LMCacheDiskDir, "lmcache-disk-dir", "",
 		"where LMCache's disk tier gets a directory of its own (servtuner-lmcache-disk), emptied at every start; default: the log dir (lmcache_disk_dir)")
 	set.StringVar(&flags.LogDir, "log-dir", launcherDefaults.LogDir, "directory for server.log and lmcache.log (log_dir)")

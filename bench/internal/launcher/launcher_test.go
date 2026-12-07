@@ -31,6 +31,7 @@ echo "args: $*"
 echo "key: $VLLM_API_KEY"
 echo "mock env: $OPENAI_MOCK_ITL"
 echo "vllm do not track: $DO_NOT_TRACK"
+echo "lmcache key file: $LMCACHE_API_KEY_FILE"
 for arg in "$@"; do
   if [ "$arg" = "--fail" ]; then
     echo "ValueError: No available memory for the cache blocks."
@@ -193,7 +194,7 @@ func TestStopAndRestartEndTheProcessGroup(t *testing.T) {
 
 func TestEnvIsLimitedToSafePrefixes(t *testing.T) {
 	_, server := newTestLauncher(t)
-	for _, env := range []map[string]string{{"HF_TOKEN": "x"}, {"VLLM_API_KEY": "x"}, {"LD_PRELOAD": "/x.so"}, {"bad name": "x"}} {
+	for _, env := range []map[string]string{{"HF_TOKEN": "x"}, {"VLLM_API_KEY": "x"}, {lmcacheKeyFileEnv: "/x"}, {"LD_PRELOAD": "/x.so"}, {"bad name": "x"}} {
 		response, body := call(t, server, http.MethodPut, "/server", Request{Server: ServerVLLM, Args: []string{"tiny"}, Env: env})
 		if response.StatusCode != http.StatusBadRequest {
 			t.Errorf("%v: status %d %s", env, response.StatusCode, body)

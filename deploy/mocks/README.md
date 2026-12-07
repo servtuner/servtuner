@@ -114,7 +114,9 @@ check of its frontend, then `vllm serve`. The mock's kind-only image (the Docker
   `--api-key-file`. Until a vLLM registers, `/status` shows no engine and `/metrics` has no `lmcache_mp_`
   series;
 - answers the mock vLLM on `--host`:`--port` (default `localhost:5555`) in JSON over HTTP, a protocol of its
-  own (the real server speaks ZMQ there).
+  own (the real server speaks ZMQ there). As LMCache 0.5.8 does, `--api-key-file` guards this port too: the
+  mock vLLM sends the key it reads from `LMCACHE_API_KEY_FILE`, and without it fails to boot with LMCache's
+  `PermissionError: ZMQ request authentication failed`.
 
 Run as `python3 -c <code> <url>`, it GETs the URL with no proxy and fails on an error status or no answer,
 as the health check's `urlopen` does.

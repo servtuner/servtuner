@@ -103,7 +103,7 @@ type Options struct {
 	ProcDir   string
 	// LMCache is the lmcache executable, for a kv_offload beside vLLM; empty means this host runs none.
 	LMCache string
-	// LMCacheKeyFile is the file of LMCache's frontend key, passed as --api-key-file; empty: no key.
+	// LMCacheKeyFile is the file of LMCache's key, passed as --api-key-file and to vLLM as LMCACHE_API_KEY_FILE; empty: no key.
 	LMCacheKeyFile string
 	// LMCacheDiskDir holds the disk tier's own directory (kvOffloadDiskDirName); empty: LogDir.
 	LMCacheDiskDir string
@@ -331,8 +331,12 @@ func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []
 	if err != nil {
 		return err
 	}
-	// vLLM's connector imports LMCache, whose usage statistics stay off there too.
-	if err := l.startServer(server, args, append(append([]string{}, env...), kvOffloadPrivacyEnv...)); err != nil {
+	// vLLM's connector imports LMCache, whose usage statistics stay off there too, and sends the server's key.
+	vllmEnv := append(append([]string{}, env...), kvOffloadPrivacyEnv...)
+	if l.options.LMCacheKeyFile != "" {
+		vllmEnv = append(vllmEnv, lmcacheKeyFileEnv+"="+l.options.LMCacheKeyFile)
+	}
+	if err := l.startServer(server, args, vllmEnv); err != nil {
 		l.stopKVOffloadProcess(process)
 		return err
 	}

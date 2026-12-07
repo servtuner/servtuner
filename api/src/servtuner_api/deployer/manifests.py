@@ -15,8 +15,9 @@ from servtuner_api.deployer.lmcache import (
     KvOffloadPod,
 )
 from servtuner_api.managed_targets.spec import (
-    KV_OFFLOAD_OWNED_ENV,
     LMCACHE_HTTP_PORT,
+    LMCACHE_KEY_FILE_ENV,
+    LMCACHE_NO_TRACKING_ENV,
     MANAGED_TARGET_LABEL,
     SERVING_PORT,
     ManagedTargetSpec,
@@ -273,7 +274,9 @@ def render_manifests(
     memory = spec.memory
     if kv_offload is not None:
         key = kv_offload.api_key
-        env.append({"name": KV_OFFLOAD_OWNED_ENV, "value": "1"})
+        env.append({"name": LMCACHE_NO_TRACKING_ENV, "value": "1"})
+        # vLLM's connector sends the key the server's --api-key-file reads, or is refused.
+        env.append({"name": LMCACHE_KEY_FILE_ENV, "value": LMCACHE_KEY_FILE})
         mounts.append({"name": "lmcache-key", "mountPath": LMCACHE_KEY_MOUNT, "readOnly": True})
         volumes.append(
             {

@@ -105,16 +105,42 @@ func offloadFromEnvironment(environment func(string) string) (*offloadEmulation,
 		offload.LoadPerToken = duration
 	}
 	if path := environment("LMCACHE_MOCK_API_KEY_FILE"); path != "" {
-		key, err := os.ReadFile(path)
+		key, err := readKeyFile("LMCACHE_MOCK_API_KEY_FILE", path)
 		if err != nil {
-			return nil, fmt.Errorf("LMCACHE_MOCK_API_KEY_FILE: %w", err)
+			return nil, err
 		}
-		offload.APIKey = strings.TrimSpace(string(key))
-		if offload.APIKey == "" {
-			return nil, fmt.Errorf("LMCACHE_MOCK_API_KEY_FILE %s is empty: refusing to serve the frontend without a key", path)
-		}
+		offload.APIKey = key
 	}
 	return offload, nil
+}
+
+// readKeyFile reads a key file (named for the error), refusing one that is missing or empty.
+func readKeyFile(name, path string) (string, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	key := strings.TrimSpace(string(content))
+	if key == "" {
+		return "", fmt.Errorf("%s %s is empty", name, path)
+	}
+	return key, nil
+}
+
+// requireKey refuses, 401, a request to next without `Authorization: Bearer <key>`, except on the open
+// path (none: ""); with no key every request passes.
+func requireKey(key, open string, next http.Handler) http.Handler {
+	if key == "" {
+		return next
+	}
+	want := []byte("Bearer " + key)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != open && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "Unauthorized"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // transferGBps is the speed the throughput histograms report for one transfer.
@@ -218,18 +244,7 @@ func newLMCacheFrontend(kv *kvCacheModel) *lmcacheFrontend {
 		})
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	frontend.handler = mux
-	if offload.APIKey == "" {
-		return frontend
-	}
-	want := []byte("Bearer " + offload.APIKey)
-	frontend.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthcheck" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "Unauthorized"})
-			return
-		}
-		mux.ServeHTTP(w, r)
-	})
+	frontend.handler = requireKey(offload.APIKey, "/healthcheck", mux)
 	return frontend
 }
 

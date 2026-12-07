@@ -71,6 +71,10 @@ def test_a_host_target_takes_a_copy_of_its_launchers_lmcache_key() -> None:
             "--kv-transfer-config",
         ),
         ({**KUBERNETES, "env": {"DO_NOT_TRACK": "0"}, "kv_offload": KEYED}, "sets DO_NOT_TRACK"),
+        (
+            {**KUBERNETES, "env": {"LMCACHE_API_KEY_FILE": "/tmp/k"}, "kv_offload": KEYED},
+            "sets LMCACHE_API_KEY_FILE",
+        ),
         ({**KUBERNETES, "kv_offload": {**KEYED, "port": 6555}}, "are for hosts"),
         ({**HOST, "server": "sglang", "kv_offload": {"memory_tier_gb": 2}}, "beside vLLM only"),
     ],

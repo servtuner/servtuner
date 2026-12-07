@@ -28,7 +28,8 @@ vllm: vllm
 # sglang: /opt/sglang/bin/python
 # The lmcache executable, for an LMCache server beside vLLM (a kv_offload); unset runs none.
 # lmcache: /opt/vllm/bin/lmcache
-# A file holding LMCache's frontend key, passed to it as --api-key-file; unset: no key.
+# A file holding LMCache's key, passed to it as --api-key-file and to vLLM's connector as
+# LMCACHE_API_KEY_FILE; unset: no key.
 # lmcache_api_key_file: /etc/servtuner/lmcache-api-key
 # Where LMCache's disk tier (a kv_offload's disk_tier_gb) gets a directory of its own,
 # servtuner-lmcache-disk, emptied at every start; unset: log_dir.
