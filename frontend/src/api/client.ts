@@ -50,6 +50,7 @@ import type {
   Recommendations,
   RunComparison,
   RunDefaults,
+  RunTarget,
   RunDeleteImpact,
   RunDetail,
   RunResource,
@@ -204,6 +205,8 @@ export interface ApiClient {
   getRunDefaults(): Promise<RunDefaults>;
   createManagedTarget(body: ManagedTargetCreate): Promise<ManagedTarget>;
   getManagedTarget(id: string): Promise<ManagedTarget>;
+  /** The RunSpec target of a run starting now: run_target, a host's with its launcher's args. */
+  getManagedRunTarget(id: string): Promise<RunTarget>;
   updateManagedTarget(id: string, body: ManagedTargetCreate): Promise<ManagedTarget>;
   /** Write-only, like a saved target's key: nothing comes back, and no call returns the value. */
   setManagedTargetCredential(id: string, slot: HostCredentialSlot, value: string): Promise<void>;
@@ -402,6 +405,7 @@ export function createApiClient(baseUrl: string): ApiClient {
     },
     createManagedTarget: (body) => post<ManagedTarget>("/managed-targets", body),
     getManagedTarget: (id) => get<ManagedTarget>(managedTarget(id)),
+    getManagedRunTarget: (id) => get<RunTarget>(`${managedTarget(id)}/run-target`),
     setManagedTargetCredential: async (id, slot, value) => {
       await send("PUT", `${managedTarget(id)}/credentials/${slot}`, { value });
     },

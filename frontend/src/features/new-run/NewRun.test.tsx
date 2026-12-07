@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { succeededRun } from "../../test/fixtures";
+import { managedTarget, succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -45,6 +45,30 @@ describe("new run", () => {
     text = await yamlText();
     expect(text).not.toContain("preset:");
     expect(text).toContain("shared_prefix:");
+  });
+
+  it("benchmarks a managed server with the run target read now, else the page's", async () => {
+    const args = ["Qwen/Qwen2.5-0.5B-Instruct", "--max-num-seqs=64"];
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, () =>
+        HttpResponse.json({ ...managedTarget.run_target, launcher: { args } }),
+      ),
+    );
+    const { unmount } = renderApp(`/runs/new?managed=${managedTarget.id}`);
+    await screen.findByRole("textbox", { name: "Name" });
+    expect(await yamlText()).toContain("--max-num-seqs=64");
+    unmount();
+
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, () =>
+        HttpResponse.json({ detail: "the launcher is unreachable" }, { status: 503 }),
+      ),
+    );
+    renderApp(`/runs/new?managed=${managedTarget.id}`);
+    await screen.findByRole("textbox", { name: "Name" });
+    const text = await yamlText();
+    expect(text).toContain(managedTarget.run_target.endpoint);
+    expect(text).not.toContain("launcher:");
   });
 
   // A target check that answers when release() is called, with this KV cache.

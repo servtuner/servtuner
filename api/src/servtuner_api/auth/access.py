@@ -121,6 +121,7 @@ ROUTE_ACCESS: dict[tuple[str, str], RouteAccess] = {
     ("GET", "/managed-targets/{target_id}/readiness"): READ,
     ("POST", "/managed-targets/estimate"): TARGETS_WRITE,
     ("POST", "/managed-targets/{target_id}/check-launcher"): TARGETS_CHECK,
+    ("GET", "/managed-targets/{target_id}/run-target"): READ,
     ("GET", "/managed-targets/{target_id}/logs"): LOGS_READ,
     ("POST", "/managed-targets/{target_id}/boot-probe"): TARGETS_CHECK,
     ("POST", "/managed-targets/{target_id}/scale-down"): TARGETS_WRITE,

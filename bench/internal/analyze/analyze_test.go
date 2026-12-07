@@ -229,12 +229,11 @@ func TestGoldenBundles(t *testing.T) {
 			},
 			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
 		},
-		// A host without LMCache: args naming no connector verify kv_offload none.
+		// A host without LMCache on a default deployment: args that set no knob
+		// and name no connector verify kv_offload none.
 		"host-kv-offload-none": {
-			grade: spec.QualityGradeGood,
-			knobs: map[string]spec.KnobStatus{
-				"kv_offload": spec.KnobStatusVerified, "vllm.max_num_seqs": spec.KnobStatusVerified,
-			},
+			grade:  spec.QualityGradeGood,
+			knobs:  map[string]spec.KnobStatus{"kv_offload": spec.KnobStatusVerified},
 			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
 		},
 		"lmcache-setup-risk": {

@@ -295,7 +295,7 @@ func lmcacheHostArgs() Scenario {
 		target.KnobLMCacheSaveUnfullChunk: true,
 		"vllm.gpu_memory_utilization":     0.5,
 	}
-	args := append(hostVLLMArgs(), "--kv-transfer-config",
+	args := append(hostVLLMArgs(), "--gpu-memory-utilization=0.3", "--max-num-seqs=64", "--kv-transfer-config",
 		`{"kv_connector":"LMCacheMPConnector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"127.0.0.1","lmcache.mp.port":6555,"lmcache.mp.save_unfull_chunk":true}}`)
 	offload := target.KVOffloadFromArgs(args)
 	offload.Server, offload.ServerAbsentReason = hostLMCacheServer(), nil
@@ -305,20 +305,21 @@ func lmcacheHostArgs() Scenario {
 }
 
 // hostKVOffloadNone: a host run that declares kv_offload none, with no LMCache
-// to name: its launcher's args name no connector, so vLLM ran without one and
-// both declared knobs are verified.
+// to name, on a default deployment: its launcher's args set no knob and name no
+// connector, so vLLM ran without one and the declared knob is verified.
 func hostKVOffloadNone() Scenario {
 	s := healthy("host-kv-offload-none", stage60(4), stage60(4))
-	s.Knobs = map[string]any{target.KnobKVOffload: target.KVOffloadOff, target.KnobVLLMMaxNumSeqs: 64}
+	s.Knobs = map[string]any{target.KnobKVOffload: target.KVOffloadOff}
 	launcher := &spec.LauncherServer{Args: hostVLLMArgs()}
 	s.Pre, s.Post = hostSnapshot(spec.SnapshotPhasePre, launcher, nil), hostSnapshot(spec.SnapshotPhasePost, launcher, nil)
 	return s
 }
 
-// hostVLLMArgs is a host vLLM's args as its launcher reports them, before any
-// KV connector: the model, where it listens, the api's base flags and two knobs.
+// hostVLLMArgs is a host vLLM's args as its launcher reports them for a
+// default deployment: the model, where it listens and the api's base flags, no
+// knob.
 func hostVLLMArgs() []string {
-	return []string{"example/model-8b", "--host=0.0.0.0", "--port=8000", "--enable-prompt-tokens-details", "--gpu-memory-utilization=0.3", "--max-num-seqs=64"}
+	return []string{"example/model-8b", "--host=0.0.0.0", "--port=8000", "--enable-prompt-tokens-details"}
 }
 
 // hostSnapshot is a host target's snapshot: no pods, the target_info a real
