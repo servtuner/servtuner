@@ -1,6 +1,6 @@
 import { describeKnobs, type KnobText } from "../knobs/knobText";
 import type { Comparison, ObjectiveName } from "../../api/types";
-import { formatNumber, formatSeconds, formatUsd } from "../../components/format";
+import { formatNumber, formatSeconds, formatUsd, plural } from "../../components/format";
 
 // Plain names for the comparison objectives.
 export const OBJECTIVE_LABELS: Record<ObjectiveName, string> = {
@@ -21,6 +21,27 @@ export type Estimate = Configuration["objectives"][number]["estimate"];
 
 export function estimateOf(configuration: Configuration, objective: ObjectiveName): Estimate | undefined {
   return configuration.objectives.find((entry) => entry.objective === objective)?.estimate;
+}
+
+/**
+ * How an estimate was found, for its tooltip: the method and what it pooled, the floors it left out
+ * (runs that never failed their SLOs, at or below the measured runs' mean), and whether it is a bound.
+ * A run that never failed its SLOs is censored: better than measured, so a lower bound when more is
+ * better and an upper bound for a cost per unit.
+ */
+export function estimateHow(estimate: Estimate): string {
+  let how =
+    estimate.method === "repeats"
+      ? `mean of ${estimate.samples} runs, Student t 95% interval`
+      : estimate.method === "bootstrap"
+        ? `bootstrap 95% interval over ${estimate.samples} requests`
+        : "one run: no interval";
+  if (estimate.floors_left_out > 0)
+    how += `; ${plural(estimate.floors_left_out, "floor")} left out (an SLO-max at the ladder's top, at or below the measured runs' mean)`;
+  if (estimate.is_lower_bound) return `${how}. A lower bound: some run never failed its SLOs.`;
+  if (estimate.is_upper_bound)
+    return `${how}. An upper bound: some run never failed its SLOs, so the cost may be lower.`;
+  return how;
 }
 
 export function formatObjective(objective: ObjectiveName, value: number | null | undefined): string {

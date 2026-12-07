@@ -32,18 +32,6 @@ type configuration struct {
 	lowerBound       bool
 }
 
-func (c *configuration) runIDs() []string {
-	ids := make([]string, 0, len(c.screening)+len(c.full))
-	for _, run := range c.screening {
-		ids = append(ids, run.ID)
-	}
-	for _, run := range c.full {
-		ids = append(ids, run.ID)
-	}
-	sort.Strings(ids)
-	return ids
-}
-
 func screeningIDs(c *configuration) []string {
 	ids := make([]string, len(c.screening))
 	for i, run := range c.screening {

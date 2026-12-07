@@ -4722,8 +4722,11 @@ type KvOffloadChange struct {
 	// against without. Load is offered at a rate, so this is the capacity answer;
 	// requests in flight are an outcome of the rate and the response time, and fall
 	// when the layer makes responses faster. Positive is more capacity with the
-	// layer. A lower bound when some run with the layer held its SLOs at every stage,
-	// an upper bound when some baseline run did, unavailable when both did.
+	// layer. A lower bound when some pooled run with the layer held its SLOs at every
+	// stage, an upper bound when some pooled baseline run did, unavailable when both
+	// did. Each side leaves out such runs whose SLO-max is at or below its measured
+	// runs' mean, as a configuration's estimate does (floors_left_out), so samples
+	// and baseline_samples count only the runs pooled.
 	SloMaxRps ChangeInterval `json:"slo_max_rps"`
 
 	// True when some run of run_ids or baseline_run_ids has SLO results (slo_results
@@ -6675,14 +6678,17 @@ type ObjectiveInterval struct {
 	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
 
 	// Runs left out of this estimate because they never failed their SLOs within
-	// their ladder: their SLO-max is only a floor, and the configuration has runs
-	// with a measured one. Only objectives read at the SLO-max leave floors out.
+	// their ladder, so their SLO-max is only a floor, and that floor is at or below
+	// the mean SLO-max of the configuration's measured runs: it says nothing they do
+	// not. samples excludes them. Only objectives read at the SLO-max leave floors
+	// out.
 	FloorsLeftOut int `json:"floors_left_out,omitempty,omitzero"`
 
-	// True when every run never failed its SLOs within its ladder, so its SLO-max is
-	// the top stage's rate and the true value may be higher (a configuration with a
-	// measured run leaves such floors out: floors_left_out). A lower-bound runner-up
-	// cannot be beaten; extend the ladder.
+	// True when some pooled run never failed its SLOs within its ladder, so its
+	// SLO-max is the top stage's rate (a floor) and the true value may be higher.
+	// Floors at or below the mean of the configuration's measured runs are not pooled
+	// (floors_left_out); one above it is, and makes the estimate a lower bound. A
+	// lower-bound runner-up cannot be beaten; extend the ladder.
 	IsLowerBound bool `json:"is_lower_bound,omitempty,omitzero"`
 
 	// The same censoring for an objective where less is better, such as a cost per
@@ -8834,7 +8840,8 @@ type ProposalLeader struct {
 	// ObjectiveValue corresponds to the JSON schema field "objective_value".
 	ObjectiveValue float64 `json:"objective_value"`
 
-	// RunIds corresponds to the JSON schema field "run_ids".
+	// The runs its values come from: its screening runs, or once the confirmation
+	// runs are ranked, its confirmation runs.
 	RunIds []string `json:"run_ids"`
 
 	// SloMaxRps corresponds to the JSON schema field "slo_max_rps".

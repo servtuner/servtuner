@@ -29,7 +29,7 @@ func Propose(space SearchSpace, boots BootResults, evidence []Evidence) (Proposa
 	}
 	p := Proposal{Objective: space.Objective, NoiseFloor: space.NoiseFloor, Tiers: []TierStatus{}, Proposals: []Proposed{}, Notes: []string{}}
 	if s.leader != nil {
-		p.Leader = leaderOf(s.leader, s.leader.score, s.leader.sloMaxRPS)
+		p.Leader = leaderOf(s.leader, s.leader.score, s.leader.sloMaxRPS, screeningIDs(s.leader))
 	}
 	reasons := map[Tier]string{}
 	p.Notes = sortedNotes(s.notes)
@@ -74,9 +74,10 @@ func Propose(space SearchSpace, boots BootResults, evidence []Evidence) (Proposa
 	return s.confirm(p, reasons)
 }
 
-func leaderOf(config *configuration, objective, sloMaxRPS float64) *Leader {
+// leaderOf is the proposal's leader: runIDs are the runs its values come from.
+func leaderOf(config *configuration, objective, sloMaxRPS float64, runIDs []string) *Leader {
 	return &Leader{ConfigId: config.id, Knobs: spec.TuningKnobSet(config.knobs), SloMaxRps: roundRPS(sloMaxRPS),
-		ObjectiveValue: objective, RunIds: config.runIDs()}
+		ObjectiveValue: objective, RunIds: runIDs}
 }
 
 // propose finishes a proposal that has configurations to boot or run.
@@ -252,7 +253,7 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 			sloMaxRPS = *sloMax.Value
 		}
 	}
-	p.Leader = leaderOf(best, ranking.Order[0].Value, sloMaxRPS)
+	p.Leader = leaderOf(best, ranking.Order[0].Value, sloMaxRPS, runIDsOf(best.full))
 	winner := &Winner{ConfigId: best.id, Knobs: spec.TuningKnobSet(best.knobs), ObjectiveValue: ranking.Order[0].Value,
 		IsSignificant: ranking.IsSignificant, Confidence: spec.ProposalWinnerConfidence(ranking.Confidence), RunIds: runIDsOf(best.full)}
 	outcome := OutcomeNoSignificantWinner
