@@ -1,6 +1,7 @@
 package aggregate
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -90,5 +91,59 @@ func TestCachedShareOf(t *testing.T) {
 	}
 	if _, known := CachedShareOf(engine.RequestRow{CachedInputTokens: &cached}); known {
 		t.Error("a share without input tokens")
+	}
+}
+
+// TestCachedShareChange: mostly cached minus miss, negative when faster, with an interval around it that is the
+// same on every analysis; too few requests in a group give the reason and no number, and a stage without both
+// groups has no change.
+func TestCachedShareChange(t *testing.T) {
+	stage := input.Stage{Index: 2, OfferedRPS: 1, Start: testStart, End: testStart.Add(400 * time.Second)}
+	changeOf := func(rows []engine.RequestRow) *spec.CachedShareChange {
+		return AggregateStage(StageInput{RunID: "run", Stage: stage, Rows: rows}).Aggregate.CachedShareChange
+	}
+	var rows []engine.RequestRow
+	for i := range 100 { // p50's Rule A count in each group
+		spread := float64(i%10) / 100
+		rows = append(rows,
+			cachedRow(0.40+spread, 1.4+spread, 2000, 32),   // miss
+			cachedRow(0.10+spread, 1.2+spread, 2000, 1536), // mostly cached: 300 ms faster to the first token, 200 ms overall
+			cachedRow(9, 9, 2000, 256),                     // partly cached: not in the change
+		)
+	}
+	change := changeOf(rows)
+	if change == nil || change.Ttft == nil || change.E2E == nil {
+		t.Fatalf("change %+v", change)
+	}
+	for _, c := range []struct {
+		name       string
+		difference *spec.BootstrapDifference
+		want       float64
+	}{{"ttft", change.Ttft, -0.3}, {"e2e", change.E2E, -0.2}} {
+		d := c.difference
+		if d.Value == nil || math.Abs(*d.Value-c.want) > 1e-9 || d.Samples != 100 {
+			t.Errorf("%s change %+v, want %v from 100 samples", c.name, d, c.want)
+			continue
+		}
+		if !(*d.CiLow < *d.Value && *d.Value < *d.CiHigh) || *d.CiHigh-*d.CiLow > 0.05 {
+			t.Errorf("%s interval [%v, %v] around %v", c.name, *d.CiLow, *d.CiHigh, *d.Value)
+		}
+	}
+	if again := changeOf(rows); *again.Ttft.CiLow != *change.Ttft.CiLow || *again.E2E.CiHigh != *change.E2E.CiHigh {
+		t.Error("the interval differs between analyses of the same records")
+	}
+
+	short := rows[3:] // 99 misses
+	if small := changeOf(short).Ttft; small.Value != nil || small.Samples != 99 || small.InsufficientSamplesReason == nil {
+		t.Errorf("99 misses: %+v", small)
+	}
+	var cachedOnly []engine.RequestRow
+	for _, row := range rows {
+		if share, _ := CachedShareOf(row); share != spec.CachedShareLatencyShareNone {
+			cachedOnly = append(cachedOnly, row)
+		}
+	}
+	if missing := changeOf(cachedOnly); missing != nil {
+		t.Errorf("a change without misses: %+v", missing)
 	}
 }

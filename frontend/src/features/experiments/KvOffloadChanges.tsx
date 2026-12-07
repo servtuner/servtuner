@@ -1,7 +1,7 @@
 import { Alert, Paper, SimpleGrid, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import type { components } from "../../api/schema";
 import type { Comparison } from "../../api/types";
-import { distinctDigits, formatNumber, formatSeconds, formatSigned, plural } from "../../components/format";
+import { formatNumber, formatSeconds, formatSigned, formatSignedRange, plural } from "../../components/format";
 import { DocsLink, LMCACHE_GUIDE } from "../../components/PageIntro";
 import { KnobValues } from "../knobs/KnobValues";
 import { Unavailable } from "./EstimateValue";
@@ -19,16 +19,12 @@ const UNITS = {
 type Unit = keyof typeof UNITS;
 
 // A change always shows its direction: "+40 RPS", "−375 ms".
-function signed(value: number, unit: Unit, digits?: number): string {
-  return formatSigned(value, (magnitude) => UNITS[unit](magnitude, digits), { plus: true });
+function signed(value: number, unit: Unit): string {
+  return formatSigned(value, (magnitude) => UNITS[unit](magnitude), { plus: true });
 }
 
-// An interval of changes, each end signed, as it may cross zero: "−755 ms to +5.34 ms", with the figures its ends
-// need to differ ("−373.4 ms to −372.9 ms"); null when it has no width, as the value alone says it all.
 function signedRange(low: number, high: number, unit: Unit): string | null {
-  if (low === high) return null;
-  const digits = distinctDigits(low, high, (value, digits) => signed(value, unit, digits), 3);
-  return `${signed(low, unit, digits)} to ${signed(high, unit, digits)}`;
+  return formatSignedRange(low, high, UNITS[unit]);
 }
 
 /**
