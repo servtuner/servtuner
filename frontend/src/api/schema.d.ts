@@ -1810,6 +1810,8 @@ export interface components {
              */
             region: string;
         };
+        /** BaselineRunId */
+        BaselineRunId: string;
         /**
          * Basis
          * @enum {string}
@@ -2205,7 +2207,7 @@ export interface components {
             experiment?: string | null;
             /**
              * Kv Offload Changes
-             * @description What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.
+             * @description What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at their own reference stage (the change says which runs and which stage), so both sides offered the same rate: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it and a stage valid in all those runs.
              */
             kv_offload_changes?: components["schemas"]["KvOffloadChange"][] | null;
             /** @description The primary objective: the one the recommendation and the Pareto set use. */
@@ -3880,15 +3882,35 @@ export interface components {
         KvOffloadChange: {
             /** Baseline Configuration Id */
             baseline_configuration_id: string;
+            /**
+             * Baseline Run Ids
+             * @description The baseline's runs on that ladder, which the change was measured against.
+             */
+            baseline_run_ids: components["schemas"]["BaselineRunId"][];
             /** Configuration Id */
             configuration_id: string;
             decode: components["schemas"]["ChangeInterval"];
             e2e: components["schemas"]["ChangeInterval"];
+            /**
+             * Offered Rps
+             * @description The rate that ladder offered at reference_stage_index, in requests per second.
+             */
+            offered_rps: number;
             other: components["schemas"]["ChangeInterval"];
             paired_e2e: components["schemas"]["PairedDifference"];
             paired_ttft: components["schemas"]["PairedDifference"];
             prefill: components["schemas"]["ChangeInterval"];
             queue: components["schemas"]["ChangeInterval"];
+            /**
+             * Reference Stage Index
+             * @description The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.
+             */
+            reference_stage_index: number;
+            /**
+             * Run Ids
+             * @description The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.
+             */
+            run_ids: components["schemas"]["RunId"][];
             /** @description The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did. */
             slo_max_rps: components["schemas"]["ChangeInterval"];
         };

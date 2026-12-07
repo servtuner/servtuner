@@ -231,12 +231,10 @@ var responseTimeParts = []struct {
 
 // kvOffloadChanges is what each configuration with a KV offload layer changed
 // in mean response time against its baseline, the configuration with the same
-// knobs apart from the layer's and no layer, at the reference stage; nil when
-// there is no reference stage or no such pair.
-func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.KvOffloadChange, error) {
-	if reference == nil {
-		return nil, nil
-	}
+// knobs apart from the layer's and no layer, over the runs of the two that
+// share a ladder (sharedLadder), at those runs' reference stage; nil when no
+// pair has such runs.
+func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, error) {
 	baselines := map[string]configuration{}
 	withLayer := []configuration{}
 	for _, config := range configurations {
@@ -258,26 +256,37 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		}
 	}
 	var changes []spec.KvOffloadChange
-	baselineSides := map[string]side{} // read once each, however many configurations share it
+	// A baseline's runs at a stage are read once, however many configurations share them.
+	baselineSides := map[string]side{}
 	for _, config := range withLayer {
 		baseline, ok := baselines[withoutKVOffloadKnobs(config.knobs)]
 		if !ok {
 			continue
 		}
-		change := spec.KvOffloadChange{ConfigurationId: config.id, BaselineConfigurationId: baseline.id}
-		for _, part := range responseTimeParts {
-			*part.into(&change) = meanChange(config.runs, baseline.runs, *reference, part.of, part.missing)
+		runs, baselineRuns := sharedLadder(config.runs, baseline.runs)
+		reference := referenceStage(slices.Concat(runs, baselineRuns))
+		if reference == nil { // no shared ladder, or no stage valid in all its runs
+			continue
 		}
-		change.SloMaxRps = sloMaxChange(config.runs, baseline.runs)
-		without, ok := baselineSides[baseline.id]
+		stage, _ := stageAggregate(runs[0], *reference) // a valid stage of the shared ladder
+		change := spec.KvOffloadChange{
+			ConfigurationId: config.id, BaselineConfigurationId: baseline.id,
+			RunIds: runIDs(runs), BaselineRunIds: runIDs(baselineRuns), ReferenceStageIndex: *reference, OfferedRps: stage.OfferedRps,
+		}
+		for _, part := range responseTimeParts {
+			*part.into(&change) = meanChange(runs, baselineRuns, *reference, part.of, part.missing)
+		}
+		change.SloMaxRps = sloMaxChange(runs, baselineRuns)
+		key := fmt.Sprint(*reference, change.BaselineRunIds)
+		without, ok := baselineSides[key]
 		if !ok {
 			var err error
-			if without, err = readSide(baseline.runs, *reference); err != nil {
+			if without, err = readSide(baselineRuns, *reference); err != nil {
 				return nil, err
 			}
-			baselineSides[baseline.id] = without
+			baselineSides[key] = without
 		}
-		with, err := readSide(config.runs, *reference)
+		with, err := readSide(runs, *reference)
 		if err != nil {
 			return nil, err
 		}
@@ -285,6 +294,52 @@ func kvOffloadChanges(configurations []configuration, reference *int) ([]spec.Kv
 		changes = append(changes, change)
 	}
 	return changes, nil
+}
+
+// sharedLadder is the runs of each side on the ladder (sameLadder) that the
+// most runs of the two sides share, ties going to the ladder run latest (run
+// ids are ULIDs, so the one with the greatest id); nil when no ladder has runs
+// on both sides.
+func sharedLadder(with, without []Run) (withRuns, withoutRuns []Run) {
+	type ladder struct {
+		first         Run // the stages the others match
+		with, without []Run
+		latest        string // the greatest run id on it
+	}
+	var ladders []*ladder
+	place := func(run Run) *ladder {
+		for _, l := range ladders {
+			if sameLadder(l.first, run) {
+				l.latest = max(l.latest, run.ID)
+				return l
+			}
+		}
+		l := &ladder{first: run, latest: run.ID}
+		ladders = append(ladders, l)
+		return l
+	}
+	for _, run := range with {
+		l := place(run)
+		l.with = append(l.with, run)
+	}
+	for _, run := range without {
+		l := place(run)
+		l.without = append(l.without, run)
+	}
+	var best *ladder
+	size := func(l *ladder) int { return len(l.with) + len(l.without) }
+	for _, l := range ladders {
+		if len(l.with) == 0 || len(l.without) == 0 {
+			continue
+		}
+		if best == nil || size(l) > size(best) || size(l) == size(best) && l.latest > best.latest {
+			best = l
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	return best.with, best.without
 }
 
 // indexMeans is each request index's mean of one latency over the runs of a

@@ -570,3 +570,82 @@ func TestKVOffloadChangesSayWhetherTheWorkloadReuses(t *testing.T) {
 		t.Errorf("no layer varies: workload_reuses_kv_cache %v, want absent", *reuses)
 	}
 }
+
+// onLadder gives a run another ladder: these offered rates, every stage valid.
+// Call it before giving the top stage its times.
+func onLadder(run Run, offered ...float64) Run {
+	run.Analysis.Stages, run.Analysis.Quality.Stages = nil, nil
+	for i, rps := range offered {
+		run.Analysis.Stages = append(run.Analysis.Stages, spec.StageAggregate{StageIndex: i, OfferedRps: rps, AchievedRps: rps, Requests: 2000})
+		run.Analysis.Quality.Stages = append(run.Analysis.Quality.Stages, spec.StageQuality{StageIndex: i, IsValid: true})
+	}
+	return run
+}
+
+// TestKVOffloadChangesPairTheSharedLadder: runs on different ladders are not
+// comparable, but the change pairs the runs that share one, the ladder most
+// of them share, ties going to the ladder run latest, at its own reference
+// stage; with no ladder on both sides there is no change.
+func TestKVOffloadChangesPairTheSharedLadder(t *testing.T) {
+	short, long := []float64{10, 20}, []float64{10, 20, 40}
+	for name, testCase := range map[string]struct {
+		input              []Run
+		runs, baselineRuns []string
+		reference          int
+		offered            float64
+	}{
+		"most runs": {
+			input: []Run{
+				withE2E(onLadder(plainRun("A1", 100), short...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), short...), 0.5),
+				withE2E(onLadder(plainRun("A2", 100), long...), 1), withE2E(onLadder(plainRun("A3", 100), long...), 1),
+				withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), long...), 0.5),
+			},
+			runs: []string{"B2"}, baselineRuns: []string{"A2", "A3"}, reference: 2, offered: 40,
+		},
+		"a tie goes to the later ladder": {
+			input: []Run{
+				withE2E(onLadder(plainRun("A1", 100), long...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), long...), 0.5),
+				withE2E(onLadder(plainRun("A2", 100), short...), 1), withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), short...), 0.5),
+			},
+			runs: []string{"B2"}, baselineRuns: []string{"A2"}, reference: 1, offered: 20,
+		},
+		"no shared ladder": {
+			input: []Run{withE2E(onLadder(plainRun("A1", 100), short...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), long...), 0.5)},
+		},
+	} {
+		result := mustExperiment(t, testCase.input, "")
+		if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeLadderDiffers) {
+			t.Errorf("%s: comparability %+v, want ladder_differs", name, result.Comparability)
+		}
+		if testCase.runs == nil {
+			if result.KvOffloadChanges != nil || result.WorkloadReusesKvCache != nil {
+				t.Errorf("%s: changes %+v, want none", name, result.KvOffloadChanges)
+			}
+			continue
+		}
+		change := changeOf(t, result, "B1")
+		if !slices.Equal(change.RunIds, testCase.runs) || !slices.Equal(change.BaselineRunIds, testCase.baselineRuns) ||
+			change.ReferenceStageIndex != testCase.reference || change.OfferedRps != testCase.offered {
+			t.Errorf("%s: runs %v against %v at stage %d (%v RPS), want %v against %v at stage %d (%v RPS)", name,
+				change.RunIds, change.BaselineRunIds, change.ReferenceStageIndex, change.OfferedRps,
+				testCase.runs, testCase.baselineRuns, testCase.reference, testCase.offered)
+		}
+		if change.E2E.Value == nil || *change.E2E.Value != -0.5 || change.E2E.Samples != len(testCase.runs) {
+			t.Errorf("%s: e2e %+v, want -0.5 over the shared ladder's runs", name, change.E2E)
+		}
+	}
+}
+
+// TestOnlyTheLadderMayDiffer: runs on different ladders that differ in
+// something else too, here the workload, still give no change.
+func TestOnlyTheLadderMayDiffer(t *testing.T) {
+	other := withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), 10, 20), 0.5)
+	other.Model = &spec.RunCapacityModel{Identity: spec.ModelIdentity{WorkloadHash: "sha256:other"}}
+	result := mustExperiment(t, []Run{
+		withE2E(onLadder(plainRun("A1", 100), 10, 20), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), 10, 20), 0.5),
+		withE2E(plainRun("A2", 100), 1), other,
+	}, "")
+	if !hasIssue(result.Comparability, spec.ComparisonIssueCodeWorkloadDiffers) || result.KvOffloadChanges != nil {
+		t.Errorf("comparability %+v, changes %+v, want workload_differs and no change", result.Comparability, result.KvOffloadChanges)
+	}
+}

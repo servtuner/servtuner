@@ -80,7 +80,7 @@
       "type": "boolean"
     },
     "kv_offload_changes": {
-      "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
+      "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at their own reference stage (the change says which runs and which stage), so both sides offered the same rate: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it and a stage valid in all those runs.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/definitions/kvOffloadChange" }
@@ -389,13 +389,35 @@
       }
     },
     "kvOffloadChange": {
-      "description": "Each part is the configuration's mean minus its baseline's, in seconds, at the reference stage (analysis.json): e2e from the stage's own e2e.mean_seconds (the client's, so present without the server's phases), and queue, prefill, decode and other from the runs' response_time_split. Configurations without a layer that differ only in a layer knob are one baseline, under the first one's id, with all their runs. The parts' changes add up to the end-to-end change, because means add up. Negative is faster with the layer.",
+      "description": "Each part is the configuration's mean minus its baseline's, in seconds, at reference_stage_index (analysis.json): e2e from the stage's own e2e.mean_seconds (the client's, so present without the server's phases), and queue, prefill, decode and other from the runs' response_time_split. Configurations without a layer that differ only in a layer knob are one baseline, under the first one's id, with all their runs. The parts' changes add up to the end-to-end change, because means add up. Negative is faster with the layer.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configuration_id", "baseline_configuration_id", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e", "slo_max_rps"],
+      "required": ["configuration_id", "baseline_configuration_id", "run_ids", "baseline_run_ids", "reference_stage_index", "offered_rps", "e2e", "queue", "prefill", "decode", "other", "paired_ttft", "paired_e2e", "slo_max_rps"],
       "properties": {
         "configuration_id": { "type": "string", "minLength": 1 },
         "baseline_configuration_id": { "type": "string", "minLength": 1 },
+        "run_ids": {
+          "description": "The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "baseline_run_ids": {
+          "description": "The baseline's runs on that ladder, which the change was measured against.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "reference_stage_index": {
+          "description": "The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "offered_rps": {
+          "description": "The rate that ladder offered at reference_stage_index, in requests per second.",
+          "type": "number",
+          "minimum": 0
+        },
         "e2e": { "$ref": "#/definitions/changeInterval" },
         "queue": { "$ref": "#/definitions/changeInterval" },
         "prefill": { "$ref": "#/definitions/changeInterval" },
