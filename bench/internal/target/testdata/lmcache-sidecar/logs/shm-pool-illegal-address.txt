@@ -1,0 +1,13 @@
+# engine_driven with LMCache's shared-memory pool (--shm-name lmcache_pool --no-l1-use-lazy --l1-size-gb 0.5), CPU-only LMCache container, shared /dev/shm, WSL2: the first store kills vLLM's engine
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+[rank0]:[W1207 03:04:04.792728595 CUDAEvent.h:57] Warning: CUDA warning: an illegal memory access was encountered (function ~CUDAEvent)
+(EngineCore pid=104) ERROR 12-07 03:04:04 [core.py:1759] RuntimeError: Triton Error [CUDA]: an illegal memory access was encountered
+(APIServer pid=1) ERROR 12-07 03:04:04 [async_llm.py:957] vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue. See stack trace (above) for the root cause.
+RuntimeError: Triton Error [CUDA]: an illegal memory access was encountered
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+(APIServer pid=1) ERROR 12-07 03:04:04 [vllm_error.py:54] vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue. See stack trace (above) for the root cause.
+(APIServer pid=1) ERROR 12-07 03:04:04 [vllm_error.py:54] vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue. See stack trace (above) for the root cause.
+(APIServer pid=1) ERROR 12-07 03:04:04 [vllm_error.py:54] vllm.v1.engine.exceptions.EngineDeadError: EngineCore encountered an issue. See stack trace (above) for the root cause.
+torch.AcceleratorError: CUDA error: an illegal memory access was encountered

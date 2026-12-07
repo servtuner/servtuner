@@ -1,0 +1,42 @@
+# lmcache_driven: LMCache's container (uid 1000) and vLLM's (root) share /dev/shm; the KV cache registers, every store fails
+## LMCache server
+[2026-12-07 02:53:42,783] LMCache INFO: Registered KV cache for GPU ID 2845288677926956756 with 24 layers (lmcache_driven_transfer.py:625:lmcache.v1.multiprocess.modules.lmcache_driven_transfer)
+[2026-12-07 02:53:45,485] LMCache ERROR: Error in blocking handler store (mq.py:287:lmcache.v1.multiprocess.transport.zmq_impl.mq)
+Traceback (most recent call last):
+  File "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/transport/zmq_impl/mq.py", line 273, in _notify_response
+    response = fut.result()
+               ^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/affinity_pool.py", line 117, in _worker
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/modules/lmcache_driven_transfer.py", line 681, in store
+    handle, ok, _ = self.store_with_chunk_mask(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/modules/lmcache_driven_transfer.py", line 832, in store_with_chunk_mask
+    producer_event = event_backend.import_event(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/lmcache/v1/platform/base/event_ipc.py", line 242, in import_event
+    return self._event_module.Event.from_ipc_handle(  # type: ignore[union-attr]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/venv/lib/python3.12/site-packages/torch/cuda/streams.py", line 197, in from_ipc_handle
+    return super().from_ipc_handle(device, handle)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.AcceleratorError: CUDA error: mapping of buffer object failed
+Search for `cudaErrorMapBufferObjectFailed' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+The CUDA driver logged these messages, which may provide useful details:
+Failed to open/create interprocess memory file
+Failed to open/find remote IPC semaphore pool.
+Returning 205 (CUDA_ERROR_MAP_FAILED) from cuIpcOpenEventHandle
+## vLLM
+[2026-12-07 02:53:45,783] LMCache WARNING: Transfer failed for cmpl-898265028ad93fcd-0-8dd01193: LMCache request failed (handler_error): store: CUDA error: mapping of buffer object failed
+Search for `cudaErrorMapBufferObjectFailed' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+The CUDA driver logged these messages, which may provide useful details:
+Failed to open/create interprocess memory file
+Failed to open/find remote IPC semaphore pool.
+Returning 205 (CUDA_ERROR_MAP_FAILED) from cuIpcOpenEventHandle
+

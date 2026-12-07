@@ -1,0 +1,4 @@
+# engine_driven with --shm-name, LMCache's container without the shared /dev/shm (its own 64 MB): LMCache falls back
+[2026-12-07 03:04:14,767] LMCache INFO: Checking if shm capacity is larger than L1 request (server.py:415:lmcache.v1.multiprocess.server)
+[2026-12-07 03:04:14,767] LMCache WARNING: Insufficient /dev/shm capacity: need 536870912 bytes, have 67108864 bytes. Disabling SHM, falling back to safe inline transfer. (server.py:419:lmcache.v1.multiprocess.server)
+[2026-12-07 03:05:29,911] LMCache INFO: Using safe inline engine-driven transfer strategy (server_transfer.py:86:lmcache.v1.multiprocess.modules.server_transfer)

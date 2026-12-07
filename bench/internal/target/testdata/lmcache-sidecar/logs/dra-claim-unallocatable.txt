@@ -1,0 +1,9 @@
+# NVIDIA DRA driver for GPUs v0.5.1 on kind (kindest/node:v1.37.0) on WSL2: the kubelet plugin's init container never passes, no ResourceSlice is published
+## kubelet plugin, init-container
+invoke: env -i LD_PRELOAD=/driver-root/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1 /driver-root/usr/bin/nvidia-smi --version
+Failed to initialize NVML: Generic operating system error
+Failed to properly shut down NVML: Generic operating system error
+exit code: 255
+## the pod whose two containers name one claim (pod.yaml's shape, ubuntu images)
+  Warning  FailedScheduling  31s   default-scheduler  0/1 nodes are available: 1 cannot allocate all claims. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+shared-gpu-gpu-h5qd4   pending   31s

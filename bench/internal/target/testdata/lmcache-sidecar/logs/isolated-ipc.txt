@@ -1,0 +1,8 @@
+# lmcache_driven with --isolated-ipc and lmcache.mp.isolated_ipc: true (vLLM 0.34's VMM KV cache)
+## LMCache server
+[2026-12-07 03:09:58,945] LMCache ERROR: Error handling operation register_kv_cache (mq.py:367:lmcache.v1.multiprocess.transport.zmq_impl.mq)
+    raise RuntimeError(f"cudaIpcOpenMemHandle failed: {err}")
+RuntimeError: cudaIpcOpenMemHandle failed: <cudaError_t.cudaErrorInvalidResourceHandle: 400>
+## vLLM (after lmcache.mp.mq_timeout, 300 s)
+ConnectionError: LMCache server did not respond to register_kv_caches within 300.0s. Is the server running?
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}

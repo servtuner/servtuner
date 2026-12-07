@@ -1,0 +1,14 @@
+# Restarts in the sidecar layout (lmcache_driven, both containers root). LMCache's container killed and started again while vLLM serves; later vLLM's container killed and started again 20 s later while LMCache runs.
+## vLLM, LMCache killed: requests keep succeeding (degraded mode), recovery after LMCache is back
+[2026-12-07 03:53:21,982] LMCache WARNING: LMCache server is unhealthy — entering degraded mode (heartbeat.py:162:lmcache.v1.client.heartbeat)
+[2026-12-07 03:53:22,016] LMCache WARNING: LMCache server is unhealthy — entering degraded mode (heartbeat.py:162:lmcache.v1.client.heartbeat)
+[2026-12-07 03:54:13,320] LMCache WARNING: LMCache server is healthy again, triggering recovery callback (heartbeat.py:139:lmcache.v1.client.heartbeat)
+[2026-12-07 03:54:13,321] LMCache WARNING: LMCache server is healthy again — resuming normal operation (heartbeat.py:165:lmcache.v1.client.heartbeat)
+[2026-12-07 03:54:13,354] LMCache WARNING: LMCache server is healthy again, triggering recovery callback (heartbeat.py:139:lmcache.v1.client.heartbeat)
+[2026-12-07 03:54:13,488] LMCache WARNING: Finished re-registering KV caches after server recovery (vllm_multi_process_adapter.py:1778:lmcache.integration.vllm.vllm_multi_process_adapter)
+[2026-12-07 03:54:13,489] LMCache WARNING: LMCache server is healthy again — resuming normal operation (heartbeat.py:165:lmcache.v1.client.heartbeat)
+## LMCache after its restart (a store in flight from before)
+[2026-12-07 03:54:09,088] LMCache WARNING: Rejecting STORE for unregistered GPU instance ID 2435662056120428206 (lmcache_driven_transfer.py:746:lmcache.v1.multiprocess.modules.lmcache_driven_transfer)
+## LMCache after vLLM's restart: the old instance stays registered (and its KV memory imported) until the reap
+[2026-12-07 03:56:54,958] LMCache WARNING: AffinityThreadPool: affinity_key=1020580112500391398 wrapped onto worker slot 0 (only 1 workers), so it shares a thread with an earlier key and their tasks are serialized. Increase the worker count to give each client its own thread. (affinity_pool.py:158:lmcache.v1.multiprocess.affinity_pool)
+[2026-12-07 03:58:14,869] LMCache WARNING: Reaped GPU instance 2435662056120428206: silent for 147.2s (pinged=True) (lmcache_driven_transfer.py:449:lmcache.v1.multiprocess.modules.lmcache_driven_transfer)
