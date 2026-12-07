@@ -180,6 +180,9 @@ class ManagedTargetResource(BaseModel):
     deployment: DeploymentView | None = None
     created_at: datetime
     updated_at: datetime
+    # A create's or update's only: what may still stop the target's deploy, though it was saved
+    # (a sidecar's GPUs the cluster does not publish now, or could not be read).
+    warnings: list[str] | None = None
 
     @classmethod
     def from_row(

@@ -118,8 +118,13 @@ class ManagedTargetService:
             raise TargetNotFoundError(f"no managed target {target_id}")
         return row
 
-    def create(self, raw: bytes) -> ManagedTargetRow:
+    def create(self, raw: bytes, warnings: list[str] | None = None) -> ManagedTargetRow:
+        """Store a new target; ``warnings``, when given, receives what may still stop its deploy
+        (a sidecar's GPUs the cluster does not publish now)."""
         body = self._checked(raw, current_id=None)
+        found = self._sidecar_warnings(body.spec, None)
+        if warnings is not None:
+            warnings += found
         now = self._clock()
         row = ManagedTargetRow(
             id=new_ulid(),
@@ -133,16 +138,22 @@ class ManagedTargetService:
         self._repository.insert_managed_target(row)
         return row
 
-    def update(self, target_id: str, raw: bytes) -> ManagedTargetRow:
+    def update(
+        self, target_id: str, raw: bytes, warnings: list[str] | None = None
+    ) -> ManagedTargetRow:
         """Store the new spec. A running target (deployed, not scaled down) whose LMCache moves
         (kv_offload placement) is redeployed first, with the knobs it runs and the whole new spec:
         other changes in the same body deploy with it, while the same changes without a move are
         only stored until the next deploy. The redeploy restarts the pod (with LMCache in a
         sidecar, its cache starts empty). Its runs record the placement from the spec, so the pod
-        must match it; a deploy the new spec cannot have leaves both unchanged."""
+        must match it; a deploy the new spec cannot have leaves both unchanged. ``warnings`` as
+        for create."""
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
         stored = parse_spec(row.spec)
+        found = self._sidecar_warnings(body.spec, stored)
+        if warnings is not None:
+            warnings += found
         spec = with_kept_credentials(stored, body.spec)
         redeployed: dict[str, Any] = {}
         if row.deployment is not None and placement_moved(stored, spec):
@@ -307,7 +318,9 @@ class ManagedTargetService:
             vllm_args=check.vllm_args,
         )
 
-    def resource(self, row: ManagedTargetRow) -> ManagedTargetResource:
+    def resource(
+        self, row: ManagedTargetRow, warnings: list[str] | None = None
+    ) -> ManagedTargetResource:
         """The resource, with a host target's host for its runs' hardware and prices, or the price
         book's prices for a Kubernetes target's runs."""
         host_id = row.spec.get("host_id")
@@ -316,7 +329,8 @@ class ManagedTargetService:
         install_pricing = (
             None if book is None else infra_pricing(PriceBook.model_validate(book.book))
         )
-        return ManagedTargetResource.from_row(row, host, install_pricing)
+        resource = ManagedTargetResource.from_row(row, host, install_pricing)
+        return resource.model_copy(update={"warnings": warnings}) if warnings else resource
 
     def machine(self, target_id: str) -> HostMachine:
         """What a host target's machine is, as its launcher reads it (GET /machine)."""
@@ -484,10 +498,29 @@ class ManagedTargetService:
         if isinstance(body.spec, HostTargetSpec) and (clash := lmcache_port_clash(body.spec)):
             raise TargetInputError([f"spec.kv_offload: {clash}"])
         check_target_shape(run_target(body.name, body.namespace, body.spec))
-        offload = body.spec.kv_offload if isinstance(body.spec, ManagedTargetSpec) else None
-        # Without a deployer nothing can be deployed anyway, so there is no cluster to ask.
-        if offload is not None and offload.placement == "sidecar" and self._deployer is not None:
-            device_class = offload.device_class or DEFAULT_SIDECAR_DEVICE_CLASS
-            if problem := self._deployer.sidecar_sharing().class_problem(device_class):
-                raise TargetInputError([f"spec.kv_offload.placement: {problem}"])
         return body
+
+    def _sidecar_warnings(
+        self,
+        spec: ManagedTargetSpec | HostTargetSpec,
+        stored: ManagedTargetSpec | HostTargetSpec | None,
+    ) -> list[str]:
+        """A sidecar's claim against the cluster's DRA: refused when the cluster has no DRA or no
+        such device class, warned when it may not be allocated now. Only a new sidecar, or one
+        that names another class, is checked: an unrelated edit never depends on the cluster."""
+        offload = spec.kv_offload if isinstance(spec, ManagedTargetSpec) else None
+        # Without a deployer nothing can be deployed anyway, so there is no cluster to ask.
+        if offload is None or offload.placement != "sidecar" or self._deployer is None:
+            return []
+        before = stored.kv_offload if isinstance(stored, ManagedTargetSpec) else None
+        if (
+            before is not None
+            and before.placement == "sidecar"
+            and before.device_class == offload.device_class
+        ):
+            return []
+        device_class = offload.device_class or DEFAULT_SIDECAR_DEVICE_CLASS
+        refusal, warning = self._deployer.sidecar_sharing().class_check(device_class)
+        if refusal is not None:
+            raise TargetInputError([f"spec.kv_offload.placement: {refusal}"])
+        return [] if warning is None else [f"spec.kv_offload.placement: {warning}"]

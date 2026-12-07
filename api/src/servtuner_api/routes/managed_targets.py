@@ -59,8 +59,11 @@ async def create_managed_target(request: Request, service: Service) -> ManagedTa
     """Store a managed server; a Kubernetes one goes in the managed namespace
     (the chart's managedServers.namespace)."""
     body = await request.body()
+    warnings: list[str] = []
     with target_errors():
-        return service.managed_targets.resource(service.managed_targets.create(body))
+        # A sidecar asks the cluster's DRA: off the event loop.
+        row = await run_in_threadpool(service.managed_targets.create, body, warnings)
+    return service.managed_targets.resource(row, warnings)
 
 
 @router.post(
@@ -134,10 +137,11 @@ async def update_managed_target(
     empty. A redeploy that is refused answers 422 and changes nothing."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
+    warnings: list[str] = []
     # A change of LMCache's placement redeploys a running target, so deploy's errors too.
     with target_errors(), deploy_errors():
-        row = await run_in_threadpool(service.managed_targets.update, target_id, body)
-    return service.managed_targets.resource(row)
+        row = await run_in_threadpool(service.managed_targets.update, target_id, body, warnings)
+    return service.managed_targets.resource(row, warnings)
 
 
 @router.delete("/managed-targets/{target_id}", status_code=status.HTTP_204_NO_CONTENT)

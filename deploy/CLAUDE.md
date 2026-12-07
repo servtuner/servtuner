@@ -39,8 +39,8 @@ mocks/
   Target namespaces belong to the user.
 - RBAC follows least privilege:
   - The API manages Jobs, ConfigMaps and Secrets in the runs namespace only.
-    Cluster-wide it only reads: DRA DeviceClasses and ResourceSlices (always, for
-    LMCache's sidecar) and nodes (opt-in, `rbac.api.readNodes`).
+    Cluster-wide it only reads: DRA DeviceClasses and ResourceSlices (for LMCache's
+    sidecar; `rbac.api.readDRA`, on by default) and nodes (opt-in, `rbac.api.readNodes`).
   - The bench ServiceAccount has read-only access to workloads and nodes in the
     target namespaces listed in values.
 - **Storage**:

@@ -307,7 +307,8 @@ class Deployer(BootProbes):
 
     def _sidecar_running_failure(self, namespace: str, pod: dict[str, Any]) -> BootFailure | None:
         """A failure LMCache's sidecar logs while vLLM serves: requests succeed, nothing is
-        cached, so a run would measure no cache at all."""
+        cached, so a run would measure no cache at all. It shows only once a request has made
+        LMCache store: a target polled after traffic, not a fresh one."""
         if not has_sidecar(pod):
             return None
         log = self.cluster.log(

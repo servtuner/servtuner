@@ -170,8 +170,10 @@ GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}
                                   spec.kv_offload.placement: container (default: LMCache in vLLM's container) or sidecar
                                   (a native sidecar, Kubernetes only, lmcache_driven only; device_class, sidecar_image;
                                   it shares vLLM's GPUs through a DRA ResourceClaimTemplate <name>-gpu-<hash>);
-                                  a PUT that moves it redeploys a running target first; a sidecar is refused (422) on a
-                                  cluster without those classes, or with a device_class not among them
+                                  a PUT that moves it redeploys a running target first; a new sidecar, or one that names
+                                  another class, is refused (422) on a cluster without DRA or without that DeviceClass,
+                                  and saved with warnings when its GPUs may not be allocated now (none published, a
+                                  class whose selectors servtuner cannot read, DRA unreadable); other edits never ask
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU
                                   and stamps deployment.scaled_down_at (a deploy clears it);
@@ -319,7 +321,7 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
 - RBAC: the API's ServiceAccount can manage Jobs, ConfigMaps and Secrets **only
   in the bench namespace**. With the chart's opt-in `rbac.api.readNodes` it may also
   get and list nodes (cluster-wide), for the fit estimate's GPU labels (`managed_targets/node_gpus.py`).
-  It always reads DRA DeviceClasses and ResourceSlices (cluster-wide, read-only), for the sidecar
-  capability check (`deployer/dra.py`).
+  With `rbac.api.readDRA` (on by default) it reads DRA DeviceClasses and ResourceSlices
+  (cluster-wide, read-only), for the sidecar capability check (`deployer/dra.py`).
 - Tests use a fake Runner and a temporary Postgres (testcontainers). The
   Kubernetes runner is tested against `kind` in CI only.
