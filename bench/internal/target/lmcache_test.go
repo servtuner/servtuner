@@ -331,6 +331,25 @@ func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
 	}
 }
 
+// TestLMCacheBooleanConnectorSettingsNeedBooleans: LMCache reads a boolean
+// connector setting with Python's bool(), so the string "false" runs as on. A
+// boolean setting written as a string is not captured, so a declared one stays
+// unverified rather than verified against a value the connector did not run.
+func TestLMCacheBooleanConnectorSettingsNeedBooleans(t *testing.T) {
+	for _, text := range []string{"false", "true"} {
+		connector := &spec.KvConnector{Name: lmcacheConnector, Options: spec.KvConnectorOptions{
+			KnobLMCacheEagerPrefetch: text, KnobLMCacheLazyOffloadPolicy: "FIFO",
+		}}
+		knobs := LMCacheKnobs(&spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: connector})
+		if _, captured := knobs[KnobLMCacheEagerPrefetch]; captured {
+			t.Errorf("%q: eager prefetch captured as %v, want not captured", text, knobs[KnobLMCacheEagerPrefetch])
+		}
+		if knobs[KnobLMCacheLazyOffloadPolicy] != "FIFO" {
+			t.Errorf("%q: knobs %v, want the policy captured", text, knobs)
+		}
+	}
+}
+
 // TestLMCacheMemoryTierReadsBackAsTyped: LMCache allocates int(G x 2^30) bytes,
 // so the size read back from those bytes is the G that was typed.
 func TestLMCacheMemoryTierReadsBackAsTyped(t *testing.T) {
