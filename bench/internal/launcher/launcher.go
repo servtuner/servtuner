@@ -312,7 +312,7 @@ func checkedEnv(env map[string]string) ([]string, error) {
 
 // StartWithKVOffload stops whatever the launcher started, starts LMCache with kvArgs (and an empty disk
 // tier of diskTierGB, unless 0) and waits for its frontend, then starts vLLM; a vLLM that fails to start
-// stops LMCache again.
+// stops LMCache again, and so does one that exits later (stopPartner).
 func (l *Launcher) StartWithKVOffload(server string, args, env, kvArgs, kvEnv []string, diskTierGB float64) error {
 	ctx, done := l.beginStart()
 	defer done()
@@ -396,11 +396,13 @@ func (l *Launcher) startServer(server string, args, env []string) error {
 	done := make(chan struct{})
 	l.cmd, l.done, l.prefix = cmd, done, len(prefix)
 	l.status = Status{Server: server, State: StateRunning, PID: cmd.Process.Pid, StartedAt: &started}
+	partner := l.kvOffload // the LMCache started with this server, or nil
 	go func() {
 		err := cmd.Wait()
 		_ = logFile.Close()
 		l.mu.Lock()
-		if l.status.State == StateRunning && l.cmd == cmd {
+		exited := l.status.State == StateRunning && l.cmd == cmd
+		if exited {
 			code := cmd.ProcessState.ExitCode()
 			if err != nil && code < 0 {
 				code = -1
@@ -409,6 +411,9 @@ func (l *Launcher) startServer(server string, args, env []string) error {
 		}
 		l.mu.Unlock()
 		close(done)
+		if exited {
+			l.stopPartner(partner)
+		}
 	}()
 	return nil
 }
