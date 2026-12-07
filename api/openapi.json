@@ -11539,6 +11539,11 @@
             ],
             "title": "Prometheus"
           },
+          "sidecar_device_class": {
+            "default": "gpu.nvidia.com",
+            "title": "Sidecar Device Class",
+            "type": "string"
+          },
           "sidecar_device_classes": {
             "anyOf": [
               {
@@ -11552,6 +11557,11 @@
               }
             ],
             "title": "Sidecar Device Classes"
+          },
+          "sidecar_image": {
+            "default": "lmcache/standalone:v0.5.8",
+            "title": "Sidecar Image",
+            "type": "string"
           },
           "token_pricing": {
             "anyOf": [

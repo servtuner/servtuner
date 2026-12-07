@@ -5845,8 +5845,18 @@ export interface components {
             prometheus?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Sidecar Device Class
+             * @default gpu.nvidia.com
+             */
+            sidecar_device_class: string;
             /** Sidecar Device Classes */
             sidecar_device_classes?: string[] | null;
+            /**
+             * Sidecar Image
+             * @default lmcache/standalone:v0.5.8
+             */
+            sidecar_image: string;
             /** Token Pricing */
             token_pricing?: {
                 [key: string]: unknown;

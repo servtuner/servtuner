@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import RunEventRow, RunRow
 from servtuner_api.indexing import QualityGrade
+from servtuner_api.managed_targets.spec import DEFAULT_SIDECAR_DEVICE_CLASS, DEFAULT_SIDECAR_IMAGE
 from servtuner_api.models import Event, Summary
 from servtuner_api.records.base import RunStatus
 
@@ -249,4 +250,8 @@ class RunDefaults(BaseModel):
     # The DeviceClasses a sidecar's GPU claim can name on this cluster (kv_offload.device_class);
     # absent when capabilities.lmcache_sidecar says why there are none.
     sidecar_device_classes: list[str] | None = None
+    # What a sidecar runs when kv_offload leaves them unset: its claim's device class and LMCache's
+    # image (as the deployer names it: under no registry, so an air-gapped install's form sets it).
+    sidecar_device_class: str = DEFAULT_SIDECAR_DEVICE_CLASS
+    sidecar_image: str = DEFAULT_SIDECAR_IMAGE
     capabilities: Capabilities = Capabilities()

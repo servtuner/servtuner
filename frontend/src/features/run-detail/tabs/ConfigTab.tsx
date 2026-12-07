@@ -3,6 +3,7 @@ import { parse } from "yaml";
 import { useRunDocument, useSubmittedSpec } from "../../../api/hooks";
 import type { AnalysisResult, Environment, RunStatus, TargetSnapshot } from "../../../api/types";
 import { formatBytes } from "../../../components/format";
+import type { LMCachePlacement } from "../../../api/kvOffload";
 import { KvOffloadCard } from "../../kv-offload/KvOffloadCard";
 import { ModelName } from "../../../components/ModelName";
 import { WithDocument } from "./NotAnalysed";
@@ -16,6 +17,8 @@ export function ConfigTab({ runId, status }: { runId: string; status: RunStatus 
   const environment = useRunDocument("getEnvironment", runId, status);
   const snapshot = useRunDocument("getSnapshot", runId, status);
   const spec = useSubmittedSpec(runId);
+  // Where LMCache ran, as the RunSpec states it (servtuner writes it for the Kubernetes servers it deploys).
+  const placement = readSpec(spec.data ?? null)?.target?.kv_offload?.placement;
   return (
     <Stack gap="xl">
       <ModelTested specText={spec.data ?? null} snapshot={snapshot.data ?? null} />
@@ -32,7 +35,7 @@ export function ConfigTab({ runId, status }: { runId: string; status: RunStatus 
         </Text>
       ) : (
         <WithDocument query={snapshot} what="target snapshot">
-          {(document) => <Target snapshot={document} />}
+          {(document) => <Target snapshot={document} placement={placement} />}
         </WithDocument>
       )}
     </Stack>
@@ -219,18 +222,18 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Target({ snapshot }: { snapshot: TargetSnapshot }) {
+function Target({ snapshot, placement }: { snapshot: TargetSnapshot; placement?: LMCachePlacement }) {
   return (
     <Stack gap="md">
       <Title order={4}>The target, as captured before the load</Title>
       {snapshot.workloads.map((workload, index) => (
-        <WorkloadCard key={index} workload={workload} />
+        <WorkloadCard key={index} workload={workload} placement={workload.role === "target" ? placement : undefined} />
       ))}
     </Stack>
   );
 }
 
-function WorkloadCard({ workload }: { workload: Workload }) {
+function WorkloadCard({ workload, placement }: { workload: Workload; placement?: LMCachePlacement }) {
   const hardware = workload.hardware_profile;
   const info = workload.target_info;
   const role = workload.role === "target" ? "Target" : `Upstream ${workload.upstream_index ?? ""}`;
@@ -259,6 +262,7 @@ function WorkloadCard({ workload }: { workload: Workload }) {
             server={info.kv_offload.server}
             connector={info.kv_offload.connector}
             absentReason={info.kv_offload.server_absent_reason}
+            placement={placement}
           />
         )}
         {workload.pods.slice(0, 1).flatMap((pod) =>
@@ -322,7 +326,7 @@ interface TokenShape {
 
 /** The RunSpec fields the model card reads, as submitted (spec.yaml). */
 interface SubmittedSpec {
-  target?: { type?: string; endpoint?: string; model?: string };
+  target?: { type?: string; endpoint?: string; model?: string; kv_offload?: { placement?: LMCachePlacement } };
   workload?: {
     api?: string;
     streaming?: boolean;

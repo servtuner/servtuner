@@ -1,7 +1,8 @@
-import { Stack, Text, Title } from "@mantine/core";
+import { SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { useCan } from "../../api/auth";
 import { useManagedTargetLogs } from "../../api/hooks";
+import type { LogContainer } from "../../api/types";
 import { LogView } from "../../components/LogView";
 import { TAIL_CHOICES } from "../../components/logTail";
 
@@ -10,6 +11,8 @@ type LogPanelProps = {
   isBooting: boolean;
   /** vLLM or SGLang, as the log is its. */
   serverName: string;
+  /** LMCache runs in a sidecar, whose container has a log of its own. */
+  hasSidecar?: boolean;
 };
 
 /** The end of vLLM's log: why a boot failed, or what a running vLLM is doing, without kubectl or SSH.
@@ -30,16 +33,32 @@ export function LogPanel(props: LogPanelProps) {
   return <ReadableLogPanel {...props} />;
 }
 
-function ReadableLogPanel({ targetId, isBooting, serverName }: LogPanelProps) {
+function ReadableLogPanel({ targetId, isBooting, serverName, hasSidecar }: LogPanelProps) {
   const [tailLines, setTailLines] = useState(TAIL_CHOICES[0]!);
-  const log = useManagedTargetLogs(targetId, Number(tailLines), isBooting);
+  const [chosen, setContainer] = useState<LogContainer>("vllm");
+  const container = hasSidecar ? chosen : "vllm";
+  const log = useManagedTargetLogs(targetId, Number(tailLines), isBooting, container);
   return (
     <LogView
-      title={`${serverName} log`}
+      title={`${container === "lmcache" ? "LMCache" : serverName} log`}
       log={log}
       tailLines={tailLines}
       onTailLines={setTailLines}
       following={isBooting ? "the boot" : undefined}
+      source={
+        hasSidecar && (
+          <SegmentedControl
+            size="xs"
+            aria-label="Whose log"
+            value={container}
+            onChange={(value) => setContainer(value as LogContainer)}
+            data={[
+              { value: "vllm", label: serverName },
+              { value: "lmcache", label: "LMCache sidecar" },
+            ]}
+          />
+        )
+      }
     />
   );
 }

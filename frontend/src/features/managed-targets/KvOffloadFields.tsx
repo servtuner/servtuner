@@ -1,5 +1,5 @@
-import { PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
-import { KV_OFFLOAD_ON } from "../../api/kvOffload";
+import { PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
+import { KV_OFFLOAD_ON, LMCACHE_PLACEMENT_LABEL, type LMCachePlacement } from "../../api/kvOffload";
 import type { ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import {
@@ -8,8 +8,20 @@ import {
   type FormState,
   LMCACHE_DEFAULT_PORTS,
   withKvOffload,
+  withLMCachePlacement,
 } from "./form";
 import type { Field } from "./ManagedTargetForm";
+
+/** What the install says about LMCache in a sidecar (GET /run-defaults). */
+export type SidecarDefaults = {
+  /** Why this cluster cannot run one (capabilities.lmcache_sidecar), or null. */
+  unavailable?: string | null;
+  /** The DeviceClasses its GPU claim can name; empty or absent: unknown, typed instead. */
+  deviceClasses?: string[] | null;
+  /** What it runs when the target leaves them unset. */
+  deviceClass?: string;
+  image?: string;
+};
 
 /** KV offload beside vLLM: an LMCache server whose memory tier holds the KV cache the GPU cannot.
  * The fit estimate under it counts the tier against the memory the server may use. */
@@ -19,6 +31,7 @@ export function KvOffloadFields({
   update,
   existing,
   images,
+  sidecar,
 }: {
   field: Field;
   state: FormState;
@@ -26,9 +39,11 @@ export function KvOffloadFields({
   existing?: ManagedTarget;
   /** The install's registry and the release's vLLM with LMCache image, which turning it on offers. */
   images: { registry?: string | null; lmcacheImage?: string | null };
+  sidecar: SidecarDefaults;
 }) {
   const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;
   const isHost = state.placement === "host";
+  const isSidecar = !isHost && state.fields.lmcachePlacement === "sidecar";
   const hasKey = existing?.credentials?.lmcache_api_key?.is_set ?? false;
   const willHaveKey = hasKey || Boolean(state.fields.lmcacheKey.trim() || state.fields.lmcacheHostKeySecret.trim());
   return (
@@ -38,13 +53,29 @@ export function KvOffloadFields({
         description={
           isHost
             ? "The launcher starts an LMCache server before vLLM, and vLLM offloads KV cache to its memory tier in host RAM. The host needs LMCache installed (the launcher's lmcache setting)."
-            : `An LMCache server runs in vLLM's container, from the same image, which must carry LMCache${images.lmcacheImage ? " (turning this on sets servtuner's vLLM with LMCache image, unless you typed your own)" : ""}; vLLM offloads KV cache to its memory tier in the node's RAM.`
+            : `vLLM offloads KV cache to an LMCache server's memory tier in the node's RAM. vLLM's image must carry LMCache${images.lmcacheImage ? " (turning this on sets servtuner's vLLM with LMCache image, unless you typed your own)" : ""}.`
         }
         checked={isOn}
         onChange={(event) => {
           update(withKvOffload(state, event.currentTarget.checked, images));
         }}
       />
+      {isOn && !isHost && (
+        <PlacementChoice
+          state={state}
+          setPlacement={(placement) =>
+            update(withLMCachePlacement(state, placement, { registry: images.registry, sidecarImage: sidecar.image }))
+          }
+          unavailable={sidecar.unavailable}
+        />
+      )}
+      {isOn && isSidecar && (
+        <SidecarSettings
+          field={field}
+          sidecar={sidecar}
+          setDeviceClass={(sidecarDeviceClass) => update({ fields: { ...state.fields, sidecarDeviceClass } })}
+        />
+      )}
       {isOn && (
         <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
           <TextInput
@@ -52,7 +83,9 @@ export function KvOffloadFields({
             description={
               isHost
                 ? "Host RAM LMCache pins; the launcher refuses more than the host has free"
-                : "RAM LMCache pins, counted inside the container's Memory"
+                : isSidecar
+                  ? "RAM LMCache pins, in the sidecar's own memory limit beside vLLM's Memory"
+                  : "RAM LMCache pins, counted inside the container's Memory"
             }
             placeholder={`e.g. ${DEFAULT_MEMORY_TIER_GB}`}
             inputMode="decimal"
@@ -120,5 +153,96 @@ export function KvOffloadFields({
         </Text>
       )}
     </Stack>
+  );
+}
+
+const PLACEMENT_HINT: Record<LMCachePlacement, string> = {
+  container: "A second process in vLLM's container, from vLLM's image, on vLLM's GPUs.",
+  sidecar:
+    "A container of its own in vLLM's pod, from LMCache's image, sharing vLLM's GPUs through a DRA claim: LMCache's restarts and memory are its own.",
+};
+
+/** In vLLM's container or a sidecar; a sidecar needs the cluster's DRA, so without it the choice says why not. */
+function PlacementChoice({
+  state,
+  setPlacement,
+  unavailable,
+}: {
+  state: FormState;
+  setPlacement: (placement: LMCachePlacement) => void;
+  unavailable?: string | null;
+}) {
+  const placement = state.fields.lmcachePlacement;
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={500}>
+        Where LMCache runs
+      </Text>
+      <SegmentedControl
+        value={placement}
+        onChange={(value) => setPlacement(value as LMCachePlacement)}
+        data={(["container", "sidecar"] as const).map((value) => ({
+          value,
+          label: LMCACHE_PLACEMENT_LABEL[value],
+          // A stored sidecar stays choosable, so moving it back is the only change on offer.
+          disabled: value === "sidecar" && Boolean(unavailable) && placement !== "sidecar",
+        }))}
+      />
+      <Text size="xs" c="dimmed">
+        {PLACEMENT_HINT[placement]}
+      </Text>
+      {unavailable && (
+        <Text size="xs" c="dimmed" aria-label="Why no sidecar">
+          A sidecar is not available on this cluster: {unavailable}.
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+/** A sidecar's own settings: the DeviceClass its GPU claim names, and LMCache's image. */
+function SidecarSettings({
+  field,
+  sidecar,
+  setDeviceClass,
+}: {
+  field: Field;
+  sidecar: SidecarDefaults;
+  setDeviceClass: (deviceClass: string) => void;
+}) {
+  const deviceClass = field("sidecarDeviceClass");
+  const classHint = "The DRA DeviceClass whose claim gives vLLM's and LMCache's containers the same GPUs";
+  const classPlaceholder = sidecar.deviceClass ? `Default: ${sidecar.deviceClass}` : undefined;
+  return (
+    <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
+      {sidecar.deviceClasses?.length ? (
+        <Select
+          label="GPU device class"
+          description={classHint}
+          placeholder={classPlaceholder}
+          clearable
+          data={sidecar.deviceClasses}
+          value={deviceClass.value || null}
+          error={deviceClass.error}
+          onChange={(value) => setDeviceClass(value ?? "")}
+          comboboxProps={{ withinPortal: false }}
+        />
+      ) : (
+        <TextInput
+          label="GPU device class"
+          description={classHint}
+          placeholder={classPlaceholder}
+          spellCheck={false}
+          {...deviceClass}
+        />
+      )}
+      <TextInput
+        label="LMCache image"
+        description="Optional: the sidecar's image, pinned to a version"
+        placeholder={sidecar.image ? `Default: ${sidecar.image}` : undefined}
+        spellCheck={false}
+        {...field("sidecarImage")}
+      />
+    </SimpleGrid>
   );
 }

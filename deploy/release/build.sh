@@ -16,6 +16,7 @@
 #   servtuner-vllm-VERSION.tar.zst     with --with-vllm: the managed vLLM images ([vllm])
 #   servtuner-sglang-VERSION.tar.zst   with --with-sglang: the managed SGLang image ([sglang])
 #   servtuner-lmcache-VERSION.tar.zst  with --with-lmcache: servtuner-vllm-lmcache, vLLM's image with LMCache,
+#                                   and LMCache's own image for a sidecar (hauler/lmcache.yaml),
 #                                   for a managed vLLM's kv_offload ([lmcache]; built here unless --from-registry)
 #   servtuner-flashinfer-*.tar.zst     with --with-flashinfer: FlashInfer's GPU kernels as wheels, for a
 #                                   host's vLLM or a custom image (flashinfer.sh; --sm narrows it)
@@ -150,6 +151,8 @@ if [ "$with_lmcache" = "--with-lmcache" ]; then
     hauler store -s "$lmcache_store" add image "servtuner-vllm-lmcache:$version" --local \
       --rewrite "servtuner/servtuner-vllm-lmcache:$version"
   fi
+  # LMCache's own image, which a managed target's sidecar runs (kv_offload placement sidecar).
+  hauler store -s "$lmcache_store" sync -f "$deploy/hauler/lmcache.yaml"
   hauler store -s "$lmcache_store" save -f "$out/servtuner-lmcache-$version.tar.zst"
 fi
 
@@ -170,6 +173,7 @@ step "notices, install guide and checksums"
     dockerfile="$deploy/images/vllm-lmcache/Dockerfile"
     echo "  servtuner/servtuner-vllm-lmcache:$version: $(awk -F= '/^ARG VLLM_IMAGE=/ {print $2}' "$dockerfile")" \
       "with LMCache $(awk -F= '/^ARG LMCACHE_VERSION=/ {print $2}' "$dockerfile")"
+    images lmcache | grep -v '^servtuner/' | sed 's/^/  /'
   fi
   if [ -n "$with_flashinfer" ]; then
     echo

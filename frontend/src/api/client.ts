@@ -43,6 +43,7 @@ import type {
   ListRunsResponse,
   ManagedTarget,
   ManagedTargetCreate,
+  LogContainer,
   ManagedTargetLog,
   ManagedTargetReadiness,
   Plan,
@@ -213,7 +214,7 @@ export interface ApiClient {
   deleteManagedTarget(id: string): Promise<void>;
   deployManagedTarget(id: string, knobs: VllmKnobs): Promise<ManagedTarget>;
   getManagedTargetReadiness(id: string): Promise<ManagedTargetReadiness>;
-  getManagedTargetLogs(id: string, tailLines: number): Promise<ManagedTargetLog>;
+  getManagedTargetLogs(id: string, tailLines: number, container?: LogContainer): Promise<ManagedTargetLog>;
   getRunLog(runId: string, tailLines: number): Promise<ManagedTargetLog>;
   checkManagedTargetLauncher(id: string): Promise<LauncherCheck>;
   /** Whether a model fits a managed server's GPUs: a lower bound, read from the model's files. */
@@ -416,8 +417,12 @@ export function createApiClient(baseUrl: string): ApiClient {
     },
     deployManagedTarget: (id, knobs) => post<ManagedTarget>(`${managedTarget(id)}/deploy`, { knobs }),
     getManagedTargetReadiness: (id) => get<ManagedTargetReadiness>(`${managedTarget(id)}/readiness`),
-    getManagedTargetLogs: (id, tailLines) =>
-      get<ManagedTargetLog>(`${managedTarget(id)}/logs`, { tail_lines: tailLines }),
+    getManagedTargetLogs: (id, tailLines, container = "vllm") =>
+      // vLLM's is the route's default: only another container is named.
+      get<ManagedTargetLog>(`${managedTarget(id)}/logs`, {
+        tail_lines: tailLines,
+        container: container === "vllm" ? undefined : container,
+      }),
     getRunLog: (runId, tailLines) => get<ManagedTargetLog>(`${run(runId)}/logs`, { tail_lines: tailLines }),
     checkManagedTargetLauncher: (id) => post<LauncherCheck>(`${managedTarget(id)}/check-launcher`, {}),
     estimateManagedTarget: (body) => post<FitEstimate>("/managed-targets/estimate", body),

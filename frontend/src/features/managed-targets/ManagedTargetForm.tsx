@@ -1,5 +1,6 @@
 import {
   Accordion,
+  Alert,
   Anchor,
   Button,
   Group,
@@ -49,6 +50,7 @@ import {
   CREDENTIAL_SET_HINT,
   formError,
   memoryTierOf,
+  movesRunningLMCache,
   type Placement,
   VLLM_CPU_IMAGE,
   VLLM_DEFAULT_PORT,
@@ -57,7 +59,7 @@ import {
   withServer,
 } from "./form";
 import { FitEstimateLine } from "./FitEstimateLine";
-import { KvOffloadFields } from "./KvOffloadFields";
+import { KvOffloadFields, type SidecarDefaults } from "./KvOffloadFields";
 import { useGate } from "../../api/auth";
 
 export type FieldProps = {
@@ -82,6 +84,8 @@ const ESSENTIAL_API_FIELDS = new Set([
   "disk_tier_gb",
   "api_key",
   "http_port",
+  "device_class",
+  "sidecar_image",
 ]);
 
 // The api's name for each form field, so a refused field shows its problem where it is typed.
@@ -107,6 +111,8 @@ const API_FIELDS: Partial<Record<keyof FormFields, string>> = {
   lmcacheKeySecret: "api_key",
   // Not lmcachePort: "port" is also the host spec's own, vLLM's, and its refusal must not land under LMCache's.
   lmcacheHttpPort: "http_port",
+  sidecarDeviceClass: "device_class",
+  sidecarImage: "sidecar_image",
 };
 export type Field = (key: keyof FormFields) => FieldProps;
 
@@ -136,6 +142,12 @@ export function ManagedTargetForm(props: FormProps) {
       registry={defaults.data?.image_registry}
       lmcacheImage={defaults.data?.lmcache_image}
       managedNamespace={defaults.data?.managed_namespace}
+      sidecar={{
+        unavailable: defaults.data?.capabilities?.lmcache_sidecar,
+        deviceClasses: defaults.data?.sidecar_device_classes,
+        deviceClass: defaults.data?.sidecar_device_class,
+        image: defaults.data?.sidecar_image,
+      }}
     />
   );
 }
@@ -144,6 +156,7 @@ function FormBody({
   registry,
   lmcacheImage,
   managedNamespace,
+  sidecar,
   existing,
   initialPlacement,
   submitLabel,
@@ -155,6 +168,7 @@ function FormBody({
   registry: string | null | undefined;
   lmcacheImage: string | null | undefined;
   managedNamespace: string | null | undefined;
+  sidecar: SidecarDefaults;
 }) {
   const saveGate = useGate("targets.write");
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
@@ -280,6 +294,7 @@ function FormBody({
           update={update}
           existing={existing}
           images={{ registry, lmcacheImage }}
+          sidecar={sidecar}
         />
       )}
       <FitEstimateLine state={state} memoryTierGb={memoryTierOf(state) ?? undefined} />
@@ -339,6 +354,13 @@ function FormBody({
         </Text>
       )}
       {shownError && <QueryError title="Not saved" error={shownError} />}
+      {movesRunningLMCache(state, existing) && (
+        <Alert color="yellow" title="Saving redeploys it" role="note">
+          Moving LMCache {state.fields.lmcachePlacement === "sidecar" ? "into a sidecar" : "into vLLM's container"}{" "}
+          redeploys the running server now: its pod restarts, so a run against it fails, and LMCache&apos;s cache starts
+          empty.
+        </Alert>
+      )}
       <Group>
         <Button
           onClick={() => {

@@ -320,6 +320,34 @@ describe("run detail tabs", () => {
     expect(within(card).getByText("LMCacheMPConnector")).toBeInTheDocument();
     expect(within(card).getByText(/vLLM's vendored copy/)).toBeInTheDocument();
     expect(within(card).getByText(/not read: GET \/version: connection refused/)).toBeInTheDocument();
+    expect(within(card).queryByRole("row", { name: /Placement/ })).toBeNull(); // the RunSpec states none
+  });
+
+  it("says where LMCache ran, as the RunSpec states it", async () => {
+    serveAnalysed();
+    const [first, ...rest] = snapshot.workloads;
+    server.use(
+      http.get(`${RUN}/snapshot`, () =>
+        HttpResponse.json({
+          ...snapshot,
+          workloads: [{ ...first, target_info: { ...first!.target_info, kv_offload: { type: "lmcache" } } }, ...rest],
+        }),
+      ),
+      http.get(`${RUN}/files/spec.yaml`, () =>
+        HttpResponse.text(
+          [
+            "target:",
+            "  type: vllm",
+            "  endpoint: http://qwen.servtuner-managed.svc:8000/v1",
+            "  model: example/model-8b",
+            "  kv_offload: {type: lmcache, endpoint: 'http://qwen.servtuner-managed.svc:8080', placement: sidecar}",
+          ].join("\n"),
+        ),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}?tab=config`);
+    const card = await screen.findByLabelText("KV offload");
+    expect(await within(card).findByRole("row", { name: "Placement In a sidecar" })).toBeInTheDocument();
   });
 
   it("shows how each hop was secured", async () => {

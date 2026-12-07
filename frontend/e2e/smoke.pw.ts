@@ -72,6 +72,14 @@ test("save a managed server and open its page", async ({ page }) => {
   // No namespace to type: the api puts it in the managed namespace (SERVTUNER_MANAGED_NAMESPACE).
   await page.getByRole("textbox", { name: /^Image/ }).fill("vllm/vllm-openai:v0.34.0");
   await page.getByRole("textbox", { name: /^Model$/ }).fill("Qwen/Qwen3-0.6B");
+  // KV offload offers LMCache in vLLM's container or a sidecar; with no deployer the api says why
+  // there is no sidecar, and the form shows it on the disabled choice. Turned off again before saving.
+  const offload = page.getByRole("switch", { name: /KV offload with LMCache/ });
+  await offload.click();
+  await expect(page.getByRole("radio", { name: "In vLLM's container" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "In a sidecar" })).toBeDisabled();
+  await expect(page.getByLabel("Why no sidecar")).toContainText(/no deployer/);
+  await offload.click();
   // Saving opens the new server's page.
   await page.getByRole("button", { name: "Save managed server" }).click();
   await expect(page.getByRole("heading", { name: "smoke-vllm" })).toBeVisible();

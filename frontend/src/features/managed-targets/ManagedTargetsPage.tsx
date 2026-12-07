@@ -118,7 +118,7 @@ function DeploymentStateCell({ target }: { target: ManagedTarget }) {
  * Adds a managed server, on its own page; the form is shared with the server's own page (edit).
  * ?placement=host or ?placement=kubernetes opens it in that placement, and ?next=tuning goes on
  * to New session with the new server picked (Tuning's "Add a host server"). Saving opens the
- * new server's page; Cancel goes back.
+ * new server's page (also after ?next=tuning when the save warned, so the warnings show); Cancel goes back.
  */
 export function NewManagedTargetPage() {
   const create = useSaveManagedTarget();
@@ -144,8 +144,11 @@ export function NewManagedTargetPage() {
         error={create.error}
         onSubmit={(save) =>
           create.mutate(save, {
+            // What may still stop its deploy shows on its page, before a session would meet it.
             onSuccess: (saved) =>
-              navigate(isNextTuning ? `/tuning/new?target=${saved.id}` : `/managed-targets/${saved.id}`),
+              saved.warnings?.length
+                ? navigate(`/managed-targets/${saved.id}`, { state: { warnings: saved.warnings } })
+                : navigate(isNextTuning ? `/tuning/new?target=${saved.id}` : `/managed-targets/${saved.id}`),
           })
         }
         onCancel={() => navigate(back)}

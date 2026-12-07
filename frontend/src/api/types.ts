@@ -133,6 +133,8 @@ export type KnobCatalog = components["schemas"]["KnobCatalog"];
 export type KnobServer = KnobCatalog["server"];
 export type KnobDescription = components["schemas"]["KnobDescription"];
 export type RunDefaults = components["schemas"]["RunDefaults"];
+/** Whose log a managed target's logs route reads: vLLM's (or the launcher's), or LMCache's sidecar's. */
+export type LogContainer = components["schemas"]["LogContainer"];
 type GeneratedPriceBook = components["schemas"]["PriceBook"];
 /** The PUT /price-book body, as the api accepts it: the generated model marks fields with defaults
  * as required. GET /price-book answers the same fields (PriceBookResource) with more. */
