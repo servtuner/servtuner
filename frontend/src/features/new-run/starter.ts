@@ -1,5 +1,5 @@
 import { parseDocument } from "yaml";
-import type { ManagedTarget, RunDefaults, SavedTarget, WorkloadPreset } from "../../api/types";
+import type { ManagedTarget, RunDefaults, RunTarget, SavedTarget, WorkloadPreset } from "../../api/types";
 import { presetChanges } from "./presets";
 import { type Change, savedTargetChanges } from "./savedTarget";
 
@@ -74,15 +74,20 @@ const CAPACITY_FACTORS = [0.7, 1, 1.3];
 const STAGE_DURATION = "60s";
 
 /**
- * The template pointed at a managed server: its run target and run labels (as the tuning loop's
+ * The template pointed at a managed server: its run target (runTarget, read as the run starts:
+ * a host's carries its launcher's args) and run labels (as the tuning loop's
  * runs have them), the last deployment's knobs declared so bench checks them against what vLLM
  * really got, its host's prices (run_analysis), and, when an earlier run measured it,
  * stages around its SLO-max.
  */
-export function starterForManagedTarget(target: ManagedTarget, sloMaxRps?: number): string {
+export function starterForManagedTarget(
+  target: ManagedTarget,
+  sloMaxRps?: number,
+  runTarget: RunTarget = target.run_target,
+): string {
   const document = parseDocument(STARTER_SPEC);
   document.setIn(["name"], `${target.name}-bench`);
-  document.setIn(["target"], document.createNode(target.run_target));
+  document.setIn(["target"], document.createNode(runTarget));
   document.setIn(["labels"], document.createNode(target.run_labels)); // its page lists runs by them
   if (target.run_analysis?.infra_pricing)
     document.setIn(["analysis", "infra_pricing"], document.createNode(target.run_analysis.infra_pricing));

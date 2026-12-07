@@ -23,7 +23,7 @@ from servtuner_api.deployer.launcher import (
     LauncherDeployer,
     LauncherError,
 )
-from servtuner_api.deployer.redact import REDACTED
+from servtuner_api.deployer.redact import ARG_REDACTED
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
@@ -1089,9 +1089,23 @@ def test_a_run_starting_now_carries_the_args_the_launcher_reports(
     args = ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000", "--max-num-seqs=64"]
     launcher.status = {"state": "running", "pid": 42, "args": [*args, "--api-key", "sk-sentinel"]}
     target = managed.run_target_now(row)
-    assert target["launcher"] == {"args": [*args, "--api-key", REDACTED]}
+    assert target["launcher"] == {"args": [*args, "--api-key", ARG_REDACTED]}
     assert "sk-sentinel" not in json.dumps(target) and TOKEN not in json.dumps(target)
     assert Target.model_validate(target).launcher is not None
 
     launcher.status = {**launcher.status, "state": "exited", "exit_code": 1}
     assert "launcher" not in managed.run_target_now(row)  # what ran is not what will run
+
+
+def test_new_run_reads_the_run_target_with_the_launchers_args(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    """GET /managed-targets/{id}/run-target: what New run copies, read as the run starts."""
+    api, launcher = client
+    target = api.post("/managed-targets", json=HOST).json()
+    path = f"/managed-targets/{target['id']}/run-target"
+    assert api.get(path).json() == target["run_target"]  # nothing runs: the view's
+    launcher.status = {"state": "running", "args": ["Qwen/Qwen2.5-0.5B-Instruct", "--api-key=k"]}
+    read = api.get(path).json()
+    assert read["launcher"] == {"args": ["Qwen/Qwen2.5-0.5B-Instruct", f"--api-key={ARG_REDACTED}"]}
+    assert api.get("/managed-targets/01JNOTATARGET0000000000000/run-target").status_code == 404

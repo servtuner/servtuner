@@ -36,6 +36,8 @@ export const defaultHandlers = [
       ? HttpResponse.json<ManagedTarget>(managedTarget)
       : HttpResponse.json({ detail: "managed target not found" }, { status: 404 }),
   ),
+  // What New run copies for a managed server: the view's run_target unless a test says otherwise.
+  http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, () => HttpResponse.json(managedTarget.run_target)),
   http.get(`${TEST_API_BASE_URL}/search-spaces`, () => HttpResponse.json(searchSpaces)),
   http.get(`${TEST_API_BASE_URL}/knobs`, ({ request }) =>
     HttpResponse.json(new URL(request.url).searchParams.get("server") === "lmcache" ? lmcacheKnobCatalog : knobCatalog),

@@ -31,6 +31,14 @@ describe("New run for a managed server", () => {
     expect(parse(starterForManagedTarget(managedTarget)).analysis?.infra_pricing).toBeUndefined();
   });
 
+  it("copies the run target read as the run starts, a host's launcher args with it", () => {
+    const runTarget = {
+      ...managedTarget.run_target,
+      launcher: { args: ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000"] },
+    };
+    expect(parse(starterForManagedTarget(managedTarget, undefined, runTarget)).target).toEqual(runTarget);
+  });
+
   it("declares no knobs before the first deploy", () => {
     expect(parse(starterForManagedTarget(managedTarget))).not.toHaveProperty("knobs");
   });

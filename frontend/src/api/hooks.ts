@@ -645,6 +645,21 @@ export function useManagedTarget(id: string) {
   return useQuery({ queryKey: ["managed-target", id], queryFn: () => client.getManagedTarget(id) });
 }
 
+/**
+ * What New run copies for a managed server (GET /managed-targets/{id}/run-target): read once as
+ * the page opens, never retried, so a host whose launcher does not answer falls back to the view's
+ * run_target at once.
+ */
+export function useManagedRunTarget(id: string) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: ["managed-target", id, "run-target"],
+    queryFn: () => client.getManagedRunTarget(id),
+    retry: false,
+    staleTime: 0,
+  });
+}
+
 /** A vLLM that is still booting is polled until it is ready or its boot ended. */
 export const BOOTING_POLL_MS = 5000;
 

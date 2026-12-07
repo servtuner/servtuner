@@ -22,6 +22,7 @@ from servtuner_api.managed_targets.views import (
     ManagedTargetResource,
     ReadinessView,
 )
+from servtuner_api.models.generated.runspec_schema import Target
 from servtuner_api.resources.targets import CredentialInput
 from servtuner_api.routes.common import (
     Service,
@@ -212,6 +213,19 @@ async def check_managed_target_launcher(target_id: str, service: Service) -> Lau
     Read-only, so it is allowed while a session tunes the target."""
     with target_errors(), deploy_errors():
         return await run_in_threadpool(service.managed_targets.check_launcher, target_id)
+
+
+@router.get("/managed-targets/{target_id}/run-target", response_model_exclude_none=True)
+async def managed_target_run_target(target_id: str, service: Service) -> Target:
+    """The RunSpec target of a run starting now (New run): the resource's run_target, and a host
+    target's with the args its launcher reports (target.launcher, secrets redacted)."""
+
+    def read() -> Target:
+        managed = service.managed_targets
+        return Target.model_validate(managed.run_target_now(managed.get(target_id)))
+
+    with target_errors(), deploy_errors():
+        return await run_in_threadpool(read)
 
 
 @router.get("/managed-targets/{target_id}/logs", response_model_exclude_none=True)

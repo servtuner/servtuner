@@ -25,6 +25,7 @@ import {
   useTargets,
   useCreateRun,
   useManagedTarget,
+  useManagedRunTarget,
   useRunDefaults,
   useRuns,
   useSubmittedSpec,
@@ -99,9 +100,11 @@ function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExa
 /** ?managed=<id>: benchmark a managed server (its page's Benchmark button), around its last SLO-max. */
 function ManagedTargetRun({ managedId }: { managedId: string }) {
   const target = useManagedTarget(managedId);
+  // A failed read only loses a host's launcher args: the view's run_target stands in.
+  const runTarget = useManagedRunTarget(managedId);
   const runs = useRuns({ label: target.data ? runLabelFilter(target.data) : "" }, Boolean(target.data));
   const defaults = useRunDefaults();
-  if (target.isPending || defaults.isPending || (target.data !== undefined && runs.isPending))
+  if (target.isPending || defaults.isPending || runTarget.isPending || (target.data !== undefined && runs.isPending))
     return <Loader size="sm" aria-label="Loading the managed server" />;
   if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
     return <QueryError title="Could not load the managed server" error={target.error} />;
@@ -112,7 +115,7 @@ function ManagedTargetRun({ managedId }: { managedId: string }) {
       key={managedId}
       from={null}
       // Its prices come with it (run_analysis: its host's, or the price book's), never the book's twice.
-      initialText={withRunDefaults(starterForManagedTarget(target.data, sloMaxRps), {
+      initialText={withRunDefaults(starterForManagedTarget(target.data, sloMaxRps, runTarget.data), {
         ...defaults.data,
         infra_pricing: undefined,
       })}
