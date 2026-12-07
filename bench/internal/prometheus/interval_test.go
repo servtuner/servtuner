@@ -21,7 +21,7 @@ func TestResolveScrapeIntervalTakesTheSlowestRoleAndTheFastestJobOfARole(t *test
 		job("kube-state-metrics", spec.JobRoleKubeStateMetrics, 120),
 	}}
 	roles := []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor}
-	got := ResolveScrapeInterval(targets, roles)
+	got := ResolveScrapeInterval(targets, roles, "")
 	if got.Interval != 10*time.Second || got.Job != "servtuner-cadvisor" || got.Source != spec.ScrapeIntervalSourceDiscovered {
 		t.Errorf("without dcgm: %+v", got.ScrapeInterval)
 	}
@@ -29,7 +29,7 @@ func TestResolveScrapeIntervalTakesTheSlowestRoleAndTheFastestJobOfARole(t *test
 		t.Errorf("missing roles = %v", got.MissingRoles)
 	}
 
-	withDCGM := ResolveScrapeInterval(targets, append(roles, spec.JobRoleDcgm))
+	withDCGM := ResolveScrapeInterval(targets, append(roles, spec.JobRoleDcgm), "")
 	if withDCGM.Interval != 30*time.Second || withDCGM.Job != "dcgm" {
 		t.Errorf("with dcgm requested: %+v", withDCGM.ScrapeInterval)
 	}
@@ -43,7 +43,7 @@ func TestResolveScrapeIntervalTakesTheSlowestRoleAndTheFastestJobOfARole(t *test
 
 func TestJobOfNeverBorrowsAnotherRolesJob(t *testing.T) {
 	targets := spec.PrometheusTargets{Targets: []spec.ScrapedJob{job("servtuner-targets", spec.JobRoleTarget, 5)}}
-	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor})
+	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor}, "")
 	if job := got.JobOf(spec.JobRoleCadvisor); job != "" {
 		t.Errorf("cadvisor job = %q, want empty: the target job does not scrape cAdvisor", job)
 	}
@@ -51,7 +51,7 @@ func TestJobOfNeverBorrowsAnotherRolesJob(t *testing.T) {
 
 func TestResolveScrapeIntervalReportsMissingRoles(t *testing.T) {
 	targets := spec.PrometheusTargets{Targets: []spec.ScrapedJob{job("servtuner-targets", spec.JobRoleTarget, 5)}}
-	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor})
+	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor}, "")
 	if got.Interval != 5*time.Second || len(got.MissingRoles) != 1 || got.MissingRoles[0] != spec.JobRoleCadvisor {
 		t.Errorf("resolution = %+v", got)
 	}
@@ -63,7 +63,7 @@ func TestResolveScrapeIntervalReportsMissingRoles(t *testing.T) {
 
 func TestResolveScrapeIntervalAssumesWhenNothingRelevantIsScraped(t *testing.T) {
 	targets := spec.PrometheusTargets{Targets: []spec.ScrapedJob{job("prometheus", spec.JobRoleOther, 15)}}
-	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget})
+	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget}, "")
 	if got.ScrapeInterval != AssumedInterval || got.Source != spec.ScrapeIntervalSourceAssumed || got.Job != "" {
 		t.Errorf("resolution = %+v", got)
 	}
@@ -98,7 +98,7 @@ func TestKubeStateIsFoundButDoesNotLimitTheRun(t *testing.T) {
 		job("servtuner-cadvisor", spec.JobRoleCadvisor, 10),
 		job("kube-state-metrics", spec.JobRoleKubeStateMetrics, 30),
 	}}
-	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor})
+	got := ResolveScrapeInterval(targets, []spec.JobRole{spec.JobRoleTarget, spec.JobRoleCadvisor}, "")
 	if got.Interval != 10*time.Second {
 		t.Errorf("kube-state-metrics must not set the run interval: %+v", got.ScrapeInterval)
 	}
@@ -116,5 +116,36 @@ func TestInKubernetes(t *testing.T) {
 	}
 	if !InKubernetes(spec.Target{Upstreams: []spec.Upstream{{Workload: &spec.WorkloadSelector{Namespace: "llm"}}}}) {
 		t.Error("an upstream workload puts the system under test in Kubernetes")
+	}
+}
+
+func TestResolveScrapeIntervalUsesTheJobTheRunNames(t *testing.T) {
+	targets := spec.PrometheusTargets{Targets: []spec.ScrapedJob{
+		job("servtuner-targets", spec.JobRoleTarget, 5),
+		job("gpu-host-vllm", spec.JobRoleOther, 30),
+	}}
+	roles := []spec.JobRole{spec.JobRoleTarget}
+	got := ResolveScrapeInterval(targets, roles, "gpu-host-vllm")
+	if got.Interval != 30*time.Second || got.Job != "gpu-host-vllm" || got.Source != spec.ScrapeIntervalSourceDiscovered {
+		t.Errorf("the run reads gpu-host-vllm, not servtuner-targets: %+v", got.ScrapeInterval)
+	}
+	if got.JobOf(spec.JobRoleTarget) != "gpu-host-vllm" || len(got.MissingRoles) != 0 {
+		t.Errorf("resolution = %+v", got)
+	}
+	// A job Prometheus does not list leaves the usual rules in place.
+	if got := ResolveScrapeInterval(targets, roles, "unlisted"); got.Job != "servtuner-targets" {
+		t.Errorf("an unlisted job name falls back to discovery: %+v", got.ScrapeInterval)
+	}
+	if got := ResolveScrapeInterval(targets, roles, ""); got.Job != "servtuner-targets" {
+		t.Errorf("no named job: %+v", got.ScrapeInterval)
+	}
+}
+
+func TestTargetJobOf(t *testing.T) {
+	if TargetJobOf(spec.Target{}) != "" {
+		t.Error("a target with no metrics names no job")
+	}
+	if got := TargetJobOf(spec.Target{Metrics: &spec.TargetMetrics{Job: "gpu-host-vllm"}}); got != "gpu-host-vllm" {
+		t.Errorf("job = %q", got)
 	}
 }
