@@ -5488,8 +5488,10 @@ func (j *LittleCheck) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// The container runs LMCache's server: `lmcache server` as its command and args,
-// or as a line of the shell script it runs (vLLM's container running both).
+// The container runs LMCache's server: `lmcache server` in its command and args,
+// or at a command position of the shell script it runs (vLLM's container running
+// both). Found from the pod spec only: a container that sets args alone and leaves
+// `lmcache server` to its image's entrypoint is not detected.
 type LmcacheServerProcess struct {
 	// The server's arguments, redacted, which the snapshot reads LMCache's settings
 	// from.

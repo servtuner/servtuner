@@ -66,6 +66,8 @@ check "podMonitor: the metrics port under the pod's servtuner-targets job label"
 check "podMonitor: not opted in to the annotation job too, so nothing is scraped twice" "$([ "$(count 'servtuner.dev/scrape: |servtuner.dev/(lmcache-)?metrics-')" -eq 0 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set podMonitor.enabled=true --set lmcache.enabled=true)"
 check "podMonitor with lmcache: LMCache's frontend scraped too" "$(is "$(count 'port: lmcache, path: /metrics')" 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" --set lmcache.enabled=true --set lmcache.placement=sidecar --set lmcache.l1SizeGb=2)"
+check "lmcache sidecar: a native sidecar runs lmcache server with the frontend's port, vLLM asks it on loopback with LMCache's own connector" "$([ "$(count 'initContainers:')" -eq 1 ] && [ "$(count 'restartPolicy: Always')" -eq 1 ] && [ "$(count 'command: \["lmcache"\]')" -eq 1 ] && [ "$(count '"--http-port=8090"|"--l1-size-gb=2"')" -eq 2 ] && [ "$(count 'name: lmcache, containerPort: 8090')" -eq 1 ] && [ "$(count 'httpGet: \{path: /healthcheck, port: lmcache\}')" -eq 1 ] && [ "$(count '"lmcache.mp.server_urls":"tcp://127.0.0.1:5555"')" -eq 1 ] && [ "$(count '"kv_connector_module_path"')" -eq 1 ] && [ "$(count 'LMCACHE_MOCK_')" -eq 0 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" -f <(printf 'lmcache: {enabled: true, gpuBlocks: 2000000, chunkSize: 1048576}\n'))"
 check "lmcache: large numbers from a values file are passed whole, not as 2e+06" "$([ "$(count 'VLLM_MOCK_GPU_BLOCKS, value: "2000000"|LMCACHE_MOCK_CHUNK_SIZE, value: "1048576"')" -eq 2 ] && [ "$(count 'e\+0')" -eq 0 ] && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml")"
@@ -92,6 +94,7 @@ expect_failure 'was replaced in servtuner 0.2' --set tls.mode=mtls
 expect_failure 'lmcache.enabled serves plain HTTP only' --set lmcache.enabled=true --set tls.enabled=true --set tls.certManager.issuerRef.name=servtuner-ca
 expect_failure 'lmcache.enabled runs the mock as vLLM: unset mock.emulate' --set lmcache.enabled=true --set mock.emulate=sglang
 expect_failure 'lmcache.port 9100 is already service.port or service.metricsPort' --set lmcache.enabled=true --set lmcache.port=9100
+expect_failure 'lmcache.placement "nope": want container or sidecar' --set lmcache.enabled=true --set lmcache.placement=nope
 
 # The published image by default, at the chart's appVersion (a release packages the chart with its version).
 app_version="$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' "$chart/Chart.yaml")"

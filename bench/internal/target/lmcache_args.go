@@ -83,23 +83,56 @@ func commandIndex(commandLine []string, executable, subcommand string) (int, boo
 	return 0, false
 }
 
-// scriptCommand finds a command at the start of a word in a script and returns
-// the rest of its line.
+// scriptCommand finds a command at a command position of a script (shell
+// commandStarters) and returns the rest of its line. A comment line, or the
+// words of another command (echo "... lmcache server ..."), never match. The
+// command may be named by its path (/opt/bin/lmcache server).
 func scriptCommand(script, command string) (string, bool) {
-	for offset := 0; ; {
-		index := strings.Index(script[offset:], command)
-		if index < 0 {
-			return "", false
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+			continue
 		}
-		start, end := offset+index, offset+index+len(command)
-		before := start == 0 || strings.ContainsRune(" \t\n;&|(/", rune(script[start-1]))
-		after := end == len(script) || strings.ContainsRune(" \t\n", rune(script[end]))
-		if before && after {
-			line, _, _ := strings.Cut(script[end:], "\n")
-			return line, true
+		for offset := 0; ; {
+			index := strings.Index(line[offset:], command)
+			if index < 0 {
+				break
+			}
+			start, end := offset+index, offset+index+len(command)
+			offset = end
+			if end < len(line) && !strings.ContainsRune(" \t", rune(line[end])) {
+				continue
+			}
+			// The word the command starts: back over a path to it.
+			wordStart := strings.LastIndexAny(line[:start], " \t;&|(") + 1
+			if wordStart < start && line[start-1] != '/' {
+				continue // mylmcache server
+			}
+			if atCommandPosition(line[:wordStart]) {
+				return line[end:], true
+			}
 		}
-		offset = end
 	}
+	return "", false
+}
+
+// commandWrappers run the command that follows them: a word after one is at a
+// command position too.
+var commandWrappers = []string{"exec", "nohup"}
+
+// atCommandPosition reports whether a word after this text starts a command:
+// at the start of a line, after an operator (;, &, |, a subshell's opening
+// parenthesis), or after exec or nohup.
+func atCommandPosition(before string) bool {
+	before = strings.TrimRight(before, " \t")
+	if before == "" || strings.ContainsRune(";&|(", rune(before[len(before)-1])) {
+		return true
+	}
+	words := strings.Fields(before)
+	last := words[len(words)-1]
+	if !slices.Contains(commandWrappers, path.Base(last)) {
+		return false
+	}
+	return atCommandPosition(before[:len(before)-len(last)])
 }
 
 // shellWords splits one shell command into its words, as a POSIX shell would

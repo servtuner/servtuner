@@ -404,7 +404,8 @@ func TestDetectDriftOOMKill(t *testing.T) {
 // TestDetectDriftLMCacheSidecarRestart: LMCache's server restarting in a
 // sidecar (a native one: an init container, whose restarts the snapshot reads
 // from the init container statuses) is reported as LMCache's cache starting
-// over, not as a cold start; vLLM's own restart says nothing of LMCache.
+// over, not as a cold start, when vLLM kept running; vLLM's own restart says
+// nothing of LMCache.
 func TestDetectDriftLMCacheSidecarRestart(t *testing.T) {
 	pre := analyzetest.Snapshot(spec.SnapshotPhasePre)
 	isSidecar, none := true, 0
@@ -424,6 +425,11 @@ func TestDetectDriftLMCacheSidecarRestart(t *testing.T) {
 	post.Workloads[0].Pods[0].Containers[0].RestartCount = &restarts
 	if drift := DetectDrift(pre, post); len(drift.Changes) != 1 || strings.Contains(drift.Changes[0], "LMCache") {
 		t.Errorf("vLLM's restart: %+v", drift)
+	}
+	// Both restarted: vLLM did not keep running, so nothing is said of LMCache.
+	post.Workloads[0].Pods[0].Containers[1].RestartCount = &restarts
+	if drift := DetectDrift(pre, post); len(drift.Changes) != 2 || strings.Contains(strings.Join(drift.Changes, ";"), "LMCache") {
+		t.Errorf("both restarted: %+v", drift)
 	}
 }
 

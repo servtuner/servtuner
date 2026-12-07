@@ -192,6 +192,17 @@ func TestGoldenBundles(t *testing.T) {
 			knobs:  map[string]spec.KnobStatus{"lmcache.l1_size_gb": spec.KnobStatusVerified},
 			advice: []string{"K2", "K3", "K6", "K7"},
 		},
+		// LMCache in a native sidecar: its memory tier verified from the
+		// sidecar's args, its restart during stage 2 drift that excludes it.
+		"lmcache-sidecar-restart": {
+			grade:          spec.QualityGradeDegraded,
+			runIssues:      []spec.QualityIssueCode{spec.QualityIssueCodeConfigDrift},
+			excluded:       []int{2},
+			stageIssues:    map[int][]spec.QualityIssueCode{2: {spec.QualityIssueCodeConfigDrift}},
+			notStageIssues: map[int][]spec.QualityIssueCode{0: {spec.QualityIssueCodeConfigDrift}, 1: {spec.QualityIssueCodeConfigDrift}},
+			sloMax:         &sloExpectation{validStage: 1, failedStage: -1},
+			knobs:          map[string]spec.KnobStatus{"lmcache.l1_size_gb": spec.KnobStatusVerified},
+		},
 		// The LMCache knobs the frontend's /config and the connector's settings
 		// report are checked like vLLM's.
 		"lmcache-knobs": {
