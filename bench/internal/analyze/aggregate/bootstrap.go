@@ -173,10 +173,13 @@ func intervalAround(draws []float64, value float64) (low, high float64) {
 
 // MeanDifference is the mean of with minus the mean of without (seconds), with
 // a bootstrap 95% interval that resamples each group on its own, as the two are
-// independent samples. Each group needs p50's Rule A count: a mean is a central
-// statistic, like the median, and Rule A's floor for one is 100. A smaller
-// group gives the reason and no number. Samples is the smaller group's size.
-// It returns nil when either group is empty.
+// independent samples. It also treats each group's requests as independent,
+// which under load they are not (they share the server's queues), so the
+// interval is narrower than the truth there; the schema says so. Each group
+// needs p50's Rule A count: a mean is a central statistic, like the median,
+// and Rule A's floor for one is 100. A smaller group gives the reason and no
+// number. Samples is the smaller group's size. It returns nil when either
+// group is empty.
 func MeanDifference(runID, label string, without, with []float64) *spec.BootstrapDifference {
 	if len(without) == 0 || len(with) == 0 {
 		return nil

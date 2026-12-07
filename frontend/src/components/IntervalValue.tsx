@@ -36,10 +36,10 @@ export function IntervalValue(
     ? formatSignedRange(interval.ci_low, interval.ci_high, formatSeconds)
     : formatSecondsRange(interval.ci_low, interval.ci_high);
   const label = difference
-    ? `95% interval; the smaller group has ${interval.samples} requests`
+    ? `95% interval; the smaller group has ${interval.samples} requests. It treats them as independent, so under load it is narrower than the truth.`
     : `95% interval from ${interval.samples} samples`;
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} multiline w={difference ? 300 : undefined}>
       <span>
         {value}{" "}
         <Text span size="xs" c="dimmed">
