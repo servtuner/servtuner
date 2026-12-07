@@ -1,0 +1,4 @@
+# LMCache in a sidecar, private IPC namespace and private /dev/shm in each container (vLLM's log, end of the engine traceback)
+FileNotFoundError: [Errno 2] No such file or directory
+ConnectionError: Cannot reach the LMCache server's fd channel at /dev/shm/lmcache_fd_5555.sock: [Errno 2] No such file or directory. The server must run on this host, and both processes must share /dev/shm (--ipc host).
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}

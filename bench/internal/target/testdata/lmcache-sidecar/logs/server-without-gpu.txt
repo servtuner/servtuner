@@ -1,0 +1,10 @@
+# lmcache_driven: LMCache's container has no GPU
+## LMCache server
+[2026-12-07 02:55:17,046] LMCache ERROR: Error handling operation register_kv_cache (mq.py:367:lmcache.v1.multiprocess.transport.zmq_impl.mq)
+    tensor = ipc_wrapper.to_tensor()
+    device_index = self._get_device_index_from_uuid(self.device_uuid)
+    raise RuntimeError(
+RuntimeError: Device UUID 00000000-0000-0000-0000-000000000000 not found in the discovered devices. Please make sure the process can see all the accelerator devices
+## vLLM (after lmcache.mp.mq_timeout, 300 s)
+ConnectionError: LMCache server did not respond to register_kv_caches within 300.0s. Is the server running?
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}

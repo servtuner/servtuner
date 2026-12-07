@@ -1,0 +1,91 @@
+# vLLM with LMCache in a sidecar container, lmcache_driven, one GPU shared through one DRA claim.
+# The Kubernetes form of the docker layout that passed in the #380 check (see README.md): the GPU host
+# cannot run the NVIDIA DRA driver (WSL2), so this manifest itself was not applied with a GPU.
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: vllm-gpu
+spec:
+  spec:
+    devices:
+      requests:
+      - name: gpu
+        exactly:
+          deviceClassName: gpu.nvidia.com
+          count: 1  # the tensor parallel size: LMCache must see every GPU vLLM uses
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vllm-lmcache-sidecar
+spec:
+  resourceClaims:
+  - name: gpu
+    resourceClaimTemplateName: vllm-gpu
+  initContainers:
+  # A native sidecar: starts first, vLLM starts once /healthcheck answers, restarts on its own.
+  - name: lmcache
+    image: docker.io/lmcache/standalone:v0.5.8
+    restartPolicy: Always
+    command: ["lmcache"]
+    args:
+    - server
+    - --host=127.0.0.1
+    - --port=5555
+    - --http-host=0.0.0.0
+    - --http-port=8080
+    - --l1-size-gb=1.0
+    - --eviction-policy=LRU
+    env:
+    - name: DO_NOT_TRACK
+      value: "1"
+    - name: LMCACHE_TRACK_USAGE
+      value: "false"
+    securityContext:
+      # The same uid as vLLM's container: CUDA's interprocess event files in /dev/shm must be readable by
+      # both (vLLM's image runs as root; LMCache's image defaults to uid 1000).
+      runAsUser: 0
+    ports:
+    - name: lmcache
+      containerPort: 8080
+    startupProbe:
+      httpGet:
+        path: /healthcheck
+        port: lmcache
+      periodSeconds: 2
+      failureThreshold: 300
+    resources:
+      claims:
+      - name: gpu
+    volumeMounts:
+    - name: shm
+      mountPath: /dev/shm  # the fd channel /dev/shm/lmcache_fd_5555.sock and CUDA's IPC event files
+  containers:
+  - name: vllm
+    image: servtuner-vllm-lmcache:0.34.0-0.5.8  # vLLM 0.34.0 with LMCache 0.5.8 (the connector imports lmcache)
+    command: ["vllm", "serve"]
+    args:
+    - Qwen/Qwen2.5-0.5B-Instruct
+    - --host=0.0.0.0
+    - --port=8000
+    - --max-model-len=4096
+    - --gpu-memory-utilization=0.30
+    - --enable-prompt-tokens-details
+    - '--kv-transfer-config={"kv_connector": "LMCacheMPConnector", "kv_connector_module_path": "lmcache.integration.vllm.lmcache_mp_connector", "kv_role": "kv_both", "kv_connector_extra_config": {"lmcache.mp.host": "tcp://127.0.0.1", "lmcache.mp.port": 5555}}'
+    env:
+    - name: DO_NOT_TRACK
+      value: "1"
+    ports:
+    - name: http
+      containerPort: 8000
+    resources:
+      claims:
+      - name: gpu
+    volumeMounts:
+    - name: shm
+      mountPath: /dev/shm
+  volumes:
+  - name: shm
+    emptyDir:
+      medium: Memory
+      sizeLimit: 1Gi
