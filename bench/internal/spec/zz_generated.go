@@ -736,13 +736,15 @@ func (j *BundleLocation) UnmarshalJSON(value []byte) error {
 // How much faster the stage's mostly cached requests were than its misses
 // (latency_by_cached_share's most and none groups): the most group's mean minus
 // the none group's, in seconds, negative when faster. The interval is a bootstrap
-// 95% interval of the difference, each group resampled on its own. Each time needs
-// at least 100 requests with it in each group (the minimum-samples rule's floor,
-// as for p50); fewer give the insufficient-samples form. Not the cache's saving
-// alone: in a conversation, the mostly cached requests are the later turns, with
-// longer prompts, so the change also holds the cost of a longer prompt (compare
-// the groups' mean_input_tokens). Present when the stage has both a none and a
-// most group; each time is present when both groups have it.
+// 95% interval of the difference, each group resampled on its own. It treats the
+// stage's requests as independent, but under load they share the server's queues,
+// so it is narrower than the truth. Each time needs at least 100 requests with it
+// in each group (the minimum-samples rule's floor, as for p50); fewer give the
+// insufficient-samples form. Not the cache's saving alone: in a conversation, the
+// mostly cached requests are the later turns, with longer prompts, so the change
+// also holds the cost of a longer prompt (compare the groups' mean_input_tokens).
+// Present when the stage has both a none and a most group; each time is present
+// when both groups have it.
 type CachedShareChange struct {
 	// E2E corresponds to the JSON schema field "e2e".
 	E2E *BootstrapDifference `json:"e2e,omitempty,omitzero"`
