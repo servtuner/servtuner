@@ -136,7 +136,8 @@ func LMCacheSizeGB(bytes float64) float64 {
 // LMCacheKnobs are the LMCache knobs a vLLM's kv_offload reports, under their
 // catalog names and in the knobs' own units; nil when it reports none. The
 // connector's options (from --kv-transfer-config) give the lmcache.mp.* knobs,
-// each under its own key, as RenderLMCache writes them; the server's /config
+// each under its own key, as RenderLMCache writes them (a boolean setting only
+// when it is a JSON boolean); the server's /config
 // gives the knobs lmcacheConfigKnobs names. A knob neither reports is absent,
 // so a declared one stays unverified.
 func LMCacheKnobs(offload *spec.KvOffloadInfo) Knobs {
@@ -146,9 +147,17 @@ func LMCacheKnobs(offload *spec.KvOffloadInfo) Knobs {
 	knobs := Knobs{}
 	if offload.Connector != nil {
 		for key, value := range offload.Connector.Options {
-			if _, setting := lmcacheConnectorSettings[key]; setting {
-				knobs[key] = value
+			setting, isKnob := lmcacheConnectorSettings[key]
+			if !isKnob {
+				continue
 			}
+			// LMCache reads a boolean setting with Python's bool(), so any
+			// non-empty string, "false" included, turns it on: only a real
+			// boolean says what the connector ran with.
+			if _, isBool := value.(bool); setting.kind == spec.KnobKindBoolean && !isBool {
+				continue
+			}
+			knobs[key] = value
 		}
 	}
 	if offload.Server != nil {
