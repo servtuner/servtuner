@@ -93,3 +93,17 @@ func (c *cachedShares) groups(runID string, stageIndex int) []spec.CachedShareLa
 	}
 	return groups
 }
+
+// change is how much faster the mostly cached requests were than the misses,
+// for TTFT and end-to-end time, nil unless the stage has both groups.
+func (c *cachedShares) change(runID string, stageIndex int) *spec.CachedShareChange {
+	none, most := spec.CachedShareLatencyShareNone, spec.CachedShareLatencyShareMost
+	if c.requests[none] == 0 || c.requests[most] == 0 {
+		return nil
+	}
+	label := func(metric string) string { return fmt.Sprintf("stage-%d/cached-change/%s", stageIndex, metric) }
+	return &spec.CachedShareChange{
+		Ttft: MeanDifference(runID, label("ttft"), c.ttft[none], c.ttft[most]),
+		E2E:  MeanDifference(runID, label("e2e"), c.e2e[none], c.e2e[most]),
+	}
+}

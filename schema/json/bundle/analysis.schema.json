@@ -423,8 +423,38 @@
           "items": {
             "$ref": "#/definitions/cachedShareLatency"
           }
+        },
+        "cached_share_change": {
+          "$ref": "#/definitions/cachedShareChange"
         }
       }
+    },
+    "cachedShareChange": {
+      "description": "How much faster the stage's mostly cached requests were than its misses (latency_by_cached_share's most and none groups): the most group's mean minus the none group's, in seconds, negative when faster. The interval is a bootstrap 95% interval of the difference, each group resampled on its own. Each time needs at least 100 requests with it in each group (the minimum-samples rule's floor, as for p50); fewer give the insufficient-samples form. Not the cache's saving alone: in a conversation, the mostly cached requests are the later turns, with longer prompts, so the change also holds the cost of a longer prompt (compare the groups' mean_input_tokens). Present when the stage has both a none and a most group; each time is present when both groups have it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ttft": {
+          "$ref": "#/definitions/bootstrapDifference"
+        },
+        "e2e": {
+          "$ref": "#/definitions/bootstrapDifference"
+        }
+      }
+    },
+    "bootstrapDifference": {
+      "description": "A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["samples"],
+      "properties": {
+        "value": { "type": "number" },
+        "ci_low": { "type": "number" },
+        "ci_high": { "type": "number" },
+        "samples": { "description": "Requests in the smaller of the two groups, which the minimum applies to.", "type": "integer", "minimum": 0 },
+        "insufficient_samples_reason": { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [{ "required": ["value", "ci_low", "ci_high"] }, { "required": ["insufficient_samples_reason"] }]
     },
     "cachedShareLatency": {
       "type": "object",

@@ -3,6 +3,7 @@ import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
 import { formatNumber, formatSeconds, formatSigned, formatWhole } from "../../../components/format";
 import { DocsLink, LMCACHE_GUIDE } from "../../../components/PageIntro";
+import { IntervalValue } from "../../../components/IntervalValue";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
@@ -157,7 +158,9 @@ function CachedShare({ stages }: { stages: Stage[] }) {
                     ...shares.map((share) => (
                       <GroupCell key={`${measure}-${share}`} group={group(share)} measure={measure} />
                     )),
-                    <Table.Td key={`${measure}-change`}>{change(group("none"), group("most"), measure)}</Table.Td>,
+                    <Table.Td key={`${measure}-change`}>
+                      <IntervalValue interval={stage.cached_share_change?.[measure]} difference />
+                    </Table.Td>,
                   ])}
                 </Table.Tr>
               );
@@ -168,8 +171,8 @@ function CachedShare({ stages }: { stages: Stage[] }) {
       <Text size="xs" c="dimmed">
         Mean response times, with requests grouped by how much of their prompt the server reported as cached. In a
         conversation, longer prompts are both more cached and slower, so check each group&apos;s prompt length: hover a
-        value for its requests and prompt length. A negative change is faster when mostly cached.{" "}
-        <DocsLink path={READ_THE_REPORT} />
+        value for its requests and prompt length. Change is mostly cached minus miss, negative when faster, with its 95%
+        interval. <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
   );
@@ -186,14 +189,6 @@ function GroupCell({ group, measure }: { group: CachedShareGroup | undefined; me
       </Tooltip>
     </Table.Td>
   );
-}
-
-// Mostly cached against a miss in the same stage, negative when faster. The difference of two means already on
-// the row, not a summary of raw data.
-function change(miss: CachedShareGroup | undefined, most: CachedShareGroup | undefined, measure: Measure): string {
-  const from = miss?.[measure]?.mean_seconds;
-  const to = most?.[measure]?.mean_seconds;
-  return from == null || to == null ? "–" : formatSigned(to - from, formatSeconds, { plus: true });
 }
 
 function TimeSplit({ stages }: { stages: Stage[] }) {
