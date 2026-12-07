@@ -313,11 +313,12 @@ func lowResolutionReasons(in StageInput) []string {
 	terms := []struct {
 		name     string
 		required time.Duration
+		isScrape bool
 	}{
-		{fmt.Sprintf("10 x the %s scrape interval", interval), ResolutionIntervals * interval},
-		{"the 60s floor", ResolutionMinStage},
-		{fmt.Sprintf("%d requests at %.2f RPS", requiredRequests, in.Stage.OfferedRPS), requestsDuration(requiredRequests, in.Stage.OfferedRPS)},
-		{"10 x the mean E2E", time.Duration(ResolutionE2EMultiple * in.Aggregate.MeanE2ESeconds * float64(time.Second))},
+		{fmt.Sprintf("10 x the %s scrape interval", interval), ResolutionIntervals * interval, true},
+		{"the 60s floor", ResolutionMinStage, false},
+		{fmt.Sprintf("%d requests at %.2f RPS", requiredRequests, in.Stage.OfferedRPS), requestsDuration(requiredRequests, in.Stage.OfferedRPS), false},
+		{"10 x the mean E2E", time.Duration(ResolutionE2EMultiple * in.Aggregate.MeanE2ESeconds * float64(time.Second)), false},
 	}
 	var reasons []string
 	binding := terms[0]
@@ -327,12 +328,17 @@ func lowResolutionReasons(in StageInput) []string {
 		}
 	}
 	if in.Stage.Duration() < binding.required {
-		source := string(in.Interval.Source) + " interval"
-		if in.Interval.Job != "" {
-			source += " of job " + in.Interval.Job
+		reason := fmt.Sprintf("stage lasts %s, shorter than %s required by %s",
+			in.Stage.Duration().Round(time.Second), binding.required.Round(time.Second), binding.name)
+		if binding.isScrape {
+			// Only the scrape term comes from a job; the other terms do not.
+			source := string(in.Interval.Source) + " interval"
+			if in.Interval.Job != "" {
+				source += " of job " + in.Interval.Job
+			}
+			reason += " (" + source + ")"
 		}
-		reasons = append(reasons, fmt.Sprintf("stage lasts %s, shorter than %s required by %s (%s)",
-			in.Stage.Duration().Round(time.Second), binding.required.Round(time.Second), binding.name, source))
+		reasons = append(reasons, reason)
 	}
 	for _, warning := range in.Warnings {
 		switch warning.Rule {

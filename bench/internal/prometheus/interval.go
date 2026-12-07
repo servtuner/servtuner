@@ -67,9 +67,19 @@ func AssumedResolution() Resolution {
 //     what the run can claim ("I is the slowest relevant interval").
 //   - With no job in any relevant role there is nothing to discover, so the
 //     assumed interval is returned.
-func ResolveScrapeInterval(targets spec.PrometheusTargets, relevantRoles []spec.JobRole) Resolution {
+//   - When the run names the job of its target (targetJob, from target.metrics),
+//     that job is the target role: the run's queries select its series, so no
+//     other target job sets the interval, whatever the job is called. A name
+//     that Prometheus does not list leaves the role to the usual rules.
+func ResolveScrapeInterval(targets spec.PrometheusTargets, relevantRoles []spec.JobRole, targetJob string) Resolution {
 	perRole := map[spec.JobRole]ScrapeInterval{}
+	named := targetJob != "" && slices.ContainsFunc(targets.Targets, func(job spec.ScrapedJob) bool { return job.Job == targetJob })
 	for _, job := range targets.Targets {
+		if named && job.Job == targetJob {
+			job.Role = spec.JobRoleTarget
+		} else if named && job.Role == spec.JobRoleTarget {
+			continue
+		}
 		if job.Role == spec.JobRoleOther {
 			continue
 		}
@@ -125,6 +135,16 @@ func RelevantRoles(inKubernetes bool, requested ...spec.CatalogName) ([]spec.Job
 		}
 	}
 	return roles, nil
+}
+
+// TargetJobOf is the scrape job the run's queries select for its target: the
+// job target.metrics names, or "" for a Kubernetes target and for a host target
+// that names none.
+func TargetJobOf(target spec.Target) string {
+	if target.Metrics == nil {
+		return ""
+	}
+	return target.Metrics.Job
 }
 
 // InKubernetes reports whether the target or any upstream is a Kubernetes

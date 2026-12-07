@@ -22,7 +22,7 @@ type ScrapeInterval struct {
 // slowest of the relevant roles, which are the target and cAdvisor plus the
 // role of every other catalog the run queried. Without targets.json the
 // interval is assumed.
-func ResolveInterval(targets *spec.PrometheusTargets, queries *spec.PrometheusQueries, inKubernetes bool) (ScrapeInterval, error) {
+func ResolveInterval(targets *spec.PrometheusTargets, queries *spec.PrometheusQueries, target spec.Target) (ScrapeInterval, error) {
 	if targets == nil {
 		return fromPrometheus(prometheus.AssumedInterval), nil
 	}
@@ -36,11 +36,11 @@ func ResolveInterval(targets *spec.PrometheusTargets, queries *spec.PrometheusQu
 			}
 		}
 	}
-	roles, err := prometheus.RelevantRoles(inKubernetes, requested...)
+	roles, err := prometheus.RelevantRoles(prometheus.InKubernetes(target), requested...)
 	if err != nil {
 		return ScrapeInterval{}, err
 	}
-	return fromPrometheus(prometheus.ResolveScrapeInterval(*targets, roles).ScrapeInterval), nil
+	return fromPrometheus(prometheus.ResolveScrapeInterval(*targets, roles, prometheus.TargetJobOf(target)).ScrapeInterval), nil
 }
 
 func fromPrometheus(interval prometheus.ScrapeInterval) ScrapeInterval {
