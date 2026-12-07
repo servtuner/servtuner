@@ -224,13 +224,12 @@ func targetSelectors(runTarget spec.Target, snapshots []*spec.TargetSnapshot, ge
 			}
 		}
 	}
-	job := ""
+	job := prometheus.TargetJobOf(runTarget)
 	if metrics := runTarget.Metrics; metrics != nil {
 		// A target outside Kubernetes: its scrape job labels its series with a
 		// namespace and pod of its own (RunSpec target.metrics).
 		namespaces[metrics.Namespace] = true
 		pods[metrics.Pod] = true
-		job = metrics.Job
 		if metrics.Node != nil {
 			// Its GPU exporter's host label (the dcgm catalog's node).
 			nodes[*metrics.Node] = true
