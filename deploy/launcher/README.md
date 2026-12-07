@@ -13,10 +13,11 @@ It runs an LMCache server beside vLLM when `lmcache` (`--lmcache`) names the `lm
 in vLLM's environment: vLLM first, then LMCache). A `kv_offload` in `PUT /server`
 (`{"server": "vllm", "args", "env", "kv_offload": {"args", "env"}}`) starts `lmcache server <args>` first, waits
 until its frontend answers `/healthcheck` (from its `--http-host` and `--http-port`), then starts vLLM. The pair
-starts and stops together: a new `PUT`, a `DELETE`, or a vLLM that fails to start or exits, during boot or
-later, stops both (`GET /server` then shows vLLM `exited` and `kv_offload` `stopped`). An LMCache that exits
-does not stop vLLM: vLLM keeps serving without the offload tier and reconnects when an LMCache answers again,
-so `GET /server` only reports `kv_offload` as `exited`. `GET /server`
+starts and stops together: a new `PUT`, a `DELETE`, or a vLLM that fails to start stops both, and a vLLM that
+exits, during boot or later, stops LMCache too (`GET /server` then shows vLLM `exited` and `kv_offload`
+`stopped`). An LMCache that exits does not stop vLLM: vLLM keeps serving without the offload tier and
+reconnects when an LMCache answers again, so `GET /server` only reports `kv_offload` as `exited`. The launcher
+never restarts LMCache alone; a new `PUT`, which restarts both, brings the tier back. `GET /server`
 shows LMCache under `kv_offload`, and `GET /server/log?process=kv_offload` reads its log (`lmcache.log` in
 `log_dir`). LMCache's anonymous usage statistics are always off (`DO_NOT_TRACK=1`). LMCache's flags are
 allowlisted, spelled in full: where it listens, the memory tier, eviction,

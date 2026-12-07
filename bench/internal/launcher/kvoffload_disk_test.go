@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -148,4 +149,26 @@ func TestKVOffloadDiskTierGoesWithItsServer(t *testing.T) {
 			t.Errorf("after %s the tier's directory remains: %v", name, err)
 		}
 	}
+}
+
+// TestAVLLMThatExitsClearsTheDiskTier: the LMCache a vLLM's exit stops takes its disk tier with it, so no
+// cache outlives its server.
+func TestAVLLMThatExitsClearsTheDiskTier(t *testing.T) {
+	l, server, dir := newKVOffloadLauncher(t, "")
+	l.options.DiskSpace = fakeDisk(100, 50)
+	tier := filepath.Join(dir, kvOffloadDiskDirName)
+	_, port := frontend(t, dir, http.StatusOK, false)
+	if response, body := call(t, server, http.MethodPut, "/server", withDiskTier(withKVOffload("127.0.0.1", port), 4)); response.StatusCode != http.StatusOK {
+		t.Fatalf("a disk tier of 4 GB: %d %s", response.StatusCode, body)
+	}
+	if _, err := os.Stat(tier); err != nil {
+		t.Fatalf("the disk tier's directory is missing: %v", err)
+	}
+	if err := syscall.Kill(-status(t, server).PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool {
+		_, err := os.Stat(tier)
+		return status(t, server).KVOffload.State == StateStopped && os.IsNotExist(err)
+	}, "LMCache stopped and its disk tier gone")
 }
