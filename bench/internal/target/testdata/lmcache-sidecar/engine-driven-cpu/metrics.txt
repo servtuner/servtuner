@@ -36,7 +36,7 @@ process_open_fds 23.0
 process_max_fds 1024.0
 # HELP target_info Target metadata
 # TYPE target_info gauge
-target_info{service_instance_id="0b66d5e7-d635-49d0-b387-05a1af1cdc8a",service_name="unknown_service",telemetry_sdk_language="python",telemetry_sdk_name="opentelemetry",telemetry_sdk_version="1.40.0"} 1.0
+target_info{service_instance_id="00000000-0000-0000-0000-000000000000",service_name="unknown_service",telemetry_sdk_language="python",telemetry_sdk_name="opentelemetry",telemetry_sdk_version="1.40.0"} 1.0
 # HELP lmcache_mp_l1_eviction_loop_ticks_total L1 eviction-loop iterations (every cycle)
 # TYPE lmcache_mp_l1_eviction_loop_ticks_total counter
 lmcache_mp_l1_eviction_loop_ticks_total 81.0
