@@ -86,7 +86,7 @@ class ObjectiveInterval1(BaseModel):
     is_lower_bound: Annotated[
         bool,
         Field(
-            description="True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder."
+            description="True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder."
         ),
     ] = False
     samples: Annotated[
@@ -99,6 +99,13 @@ class ObjectiveInterval1(BaseModel):
             description="The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either."
         ),
     ] = False
+    floors_left_out: Annotated[
+        int,
+        Field(
+            description="Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.",
+            ge=0,
+        ),
+    ] = 0
 
 
 class ObjectiveInterval2(BaseModel):
@@ -112,7 +119,7 @@ class ObjectiveInterval2(BaseModel):
     is_lower_bound: Annotated[
         bool,
         Field(
-            description="True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder."
+            description="True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder."
         ),
     ] = False
     samples: Annotated[
@@ -125,6 +132,13 @@ class ObjectiveInterval2(BaseModel):
             description="The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either."
         ),
     ] = False
+    floors_left_out: Annotated[
+        int,
+        Field(
+            description="Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.",
+            ge=0,
+        ),
+    ] = 0
 
 
 class ObjectiveInterval(RootModel[ObjectiveInterval1 | ObjectiveInterval2]):

@@ -233,7 +233,7 @@
           "$ref": "#/definitions/intervalMethod"
         },
         "is_lower_bound": {
-          "description": "True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder.",
+          "description": "True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder.",
           "type": "boolean",
           "default": false
         },
@@ -250,6 +250,12 @@
           "description": "The same censoring for an objective where less is better, such as a cost per request: the true value may be lower. An upper-bound runner-up cannot be beaten either.",
           "type": "boolean",
           "default": false
+        },
+        "floors_left_out": {
+          "description": "Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
         }
       },
       "oneOf": [

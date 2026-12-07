@@ -3,6 +3,7 @@ package compare
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -526,5 +527,40 @@ func TestOneServerComparisonsAreUnchanged(t *testing.T) {
 	result := mustCompare(t, runs(serverFixture("A", spec.TargetTypeSglang, 100), serverFixture("B", spec.TargetTypeSglang, 140)), "")
 	if slices.Contains(result.VariedKnobs, ServerKnob) || result.Comparability.TargetType == nil || *result.Comparability.TargetType != spec.TargetTypeSglang {
 		t.Errorf("varied %v, target type %v", result.VariedKnobs, result.Comparability.TargetType)
+	}
+}
+
+// TestAFloorIsLeftOutBesideMeasuredRuns: a tuning session's runs of LMCache on and off. Each
+// configuration's first run held its SLOs at its ladder's top (8.24 and 14.38 RPS, floors); the
+// confirmation runs on a shared ladder measured 18.32 and 15.60 with LMCache, 13.42 and 13.38
+// without. Each pools only its measured runs, says how many floors it left out, and is not a
+// lower bound; a configuration with only a floor still is one.
+func TestAFloorIsLeftOutBesideMeasuredRuns(t *testing.T) {
+	confirm := []float64{13.08, 18.69, 24.3}
+	lmcache := []fixture{
+		{id: "A0", knobs: knobs(1), offered: []float64{2, 4, 8}, sloMax: 8.24, neverFailed: true},
+		{id: "A1", knobs: knobs(1), offered: confirm, sloMax: 18.32},
+		{id: "A2", knobs: knobs(1), offered: confirm, sloMax: 15.60},
+	}
+	none := []fixture{
+		{id: "B0", knobs: knobs(2), offered: []float64{7.5, 10.71, 13.92}, sloMax: 14.38, neverFailed: true},
+		{id: "B1", knobs: knobs(2), offered: confirm, sloMax: 13.42},
+		{id: "B2", knobs: knobs(2), offered: confirm, sloMax: 13.38},
+	}
+	result := mustCompare(t, runs(append(lmcache, none...)...), spec.ObjectiveNameSloMaxRps)
+	for i, want := range []struct{ value, low, high float64 }{{16.96, 0, 34.24}, {13.40, 13.15, 13.65}} {
+		estimate, _ := objectiveOf(result.Configurations[i], spec.ObjectiveNameSloMaxRps)
+		if estimate.Value == nil || math.Abs(*estimate.Value-want.value) > 0.005 || estimate.CiLow == nil ||
+			math.Abs(*estimate.CiLow-want.low) > 0.01 || math.Abs(*estimate.CiHigh-want.high) > 0.01 ||
+			estimate.Samples != 2 || estimate.FloorsLeftOut != 1 || estimate.IsLowerBound {
+			t.Errorf("%s: %+v, want %.2f (%.2f to %.2f) from 2 runs, 1 floor left out, not a lower bound", result.Configurations[i].Id, estimate, want.value, want.low, want.high)
+		}
+	}
+	if ranking := result.Rankings[0]; ranking.Order[0].ConfigurationId != "c1" {
+		t.Errorf("LMCache ranks first: %+v", ranking)
+	}
+	only := mustCompare(t, runs(lmcache[0], none[1]), spec.ObjectiveNameSloMaxRps)
+	if estimate, _ := objectiveOf(only.Configurations[0], spec.ObjectiveNameSloMaxRps); !estimate.IsLowerBound || estimate.FloorsLeftOut != 0 || estimate.Samples != 1 {
+		t.Errorf("only a floor: %+v, want a lower bound from it", estimate)
 	}
 }
