@@ -4806,8 +4806,14 @@ export interface components {
             /** Ci Low */
             ci_low?: number | null;
             /**
+             * Floors Left Out
+             * @description Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.
+             * @default 0
+             */
+            floors_left_out: number;
+            /**
              * Is Lower Bound
-             * @description True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder.
+             * @description True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder.
              * @default false
              */
             is_lower_bound: boolean;
@@ -4835,8 +4841,14 @@ export interface components {
             /** Ci Low */
             ci_low?: number | null;
             /**
+             * Floors Left Out
+             * @description Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.
+             * @default 0
+             */
+            floors_left_out: number;
+            /**
              * Is Lower Bound
-             * @description True when some run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher. A lower-bound runner-up cannot be beaten; extend the ladder.
+             * @description True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder.
              * @default false
              */
             is_lower_bound: boolean;

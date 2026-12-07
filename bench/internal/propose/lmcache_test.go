@@ -386,3 +386,49 @@ func TestNoOffloadRivalWhenTheLeaderRunsLMCache(t *testing.T) {
 		t.Errorf("rival %s", rival.id)
 	}
 }
+
+// floorSession is a recorded tuning session of LMCache on and off: each configuration's first run
+// held its SLOs at its ladder's top (8.24 RPS on the probe ladder, 14.38 on the A/B's), so its
+// SLO-max is a floor; the confirmation runs on one shared ladder measured 13.42 and 13.38 without
+// LMCache, 18.32 and 15.60 with it.
+const floorSession = `{"objective": "slo_max_rps", "min_concurrency": 1,
+	"knobs": [{"name": "kv_offload", "tier": "structural", "values": ["lmcache", "none"], "default": "lmcache"}],
+	"ladder": {"probe_rps": [2, 4, 8], "screen_factors": [0.7, 1, 1.3], "full_factors": [0.7, 1, 1.3]},
+	"confirm": {"top": 2, "repeats": 2}}`
+
+func floorSessionRun(id string, ladder LadderKind, offload string, offered []float64, sloMax float64) Evidence {
+	knobs := Knobs{target.KnobKVOffload: offload}
+	runSpec := spec.RunSpec{Knobs: spec.RunSpecKnobs(knobs), Labels: spec.RunSpecLabels{LabelLadder: string(ladder), LabelConfig: knobs.id()}}
+	return Evidence{Run: compare.Run{ID: id, Spec: runSpec, Analysis: fixtureAnalysis(fixtureBundle{offered: offered, sloMax: sloMax})}}
+}
+
+// TestAFloorDoesNotSplitTheLeaderFromTheWinner: the floors pick the A/B's configuration as the
+// screening leader, and its SLO-max places the shared confirmation ladder; once the confirmation
+// runs rank LMCache first, LMCache is both the winner and the leader.
+func TestAFloorDoesNotSplitTheLeaderFromTheWinner(t *testing.T) {
+	confirm := []float64{13.08, 18.69, 24.3}
+	evidence := []Evidence{
+		floorSessionRun("01M982WHS0QE7Y3ABRHBP7ZT2Y", LadderProbe, target.KVOffloadOn, []float64{2, 4, 8}, 8.24),
+		floorSessionRun("01M983AXCK9QP1RTN0X07HY3TW", LadderScreen, target.KVOffloadOff, []float64{7.5, 10.71, 13.92}, 14.38),
+		floorSessionRun("01M983R8MW92CNR524J9Y7YTD0", LadderFull, target.KVOffloadOff, confirm, 13.42),
+		floorSessionRun("01M9843VYDNS4DNP7PB9TRVTJS", LadderFull, target.KVOffloadOff, confirm, 13.38),
+	}
+	space := parseSpace(t, floorSession)
+	pending := mustPropose(t, space, BootResults{}, evidence)
+	if pending.Phase != PhaseConfirm || len(pending.Proposals) != 1 || !slices.Equal(pending.Proposals[0].Ladder.Rps, confirm) ||
+		pending.Leader.Knobs[target.KnobKVOffload] != target.KVOffloadOff {
+		t.Fatalf("LMCache is confirmed on the same ladder, under the screening leader: %+v leader %+v", pending.Proposals, pending.Leader)
+	}
+	evidence = append(evidence,
+		floorSessionRun("01M984HNTK9GGA0PE0VC43T8BX", LadderFull, target.KVOffloadOn, confirm, 18.32),
+		floorSessionRun("01M984X94AHCTKE7JFNCZ15NY5", LadderFull, target.KVOffloadOn, confirm, 15.60))
+	proposal := mustPropose(t, space, BootResults{}, evidence)
+	winner, leader := proposal.Done.Winner, proposal.Leader
+	if winner == nil || winner.Knobs[target.KnobKVOffload] != target.KVOffloadOn || leader.ConfigId != winner.ConfigId {
+		t.Fatalf("winner %+v, leader %+v: both LMCache", winner, leader)
+	}
+	if leader.ObjectiveValue != winner.ObjectiveValue || leader.SloMaxRps != 16.96 || len(leader.RunIds) != 3 ||
+		!strings.Contains(proposal.Done.Reason, "(0 to 34.24)") {
+		t.Errorf("leader %+v, reason %q: 16.96 RPS from the two confirmation runs", leader, proposal.Done.Reason)
+	}
+}
