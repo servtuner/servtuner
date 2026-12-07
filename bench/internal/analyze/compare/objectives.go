@@ -3,6 +3,7 @@ package compare
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
@@ -299,9 +300,17 @@ func stageAggregate(run Run, index int) (spec.StageAggregate, bool) {
 // than measured, a lower bound when more is better and an upper bound when
 // less is (a cost per request divides by the SLO-max).
 //
+// A censored run is pooled only when every run is: beside measured runs, its
+// floor would pull the mean down and widen the interval, so it is left out
+// and counted (floors_left_out).
+//
 // readsSLOMax is false for an objective measured per request at the SLO-max
 // stage (token cost): censoring does not bound it.
 func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, readsSLOMax bool) spec.ObjectiveInterval {
+	floors := 0
+	if readsSLOMax {
+		runs, floors = measuredRuns(runs)
+	}
 	values := make([]float64, 0, len(runs))
 	for _, run := range runs {
 		v, reason := value(run)
@@ -311,10 +320,10 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 		values = append(values, v)
 	}
 	mean := aggregate.Mean(values)
-	censored := readsSLOMax && anyCensored(runs)
-	interval := spec.ObjectiveInterval{Value: &mean, Samples: len(values)}
-	interval.IsLowerBound = censored && dir == spec.ObjectiveDirectionMaximize
-	interval.IsUpperBound = censored && dir == spec.ObjectiveDirectionMinimize
+	bound := readsSLOMax && anyCensored(runs)
+	interval := spec.ObjectiveInterval{Value: &mean, Samples: len(values), FloorsLeftOut: floors}
+	interval.IsLowerBound = bound && dir == spec.ObjectiveDirectionMaximize
+	interval.IsUpperBound = bound && dir == spec.ObjectiveDirectionMinimize
 	if len(values) == 1 {
 		method := spec.IntervalMethodSingleSample
 		interval.Method = &method
@@ -331,12 +340,24 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 // ladder: its SLO-max is then the top stage's rate, a lower bound. Every
 // per-run objective is read at the SLO-max, so all of them inherit it.
 func anyCensored(runs []Run) bool {
-	for _, run := range runs {
-		if sloMax := run.Analysis.Capacity.SloMax; sloMax != nil && sloMax.FailedStageIndex == nil && !sloMax.IsInterpolated {
-			return true
-		}
+	return slices.ContainsFunc(runs, isFloor)
+}
+
+// isFloor reports whether the run's SLO-max is a floor (see anyCensored).
+func isFloor(run Run) bool {
+	sloMax := run.Analysis.Capacity.SloMax
+	return sloMax != nil && sloMax.FailedStageIndex == nil && !sloMax.IsInterpolated
+}
+
+// measuredRuns are the runs that are not floors, and how many floors that
+// leaves out; all of them, none left out, when every run is a floor, so a
+// configuration with only floors stays a lower bound.
+func measuredRuns(runs []Run) ([]Run, int) {
+	measured := slices.DeleteFunc(slices.Clone(runs), isFloor)
+	if len(measured) == 0 {
+		return runs, 0
 	}
-	return false
+	return measured, len(runs) - len(measured)
 }
 
 func unavailable(samples int, reason string) spec.ObjectiveInterval {

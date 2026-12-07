@@ -95,7 +95,7 @@
       }
     },
     "proposalLeader": {
-      "description": "The configuration to beat; absent before any run.",
+      "description": "The configuration to beat; absent before any run. Once the confirmation runs are ranked, it is the ranking's first, the same configuration as done.winner.",
       "type": "object",
       "additionalProperties": false,
       "required": [

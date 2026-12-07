@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.45.0" // 1.45.0: the LMCache connector settings (lmcache.mp.*) its --kv-transfer-config sets are captured, so a declared one is verified
+const AnalyzerVersion = "1.46.0" // 1.46.0: a configuration with measured runs leaves its floors (an SLO-max at the ladder's top) out of its pooled estimate (floors_left_out) and its KV offload capacity change
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

@@ -6674,8 +6674,14 @@ type ObjectiveInterval struct {
 	// CiLow corresponds to the JSON schema field "ci_low".
 	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
 
-	// True when some run never failed its SLOs within its ladder, so its SLO-max is
-	// the top stage's rate and the true value may be higher. A lower-bound runner-up
+	// Runs left out of this estimate because they never failed their SLOs within
+	// their ladder: their SLO-max is only a floor, and the configuration has runs
+	// with a measured one. Only objectives read at the SLO-max leave floors out.
+	FloorsLeftOut int `json:"floors_left_out,omitempty,omitzero"`
+
+	// True when every run never failed its SLOs within its ladder, so its SLO-max is
+	// the top stage's rate and the true value may be higher (a configuration with a
+	// measured run leaves such floors out: floors_left_out). A lower-bound runner-up
 	// cannot be beaten; extend the ladder.
 	IsLowerBound bool `json:"is_lower_bound,omitempty,omitzero"`
 
@@ -6716,6 +6722,12 @@ func (j *ObjectiveInterval) UnmarshalJSON(value []byte) error {
 	}
 	if plain.CiLow != nil && 0 > *plain.CiLow {
 		return fmt.Errorf("field %s: must be >= %v", "ci_low", 0)
+	}
+	if v, ok := raw["floors_left_out"]; !ok || v == nil {
+		plain.FloorsLeftOut = 0
+	}
+	if 0 > plain.FloorsLeftOut {
+		return fmt.Errorf("field %s: must be >= %v", "floors_left_out", 0)
 	}
 	if v, ok := raw["is_lower_bound"]; !ok || v == nil {
 		plain.IsLowerBound = false
@@ -8808,7 +8820,8 @@ func (j *ProposalLadder) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// The configuration to beat; absent before any run.
+// The configuration to beat; absent before any run. Once the confirmation runs are
+// ranked, it is the ranking's first, the same configuration as done.winner.
 type ProposalLeader struct {
 	// A short stable name of a knob set: "c-" and the first 8 hex digits of the
 	// sha256 of the knobs as JSON with sorted keys and no spaces (json.Marshal of the

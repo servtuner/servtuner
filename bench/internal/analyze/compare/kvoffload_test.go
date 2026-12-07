@@ -603,6 +603,20 @@ func TestKVOffloadChangeInCapacity(t *testing.T) {
 	}
 }
 
+// TestKVOffloadCapacityLeavesFloorsOut: a floor beside a measured run of the
+// same side is left out, as in the configuration's estimate, so the change is
+// measured, not a bound.
+func TestKVOffloadCapacityLeavesFloorsOut(t *testing.T) {
+	result := mustExperiment(t, []Run{
+		withE2E(plainRun("A1", 100), 1), withE2E(censored(plainRun("A2", 150)), 1),
+		withE2E(censored(lmcacheRun("B1", 90, 20, 256)), 1), withE2E(lmcacheRun("B2", 140, 20, 256), 1),
+	}, "")
+	rps := changeOf(t, result, "B1").SloMaxRps
+	if rps.Value == nil || math.Abs(*rps.Value-40) > 1e-9 || rps.Samples != 1 || rps.BaselineSamples != 1 || rps.IsLowerBound || rps.IsUpperBound {
+		t.Errorf("slo_max_rps %+v, want +40 from the measured runs, not a bound", rps)
+	}
+}
+
 // TestKVOffloadCapacityBounds: the layer's runs holding their SLOs at every
 // stage make the change a lower bound, the baseline's an upper one; both, or a
 // run without an SLO-max, leave it unavailable.

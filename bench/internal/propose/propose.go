@@ -29,8 +29,7 @@ func Propose(space SearchSpace, boots BootResults, evidence []Evidence) (Proposa
 	}
 	p := Proposal{Objective: space.Objective, NoiseFloor: space.NoiseFloor, Tiers: []TierStatus{}, Proposals: []Proposed{}, Notes: []string{}}
 	if s.leader != nil {
-		p.Leader = &Leader{ConfigId: s.leader.id, Knobs: spec.TuningKnobSet(s.leader.knobs), SloMaxRps: roundRPS(s.leader.sloMaxRPS),
-			ObjectiveValue: s.leader.score, RunIds: s.leader.runIDs()}
+		p.Leader = leaderOf(s.leader, s.leader.score, s.leader.sloMaxRPS)
 	}
 	reasons := map[Tier]string{}
 	p.Notes = sortedNotes(s.notes)
@@ -73,6 +72,11 @@ func Propose(space SearchSpace, boots BootResults, evidence []Evidence) (Proposa
 	}
 	p.Notes = sortedNotes(append(notes, s.notes...))
 	return s.confirm(p, reasons)
+}
+
+func leaderOf(config *configuration, objective, sloMaxRPS float64) *Leader {
+	return &Leader{ConfigId: config.id, Knobs: spec.TuningKnobSet(config.knobs), SloMaxRps: roundRPS(sloMaxRPS),
+		ObjectiveValue: objective, RunIds: config.runIDs()}
 }
 
 // propose finishes a proposal that has configurations to boot or run.
@@ -214,7 +218,10 @@ func (s *state) confirm(p Proposal, reasons map[Tier]string) (Proposal, error) {
 	return s.judge(p, reasons, contenders)
 }
 
-// judge compares the confirmed configurations on their full-ladder runs.
+// judge compares the confirmed configurations on their full-ladder runs. Once
+// the comparison ranks them, its first is the leader as well as the winner:
+// the screening leader only picked the ladders, and one session never names
+// two leaders.
 func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configuration) (Proposal, error) {
 	var runs []compare.Run
 	configOf := map[string]*configuration{}
@@ -239,6 +246,13 @@ func (s *state) judge(p Proposal, reasons map[Tier]string, contenders []*configu
 	}
 	ranking := result.Rankings[0]
 	best := byCompareID[ranking.Order[0].ConfigurationId]
+	sloMaxRPS := best.sloMaxRPS
+	for _, entry := range result.Configurations {
+		if sloMax := estimateOf(entry, spec.ObjectiveNameSloMaxRps); entry.Id == ranking.Order[0].ConfigurationId && sloMax.Value != nil {
+			sloMaxRPS = *sloMax.Value
+		}
+	}
+	p.Leader = leaderOf(best, ranking.Order[0].Value, sloMaxRPS)
 	winner := &Winner{ConfigId: best.id, Knobs: spec.TuningKnobSet(best.knobs), ObjectiveValue: ranking.Order[0].Value,
 		IsSignificant: ranking.IsSignificant, Confidence: spec.ProposalWinnerConfidence(ranking.Confidence), RunIds: runIDsOf(best.full)}
 	outcome := OutcomeNoSignificantWinner
