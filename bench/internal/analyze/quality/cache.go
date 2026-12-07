@@ -1,6 +1,7 @@
 package quality
 
-// The steady-state check for prefix caches (vLLM's own, and LMCache's beside it). A shared-prefix workload is
+// The steady-state check for prefix caches (vLLM's own, and LMCache's beside it). A shared-prefix workload, or
+// a conversation workload with staggered turns (the share stays level after one cycle), is
 // measured at steady state only when the cache already holds what it will hold:
 // with an LRU cache and a fixed prefix pool, the hit share depends on the pool
 // against the cache, not on the request rate, so every stage of a rate ladder
@@ -35,7 +36,7 @@ type stageShare struct {
 	share    float64
 }
 
-// applyCacheSteadiness checks a shared-prefix run's prefix-cache hit share
+// applyCacheSteadiness checks a shared-prefix or staggered-conversation run's prefix-cache hit share
 // (vLLM's prefix-cache counters, or SGLang's cached and prompt tokens) across
 // the stages the gate still counts. Leading stages that trail the median of the
 // stages after the first by more than CacheTrendMargin are excluded with
@@ -86,7 +87,7 @@ func applyCacheSteadiness(quality *spec.RunQuality, in RunInput) ([]spec.Quality
 // baseline is the last sample before the stage, which can still hold warmup or
 // the previous stage.
 func stageShares(quality *spec.RunQuality, in RunInput) ([]stageShare, error) {
-	if !in.SharedPrefix || in.Series == nil {
+	if !in.SteadyCache || in.Series == nil {
 		return nil, nil
 	}
 	hits, queries, found, err := offloadedShareSignals(in.Series)
