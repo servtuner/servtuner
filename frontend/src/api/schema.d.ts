@@ -460,7 +460,14 @@ export interface paths {
         };
         /** Get Managed Target */
         get: operations["get_managed_target_managed_targets__target_id__get"];
-        /** Update Managed Target */
+        /**
+         * Update Managed Target
+         * @description Replace the target's spec. Only stored, except one change: a body that moves LMCache
+         *     (spec.kv_offload.placement) on a deployed, not scaled-down target redeploys it first with the
+         *     knobs it runs and the whole new spec, so the body's other changes deploy too (the same changes
+         *     without a move are only stored). The redeploy restarts the pod, and LMCache's cache starts
+         *     empty. A redeploy that is refused answers 422 and changes nothing.
+         */
         put: operations["update_managed_target_managed_targets__target_id__put"];
         post?: never;
         /**

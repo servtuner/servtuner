@@ -121,6 +121,11 @@ def get_managed_target(target_id: str, service: Service) -> ManagedTargetResourc
 async def update_managed_target(
     target_id: str, request: Request, service: Service
 ) -> ManagedTargetResource:
+    """Replace the target's spec. Only stored, except one change: a body that moves LMCache
+    (spec.kv_offload.placement) on a deployed, not scaled-down target redeploys it first with the
+    knobs it runs and the whole new spec, so the body's other changes deploy too (the same changes
+    without a move are only stored). The redeploy restarts the pod, and LMCache's cache starts
+    empty. A redeploy that is refused answers 422 and changes nothing."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
     # A change of LMCache's placement redeploys a running target, so deploy's errors too.

@@ -393,13 +393,26 @@ DNS_SUBDOMAIN = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?
 SIDECAR_TRANSFER_MODE = "lmcache_driven"
 
 
-# LMCache's knobs the sidecar layout pins, and the values it accepts: both transfer mode knobs
-# (the server's and the connector's) lmcache_driven, and no isolated IPC, which cannot open the
-# KV cache vLLM's memory allocator hands over (a separate container fails to register it).
-SIDECAR_KNOB_VALUES: dict[str, frozenset[str | int | float | bool]] = {
-    "lmcache.supported_transfer_mode": frozenset({SIDECAR_TRANSFER_MODE}),
-    "lmcache.mp.mp_transfer_mode": frozenset({SIDECAR_TRANSFER_MODE}),
-    "lmcache.mp.isolated_ipc": frozenset({False}),
+# Why the sidecar layout pins each knob below.
+_SIDECAR_TRANSFER_REASON = f"KV moves {SIDECAR_TRANSFER_MODE} between its two containers"
+_SIDECAR_ISOLATED_REASON = (
+    "isolated IPC fails across two containers: it cannot open the KV cache vLLM's memory"
+    " allocator hands over"
+)
+
+
+# LMCache's knobs the sidecar layout pins: the values each accepts, and why. Both transfer mode
+# knobs (the server's and the connector's) lmcache_driven, and isolated IPC off on both sides.
+# An absent connector transfer mode (its default, auto) is accepted: auto resolves to
+# lmcache_driven on CUDA. An explicit auto is refused all the same, to keep the rule strict.
+SIDECAR_KNOB_VALUES: dict[str, tuple[frozenset[str | int | float | bool], str]] = {
+    "lmcache.supported_transfer_mode": (
+        frozenset({SIDECAR_TRANSFER_MODE}),
+        _SIDECAR_TRANSFER_REASON,
+    ),
+    "lmcache.mp.mp_transfer_mode": (frozenset({SIDECAR_TRANSFER_MODE}), _SIDECAR_TRANSFER_REASON),
+    "lmcache.isolated_ipc": (frozenset({False}), _SIDECAR_ISOLATED_REASON),
+    "lmcache.mp.isolated_ipc": (frozenset({False}), _SIDECAR_ISOLATED_REASON),
 }
 
 
@@ -516,7 +529,7 @@ def kv_offload_session_problem(
         if pinned:
             return (
                 f"the search space tunes {', '.join(pinned)}, which kv_offload placement sidecar"
-                f" pins ({SIDECAR_TRANSFER_MODE} transfer only): drop those knobs"
+                f" pins ({SIDECAR_TRANSFER_MODE} transfer, no isolated IPC): drop those knobs"
             )
         return SIDECAR_NOT_YET_SUPPORTED
     return None
@@ -524,12 +537,11 @@ def kv_offload_session_problem(
 
 def sidecar_knob_problems(knobs: Mapping[str, Any]) -> list[str]:
     """Why these LMCache knobs cannot run with kv_offload placement sidecar: only lmcache_driven
-    transfer works across two containers."""
+    transfer without isolated IPC works across two containers."""
     return [
         f"knob {name}={knobs[name]!r}: kv_offload placement sidecar takes only"
-        f" {' or '.join(sorted(map(repr, allowed)))} (KV moves {SIDECAR_TRANSFER_MODE} between its"
-        " two containers)"
-        for name, allowed in SIDECAR_KNOB_VALUES.items()
+        f" {' or '.join(sorted(map(repr, allowed)))} ({reason})"
+        for name, (allowed, reason) in SIDECAR_KNOB_VALUES.items()
         if name in knobs and knobs[name] not in allowed
     ]
 
@@ -556,9 +568,12 @@ def lmcache_port_clash(spec: HostTargetSpec) -> str | None:
 def placement_moved(
     current: ManagedTargetSpec | HostTargetSpec, new: ManagedTargetSpec | HostTargetSpec
 ) -> bool:
-    """Whether a spec change moves LMCache between vLLM's container and a sidecar."""
+    """Whether a spec change moves LMCache between vLLM's container and a sidecar: only between
+    two Kubernetes specs, the one kind that has the choice."""
     return (
-        current.kv_offload is not None
+        isinstance(current, ManagedTargetSpec)
+        and isinstance(new, ManagedTargetSpec)
+        and current.kv_offload is not None
         and new.kv_offload is not None
         and current.kv_offload.placement != new.kv_offload.placement
     )
