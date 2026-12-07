@@ -278,18 +278,37 @@ func TestCaptureKVOffloadRoles(t *testing.T) {
 
 // TestKVOffloadIsCapturedFromTheConnector: a vLLM's captured knobs say whether
 // it ran with LMCache, from the connector in its args, so a declared
-// kv_offload is verified.
+// kv_offload is verified. Without args (a host target), an engine registered
+// with the LMCache frontend says it did; a frontend with none, or the RunSpec
+// naming one alone, captures nothing. Args that name no connector win over a
+// registered engine.
 func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
 	connected := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: &spec.KvConnector{Name: "LMCacheMPConnector"}}}
 	// A frontend the RunSpec named, with no connector in the args: vLLM ran without it.
 	named := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}}
+	registered := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{
+		Version: "0.5.8", Engines: []spec.KvOffloadEngine{{Model: "example/model-8b"}},
+	}}}
+	idle := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{Version: "0.5.8"}}}
 	for name, testCase := range map[string]struct {
-		info *spec.TargetInfo
-		want string
-	}{"connected": {connected, KVOffloadOn}, "named only": {named, KVOffloadOff}, "plain": {nil, KVOffloadOff}} {
-		knobs, err := SnapshotKnobs(spec.TargetTypeVllm, vllmSnapshot(testCase.info))
+		info     *spec.TargetInfo
+		withArgs bool
+		want     any
+	}{
+		"connected": {connected, true, KVOffloadOn}, "named only": {named, true, KVOffloadOff}, "plain": {nil, true, KVOffloadOff},
+		"registered, args without connector": {registered, true, KVOffloadOff},
+		"host, connected":                    {connected, false, KVOffloadOn},
+		"host, registered":                   {registered, false, KVOffloadOn},
+		"host, no engine":                    {idle, false, nil},
+		"host, named only":                   {named, false, nil},
+	} {
+		snapshot := vllmSnapshot(testCase.info)
+		if !testCase.withArgs {
+			snapshot.Workloads[0].Pods = nil
+		}
+		knobs, err := SnapshotKnobs(spec.TargetTypeVllm, snapshot)
 		if err != nil || knobs[KnobKVOffload] != testCase.want {
-			t.Errorf("%s: kv_offload %v (%v), want %s", name, knobs[KnobKVOffload], err, testCase.want)
+			t.Errorf("%s: kv_offload %v (%v), want %v", name, knobs[KnobKVOffload], err, testCase.want)
 		}
 	}
 }
@@ -304,7 +323,7 @@ func vllmSnapshot(info *spec.TargetInfo) *spec.TargetSnapshot {
 // TestLMCacheKnobsAreCapturedFromTheFrontendConfig: the knobs LMCache's /config
 // reports are captured under their catalog names, the memory tier in LMCache's
 // GB (2^30 bytes), even with no pod args to read, and so are the connector's
-// options. Neither a setting that is no knob (mp.transport) nor one LMCache
+// options and kv_offload, since the connector was read. Neither a setting that is no knob (mp.transport) nor one LMCache
 // changes after parsing (use_lazy) is.
 func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
 	server := &spec.KvOffloadServer{Version: "0.5.8", Config: spec.KvOffloadServerConfig{
@@ -320,7 +339,7 @@ func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Knobs{KnobLMCacheL1SizeGB: 0.25, KnobLMCacheChunkSize: 256.0, "lmcache.eviction_policy": "LRU", KnobLMCacheEagerPrefetch: true}
+	want := Knobs{KnobKVOffload: KVOffloadOn, KnobLMCacheL1SizeGB: 0.25, KnobLMCacheChunkSize: 256.0, "lmcache.eviction_policy": "LRU", KnobLMCacheEagerPrefetch: true}
 	if len(knobs) != len(want) {
 		t.Fatalf("knobs %v, want %v", knobs, want)
 	}
