@@ -15,6 +15,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/engine/loadgen/pacer"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // RunID is the run id of every synthetic bundle; it seeds the bootstrap.
@@ -299,7 +300,7 @@ func (s Scenario) Run() (input.Run, error) {
 		Matrix: s.Matrix(), BenchPod: BenchPod, Queries: s.Queries, PreSnapshot: s.Pre, PostSnapshot: s.Post,
 	}
 	if s.Pre != nil {
-		if run.CapturedKnobs, err = capturedKnobs(runSpec, s.Pre); err != nil {
+		if run.CapturedKnobs, err = target.SnapshotKnobs(runSpec.Target.Type, s.Pre); err != nil {
 			return input.Run{}, err
 		}
 	}

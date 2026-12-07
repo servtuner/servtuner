@@ -265,3 +265,49 @@ func RefsFromRunSpec(runTarget spec.Target, client *http.Client, authorization s
 	}
 	return targetRef, upstreams, nil
 }
+
+// SnapshotKnobs reads the knobs back out of a snapshot with the adapter of the
+// target type that wrote it (KnobsFromWorkload), so the extraction rules live
+// in one place; nil without a snapshot. For vLLM it adds whether vLLM ran with
+// LMCache (its connector in the captured args, so a declared kv_offload is
+// verified, not merely named) and the LMCache knobs its frontend's /config
+// reported. Knobs that only the live endpoints reveal are not in the snapshot
+// document; environment.json carries those.
+func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (Knobs, error) {
+	if snapshot == nil {
+		return nil, nil
+	}
+	adapter, err := AdapterFor(targetType)
+	if err != nil {
+		return nil, err
+	}
+	for _, workload := range snapshot.Workloads {
+		if workload.Role != spec.WorkloadRoleTarget {
+			continue
+		}
+		knobs := adapter.KnobsFromWorkload(workload)
+		if targetType != spec.TargetTypeVllm {
+			return knobs, nil
+		}
+		var offload *spec.KvOffloadInfo
+		if info := workload.TargetInfo; info != nil {
+			offload = info.KvOffload
+		}
+		if len(knobs) > 0 {
+			knobs[KnobKVOffload] = KVOffloadOff
+			if offload != nil && offload.Connector != nil {
+				knobs[KnobKVOffload] = KVOffloadOn
+			}
+		}
+		if offload != nil && offload.Server != nil {
+			for name, value := range LMCacheConfigKnobs(offload.Server.Config) {
+				if knobs == nil {
+					knobs = Knobs{}
+				}
+				knobs[name] = value
+			}
+		}
+		return knobs, nil
+	}
+	return nil, nil
+}

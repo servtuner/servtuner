@@ -8,7 +8,6 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/spec"
-	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // BenchPod is the bench pod's name; TargetPods are the target's. The raw
@@ -25,14 +24,6 @@ var (
 
 func ref(catalog spec.CatalogName, name string) input.SeriesRef {
 	return input.SeriesRef{Catalog: catalog, Name: name}
-}
-
-func capturedKnobs(runSpec spec.RunSpec, snapshot *spec.TargetSnapshot) (map[string]spec.KnobValue, error) {
-	adapter, err := target.AdapterFor(runSpec.Target.Type)
-	if err != nil {
-		return nil, err
-	}
-	return adapter.KnobsFromWorkload(snapshot.Workloads[0]), nil
 }
 
 // rawEntry is one catalog entry being built: its series by label set.

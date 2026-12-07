@@ -92,28 +92,3 @@ func TestReadLMCacheServer(t *testing.T) {
 		}
 	}
 }
-
-// TestKVOffloadIsCapturedFromTheConnector: a vLLM's captured knobs say whether
-// it ran with LMCache, from the connector in its args, so a declared
-// kv_offload is verified.
-func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
-	workload := func(info *spec.TargetInfo) *spec.TargetSnapshot {
-		return &spec.TargetSnapshot{Workloads: []spec.Workload_2{{
-			Role: spec.WorkloadRoleTarget, TargetInfo: info,
-			Pods: []spec.Pod{{Containers: []spec.Container{{Args: []string{"m", "--max-num-seqs=64"}}}}},
-		}}}
-	}
-	runSpec := spec.RunSpec{Target: spec.Target{Type: spec.TargetTypeVllm}}
-	connected := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: &spec.KvConnector{Name: "LMCacheMPConnector"}}}
-	// A frontend the RunSpec named, with no connector in the args: vLLM ran without it.
-	named := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}}
-	for name, testCase := range map[string]struct {
-		info *spec.TargetInfo
-		want string
-	}{"connected": {connected, target.KVOffloadOn}, "named only": {named, target.KVOffloadOff}, "plain": {nil, target.KVOffloadOff}} {
-		knobs, err := capturedKnobs(runSpec, workload(testCase.info))
-		if err != nil || knobs[target.KnobKVOffload] != testCase.want {
-			t.Errorf("%s: kv_offload %v (%v), want %s", name, knobs[target.KnobKVOffload], err, testCase.want)
-		}
-	}
-}

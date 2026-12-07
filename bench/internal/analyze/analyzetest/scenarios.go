@@ -18,7 +18,7 @@ func Scenarios() []Scenario {
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
 		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
-		lmcacheTierPressure(),
+		lmcacheTierPressure(), lmcacheKnobs(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -193,9 +193,12 @@ func conversationAlignedColdFirstStage() Scenario {
 // evicts and refuses chunks (K2, K3); half its hits come from storage at a
 // twelfth of the memory tier's speed (K6); and KV moves engine_driven with a
 // lazy memory tier, so through no shared-memory pool (K7). kv-offload-token-
-// sources is the same advisor with none of these.
+// sources is the same advisor with none of these. The run declares its
+// 0.25 GB tier, which the frontend's /config reports in bytes (0.25 x 2^30), so
+// the knob is verified.
 func lmcacheTierPressure() Scenario {
 	s := healthy("lmcache-tier-pressure", stage60(4), stage60(6), stage60(8))
+	s.Knobs = map[string]any{target.KnobLMCacheL1SizeGB: 0.25}
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.PromptTokens = []PromptTokenRates{{
 		Computed: 3000, GPUCache: 500, KVOffload: 500, WithLMCache: true, Memory: 600, Storage: 600,
@@ -214,7 +217,43 @@ func lmcacheTierPressure() Scenario {
 			Server: &spec.KvOffloadServer{
 				Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 28},
 				Engines: []spec.KvOffloadEngine{{Model: "example/model-8b", KvBytesPerToken: &kvBytesPerToken}},
-				Config:  spec.KvOffloadServerConfig{"storage_manager.l1_manager_config.memory_config.use_lazy": true},
+				Config:  lmcacheConfig(1 << 28),
+			},
+		}}
+	}
+	return s
+}
+
+// lmcacheConfig is what an LMCache frontend's /config reports, as the snapshot
+// keeps it, for a memory tier of tierBytes, 256-token chunks and a lazy tier.
+func lmcacheConfig(tierBytes int) spec.KvOffloadServerConfig {
+	return spec.KvOffloadServerConfig{
+		"storage_manager.l1_manager_config.memory_config.size_in_bytes": float64(tierBytes),
+		"storage_manager.l1_manager_config.memory_config.use_lazy":      true,
+		"mp.chunk_size": 256.0,
+	}
+}
+
+// lmcacheKnobs: the knob check against a vLLM with LMCache, whose frontend's
+// /config reports a 0.25 GB memory tier and 256-token chunks. The run declares
+// a 0.5 GB tier (a mismatch, so the run is excluded from comparisons), the
+// chunk size it runs (verified) and eager prefetch, a connector setting
+// /config does not report (unverified).
+func lmcacheKnobs() Scenario {
+	s := healthy("lmcache-knobs", stage60(4), stage60(4))
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.Knobs = map[string]any{
+		target.KnobLMCacheL1SizeGB:      0.5,
+		target.KnobLMCacheChunkSize:     256,
+		target.KnobLMCacheEagerPrefetch: true,
+	}
+	modulePath := "lmcache.integration.vllm.lmcache_mp_connector"
+	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
+		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{
+			Type:      spec.KvOffloadKindLmcache,
+			Connector: &spec.KvConnector{Name: "LMCacheMPConnector", ModulePath: &modulePath},
+			Server: &spec.KvOffloadServer{
+				Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 28}, Config: lmcacheConfig(1 << 28),
 			},
 		}}
 	}

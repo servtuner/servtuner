@@ -172,7 +172,7 @@ func engineBytesPerToken(engines []spec.KvOffloadEngine, model string, bytes fun
 }
 
 const (
-	LMCacheBytesPerGB = 1e9 // LMCache's GB, in its throughput histograms (total_bytes / dt / 1e9) and its sizes
+	LMCacheBytesPerGB = 1e9 // LMCache's GB in its throughput histograms (total_bytes / dt / 1e9); its sizes count 2^30 (target.LMCacheSizeBytesPerGB)
 	msPer1KTokens     = 1e6 // 1,000 tokens times 1,000 ms per second: seconds per token to ms per 1,000 tokens
 )
 
