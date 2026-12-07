@@ -3,7 +3,7 @@ client is deployer.cluster."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, override
 
@@ -12,6 +12,7 @@ from servtuner_api.deployer.base import (
     BootProbes,
     Checker,
     DeployInputError,
+    ForbiddenError,
     LMCacheRenderer,
     ManagedCluster,
     ObjectRef,
@@ -42,15 +43,12 @@ from servtuner_api.deployer.manifests import (
     RESTARTED_AT_ANNOTATION,
     Monitor,
     is_owned,
+    labels_of,
     render_manifests,
     serving_args,
     tls_secret_name,
 )
-from servtuner_api.deployer.sidecar import (
-    CLAIM_TEMPLATE_KIND,
-    gpu_claim_template_ref,
-    same_claim,
-)
+from servtuner_api.deployer.sidecar import CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND
 from servtuner_api.managed_targets.runs import (
     LMCACHE_KEY_FIELD,
     ca_secret_name,
@@ -148,15 +146,12 @@ class Deployer(BootProbes):
                 if manifest["kind"] == "Deployment":
                     metadata = manifest["spec"]["template"].setdefault("metadata", {})
                     metadata.setdefault("annotations", {})[RESTARTED_AT_ANNOTATION] = restarted_at
-        claim_template = gpu_claim_template_ref(name, namespace)
         try:
             self._check_ownership(name, manifests)
             self._check_secrets(name, namespace, spec)
             # The kinds a cluster may lack first: without the Prometheus Operator, or without DRA,
             # the deploy fails before anything else is applied.
             for manifest in sorted(manifests, key=lambda item: item["kind"] not in OPTIONAL_KINDS):
-                if manifest["kind"] == CLAIM_TEMPLATE_KIND:
-                    self._drop_changed_claim_template(claim_template, manifest)
                 self.cluster.apply(manifest)
         except ResourceTypeMissingError as error:
             if error.kind == PODMONITOR_KIND:
@@ -164,19 +159,37 @@ class Deployer(BootProbes):
             if error.kind == CLAIM_TEMPLATE_KIND:
                 raise DeployInputError([NO_DRA]) from error
             raise
-        if not any(manifest["kind"] == CLAIM_TEMPLATE_KIND for manifest in manifests):
-            # LMCache moved back into vLLM's container (or off): the new pod names no claim, and
-            # the old pod's claim outlives its template until the pod goes.
-            self._delete_if_owned(claim_template, name)
+        rendered = {
+            manifest["metadata"]["name"]
+            for manifest in manifests
+            if manifest["kind"] == CLAIM_TEMPLATE_KIND
+        }
+        self._delete_stale_claim_templates(name, namespace, rendered)
         return args
 
-    def _drop_changed_claim_template(self, ref: ObjectRef, rendered: dict[str, Any]) -> None:
-        """Delete the target's claim template if it asks for other GPUs than the rendered one: a
-        template's spec cannot change, so a new GPU count or device class replaces it. The
-        running pod keeps the claim it was given."""
-        existing = self.cluster.get(ref)
-        if existing is not None and not same_claim(rendered, existing):
-            self.cluster.delete(ref)
+    def _delete_stale_claim_templates(
+        self, name: str, namespace: str, keep: Collection[str] = ()
+    ) -> None:
+        """Delete the target's claim templates the pod no longer names: LMCache moved back into
+        vLLM's container (or off), or its GPUs changed. A pod's claim is its own, so the old pod
+        keeps its GPUs until it goes. A cluster without DRA, or a role that does not cover claim
+        templates (an api newer than its chart), cannot hold one servtuner made."""
+        try:
+            found = self.cluster.labelled(
+                CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND, namespace, labels_of(name)
+            )
+        except ResourceTypeMissingError, ForbiddenError:
+            return
+        for template in found:
+            if template["metadata"]["name"] not in keep and is_owned(template, name):
+                self.cluster.delete(
+                    ObjectRef(
+                        CLAIM_TEMPLATE_API_VERSION,
+                        CLAIM_TEMPLATE_KIND,
+                        namespace,
+                        template["metadata"]["name"],
+                    )
+                )
 
     def _delete_if_owned(self, ref: ObjectRef, name: str) -> None:
         try:
@@ -280,8 +293,8 @@ class Deployer(BootProbes):
             if ref.kind == "PersistentVolumeClaim" and keep_model_cache:
                 continue
             self._delete_if_owned(ref, name)
-        # Whatever the spec says now: a sidecar's claim template, rendered only with LMCache.
-        self._delete_if_owned(gpu_claim_template_ref(name, namespace), name)
+        # Whatever the spec says now: a sidecar's claim templates, rendered only with LMCache.
+        self._delete_stale_claim_templates(name, namespace)
         if self.store is not None and tls_secret_name(name, spec) is not None:
             self.store.delete(ca_secret_name(name))
         if self.store is not None:

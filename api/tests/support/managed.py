@@ -112,6 +112,16 @@ class FakeCluster:
     def pods(self, namespace: str, labels: Mapping[str, str]) -> list[dict[str, Any]]:
         return self.pod_list
 
+    def labelled(
+        self, api_version: str, kind: str, namespace: str, labels: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        return [
+            manifest
+            for ref, manifest in self.objects.items()
+            if (ref.api_version, ref.kind, ref.namespace) == (api_version, kind, namespace)
+            and labels.items() <= (manifest.get("metadata", {}).get("labels") or {}).items()
+        ]
+
     def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
         return self.logs.get(pod, "")
 

@@ -6,7 +6,13 @@ import base64
 from collections.abc import Mapping
 from typing import Any
 
-from servtuner_api.deployer.base import HTTP_NOT_FOUND, ObjectRef, ResourceTypeMissingError
+from servtuner_api.deployer.base import (
+    HTTP_FORBIDDEN,
+    HTTP_NOT_FOUND,
+    ForbiddenError,
+    ObjectRef,
+    ResourceTypeMissingError,
+)
 from servtuner_api.deployer.manifests import MANAGED_BY
 from servtuner_api.kubernetes_decoders import prepare_decoders
 
@@ -85,6 +91,26 @@ class LightkubeManagedCluster:
             dict(pod.to_dict())
             for pod in self._client.list(Pod, namespace=namespace, labels=selector)
         ]
+
+    def labelled(
+        self, api_version: str, kind: str, namespace: str, labels: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        from lightkube import ApiError
+        from lightkube.codecs import resource_registry
+
+        selector: dict[str, Any] = dict(labels)
+        try:
+            # Any: lightkube's overloads want one known class, and this kind is chosen at runtime.
+            resource: Any = resource_registry.load(api_version, kind)
+            found = self._client.list(resource, namespace=namespace, labels=selector)
+            return [dict(item.to_dict()) for item in found]
+        except ApiError as error:
+            if error.status.code == HTTP_FORBIDDEN:
+                raise ForbiddenError(kind) from error
+            raise
+        except Exception as error:
+            _raise_if_type_missing(error, kind)
+            raise
 
     def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
         return "".join(

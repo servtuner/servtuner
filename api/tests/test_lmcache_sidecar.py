@@ -7,24 +7,48 @@ from pathlib import Path
 from typing import Any, override
 
 import pytest
+from lightkube import ApiError
+from lightkube.models.meta_v1 import Status
 
-from servtuner_api.deployer.base import DeployInputError, ObjectRef, ResourceTypeMissingError
+from servtuner_api.deployer.base import (
+    DeployInputError,
+    ForbiddenError,
+    ObjectRef,
+    ResourceTypeMissingError,
+)
+from servtuner_api.deployer.cluster import LightkubeManagedCluster
 from servtuner_api.deployer.manifests import labels_of
+from servtuner_api.deployer.sidecar import gpu_claim_template_name
 from servtuner_api.managed_targets.spec import (
     DEFAULT_SIDECAR_DEVICE_CLASS,
     DEFAULT_SIDECAR_IMAGE,
     ManagedTargetSpec,
 )
 from tests.support.managed import NAME, NAMESPACE, FakeCluster
-from tests.test_deployer import BASE
+from tests.test_deployer import BASE, RaisingClient, bare_404
 from tests.test_deployer_lmcache import KEY, applied, deployer
 
-CLAIM_TEMPLATE = ObjectRef("resource.k8s.io/v1", "ResourceClaimTemplate", NAMESPACE, f"{NAME}-gpu")
+
+def claim_template(device_class: str = DEFAULT_SIDECAR_DEVICE_CLASS, gpus: int = 2) -> ObjectRef:
+    name = gpu_claim_template_name(NAME, device_class, gpus)
+    return ObjectRef("resource.k8s.io/v1", "ResourceClaimTemplate", NAMESPACE, name)
 
 
-def spec(**offload: Any) -> ManagedTargetSpec:
+CLAIM_TEMPLATE = claim_template()
+
+
+def claim_templates(cluster: FakeCluster) -> list[ObjectRef]:
+    return [ref for ref in cluster.objects if ref.kind == "ResourceClaimTemplate"]
+
+
+def spec(gpus: int = 2, **offload: Any) -> ManagedTargetSpec:
     return ManagedTargetSpec.model_validate(
-        BASE | {"memory": "16Gi", "kv_offload": {"memory_tier_gb": 4, "api_key": KEY, **offload}}
+        BASE
+        | {
+            "gpus": gpus,
+            "memory": "16Gi",
+            "kv_offload": {"memory_tier_gb": 4, "api_key": KEY, **offload},
+        }
     )
 
 
@@ -72,12 +96,15 @@ def test_lmcache_runs_in_its_own_container_sharing_vllms_gpus(tmp_path: Path) ->
     assert lmcache["ports"] == [{"name": "lmcache", "containerPort": 8080}]
     assert all(port["name"] != "lmcache" for port in vllm["ports"])
 
-    # One claim, from a template named after the target, for every GPU vLLM uses; both
-    # containers name it, and neither asks the device plugin.
-    assert pod["resourceClaims"] == [{"name": "gpu", "resourceClaimTemplateName": f"{NAME}-gpu"}]
+    # One claim, from a template named after the target and what it asks for, for every GPU the
+    # target has; both containers name it, and neither asks the device plugin.
+    assert CLAIM_TEMPLATE.name.startswith(f"{NAME}-gpu-")
+    assert pod["resourceClaims"] == [
+        {"name": "gpu", "resourceClaimTemplateName": CLAIM_TEMPLATE.name}
+    ]
     template = manifests["ResourceClaimTemplate"]
     assert template["metadata"] == {
-        "name": f"{NAME}-gpu",
+        "name": CLAIM_TEMPLATE.name,
         "namespace": NAMESPACE,
         "labels": labels_of(NAME),
     }
@@ -146,8 +173,10 @@ def test_the_sidecars_image_device_class_tier_and_disk_come_from_the_spec(tmp_pa
     (vllm,) = pod["containers"]
     (lmcache,) = pod["initContainers"]
     assert lmcache["image"] == "registry.example/lmcache/standalone:v0.6.0"
-    request = cluster.objects[CLAIM_TEMPLATE]["spec"]["spec"]["devices"]["requests"][0]
+    template = claim_template("gpu.example.com")
+    request = cluster.objects[template]["spec"]["spec"]["devices"]["requests"][0]
     assert request["exactly"]["deviceClassName"] == "gpu.example.com"
+    assert pod["resourceClaims"][0]["resourceClaimTemplateName"] == template.name
     # A tier knob sizes LMCache's container only.
     assert "--l1-size-gb=8" in lmcache["args"]
     assert lmcache["resources"]["limits"]["memory"] == "10Gi"
@@ -186,20 +215,29 @@ def test_switching_placements_adds_and_removes_the_claim_template(tmp_path: Path
     assert pod_of(cluster)["containers"][0]["resources"]["limits"]["nvidia.com/gpu"] == "2"
 
 
-def test_a_claim_template_asking_for_other_gpus_is_replaced(tmp_path: Path) -> None:
-    # A template's spec cannot change: the cluster adds its defaults, which do not count as a
-    # change, but another device class or count replaces the template.
+def test_other_gpus_make_another_claim_template_and_roll_the_pod(tmp_path: Path) -> None:
+    # A template's spec cannot change: another device class or GPU count names another template,
+    # so the pod template changes and the Deployment rolls onto the new claim; the old template
+    # goes once nothing new names it.
     cluster = FakeCluster()
     deployed, _ = deployer(cluster, tmp_path)
     deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
-    stored = cluster.objects[CLAIM_TEMPLATE]
-    stored["spec"]["spec"]["devices"]["requests"][0]["exactly"]["adminAccess"] = False
+    first = pod_of(cluster)
     deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
-    assert cluster.deleted == []
+    assert pod_of(cluster) == first and cluster.deleted == []
+
+    other_class = claim_template("gpu.example.com")
     deployed.deploy(NAME, NAMESPACE, spec(placement="sidecar", device_class="gpu.example.com"), {})
-    assert cluster.deleted == [CLAIM_TEMPLATE]
-    request = cluster.objects[CLAIM_TEMPLATE]["spec"]["spec"]["devices"]["requests"][0]
-    assert request["exactly"]["deviceClassName"] == "gpu.example.com"
+    assert pod_of(cluster) != first
+    assert pod_of(cluster)["resourceClaims"][0]["resourceClaimTemplateName"] == other_class.name
+    assert claim_templates(cluster) == [other_class] and cluster.deleted == [CLAIM_TEMPLATE]
+
+    one_gpu = claim_template(gpus=1)
+    deployed.deploy(NAME, NAMESPACE, spec(gpus=1, placement="sidecar"), {})
+    assert pod_of(cluster)["resourceClaims"][0]["resourceClaimTemplateName"] == one_gpu.name
+    assert claim_templates(cluster) == [one_gpu]
+    request = cluster.objects[one_gpu]["spec"]["spec"]["devices"]["requests"][0]
+    assert request["exactly"]["count"] == 1
 
 
 def test_teardown_removes_the_claim_template_whatever_the_spec_says(tmp_path: Path) -> None:
@@ -214,10 +252,45 @@ def test_teardown_removes_the_claim_template_whatever_the_spec_says(tmp_path: Pa
 def test_a_claim_template_servtuner_did_not_make_is_left_alone(tmp_path: Path) -> None:
     cluster = FakeCluster()
     deployed, _ = deployer(cluster, tmp_path)
-    cluster.objects[CLAIM_TEMPLATE] = {"metadata": {"name": f"{NAME}-gpu", "labels": {}}}
+    # Labelled for the target but not by servtuner.
+    cluster.objects[CLAIM_TEMPLATE] = {
+        "metadata": {"name": CLAIM_TEMPLATE.name, "labels": {"servtuner.dev/managed-target": NAME}}
+    }
     deployed.deploy(NAME, NAMESPACE, spec(), {})
     deployed.teardown(NAME, NAMESPACE, spec())
     assert CLAIM_TEMPLATE in cluster.objects
+
+
+def test_the_cluster_says_when_it_may_not_or_cannot_list_claim_templates() -> None:
+    args = ("resource.k8s.io/v1", "ResourceClaimTemplate", NAMESPACE, labels_of(NAME))
+    forbidden = ApiError(status=Status(code=403, message="forbidden"))
+    with pytest.raises(ForbiddenError, match="ResourceClaimTemplate"):
+        LightkubeManagedCluster(client=RaisingClient(forbidden)).labelled(*args)
+    with pytest.raises(ResourceTypeMissingError, match="ResourceClaimTemplate"):
+        LightkubeManagedCluster(client=RaisingClient(bare_404())).labelled(*args)
+
+
+class NoClaimTemplateRole(FakeCluster):
+    """An api newer than its chart: its role does not cover claim templates."""
+
+    @override
+    def labelled(
+        self, api_version: str, kind: str, namespace: str, labels: Any
+    ) -> list[dict[str, Any]]:
+        if kind == "ResourceClaimTemplate":
+            raise ForbiddenError(kind)
+        return super().labelled(api_version, kind, namespace, labels)
+
+
+def test_a_role_without_claim_templates_still_deploys_lmcache_in_vllms_container(
+    tmp_path: Path,
+) -> None:
+    cluster = NoClaimTemplateRole()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.deploy(NAME, NAMESPACE, spec(), {})
+    deployed.deploy(NAME, NAMESPACE, spec(), {"kv_offload": "none"})
+    deployed.teardown(NAME, NAMESPACE, spec())
+    assert not any(ref.kind == "ResourceClaimTemplate" for ref in cluster.deleted)
 
 
 class NoDraCluster(FakeCluster):
@@ -234,6 +307,14 @@ class NoDraCluster(FakeCluster):
         if manifest["kind"] == "ResourceClaimTemplate":
             raise ResourceTypeMissingError(manifest["kind"])
         super().apply(manifest)
+
+    @override
+    def labelled(
+        self, api_version: str, kind: str, namespace: str, labels: Any
+    ) -> list[dict[str, Any]]:
+        if kind == "ResourceClaimTemplate":
+            raise ResourceTypeMissingError(kind)
+        return super().labelled(api_version, kind, namespace, labels)
 
 
 def test_a_cluster_without_dra_refuses_a_sidecar_and_applies_nothing(tmp_path: Path) -> None:

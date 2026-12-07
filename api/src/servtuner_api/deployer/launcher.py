@@ -10,6 +10,7 @@ import httpx2
 
 from servtuner_api.deployer.base import (
     HTTP_BAD_REQUEST,
+    HTTP_FORBIDDEN,
     HTTP_NOT_FOUND,
     HTTP_OK,
     PROMPT_TOKENS_DETAILS_FLAG,
@@ -90,9 +91,6 @@ OUTDATED_LAUNCHER = (
 
 
 HTTP_UNAUTHORIZED = 401
-
-
-HTTP_FORBIDDEN = 403
 
 
 @dataclass(frozen=True)

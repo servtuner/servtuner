@@ -329,6 +329,8 @@ def render_manifests(
                     sidecar.image,
                     kv_offload.server_args,
                     kv_offload.memory,
+                    # The target's env, as LMCache sees it in vLLM's container: settings both
+                    # must agree on (CUDA_VISIBLE_DEVICES, say) reach both.
                     [no_tracking, *user_env],
                     [shm_mount, *server_mounts],
                     lmcache_port,
@@ -363,7 +365,12 @@ def render_manifests(
         container["securityContext"] = {"runAsUser": SIDECAR_UID}
         pod_spec["initContainers"] = init_containers
         pod_spec["resourceClaims"] = [
-            {"name": GPU_CLAIM, "resourceClaimTemplateName": gpu_claim_template_name(name)}
+            {
+                "name": GPU_CLAIM,
+                "resourceClaimTemplateName": gpu_claim_template_name(
+                    name, sidecar.device_class, spec.gpus
+                ),
+            }
         ]
     if image_pull_secrets:
         pod_spec["imagePullSecrets"] = [{"name": secret_name} for secret_name in image_pull_secrets]
@@ -439,7 +446,11 @@ def render_manifests(
         )
     if sidecar is not None:
         claims.append(
-            gpu_claim_template(meta(gpu_claim_template_name(name)), sidecar.device_class, spec.gpus)
+            gpu_claim_template(
+                meta(gpu_claim_template_name(name, sidecar.device_class, spec.gpus)),
+                sidecar.device_class,
+                spec.gpus,
+            )
         )
     manifests += [
         *claims,
