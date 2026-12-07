@@ -32,6 +32,10 @@ func TestSelfCheckRejectsEachViolation(t *testing.T) {
 		"per replica mismatch":        {func(r *spec.AnalysisResult) { r.Capacity.PerReplica.RpsPerReplica = 1 }, "rps_per_replica"},
 		"stage count mismatch":        {func(r *spec.AnalysisResult) { r.Quality.Stages = r.Quality.Stages[:2] }, "quality has"},
 		"slope ratio too small":       {func(r *spec.AnalysisResult) { one := 1.0; r.Capacity.Knee.SlopeRatio = &one }, "slope_ratio"},
+		"cached share change outside its interval": {func(r *spec.AnalysisResult) {
+			value, low, high := -0.5, -0.2, 0.1
+			r.Stages[0].CachedShareChange = &spec.CachedShareChange{E2E: &spec.BootstrapDifference{Value: &value, CiLow: &low, CiHigh: &high, Samples: 100}}
+		}, "cached share change e2e violates"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := validResult(t)

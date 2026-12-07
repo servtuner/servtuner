@@ -4,7 +4,7 @@
 from __future__ import annotations
 from enum import Enum
 from typing import Annotated
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 from .. import common_schema
 from . import target_snapshot_schema
 
@@ -90,6 +90,49 @@ class ErrorClassCount(BaseModel):
     )
     error_class: Annotated[str, Field(min_length=1)]
     count: Annotated[int, Field(ge=0)]
+
+
+class BootstrapDifference1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float
+    ci_low: float
+    ci_high: float
+    samples: Annotated[
+        int,
+        Field(
+            description="Requests in the smaller of the two groups, which the minimum applies to.",
+            ge=0,
+        ),
+    ]
+    insufficient_samples_reason: Annotated[str | None, Field(min_length=1)] = None
+
+
+class BootstrapDifference2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    samples: Annotated[
+        int,
+        Field(
+            description="Requests in the smaller of the two groups, which the minimum applies to.",
+            ge=0,
+        ),
+    ]
+    insufficient_samples_reason: Annotated[str, Field(min_length=1)]
+
+
+class BootstrapDifference(RootModel[BootstrapDifference1 | BootstrapDifference2]):
+    root: Annotated[
+        BootstrapDifference1 | BootstrapDifference2,
+        Field(
+            description="A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check."
+        ),
+    ]
 
 
 class Share(Enum):
@@ -307,6 +350,14 @@ class SloResult(BaseModel):
     is_met: bool
 
 
+class CachedShareChange(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ttft: BootstrapDifference | None = None
+    e2e: BootstrapDifference | None = None
+
+
 class CachedShareLatency(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -399,6 +450,7 @@ class StageAggregate(BaseModel):
             min_length=1,
         ),
     ] = None
+    cached_share_change: CachedShareChange | None = None
 
 
 class AnalysisResult(BaseModel):

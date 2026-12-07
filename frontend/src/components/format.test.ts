@@ -7,6 +7,7 @@ import {
   formatSecondsRange,
   distinctDigits,
   formatSigned,
+  formatSignedRange,
   formatUsd,
   formatWhole,
   scaleBytes,
@@ -75,6 +76,14 @@ describe("formatSigned", () => {
 
   it("gives zero no sign", () => {
     expect(formatSigned(0, formatSeconds, { plus: true })).toBe("0 ms");
+  });
+});
+
+describe("formatSignedRange", () => {
+  it("signs each end, with the figures the ends need to differ, and drops a range with no width", () => {
+    expect(formatSignedRange(-0.755, 0.00534, formatSeconds)).toBe("−755 ms to +5.34 ms");
+    expect(formatSignedRange(-0.3734, -0.3729, formatSeconds)).toBe("−373.4 ms to −372.9 ms");
+    expect(formatSignedRange(0.01, 0.01, formatSeconds)).toBeNull();
   });
 });
 

@@ -458,6 +458,52 @@ func (j *BootResults) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A difference, of either sign, with its bootstrap 95% interval, in seconds: a
+// bootstrapInterval that may be negative. Either value, ci_low and ci_high are all
+// present, or they are all absent and insufficient_samples_reason says why; never
+// both. ci_low <= value <= ci_high is a servtuner analyze self-check.
+type BootstrapDifference struct {
+	// CiHigh corresponds to the JSON schema field "ci_high".
+	CiHigh *float64 `json:"ci_high,omitempty,omitzero"`
+
+	// CiLow corresponds to the JSON schema field "ci_low".
+	CiLow *float64 `json:"ci_low,omitempty,omitzero"`
+
+	// InsufficientSamplesReason corresponds to the JSON schema field
+	// "insufficient_samples_reason".
+	InsufficientSamplesReason *string `json:"insufficient_samples_reason,omitempty,omitzero"`
+
+	// Requests in the smaller of the two groups, which the minimum applies to.
+	Samples int `json:"samples"`
+
+	// Value corresponds to the JSON schema field "value".
+	Value *float64 `json:"value,omitempty,omitzero"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BootstrapDifference) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["samples"]; raw != nil && !ok {
+		return fmt.Errorf("field samples in BootstrapDifference: required")
+	}
+	type Plain BootstrapDifference
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.InsufficientSamplesReason != nil && utf8.RuneCountInString(string(*plain.InsufficientSamplesReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "insufficient_samples_reason", 1)
+	}
+	if 0 > plain.Samples {
+		return fmt.Errorf("field %s: must be >= %v", "samples", 0)
+	}
+	*j = BootstrapDifference(plain)
+	return nil
+}
+
 // A non-negative statistic with its bootstrap confidence interval, in the unit of
 // the property that holds it. Either value, ci_low and ci_high are all present, or
 // they are all absent and insufficient_samples_reason says why (too few samples
@@ -685,6 +731,24 @@ func (j *BundleLocation) UnmarshalJSON(value []byte) error {
 	}
 	*j = BundleLocation(plain)
 	return nil
+}
+
+// How much faster the stage's mostly cached requests were than its misses
+// (latency_by_cached_share's most and none groups): the most group's mean minus
+// the none group's, in seconds, negative when faster. The interval is a bootstrap
+// 95% interval of the difference, each group resampled on its own. Each time needs
+// at least 100 requests with it in each group (the minimum-samples rule's floor,
+// as for p50); fewer give the insufficient-samples form. Not the cache's saving
+// alone: in a conversation, the mostly cached requests are the later turns, with
+// longer prompts, so the change also holds the cost of a longer prompt (compare
+// the groups' mean_input_tokens). Present when the stage has both a none and a
+// most group; each time is present when both groups have it.
+type CachedShareChange struct {
+	// E2E corresponds to the JSON schema field "e2e".
+	E2E *BootstrapDifference `json:"e2e,omitempty,omitzero"`
+
+	// Ttft corresponds to the JSON schema field "ttft".
+	Ttft *BootstrapDifference `json:"ttft,omitempty,omitzero"`
 }
 
 type CachedShareLatency struct {
@@ -11671,6 +11735,9 @@ type Stage struct {
 type StageAggregate struct {
 	// AchievedRps corresponds to the JSON schema field "achieved_rps".
 	AchievedRps float64 `json:"achieved_rps"`
+
+	// CachedShareChange corresponds to the JSON schema field "cached_share_change".
+	CachedShareChange *CachedShareChange `json:"cached_share_change,omitempty,omitzero"`
 
 	// E2E corresponds to the JSON schema field "e2e".
 	E2E *LatencySummary `json:"e2e,omitempty,omitzero"`
