@@ -311,15 +311,19 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 }
 
 // kvOffloadKnob is the kv_offload a vLLM ran with: on with a KV connector (from
-// its args or /server_info); off when its args were read (hasArgs) and name
-// none; else on when the LMCache frontend lists an engine registered with it,
-// which only a vLLM running the connector does. A frontend that answered with
-// no engine, or the RunSpec's naming one alone, proves nothing.
-func kvOffloadKnob(offload *spec.KvOffloadInfo, hasArgs bool) (string, bool) {
+// its args or /server_info); off when its args yielded a knob (argsHaveKnobs,
+// so they were read) and name none; else on when the LMCache frontend lists an
+// engine registered with it. The snapshot keeps an engine's model name only, so
+// that engine is a vLLM running the connector, not necessarily this target's:
+// sound for a managed host target, whose frontend the api names only when the
+// args carry the connector and whose LMCache stops with its vLLM, but a
+// frontend an external target shares can mislead. A frontend that answered
+// with no engine, or the RunSpec's naming one alone, proves nothing.
+func kvOffloadKnob(offload *spec.KvOffloadInfo, argsHaveKnobs bool) (string, bool) {
 	switch {
 	case offload != nil && offload.Connector != nil:
 		return KVOffloadOn, true
-	case hasArgs:
+	case argsHaveKnobs:
 		return KVOffloadOff, true
 	case offload != nil && offload.Server != nil && len(offload.Server.Engines) > 0:
 		return KVOffloadOn, true
