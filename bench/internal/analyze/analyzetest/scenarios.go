@@ -18,7 +18,7 @@ func Scenarios() []Scenario {
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
 		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
-		lmcacheTierPressure(), lmcacheKnobs(), lmcacheHostKnobs(), lmcacheHostArgs(), hostKVOffloadNone(),
+		lmcacheTierPressure(), lmcacheKnobs(), lmcacheSidecarRestart(), lmcacheHostKnobs(), lmcacheHostArgs(), hostKVOffloadNone(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -366,6 +366,45 @@ func hostLMCacheServer() *spec.KvOffloadServer {
 			"storage_manager.store_policy":                                  "default",
 		},
 	}
+}
+
+// lmcacheSidecarRestart: a vLLM with LMCache in a native sidecar, whose
+// server restarted during the third stage while vLLM kept running. The
+// snapshot found the server in the sidecar (placement sidecar) with its
+// args, and the frontend was not read, so the declared 4 GB memory tier is
+// verified from the sidecar's --l1-size-gb alone. The sidecar's restart is
+// drift that says LMCache's cache started over, not a cold start, and the
+// restarts series dates it, so only the third stage is excluded.
+func lmcacheSidecarRestart() Scenario {
+	s := healthy("lmcache-sidecar-restart", stage60(4), stage60(6), stage60(8))
+	s.Knobs = map[string]any{target.KnobLMCacheL1SizeGB: 4}
+	s.Signals[input.ReadyPods] = []float64{1}
+	s.Signals[input.Restarts] = []float64{0, 0, 1}
+	reason := target.KVOffloadNoFrontendReason
+	modulePath := "lmcache.integration.vllm.lmcache_mp_connector"
+	placement := spec.KvOffloadPlacementSidecar
+	isSidecar := true
+	for index, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
+		for podIndex := range snapshot.Workloads[0].Pods {
+			restarts := 0
+			if podIndex == 0 {
+				restarts = index // the first pod's server: 0 before the run, 1 after
+			}
+			pod := &snapshot.Workloads[0].Pods[podIndex]
+			pod.Containers = append(pod.Containers, spec.Container{
+				Name: "lmcache", Image: "lmcache/standalone:v0.5.8", Sidecar: &isSidecar, RestartCount: &restarts,
+				LmcacheServer: &spec.LmcacheServerProcess{
+					Args:      []string{"--host=127.0.0.1", "--port=5555", "--l1-size-gb=4", "--eviction-policy=LRU"},
+					Placement: spec.KvOffloadPlacementSidecar,
+				},
+			})
+		}
+		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{
+			Type: spec.KvOffloadKindLmcache, Placement: &placement, ServerAbsentReason: &reason,
+			Connector: &spec.KvConnector{Name: "LMCacheMPConnector", ModulePath: &modulePath},
+		}}
+	}
+	return s
 }
 
 // lmcacheSetupRisk: a vLLM running the LMCache connector it vendors, so the

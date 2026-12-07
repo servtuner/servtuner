@@ -101,6 +101,10 @@ func compareContainers(drift *Drift, where string, before, after spec.Pod) {
 		beforeByName[container.Name] = container
 	}
 	sort.Strings(names)
+	restarted := func(name string) bool {
+		now, found := afterByName[name]
+		return found && restarts(now) > restarts(beforeByName[name])
+	}
 	for _, name := range names {
 		was, now := beforeByName[name], afterByName[name]
 		label := where + " container " + name
@@ -122,7 +126,9 @@ func compareContainers(drift *Drift, where string, before, after spec.Pod) {
 		}
 		if restarts(now) > restarts(was) {
 			change := fmt.Sprintf("%s: restarted %d time(s) during the run", label, restarts(now)-restarts(was))
-			if server := now.LmcacheServer; server != nil && server.Placement == spec.KvOffloadPlacementSidecar {
+			server := now.LmcacheServer
+			othersRestarted := slices.ContainsFunc(names, func(other string) bool { return other != name && restarted(other) })
+			if server != nil && server.Placement == spec.KvOffloadPlacementSidecar && !othersRestarted {
 				// vLLM kept running and its own cache stayed warm: only LMCache's emptied.
 				change += lmcacheSidecarRestart
 			}

@@ -137,6 +137,26 @@ func TestTheSnapshotFindsLMCacheInEitherLayout(t *testing.T) {
 	}
 }
 
+// TestAScriptThatOnlyMentionsLMCacheDoesNotRunIt: vLLM's container whose
+// script names `lmcache server` in a comment or an echo runs no LMCache, so
+// its args stay vLLM's; the line that runs it is the one read.
+func TestAScriptThatOnlyMentionsLMCacheDoesNotRunIt(t *testing.T) {
+	args := []string{"model", "--max-num-seqs=64"}
+	for _, script := range []string{
+		"# start lmcache server first, elsewhere\nexec vllm serve \"$@\"",
+		"echo 'no lmcache server here'; exec vllm serve \"$@\"",
+	} {
+		if process := lmcacheServerProcess([]string{"bash", "-c", script, "x"}, args); process != nil {
+			t.Errorf("%q runs LMCache: %+v", script, process)
+		}
+	}
+	script := "echo starting lmcache server --wrong\n# lmcache server --wrong\nlmcache server --l1-size-gb=4 &\nvllm serve \"$@\""
+	process := lmcacheServerProcess([]string{"bash", "-c", script, "x"}, args)
+	if process == nil || !slices.Equal(process.Args, []string{"--l1-size-gb=4"}) || process.Placement != spec.KvOffloadPlacementContainer {
+		t.Errorf("the running line: %+v", process)
+	}
+}
+
 // TestAPodWithoutLMCacheHasNoPlacement: a plain vLLM, or pods that disagree,
 // record no placement.
 func TestAPodWithoutLMCacheHasNoPlacement(t *testing.T) {
@@ -176,6 +196,13 @@ func TestShellWords(t *testing.T) {
 	}
 	for script, want := range map[string]bool{
 		"exec lmcache server --a": true, "/opt/bin/lmcache server": true, "mylmcache server --a": false, "lmcache serverless": false,
+		"set -e\n  lmcache server --a &": true, "true && nohup lmcache server --a": true, "(lmcache server --a)": true,
+		"./lmcache server --a":                     true,
+		"# start lmcache server first\nvllm serve": false,
+		"  # lmcache server --a":                   false,
+		`echo "starting lmcache server"`:           false,
+		"echo lmcache server --a":                  false,
+		"echo exec lmcache server":                 false,
 	} {
 		if _, found := scriptCommand(script, "lmcache server"); found != want {
 			t.Errorf("scriptCommand(%q) = %v, want %v", script, found, want)
