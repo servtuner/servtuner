@@ -7,7 +7,6 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
-	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
 )
@@ -22,7 +21,7 @@ func Recommend(run input.Run, analysis spec.AnalysisResult) (Outputs, error) {
 	if err != nil {
 		return Outputs{}, err
 	}
-	interval, err := aggregate.ResolveInterval(run.Targets, run.Queries, prometheus.InKubernetes(run.Spec.Target))
+	interval, err := aggregate.ResolveInterval(run.Targets, run.Queries, run.Spec.Target)
 	if err != nil {
 		return Outputs{}, err
 	}

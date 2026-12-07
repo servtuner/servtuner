@@ -237,8 +237,20 @@ func TestSLOThresholdsFromSpec(t *testing.T) {
 	}
 }
 
+func TestResolveIntervalNamesTheHostTargetsJob(t *testing.T) {
+	targets := &spec.PrometheusTargets{Targets: []spec.ScrapedJob{
+		{Job: "servtuner-targets", Role: spec.JobRoleTarget, ScrapeIntervalSeconds: 5},
+		{Job: "gpu-host-vllm", Role: spec.JobRoleOther, ScrapeIntervalSeconds: 15},
+	}}
+	host := spec.Target{Metrics: &spec.TargetMetrics{Job: "gpu-host-vllm", Namespace: "host", Pod: "gpu"}}
+	got, err := ResolveInterval(targets, nil, host)
+	if err != nil || got.Duration != 15*time.Second || got.Job != "gpu-host-vllm" {
+		t.Errorf("the host target's own job sets I: %+v, %v", got, err)
+	}
+}
+
 func TestResolveInterval(t *testing.T) {
-	got, err := ResolveInterval(nil, nil, true)
+	got, err := ResolveInterval(nil, nil, spec.Target{Workload: &spec.WorkloadSelector{}})
 	if err != nil || got.Duration != 5*time.Second || got.Source != spec.ScrapeIntervalSourceAssumed || got.Job != "" {
 		t.Errorf("without targets.json the interval is assumed: %+v, %v", got, err)
 	}
@@ -248,12 +260,12 @@ func TestResolveInterval(t *testing.T) {
 		{Job: "ksm", Role: spec.JobRoleKubeStateMetrics, ScrapeIntervalSeconds: 60},
 		{Job: "dcgm", Role: spec.JobRoleDcgm, ScrapeIntervalSeconds: 30},
 	}}
-	got, err = ResolveInterval(targets, nil, true)
+	got, err = ResolveInterval(targets, nil, spec.Target{Workload: &spec.WorkloadSelector{}})
 	if err != nil || got.Duration != 15*time.Second || got.Job != "cadvisor" || got.Source != spec.ScrapeIntervalSourceDiscovered {
 		t.Errorf("kube-state-metrics and an unrequested DCGM must not count: %+v, %v", got, err)
 	}
 	queries := &spec.PrometheusQueries{Queries: []spec.Query{{Catalog: spec.CatalogNameDcgm, Name: "gpu_util_percent"}}}
-	if got, _ := ResolveInterval(targets, queries, true); got.Duration != 30*time.Second || got.Job != "dcgm" {
+	if got, _ := ResolveInterval(targets, queries, spec.Target{Workload: &spec.WorkloadSelector{}}); got.Duration != 30*time.Second || got.Job != "dcgm" {
 		t.Errorf("a queried DCGM catalog counts: %+v", got)
 	}
 }

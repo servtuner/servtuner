@@ -171,7 +171,7 @@ func (r *run) readTargets(ctx context.Context, roles []spec.JobRole) error {
 	}
 	r.prometheusProblem = ""
 	r.targets = &targets
-	r.resolution = prometheus.ResolveScrapeInterval(targets, roles)
+	r.resolution = prometheus.ResolveScrapeInterval(targets, roles, prometheus.TargetJobOf(r.runSpec.Target))
 	return r.writer.WriteDocument(ctx, bundle.PrometheusTargetsJSON, spec.SchemaPrometheusTargets, targets)
 }
 
