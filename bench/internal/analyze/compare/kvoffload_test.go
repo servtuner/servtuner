@@ -451,7 +451,7 @@ func TestPairedDifferenceLeavesOutTheRequestsSpread(t *testing.T) {
 		}),
 	}, "")
 	e2e := changeOf(t, result, "B").PairedE2E
-	if e2e.Pairs != 100 || e2e.Value == nil || math.Abs(*e2e.Value+0.2) > 1e-9 || *e2e.CiHigh-*e2e.CiLow > 0.01 {
+	if e2e.Pairs != 100 || e2e.Batches == nil || *e2e.Batches != pairedBatches || e2e.Value == nil || math.Abs(*e2e.Value+0.2) > 1e-9 || *e2e.CiHigh-*e2e.CiLow > 0.01 {
 		t.Errorf("paired e2e %+v (value %v [%v, %v]), want -0.2 over 100 pairs, within 0.01", e2e, deref(e2e.Value), deref(e2e.CiLow), deref(e2e.CiHigh))
 	}
 	if ttft := changeOf(t, result, "B").PairedTtft; ttft.Value == nil || math.Abs(*ttft.Value+0.2) > 1e-9 || *ttft.CiHigh-*ttft.CiLow > 1e-9 {
@@ -725,6 +725,9 @@ func TestKVOffloadChangesAreReadAtASustainedStage(t *testing.T) {
 		t.Errorf("comparison at stage %v, change at stage %v (%v RPS), want 2, and 1 (100 RPS)",
 			derefInt(result.ReferenceStageIndex), derefInt(change.ReferenceStageIndex), deref(change.OfferedRps))
 	}
+	if change.SlosJudged == nil || !*change.SlosJudged {
+		t.Errorf("slos_judged %v, want true: the runs have SLO results", change.SlosJudged)
+	}
 	if deref(change.E2E.Value) != -0.25 || deref(change.PairedE2E.Value) != -0.25 {
 		t.Errorf("e2e %v, paired %v, want -0.25 from the sustained stage, not the backlog's -6", deref(change.E2E.Value), deref(change.PairedE2E.Value))
 	}
@@ -733,7 +736,7 @@ func TestKVOffloadChangesAreReadAtASustainedStage(t *testing.T) {
 		without.Analysis.Stages[i].SloResults = []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: ttftSLO}}
 	}
 	change = changeOf(t, mustExperiment(t, []Run{without, with}, ""), "B")
-	const reason = "no stage was sustained by every run"
+	const reason = "no stage where every run met its SLOs"
 	for name, got := range map[string]*string{"e2e": change.E2E.UnavailableReason, "prefill": change.Prefill.UnavailableReason, "paired e2e": change.PairedE2E.UnavailableReason} {
 		if got == nil || !strings.Contains(*got, reason) {
 			t.Errorf("%s: reason %v, want %q", name, got, reason)
@@ -741,6 +744,11 @@ func TestKVOffloadChangesAreReadAtASustainedStage(t *testing.T) {
 	}
 	if change.ReferenceStageIndex != nil || change.OfferedRps != nil || change.E2E.Value != nil || change.PairedTtft.Value != nil || change.SloMaxRps.Value == nil {
 		t.Errorf("%+v, want no stage, no e2e or paired change, and an SLO-max change", change)
+	}
+	// Runs without SLO results judged none: the stage is the highest valid one, the top.
+	change = changeOf(t, mustExperiment(t, []Run{withE2E(plainRun("A", 100), 1), withE2E(lmcacheRun("B", 140, 20, 256), 0.75)}, ""), "B")
+	if change.SlosJudged == nil || *change.SlosJudged || derefInt(change.ReferenceStageIndex) != 1 {
+		t.Errorf("slos_judged %v at stage %v, want false at the top stage, 1", change.SlosJudged, derefInt(change.ReferenceStageIndex))
 	}
 }
 

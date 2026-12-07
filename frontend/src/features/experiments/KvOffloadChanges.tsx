@@ -57,10 +57,10 @@ export function KvOffloadChanges({ comparison }: { comparison: Comparison }) {
         <Text size="xs" c="dimmed">
           Each pair is measured on its runs with the same load steps, the steps most of them used; runs with other
           steps, such as a tuning session&apos;s probe and screening runs, are left out. End-to-end and its parts are
-          means at the highest load every one of those runs sustained, a valid stage with its SLOs met, the
-          configuration&apos;s minus its baseline&apos;s, with a 95% interval when each has two runs or more. Past that
-          load, response times grow with the backlog for as long as a stage runs. The parts add up to the end-to-end
-          change. Negative is faster with LMCache.
+          means at the highest stage where every one of those runs met its SLOs, the configuration&apos;s minus its
+          baseline&apos;s, with a 95% interval when each has two runs or more. Past capacity, response times grow with
+          the backlog for as long as a stage runs; without SLOs the stage is the highest valid one, which may be past
+          capacity. The parts add up to the end-to-end change. Negative is faster with LMCache.
         </Text>
         <Text size="xs" c="dimmed">
           Paired by request compares requests of the same shape at that stage. Its interval leaves out the variation
@@ -115,18 +115,22 @@ function ChangeBlock({ comparison, change }: { comparison: Comparison; change: K
   );
 }
 
-// Which runs and stage the change was measured on, the highest load all its runs sustained; the run ids on hover.
-// Without such a stage there are runs alone. A comparison from before bench recorded them has none, and says nothing.
+// Which runs and stage the change was measured on: the highest stage where every run met its SLOs, or the highest
+// valid one for runs without SLOs (and in a comparison from before bench judged them); the run ids on hover. Without
+// such a stage there are runs alone. A comparison from before bench recorded the runs has none, and says nothing.
 function MeasuredOn({ change }: { change: KvOffloadChange }) {
   const { run_ids: runs, baseline_run_ids: baseline, reference_stage_index: stage, offered_rps: offered } = change;
   if (!runs || !baseline) return null;
+  const judged = change.slos_judged === true;
   const on = `${plural(runs.length, "run")} against ${baseline.length} with the same load steps`;
+  const ids = `Runs ${runs.join(", ")} against ${baseline.join(", ")}.`;
+  const unmeasured = " An SLO that could not be measured, with too few requests, counts as missed.";
   return (
-    <Tooltip label={`Runs ${runs.join(", ")} against ${baseline.join(", ")}.`} multiline w={300}>
+    <Tooltip label={judged ? ids + unmeasured : ids} multiline w={300}>
       <Text size="xs" c="dimmed">
         {stage != null && offered != null
-          ? `At stage ${stage}, ${UNITS.rps(offered)} offered, the highest load every run sustained, on ${on}`
-          : `On ${on}; no load was sustained by every run`}
+          ? `At stage ${stage}, ${UNITS.rps(offered)} offered, ${judged ? "the highest where every run met its SLOs" : "the highest valid in every run"}, on ${on}`
+          : `On ${on}; no stage ${judged ? "where every run met its SLOs" : "valid in every run"}`}
       </Text>
     </Tooltip>
   );
@@ -199,14 +203,19 @@ function ChangeValue({ change, unit }: { change: ChangeInterval; unit: Unit }) {
 
 /**
  * The mean per-request change over requests both sides sent, with its interval and how many pairs. The interval is
- * from batch means, as neighbouring requests share the server's queues.
+ * from batch means, as neighbouring requests share the server's queues; a comparison from before bench used them has
+ * a Student t interval over the pairs, and no batch count.
  */
 function PairedValue({ paired }: { paired: PairedDifference }) {
   if (paired.value == null || paired.ci_low == null || paired.ci_high == null)
     return <Unavailable reason={paired.unavailable_reason} />;
   return (
     <Tooltip
-      label={`Mean difference over ${plural(paired.pairs, "pair")} of requests, 95% interval from 20 batch means in schedule order.`}
+      label={`Mean difference over ${plural(paired.pairs, "pair")} of requests, ${
+        paired.batches == null
+          ? "Student t 95% interval."
+          : `95% interval from ${paired.batches} batch means in schedule order.`
+      }`}
       multiline
       w={300}
     >

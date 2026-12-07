@@ -167,9 +167,9 @@ describe("experiments with and without KV offload", () => {
     // The rate's tooltip has the same words, so this one must be gone before its hover proves anything.
     await userEvent.unhover(within(rowOf(block, "Queue")).getByText("0 ms"));
     await waitForElementToBeRemoved(() => screen.queryByText(repeats));
-    // Three figures would round both ends of the tight paired TTFT interval to −373 ms.
-    expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −373.2 ms to −372.8 ms, 100 pairs");
-    expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −357 ms to −353 ms, 100 pairs");
+    // The golden's bursts slow neighbouring requests together, so batch means give the paired intervals their width.
+    expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −374 ms to −372 ms, 100 pairs");
+    expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −365 ms to −345 ms, 100 pairs");
     await userEvent.hover(within(rowOf(block, PAIRED[1]!)).getByText("−355 ms", { exact: false }));
     expect(
       await screen.findByText(
@@ -237,30 +237,37 @@ describe("experiments with and without KV offload", () => {
     const block = changeBlock("c2");
     const measured = within(block).getByText(/^At stage/);
     expect(measured).toHaveTextContent(
-      "At stage 4, 140 RPS offered, the highest load every run sustained, on 2 runs against 2 with the same load steps",
+      "At stage 4, 140 RPS offered, the highest valid in every run, on 2 runs against 2 with the same load steps",
     );
     await userEvent.hover(measured);
     expect(await screen.findByText("Runs F3, F4 against F1, F2.")).toBeInTheDocument();
     expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
   });
 
-  it("reads the changes at the highest load every run sustained, below the comparison's reference stage", async () => {
+  it("reads the changes at the highest stage where every run met its SLOs, below the comparison's reference stage", async () => {
     expect(kvOffloadPastCapacityComparison.reference_stage_index).toBe(2);
     serveExperiment(analysisOf(kvOffloadPastCapacityComparison));
     renderApp(`/experiments/${NAME}`);
     await screen.findByRole("heading", { name: "With and without KV offload" });
     const block = changeBlock("c2");
     expect(within(block).getByText(/^At stage/)).toHaveTextContent(
-      "At stage 1, 100 RPS offered, the highest load every run sustained, on 2 runs against 2 with the same load steps",
+      "At stage 1, 100 RPS offered, the highest where every run met its SLOs, on 2 runs against 2 with the same load steps",
     );
+    await userEvent.hover(within(block).getByText(/^At stage/));
+    expect(
+      await screen.findByText(
+        "Runs B1, B2 against A1, A2. An SLO that could not be measured, with too few requests, counts as missed.",
+      ),
+    ).toBeInTheDocument();
     expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
   });
 
-  it("says no load was sustained by every run when none was, and why the changes are unavailable", async () => {
+  it("says no stage had every run meet its SLOs when none did, and why the changes are unavailable", async () => {
     // What bench writes when no stage was valid with its SLOs met in every run: runs, no stage, and a reason.
     const unsustained = structuredClone(kvOffloadPastCapacityComparison);
     const change = unsustained.kv_offload_changes![0]!;
-    const reason = "no stage was sustained by every run: none is valid with its SLOs met in all of them";
+    const reason =
+      "no stage where every run met its SLOs: an SLO that could not be measured, with too few requests, counts as missed";
     delete change.reference_stage_index;
     delete change.offered_rps;
     for (const part of [change.e2e, change.queue, change.prefill, change.decode, change.other]) {
@@ -273,7 +280,7 @@ describe("experiments with and without KV offload", () => {
     await screen.findByRole("heading", { name: "With and without KV offload" });
     const block = changeBlock("c2");
     expect(
-      within(block).getByText("On 2 runs against 2 with the same load steps; no load was sustained by every run"),
+      within(block).getByText("On 2 runs against 2 with the same load steps; no stage where every run met its SLOs"),
     ).toBeInTheDocument();
     await userEvent.hover(within(rowOf(block, "End-to-end")).getByText("unavailable"));
     expect(await screen.findByText(reason)).toBeInTheDocument();
@@ -287,6 +294,8 @@ describe("experiments with and without KV offload", () => {
       delete change.baseline_run_ids;
       delete change.reference_stage_index;
       delete change.offered_rps;
+      delete change.slos_judged;
+      delete change.paired_e2e.batches;
     }
     serveExperiment(analysisOf(older));
     renderApp(`/experiments/${NAME}`);
@@ -294,6 +303,11 @@ describe("experiments with and without KV offload", () => {
     const block = changeBlock("c2");
     expect(within(block).queryByText(/^At stage/)).not.toBeInTheDocument();
     expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
+    // Its paired interval was a Student t interval over the pairs, with no batches.
+    await userEvent.hover(within(rowOf(block, PAIRED[1]!)).getByText("−355 ms", { exact: false }));
+    expect(
+      await screen.findByText("Mean difference over 100 pairs of requests, Student t 95% interval."),
+    ).toBeInTheDocument();
   });
 
   it("labels the KV offload knobs in the configurations table", async () => {
