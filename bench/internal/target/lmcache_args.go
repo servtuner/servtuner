@@ -1,0 +1,193 @@
+package target
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/servtuner/servtuner/bench/internal/spec"
+)
+
+// LMCache's server in a vLLM pod, found in a container's command line: a
+// container of its own (a sidecar, native or not) or a second process in
+// vLLM's container, started by the container's shell script. The snapshot
+// records the server's arguments on the container that runs it (lmcache_server)
+// and reads LMCache's settings from them with one reader, LMCacheServerKnobs,
+// whichever container that is.
+
+const (
+	// lmcacheExecutable and lmcacheServerCommand start LMCache's server.
+	lmcacheExecutable    = "lmcache"
+	lmcacheServerCommand = "server"
+	// vllmExecutable and vllmServeCommand start vLLM's server.
+	vllmExecutable   = "vllm"
+	vllmServeCommand = "serve"
+)
+
+// lmcacheServerProcess is what the snapshot records of a container that runs
+// LMCache's server, or nil. The command line is the container's command then
+// its args, as Kubernetes runs them; the server is `lmcache server` in it, or a
+// line of a shell script in it. The server shares vLLM's container (placement
+// container) when that container also runs vLLM, and has its own otherwise.
+func lmcacheServerProcess(command, args []string) *spec.LmcacheServerProcess {
+	commandLine := append(slices.Clone(command), args...)
+	serverArgs, found := lmcacheServerArgs(commandLine)
+	if !found {
+		return nil
+	}
+	placement := spec.KvOffloadPlacementSidecar
+	if runsVLLM(commandLine) {
+		placement = spec.KvOffloadPlacementContainer
+	}
+	return &spec.LmcacheServerProcess{Args: RedactArgs(serverArgs), Placement: placement}
+}
+
+// lmcacheServerArgs are the arguments after `lmcache server` in a command
+// line: as words of their own (the container runs the server), else on a line
+// of a script (`bash -c '... lmcache server <args> & ...'`).
+func lmcacheServerArgs(commandLine []string) ([]string, bool) {
+	if index, found := commandIndex(commandLine, lmcacheExecutable, lmcacheServerCommand); found {
+		return slices.Clone(commandLine[index+2:]), true
+	}
+	for _, argument := range commandLine {
+		if rest, found := scriptCommand(argument, lmcacheExecutable+" "+lmcacheServerCommand); found {
+			return shellWords(rest), true
+		}
+	}
+	return nil, false
+}
+
+// runsVLLM reports whether a command line runs vLLM's server: it holds vLLM's
+// --kv-transfer-config, or `vllm serve` as words or on a script's line.
+func runsVLLM(commandLine []string) bool {
+	if _, found := flagValue(commandLine, []string{kvTransferConfigFlag}); found {
+		return true
+	}
+	if _, found := commandIndex(commandLine, vllmExecutable, vllmServeCommand); found {
+		return true
+	}
+	return slices.ContainsFunc(commandLine, func(argument string) bool {
+		_, found := scriptCommand(argument, vllmExecutable+" "+vllmServeCommand)
+		return found
+	})
+}
+
+// commandIndex finds an executable (by its base name, so a path matches too)
+// followed by its subcommand.
+func commandIndex(commandLine []string, executable, subcommand string) (int, bool) {
+	for index := 0; index+1 < len(commandLine); index++ {
+		if path.Base(commandLine[index]) == executable && commandLine[index+1] == subcommand {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+// scriptCommand finds a command at the start of a word in a script and returns
+// the rest of its line.
+func scriptCommand(script, command string) (string, bool) {
+	for offset := 0; ; {
+		index := strings.Index(script[offset:], command)
+		if index < 0 {
+			return "", false
+		}
+		start, end := offset+index, offset+index+len(command)
+		before := start == 0 || strings.ContainsRune(" \t\n;&|(/", rune(script[start-1]))
+		after := end == len(script) || strings.ContainsRune(" \t\n", rune(script[end]))
+		if before && after {
+			line, _, _ := strings.Cut(script[end:], "\n")
+			return line, true
+		}
+		offset = end
+	}
+}
+
+// shellWords splits one shell command into its words, as a POSIX shell would
+// for plain words and quoting (single quotes, double quotes, backslashes), up
+// to the first unquoted operator that ends the command (&, ;, |), a
+// redirection or a comment.
+// Expansions are kept as written.
+func shellWords(line string) []string {
+	words := []string{}
+	var word strings.Builder
+	inWord := false
+	flush := func() {
+		if inWord {
+			words = append(words, word.String())
+			word.Reset()
+			inWord = false
+		}
+	}
+	for index := 0; index < len(line); index++ {
+		character := line[index]
+		switch {
+		case character == ' ' || character == '\t':
+			flush()
+		case strings.IndexByte("&;|", character) >= 0, character == '#' && !inWord:
+			flush()
+			return words
+		case character == '<' || character == '>':
+			// A redirection ends the arguments; a file descriptor before it is not one.
+			if inWord && strings.Trim(word.String(), "0123456789") == "" {
+				word.Reset()
+				inWord = false
+			}
+			flush()
+			return words
+		case character == '\'':
+			inWord = true
+			closing := strings.IndexByte(line[index+1:], '\'')
+			if closing < 0 {
+				closing = len(line) - index - 1
+			}
+			word.WriteString(line[index+1 : index+1+closing])
+			index += closing + 1
+		case character == '"':
+			inWord = true
+			for index++; index < len(line) && line[index] != '"'; index++ {
+				if line[index] == '\\' && index+1 < len(line) && strings.IndexByte("\"\\$`", line[index+1]) >= 0 {
+					index++
+				}
+				word.WriteByte(line[index])
+			}
+		case character == '\\' && index+1 < len(line):
+			inWord = true
+			index++
+			word.WriteByte(line[index])
+		default:
+			inWord = true
+			word.WriteByte(character)
+		}
+	}
+	flush()
+	return words
+}
+
+// LMCacheServerKnobs are the lmcache.<field> knobs an `lmcache server` command
+// line sets, read through LMCache's catalog in the spellings
+// renderLMCacheServerArgs writes and LMCache's argparse takes: --flag value or
+// --flag=value, a boolean's flag or its negative, a switch's flag. A flag the
+// arguments do not set is absent, since its default is LMCache's.
+func LMCacheServerKnobs(args []string) Knobs {
+	knobs := Knobs{}
+	for name, flag := range lmcacheKnobsByName() {
+		names := append([]string{flag.Flag}, flag.Aliases...)
+		switch kind := knobKinds[flag.Kind]; kind {
+		case knobBoolean:
+			if value, found := booleanFlagValue(args, names, flag.NegativeFlags); found {
+				knobs[name] = value
+			}
+		case knobSwitch:
+			if slices.ContainsFunc(args, func(argument string) bool { return slices.Contains(names, argument) }) {
+				knobs[name] = true
+			}
+		default:
+			if text, found := flagValue(args, names); found {
+				if value, ok := parseKnobValue(text, kind); ok {
+					knobs[name] = value
+				}
+			}
+		}
+	}
+	return knobs
+}

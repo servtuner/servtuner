@@ -38,6 +38,10 @@ mock:
 # mock.faults.maxConcurrency and overCapacity.
 lmcache:
   enabled: false
+  # container: the mock plays vLLM and LMCache in one container. sidecar: LMCache's server in a native sidecar (an
+  # init container named lmcache that restarts on its own), the mock as `lmcache server`, and vLLM reaching it on
+  # the pod's loopback, as servtuner's deployer runs kv_offload placement sidecar.
+  placement: container
   port: 8090
   l1SizeGb: 1          # the memory tier (lmcache server --l1-size-gb)
   chunkSize: 256       # tokens a chunk holds (--chunk-size)

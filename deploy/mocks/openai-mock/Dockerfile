@@ -28,6 +28,8 @@ COPY --from=build /openai-mock /openai-mock
 COPY --from=build /openai-mock /usr/local/bin/vllm
 # And as `python3 -m sglang.launch_server ...`: a managed SGLang (sglang_serve.go).
 COPY --from=build /openai-mock /usr/local/bin/python3
+# And as `lmcache server ...`: LMCache's server in a sidecar beside the mock as vLLM (lmcache_server.go).
+COPY --from=build /openai-mock /usr/local/bin/lmcache
 USER nonroot:nonroot
 EXPOSE 8000
 ENTRYPOINT ["/openai-mock"]

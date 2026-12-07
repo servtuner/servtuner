@@ -138,6 +138,30 @@
           "description": "For example OOMKilled.",
           "type": "string",
           "minLength": 1
+        },
+        "sidecar": {
+          "description": "true for a native sidecar: an init container with restartPolicy Always, which runs beside the pod's containers for the pod's life. Its restart_count comes from the pod's init container statuses. Init containers that run to completion before the others start are not recorded.",
+          "type": "boolean"
+        },
+        "lmcache_server": {
+          "$ref": "#/definitions/lmcacheServerProcess"
+        }
+      }
+    },
+    "lmcacheServerProcess": {
+      "description": "The container runs LMCache's server: `lmcache server` as its command and args, or as a line of the shell script it runs (vLLM's container running both).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["args", "placement"],
+      "properties": {
+        "args": {
+          "description": "The server's arguments, redacted, which the snapshot reads LMCache's settings from.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "placement": {
+          "description": "container when this container also runs vLLM (its args hold --kv-transfer-config, or it runs vllm serve), sidecar otherwise.",
+          "$ref": "../runspec.schema.json#/definitions/kvOffloadPlacement"
         }
       }
     },
@@ -308,6 +332,10 @@
           "description": "Why server is absent: the RunSpec names no frontend, or reading it failed (with the reason).",
           "type": "string",
           "minLength": 1
+        },
+        "placement": {
+          "description": "Where LMCache's server ran, as the snapshot found it in the target's pods (the container whose lmcache_server it is), where every pod agrees; absent without a cluster or when no container runs `lmcache server`.",
+          "$ref": "../runspec.schema.json#/definitions/kvOffloadPlacement"
         }
       },
       "allOf": [

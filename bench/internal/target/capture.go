@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -191,6 +192,9 @@ func kvOffload(ctx context.Context, workload spec.Workload_2, ref TargetRef, rol
 	if offload == nil && workload.TargetInfo != nil {
 		offload = workload.TargetInfo.KvOffload
 	}
+	if offload != nil && offload.Type == spec.KvOffloadKindLmcache {
+		offload.Placement = lmcachePlacement(workload)
+	}
 	if role != spec.WorkloadRoleTarget {
 		if offload != nil && offload.ServerAbsentReason != nil {
 			reason := kvOffloadUpstreamReason
@@ -205,7 +209,7 @@ func kvOffload(ctx context.Context, workload spec.Workload_2, ref TargetRef, rol
 		// Neither container args nor /server_info to read (a server outside
 		// Kubernetes, not in dev mode): the RunSpec still says an LMCache server
 		// is there.
-		offload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}
+		offload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Placement: lmcachePlacement(workload)}
 	}
 	if offload.Type != spec.KvOffloadKindLmcache {
 		result.Problems = append(result.Problems, fmt.Sprintf("%s kv_offload: target.kv_offload names an LMCache frontend, but vLLM runs the %s connector, so it was not read", label, offload.Connector.Name))
@@ -222,6 +226,25 @@ func kvOffload(ctx context.Context, workload spec.Workload_2, ref TargetRef, rol
 		offload.ServerAbsentReason = &reason
 	}
 	return offload
+}
+
+// lmcachePlacement is where the workload's LMCache server runs, from the
+// container of each pod that runs it, when every pod has one and they agree;
+// nil otherwise.
+func lmcachePlacement(workload spec.Workload_2) *spec.KvOffloadPlacement {
+	var placement *spec.KvOffloadPlacement
+	for _, pod := range CommandLinePods(workload) {
+		index := slices.IndexFunc(pod.Containers, func(container spec.Container) bool { return container.LmcacheServer != nil })
+		if index < 0 {
+			return nil
+		}
+		found := pod.Containers[index].LmcacheServer.Placement
+		if placement != nil && *placement != found {
+			return nil
+		}
+		placement = &found
+	}
+	return placement
 }
 
 // kvOffloadUpstreamReason is server_absent_reason for an upstream's LMCache connector.
@@ -280,10 +303,11 @@ func RefsFromRunSpec(runTarget spec.Target, client *http.Client, authorization s
 // target type that wrote it (KnobsFromWorkload), so the extraction rules live
 // in one place; nil without a snapshot. For vLLM it adds whether vLLM ran with
 // LMCache (kvOffloadKnob, so a declared kv_offload is verified, not merely
-// named) and the LMCache knobs its connector's options and its frontend's
-// /config reported, whatever the runner: a host target has no pods, only its
-// target_info. Knobs that only the live endpoints reveal are not in the
-// snapshot document; environment.json carries those.
+// named) and the LMCache knobs its server's arguments (in whichever container
+// runs it), its connector's options and its frontend's /config reported,
+// whatever the runner: a host target has no pods, only its target_info. Knobs
+// that only the live endpoints reveal are not in the snapshot document;
+// environment.json carries those.
 func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (Knobs, error) {
 	if snapshot == nil {
 		return nil, nil
@@ -310,7 +334,8 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 		if value, ok := kvOffloadKnob(offload, argsRead(workload)); ok {
 			knobs[KnobKVOffload] = value
 		}
-		maps.Copy(knobs, LMCacheKnobs(offload))
+		// The server's own report (/config) over its arguments.
+		maps.Copy(knobs, overlayKnobs(lmcacheProcessKnobs(workload), LMCacheKnobs(offload)))
 		if len(knobs) == 0 {
 			return nil, nil
 		}
@@ -341,18 +366,24 @@ func kvOffloadKnob(offload *spec.KvOffloadInfo, hasArgs bool) (string, bool) {
 }
 
 // argsRead reports whether the snapshot holds the server's command line: every
-// container has args (a host's launcher args count as one container,
-// CommandLinePods). The snapshot keeps no container's command, so a container
-// without args may be vLLM running from its command or image default, with a
-// connector nobody read: then kv_offload stays uncaptured rather than off.
+// container that may be the server has args (a host's launcher args count as
+// one container, CommandLinePods), and there is one. The snapshot keeps no
+// container's command, so a container without args may be vLLM running from
+// its command or image default, with a connector nobody read: then kv_offload
+// stays uncaptured rather than off. An LMCache server in a container of its
+// own (lmcacheSidecar) is not vLLM, so its args neither count nor are needed.
 func argsRead(workload spec.Workload_2) bool {
-	pods := CommandLinePods(workload)
-	for _, pod := range pods {
+	read := false
+	for _, pod := range CommandLinePods(workload) {
 		for _, container := range pod.Containers {
+			if lmcacheSidecar(container) {
+				continue
+			}
 			if len(container.Args) == 0 {
 				return false
 			}
+			read = true
 		}
 	}
-	return len(pods) > 0
+	return read
 }

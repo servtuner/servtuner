@@ -401,6 +401,32 @@ func TestDetectDriftOOMKill(t *testing.T) {
 	}
 }
 
+// TestDetectDriftLMCacheSidecarRestart: LMCache's server restarting in a
+// sidecar (a native one: an init container, whose restarts the snapshot reads
+// from the init container statuses) is reported as LMCache's cache starting
+// over, not as a cold start; vLLM's own restart says nothing of LMCache.
+func TestDetectDriftLMCacheSidecarRestart(t *testing.T) {
+	pre := analyzetest.Snapshot(spec.SnapshotPhasePre)
+	isSidecar, none := true, 0
+	pre.Workloads[0].Pods[0].Containers = append(pre.Workloads[0].Pods[0].Containers, spec.Container{
+		Name: "lmcache", Image: "lmcache/standalone:test", Sidecar: &isSidecar, RestartCount: &none,
+		LmcacheServer: &spec.LmcacheServerProcess{Args: []string{"--l1-size-gb=4"}, Placement: spec.KvOffloadPlacementSidecar},
+	})
+	post := analyzetest.Clone(pre)
+	restarts := 2
+	post.Workloads[0].Pods[0].Containers[1].RestartCount = &restarts
+	drift := DetectDrift(pre, post)
+	if len(drift.Changes) != 1 || !strings.Contains(drift.Changes[0], "container lmcache: restarted 2 time(s) during the run: LMCache's server") ||
+		!strings.Contains(drift.Changes[0], "not a cold start") {
+		t.Errorf("sidecar restart: %+v", drift)
+	}
+	post = analyzetest.Clone(pre)
+	post.Workloads[0].Pods[0].Containers[0].RestartCount = &restarts
+	if drift := DetectDrift(pre, post); len(drift.Changes) != 1 || strings.Contains(drift.Changes[0], "LMCache") {
+		t.Errorf("vLLM's restart: %+v", drift)
+	}
+}
+
 func TestChangeTimeIsTheFirstDeviation(t *testing.T) {
 	series := input.MapSignals{
 		input.ReadyPods: {{At: testStart, Value: 2}, {At: testStart.Add(5 * time.Second), Value: 2}, {At: testStart.Add(20 * time.Second), Value: 1}},

@@ -1857,6 +1857,9 @@ type Container struct {
 	// Limits corresponds to the JSON schema field "limits".
 	Limits ResourceQuantities `json:"limits,omitempty,omitzero"`
 
+	// LmcacheServer corresponds to the JSON schema field "lmcache_server".
+	LmcacheServer *LmcacheServerProcess `json:"lmcache_server,omitempty,omitzero"`
+
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
 
@@ -1865,6 +1868,12 @@ type Container struct {
 
 	// RestartCount corresponds to the JSON schema field "restart_count".
 	RestartCount *int `json:"restart_count,omitempty,omitzero"`
+
+	// true for a native sidecar: an init container with restartPolicy Always, which
+	// runs beside the pod's containers for the pod's life. Its restart_count comes
+	// from the pod's init container statuses. Init containers that run to completion
+	// before the others start are not recorded.
+	Sidecar *bool `json:"sidecar,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4641,10 +4650,8 @@ type KvOffload struct {
 	Endpoint string `json:"endpoint"`
 
 	// Where the layer ran beside vLLM on Kubernetes, so a report says which layout it
-	// measured: container (a second process in vLLM's own container) or sidecar (a
-	// container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it
-	// for the Kubernetes servers it deploys; absent when nobody stated it (a target
-	// servtuner does not deploy, or a host).
+	// measured. servtuner writes it for the Kubernetes servers it deploys; absent
+	// when nobody stated it (a target servtuner does not deploy, or a host).
 	Placement *KvOffloadPlacement `json:"placement,omitempty,omitzero"`
 
 	// Tls corresponds to the JSON schema field "tls".
@@ -4886,6 +4893,11 @@ func (j *KvOffloadEngine) UnmarshalJSON(value []byte) error {
 type KvOffloadInfo struct {
 	// Connector corresponds to the JSON schema field "connector".
 	Connector *KvConnector `json:"connector,omitempty,omitzero"`
+
+	// Where LMCache's server ran, as the snapshot found it in the target's pods (the
+	// container whose lmcache_server it is), where every pod agrees; absent without a
+	// cluster or when no container runs `lmcache server`.
+	Placement *KvOffloadPlacement `json:"placement,omitempty,omitzero"`
 
 	// Server corresponds to the JSON schema field "server".
 	Server *KvOffloadServer `json:"server,omitempty,omitzero"`
@@ -5473,6 +5485,39 @@ func (j *LittleCheck) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("field %s: must be >= %v", "start_offset_seconds", 0)
 	}
 	*j = LittleCheck(plain)
+	return nil
+}
+
+// The container runs LMCache's server: `lmcache server` as its command and args,
+// or as a line of the shell script it runs (vLLM's container running both).
+type LmcacheServerProcess struct {
+	// The server's arguments, redacted, which the snapshot reads LMCache's settings
+	// from.
+	Args []string `json:"args"`
+
+	// container when this container also runs vLLM (its args hold
+	// --kv-transfer-config, or it runs vllm serve), sidecar otherwise.
+	Placement KvOffloadPlacement `json:"placement"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *LmcacheServerProcess) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["args"]; raw != nil && !ok {
+		return fmt.Errorf("field args in LmcacheServerProcess: required")
+	}
+	if _, ok := raw["placement"]; raw != nil && !ok {
+		return fmt.Errorf("field placement in LmcacheServerProcess: required")
+	}
+	type Plain LmcacheServerProcess
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = LmcacheServerProcess(plain)
 	return nil
 }
 

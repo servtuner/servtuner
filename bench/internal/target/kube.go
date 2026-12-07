@@ -90,6 +90,23 @@ func podFacts(pod corev1.Pod) spec.Pod {
 	for _, container := range pod.Spec.Containers {
 		facts.Containers = append(facts.Containers, containerFacts(container, statuses[container.Name]))
 	}
+	// Native sidecars (an LMCache server, for one) run beside the containers for
+	// the pod's life, so they are recorded with them, after them, with their
+	// restarts from the init container statuses. Other init containers ran to
+	// completion before the server started.
+	initStatuses := map[string]corev1.ContainerStatus{}
+	for _, status := range pod.Status.InitContainerStatuses {
+		initStatuses[status.Name] = status
+	}
+	for _, container := range pod.Spec.InitContainers {
+		if container.RestartPolicy == nil || *container.RestartPolicy != corev1.ContainerRestartPolicyAlways {
+			continue
+		}
+		sidecar := containerFacts(container, initStatuses[container.Name])
+		isSidecar := true
+		sidecar.Sidecar = &isSidecar
+		facts.Containers = append(facts.Containers, sidecar)
+	}
 	return facts
 }
 
@@ -115,6 +132,7 @@ func containerFacts(container corev1.Container, status corev1.ContainerStatus) s
 		reason := terminated.Reason
 		facts.LastTerminationReason = &reason
 	}
+	facts.LmcacheServer = lmcacheServerProcess(container.Command, container.Args)
 	return facts
 }
 

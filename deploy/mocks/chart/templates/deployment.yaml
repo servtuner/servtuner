@@ -38,20 +38,57 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
+      {{- if include "openaiMock.lmcacheSidecar" . }}
+      initContainers:
+        # LMCache's server as a native sidecar (an init container that restarts on its own), as servtuner's deployer
+        # runs it with placement sidecar: the mock as `lmcache server`, its frontend on lmcache.port. vLLM starts once
+        # the frontend answers.
+        - name: lmcache
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          command: ["lmcache"]
+          args:
+            - server
+            - --host=127.0.0.1
+            - --port=5555
+            - --http-host=0.0.0.0
+            - {{ printf "--http-port=%s" (include "openaiMock.lmcachePort" .) | quote }}
+            - {{ printf "--l1-size-gb=%s" (.Values.lmcache.l1SizeGb | default 1 | toString) | quote }}
+            - {{ printf "--chunk-size=%d" (.Values.lmcache.chunkSize | default 256 | int64) | quote }}
+            - --eviction-policy=LRU
+          ports:
+            - {name: lmcache, containerPort: {{ include "openaiMock.lmcachePort" . }}}
+          startupProbe:
+            httpGet: {path: /healthcheck, port: lmcache}
+            periodSeconds: 1
+            failureThreshold: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      {{- end }}
       containers:
         - name: mock
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- if include "openaiMock.lmcacheEnabled" . }}
-          # As vLLM with LMCache's vendored connector (no kv_connector_module_path): the mock adds the memory tier
-          # and LMCache's frontend. No --host, so it listens on every address, as the default mode does.
+          # As vLLM with LMCache's connector. In vLLM's container, the vendored connector (no
+          # kv_connector_module_path): the mock adds the memory tier and LMCache's frontend itself. With the sidecar,
+          # LMCache's own connector, asking the sidecar's server on the pod's loopback. No --host, so it listens on
+          # every address, as the default mode does.
           command: ["vllm"]
           args:
             - serve
             - {{ .Values.mock.model | quote }}
             - {{ printf "--port=%v" .Values.service.port | quote }}
             - --enable-prompt-tokens-details
+            {{- if include "openaiMock.lmcacheSidecar" . }}
+            - '--kv-transfer-config={"kv_connector":"LMCacheMPConnector","kv_connector_module_path":"lmcache.integration.vllm.lmcache_mp_connector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.server_urls":"tcp://127.0.0.1:5555"}}'
+            {{- else }}
             - '--kv-transfer-config={"kv_connector":"LMCacheMPConnector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"tcp://127.0.0.1","lmcache.mp.port":5555}}'
+            {{- end }}
           {{- end }}
           env:
             - {name: OPENAI_MOCK_LISTEN, value: {{ printf ":%v" .Values.service.port | quote }}}
@@ -73,10 +110,12 @@ spec:
             - {name: OPENAI_MOCK_HONOR_MAX_TOKENS, value: {{ .Values.mock.honorMaxTokens | quote }}}
             - {name: OPENAI_MOCK_ROLE_ONLY_FIRST_CHUNK, value: {{ .Values.mock.roleOnlyFirstChunk | quote }}}
             {{- if include "openaiMock.lmcacheEnabled" . }}
+            {{- if not (include "openaiMock.lmcacheSidecar" .) }}
             {{- /* int64: a large number from a values file is a float, which toString writes as 2e+06. */}}
             - {name: LMCACHE_MOCK_LISTEN, value: {{ printf ":%s" (include "openaiMock.lmcachePort" .) | quote }}}
             - {name: LMCACHE_MOCK_L1_SIZE_GB, value: {{ .Values.lmcache.l1SizeGb | default 1 | toString | quote }}}
             - {name: LMCACHE_MOCK_CHUNK_SIZE, value: {{ .Values.lmcache.chunkSize | default 256 | int64 | quote }}}
+            {{- end }}
             {{- with .Values.lmcache.gpuBlocks }}
             - {name: VLLM_MOCK_GPU_BLOCKS, value: {{ . | int64 | quote }}}
             {{- end }}
@@ -99,7 +138,7 @@ spec:
           ports:
             - {name: openai, containerPort: {{ .Values.service.port }}}
             - {name: metrics, containerPort: {{ .Values.service.metricsPort }}}
-            {{- if include "openaiMock.lmcacheEnabled" . }}
+            {{- if and (include "openaiMock.lmcacheEnabled" .) (not (include "openaiMock.lmcacheSidecar" .)) }}
             - {name: lmcache, containerPort: {{ include "openaiMock.lmcachePort" . }}}
             {{- end }}
           # A TCP probe works with or without TLS; an HTTPS GET /healthz could need a client certificate.

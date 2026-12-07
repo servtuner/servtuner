@@ -86,6 +86,32 @@ func TestLMCacheSettingsSeparateConfigurations(t *testing.T) {
 	}
 }
 
+// TestLMCachePlacementSeparatesConfigurations: the same LMCache in vLLM's
+// container and in a sidecar is two configurations, the placement read from
+// the snapshot or, without one, stated by the RunSpec; an LMCache run that
+// says neither may repeat either, so it is excluded.
+func TestLMCachePlacementSeparatesConfigurations(t *testing.T) {
+	sidecar := lmcacheRun("A", 100, 20, 256)
+	found := spec.KvOffloadPlacementSidecar
+	sidecar.KVOffload.Placement = &found
+	stated := lmcacheRun("B", 120, 20, 256)
+	container := spec.KvOffloadPlacementContainer
+	stated.Spec.Target.KvOffload = &spec.KvOffload{Type: spec.KvOffloadTypeLmcache, Placement: &container}
+	result := mustExperiment(t, []Run{sidecar, stated, lmcacheRun("C", 110, 20, 256)}, "")
+	if len(result.Configurations) != 2 || !slices.Equal(result.VariedKnobs, []string{kvOffloadPlacementKnob}) {
+		t.Fatalf("configurations %+v, varied %v", result.Configurations, result.VariedKnobs)
+	}
+	if placement := configurationOf(t, result, "A").Knobs[kvOffloadPlacementKnob]; placement != "sidecar" {
+		t.Errorf("A's placement %v", placement)
+	}
+	if placement := configurationOf(t, result, "B").Knobs[kvOffloadPlacementKnob]; placement != "container" {
+		t.Errorf("B's placement %v", placement)
+	}
+	if len(result.ExcludedRuns) != 1 || result.ExcludedRuns[0].RunId != "C" {
+		t.Errorf("excluded %+v", result.ExcludedRuns)
+	}
+}
+
 // TestAnUnreadFrontendNeverSplitsRepeats: a run whose LMCache frontend was not
 // read, or that only named it in its RunSpec, is unknown, not different, so
 // it stays a repeat of runs whose frontend reported settings.

@@ -100,7 +100,10 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
    allocate the bundle.
 2. **Snapshot.** Through the Kubernetes API (client-go, read-only RBAC), capture
    the target workload: pods, images and digests, args, env (redacted),
-   resources, replicas, node labels (instance type, GPU) and HPA. Also capture
+   resources, replicas, node labels (instance type, GPU) and HPA. Native
+   sidecars (init containers with restartPolicy Always) are recorded with the
+   containers. A container that runs `lmcache server` (a sidecar, or vLLM's own
+   container through its script) records the server's args and its placement. Also capture
    target-reported info (for example vLLM `/v1/models`, `/version`, and
    `/server_info` when dev mode exposes it; vLLM scheduler flags otherwise come
    from the container args; a host target's from the launcher args the api puts
