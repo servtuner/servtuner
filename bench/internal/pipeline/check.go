@@ -20,7 +20,6 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -647,7 +646,7 @@ func kvOffloadSummary(offload *spec.KvOffload, server *spec.KvOffloadServer) str
 	}
 	summary := fmt.Sprintf("%s %s answered", offload.Type, server.Version)
 	if tier := server.MemoryTier; tier != nil {
-		summary += ", memory tier " + formatGB(float64(tier.CapacityBytes)/analyze.LMCacheBytesPerGB) + " GB"
+		summary += ", memory tier " + formatGB(float64(tier.CapacityBytes)/target.LMCacheSizeBytesPerGB) + " GB"
 		if tier.UsedBytes != nil && tier.CapacityBytes > 0 {
 			summary += fmt.Sprintf(" (%.0f%% used)", 100*float64(*tier.UsedBytes)/float64(tier.CapacityBytes))
 		}
