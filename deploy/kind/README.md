@@ -58,7 +58,7 @@ tuned there with vLLM's CPU build. What worked on the development cluster
   "managedServers.namespace=servtuner-vllm" --set-string
   bench.image.repository=servtuner-bench --set-string bench.image.tag=<tag>` (with `--set-json 'subprocess.secrets=[]'` when the
   subprocess runner had Secrets; the Kubernetes runner mounts a run's Secrets
-  itself). Load the bench image into kind first. An install whose api
+  itself). Load the bench image into kind first (`just kind-load`). An install whose api
   Deployment was once changed with `kubectl patch` needs this upgrade with
   `--server-side=false`: server-side apply cannot drop fields another
   manager owns.

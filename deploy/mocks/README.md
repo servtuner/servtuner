@@ -37,7 +37,7 @@ From this checkout instead, with a local image:
 
 ```
 just images                                  # builds servtuner-mock:<tag> (SERVTUNER_IMAGE_TAG, default e2e)
-# make the image pullable by the cluster (push to your registry, or `kind load docker-image`), then:
+# make the image pullable by the cluster (push to your registry; on kind, `just kind-load` builds and loads it), then:
 helm install openai-mock deploy/mocks/chart -n servtuner-mock --create-namespace \
   --set tls.enabled=true --set tls.clientAuth=required \
   --set image.repository=<registry>/servtuner-mock --set image.tag=<tag>
