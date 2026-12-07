@@ -5305,7 +5305,7 @@
                 "type": "null"
               }
             ],
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "base_flags": {
             "items": {
@@ -5359,7 +5359,7 @@
                 "type": "null"
               }
             ],
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "launcher_url": {
             "maxLength": 512,
@@ -6883,7 +6883,7 @@
                 "type": "null"
               }
             ],
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "disk_tier_gb": {
             "anyOf": [
@@ -7400,7 +7400,7 @@
               }
             ],
             "default": null,
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "base_flags": {
             "items": {
@@ -7457,7 +7457,7 @@
               }
             ],
             "default": null,
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "launcher_url": {
             "maxLength": 512,
@@ -7534,7 +7534,7 @@
               }
             ],
             "default": null,
-            "description": "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+            "description": "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
           },
           "disk_tier_gb": {
             "anyOf": [
@@ -19917,7 +19917,7 @@
         "summary": "Get Managed Target"
       },
       "put": {
-        "description": "Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and\nspec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored\ncredential, and an explicit null removes it (with a Secret servtuner made for it).",
+        "description": "Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and\nspec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored\ncredential, and an explicit null removes it (with a Secret servtuner made for it). Leaving\nout kv_offload altogether removes LMCache's key with it: the slot lives inside kv_offload.",
         "operationId": "update_managed_target_managed_targets__target_id__put",
         "parameters": [
           {
