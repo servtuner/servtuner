@@ -217,6 +217,26 @@ func TestGoldenBundles(t *testing.T) {
 			},
 			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
 		},
+		// The same host with its launcher's args: vLLM's flags and the
+		// connector's settings are read from them.
+		"lmcache-host-args": {
+			grade:                  spec.QualityGradeDegraded,
+			runIssues:              []spec.QualityIssueCode{spec.QualityIssueCodeKnobMismatch},
+			excludedFromComparison: true,
+			knobs: map[string]spec.KnobStatus{
+				"kv_offload": spec.KnobStatusVerified, "vllm.max_num_seqs": spec.KnobStatusVerified,
+				"lmcache.mp.save_unfull_chunk": spec.KnobStatusVerified, "vllm.gpu_memory_utilization": spec.KnobStatusMismatch,
+			},
+			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
+		},
+		// A host without LMCache: args naming no connector verify kv_offload none.
+		"host-kv-offload-none": {
+			grade: spec.QualityGradeGood,
+			knobs: map[string]spec.KnobStatus{
+				"kv_offload": spec.KnobStatusVerified, "vllm.max_num_seqs": spec.KnobStatusVerified,
+			},
+			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
+		},
 		"lmcache-setup-risk": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 			advice: []string{"K8"},

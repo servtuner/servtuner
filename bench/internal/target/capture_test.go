@@ -219,3 +219,53 @@ func assertNoSecrets(t *testing.T, text string) {
 		}
 	}
 }
+
+// TestCaptureReadsAHostTargetsLauncherArgs: a target outside Kubernetes has no
+// pods, so the args its launcher reported (target.launcher) go into the
+// snapshot, redacted, and are read as a container's are: vLLM's knobs, its KV
+// connector and the connector's lmcache.mp.* settings. Args that name no
+// connector say vLLM ran without one.
+func TestCaptureReadsAHostTargetsLauncherArgs(t *testing.T) {
+	connector := `{"kv_connector":"LMCacheMPConnector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.save_unfull_chunk":true}}`
+	args := []string{"example/model-8b", "--host=0.0.0.0", "--port=8000", "--max-num-seqs=64", "--api-key", "sentinel-secret-header", "--kv-transfer-config", connector}
+	runTarget := spec.Target{Type: spec.TargetTypeVllm, Endpoint: "http://host.invalid:8000/v1", Launcher: &spec.LauncherServer{Args: args}}
+	ref, _, err := RefsFromRunSpec(runTarget, nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.Endpoint = nil // no vLLM to ask: the args alone
+	result := Capture(context.Background(), Request{Phase: spec.SnapshotPhasePre, Target: ref, Now: fixedNow})
+	workload := result.Snapshot.Workloads[0]
+	if len(workload.Pods) != 0 || workload.Launcher == nil || len(workload.Launcher.Args) != len(args) || workload.Launcher.Args[5] != RedactedPlaceholder {
+		t.Fatalf("workload = %+v", workload)
+	}
+	document, _ := json.Marshal(result.Snapshot)
+	assertNoSecrets(t, string(document))
+	if err := spec.Validate(spec.SchemaTargetSnapshot, document); err != nil {
+		t.Errorf("host snapshot does not satisfy the schema: %v\n%s", err, document)
+	}
+	if workload.TargetInfo == nil || workload.TargetInfo.KvOffload == nil || workload.TargetInfo.KvOffload.Connector == nil {
+		t.Fatalf("the connector must be read from the launcher's args: %+v", workload.TargetInfo)
+	}
+	knobs, err := SnapshotKnobs(spec.TargetTypeVllm, &result.Snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Knobs{KnobVLLMMaxNumSeqs: result.Knobs[KnobVLLMMaxNumSeqs], KnobKVOffload: KVOffloadOn, KnobLMCacheSaveUnfullChunk: true}
+	if result.Knobs[KnobVLLMMaxNumSeqs] == nil || len(knobs) != len(want) {
+		t.Fatalf("knobs %v (captured %v), want %v", knobs, result.Knobs, want)
+	}
+	for name, value := range want {
+		if knobs[name] != value {
+			t.Errorf("%s = %v, want %v", name, knobs[name], value)
+		}
+	}
+
+	runTarget.Launcher = &spec.LauncherServer{Args: args[:4]}
+	ref, _, _ = RefsFromRunSpec(runTarget, nil, "", nil)
+	ref.Endpoint = nil
+	result = Capture(context.Background(), Request{Phase: spec.SnapshotPhasePre, Target: ref, Now: fixedNow})
+	if knobs, _ := SnapshotKnobs(spec.TargetTypeVllm, &result.Snapshot); knobs[KnobKVOffload] != KVOffloadOff {
+		t.Errorf("args without a connector: kv_offload %v, want off", knobs[KnobKVOffload])
+	}
+}

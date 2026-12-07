@@ -59,6 +59,9 @@ type TargetRef struct {
 	// KVOffload is the KV offload layer's frontend (target.kv_offload), read
 	// into target_info.kv_offload.server; nil when the RunSpec names none.
 	KVOffload *Endpoint
+	// Launcher is the server's args as its launcher reported them, for a
+	// target outside Kubernetes (target.launcher); nil when the RunSpec has none.
+	Launcher *spec.LauncherServer
 }
 
 // Request describes one snapshot.
@@ -145,6 +148,11 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 		result.Problems = append(result.Problems, label+" workload: the RunSpec names no workload selector, so Kubernetes facts were not captured")
 	}
 
+	if ref.Launcher != nil && len(workload.Pods) == 0 {
+		// Redacted again here, as a pod's args are: the bundle never holds a secret,
+		// whoever wrote the RunSpec.
+		workload.Launcher = &spec.LauncherServer{Args: RedactArgs(ref.Launcher.Args)}
+	}
 	knobs := ref.Adapter.KnobsFromWorkload(workload)
 	if ref.Endpoint != nil {
 		info, err := ref.Adapter.Info(ctx, *ref.Endpoint)
@@ -243,6 +251,7 @@ func RefsFromRunSpec(runTarget spec.Target, client *http.Client, authorization s
 		Adapter:  adapter,
 		Selector: runTarget.Workload,
 		Endpoint: &Endpoint{Client: client, BaseURL: runTarget.Endpoint, Authorization: authorization},
+		Launcher: runTarget.Launcher,
 	}
 	var upstreams []TargetRef
 	for _, upstream := range runTarget.Upstreams {

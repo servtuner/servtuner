@@ -4190,6 +4190,14 @@ export interface components {
             /** Vllm State */
             vllm_state?: string | null;
         };
+        /** LauncherServer */
+        LauncherServer: {
+            /**
+             * Args
+             * @description The server's args after its entry point (vllm serve's model first), as /proc/<pid>/cmdline has them. A flag that carries a secret has its value redacted.
+             */
+            args: string[];
+        };
         /**
          * LimitsPolicy
          * @enum {string}
@@ -6135,6 +6143,8 @@ export interface components {
             /** @default null */
             kv_offload: components["schemas"]["RunSpec_KvOffload"] | null;
             /** @default null */
+            launcher: components["schemas"]["LauncherServer"] | null;
+            /** @default null */
             metrics: components["schemas"]["RunSpec_TargetMetrics"] | null;
             /** Model */
             model: string;
@@ -7277,6 +7287,7 @@ export interface components {
             endpoint: string;
             hardware?: components["schemas"]["DeclaredHardware"] | null;
             kv_offload?: components["schemas"]["KvOffload"] | null;
+            launcher?: components["schemas"]["LauncherServer"] | null;
             metrics?: components["schemas"]["TargetMetrics"] | null;
             /** Model */
             model: string;
@@ -7467,6 +7478,8 @@ export interface components {
             hardware: components["schemas"]["TargetCreate_DeclaredHardware"] | null;
             /** @default null */
             kv_offload: components["schemas"]["TargetCreate_KvOffload"] | null;
+            /** @default null */
+            launcher: components["schemas"]["LauncherServer"] | null;
             /** @default null */
             metrics: components["schemas"]["TargetCreate_TargetMetrics"] | null;
             /** Model */
@@ -8121,6 +8134,8 @@ export interface components {
             /** @default null */
             kv_offload: components["schemas"]["UnsavedTargetCheck_KvOffload"] | null;
             /** @default null */
+            launcher: components["schemas"]["LauncherServer"] | null;
+            /** @default null */
             metrics: components["schemas"]["UnsavedTargetCheck_TargetMetrics"] | null;
             /** Model */
             model: string;
@@ -8314,6 +8329,8 @@ export interface components {
         Workload: {
             hardware_profile?: components["schemas"]["HardwareProfile"] | null;
             hpa?: components["schemas"]["servtuner_api__models__generated__bundle__target_snapshot_schema__Hpa"] | null;
+            /** @description A target outside Kubernetes (no pods): the args its launcher reported, from the RunSpec's target.launcher, redacted. Knobs and the KV connector are read from them as from a container's args. */
+            launcher?: components["schemas"]["LauncherServer"] | null;
             /** Nodes */
             nodes?: components["schemas"]["Node"][] | null;
             /** Pods */

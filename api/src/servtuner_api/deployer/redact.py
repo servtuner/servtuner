@@ -25,8 +25,11 @@ _MAPPING_LIST = re.compile(rf"""(['"]{_SECRET_NAMES}['"]\s*:\s*)\[[^\]]*\]""")
 # A keyword argument or repr field: api_key='value'.
 _KEYWORD = re.compile(rf"""(\b{_SECRET_NAMES}\s*=\s*)(['"])(?:(?!\2).)*\2""")
 
-# A command-line flag: --api-key value or --api-key=value.
-_FLAG = re.compile(r"(--(?:admin-api-key|api-key|ssl-keyfile-password)(?:=|\s+))(?!--)(\S+)")
+# The command-line flags whose values are secrets, as SGLang and vLLM spell them.
+_SECRET_FLAGS = ("--admin-api-key", "--api-key", "--ssl-keyfile-password")
+
+# A command-line flag in text: --api-key value or --api-key=value.
+_FLAG = re.compile(rf"((?:{'|'.join(_SECRET_FLAGS)})(?:=|\s+))(?!--)(\S+)")
 
 
 def redact_secrets(text: str) -> str:
@@ -35,3 +38,19 @@ def redact_secrets(text: str) -> str:
     text = _MAPPING_LIST.sub(rf"\1['{REDACTED}']", text)
     text = _KEYWORD.sub(rf"\1\2{REDACTED}\2", text)
     return _FLAG.sub(rf"\1{REDACTED}", text)
+
+
+def redact_args(args: list[str]) -> list[str]:
+    """A server's argv with every secret flag's value replaced by ``REDACTED``: ``--api-key
+    value`` and ``--api-key=value``. The launcher reads keys on the host and never puts one in
+    argv, but a run must not store a secret whatever a launcher reports."""
+    redacted: list[str] = []
+    for argument in args:
+        flag, has_value, _ = argument.partition("=")
+        if redacted and redacted[-1] in _SECRET_FLAGS and not argument.startswith("--"):
+            redacted.append(REDACTED)
+        elif has_value and flag in _SECRET_FLAGS:
+            redacted.append(f"{flag}={REDACTED}")
+        else:
+            redacted.append(argument)
+    return redacted

@@ -281,6 +281,9 @@
         "hardware": {
           "$ref": "#/definitions/declaredHardware"
         },
+        "launcher": {
+          "$ref": "#/definitions/launcherServer"
+        },
         "metrics": {
           "$ref": "#/definitions/targetMetrics"
         },
@@ -1037,6 +1040,23 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/definitions/staticGpuPrice"
+          }
+        }
+      }
+    },
+    "launcherServer": {
+      "description": "The server servtuner launcher runs for a target outside Kubernetes, as the launcher reports it (GET /server) when the api starts the run. With no pods to read, the snapshot keeps these args where a container's go, so the knob check reads vLLM's flags and its KV connector from them. The launcher's token never enters the RunSpec.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "args"
+      ],
+      "properties": {
+        "args": {
+          "description": "The server's args after its entry point (vllm serve's model first), as /proc/<pid>/cmdline has them. A flag that carries a secret has its value redacted.",
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       }

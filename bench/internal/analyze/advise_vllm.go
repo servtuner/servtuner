@@ -14,6 +14,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/stats"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // adviseVLLM runs the vLLM advisor (V1 to V13) when the
@@ -144,7 +145,7 @@ func hasKVConnector(snapshots ...*spec.TargetSnapshot) bool {
 				return true
 			}
 		}
-		for _, pod := range workload.Pods {
+		for _, pod := range target.CommandLinePods(workload) {
 			for _, container := range pod.Containers {
 				for _, arg := range container.Args {
 					for _, flag := range []string{"--kv-transfer-config", "--kv-offloading-size"} {
