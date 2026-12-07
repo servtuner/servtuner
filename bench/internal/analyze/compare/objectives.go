@@ -300,9 +300,11 @@ func stageAggregate(run Run, index int) (spec.StageAggregate, bool) {
 // than measured, a lower bound when more is better and an upper bound when
 // less is (a cost per request divides by the SLO-max).
 //
-// A censored run is pooled only when every run is: beside measured runs, its
-// floor would pull the mean down and widen the interval, so it is left out
-// and counted (floors_left_out).
+// A censored run at or below the measured runs' mean says nothing the
+// measured runs do not: pooled, it would only pull the mean down and widen
+// the interval, so it is left out and counted (floors_left_out). One above
+// that mean is a rate the configuration held and its measured runs fall
+// short of, so it stays, and the estimate stays a bound.
 //
 // readsSLOMax is false for an objective measured per request at the SLO-max
 // stage (token cost): censoring does not bound it.
@@ -349,15 +351,23 @@ func isFloor(run Run) bool {
 	return sloMax != nil && sloMax.FailedStageIndex == nil && !sloMax.IsInterpolated
 }
 
-// measuredRuns are the runs that are not floors, and how many floors that
-// leaves out; all of them, none left out, when every run is a floor, so a
-// configuration with only floors stays a lower bound.
+// measuredRuns leaves out the floors at or below the mean SLO-max of the runs
+// that are not floors, and says how many; with no such run, it keeps them all.
 func measuredRuns(runs []Run) ([]Run, int) {
-	measured := slices.DeleteFunc(slices.Clone(runs), isFloor)
-	if len(measured) == 0 {
+	var rates []float64
+	for _, run := range runs {
+		if sloMax := run.Analysis.Capacity.SloMax; sloMax != nil && !isFloor(run) {
+			rates = append(rates, sloMax.Rps)
+		}
+	}
+	if len(rates) == 0 {
 		return runs, 0
 	}
-	return measured, len(runs) - len(measured)
+	mean := aggregate.Mean(rates)
+	kept := slices.DeleteFunc(slices.Clone(runs), func(run Run) bool {
+		return isFloor(run) && run.Analysis.Capacity.SloMax.Rps <= mean
+	})
+	return kept, len(runs) - len(kept)
 }
 
 func unavailable(samples int, reason string) spec.ObjectiveInterval {

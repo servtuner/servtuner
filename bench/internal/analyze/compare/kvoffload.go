@@ -496,8 +496,9 @@ func meanChange(runs, baseline []Run, stageIndex int, part stagePart, missing st
 // sloMaxChange is the change in SLO-max rate. A side where some run held its
 // SLOs at every stage has only a lower bound for its rate: the layer's side
 // censored makes the change a lower bound, the baseline's an upper one, and
-// both leave no direction to report. A side with measured runs leaves its
-// floors out, as a configuration's estimate does.
+// both leave no direction to report. Each side leaves out its floors at or
+// below its measured runs' mean, as a configuration's estimate does, so the
+// samples count only the runs pooled.
 func sloMaxChange(runs, baseline []Run) spec.ChangeInterval {
 	runs, _ = measuredRuns(runs)
 	baseline, _ = measuredRuns(baseline)

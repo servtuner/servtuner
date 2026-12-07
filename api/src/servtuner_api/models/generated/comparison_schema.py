@@ -86,7 +86,7 @@ class ObjectiveInterval1(BaseModel):
     is_lower_bound: Annotated[
         bool,
         Field(
-            description="True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder."
+            description="True when some pooled run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate (a floor) and the true value may be higher. Floors at or below the mean of the configuration's measured runs are not pooled (floors_left_out); one above it is, and makes the estimate a lower bound. A lower-bound runner-up cannot be beaten; extend the ladder."
         ),
     ] = False
     samples: Annotated[
@@ -102,7 +102,7 @@ class ObjectiveInterval1(BaseModel):
     floors_left_out: Annotated[
         int,
         Field(
-            description="Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.",
+            description="Runs left out of this estimate because they never failed their SLOs within their ladder, so their SLO-max is only a floor, and that floor is at or below the mean SLO-max of the configuration's measured runs: it says nothing they do not. samples excludes them. Only objectives read at the SLO-max leave floors out.",
             ge=0,
         ),
     ] = 0
@@ -119,7 +119,7 @@ class ObjectiveInterval2(BaseModel):
     is_lower_bound: Annotated[
         bool,
         Field(
-            description="True when every run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate and the true value may be higher (a configuration with a measured run leaves such floors out: floors_left_out). A lower-bound runner-up cannot be beaten; extend the ladder."
+            description="True when some pooled run never failed its SLOs within its ladder, so its SLO-max is the top stage's rate (a floor) and the true value may be higher. Floors at or below the mean of the configuration's measured runs are not pooled (floors_left_out); one above it is, and makes the estimate a lower bound. A lower-bound runner-up cannot be beaten; extend the ladder."
         ),
     ] = False
     samples: Annotated[
@@ -135,7 +135,7 @@ class ObjectiveInterval2(BaseModel):
     floors_left_out: Annotated[
         int,
         Field(
-            description="Runs left out of this estimate because they never failed their SLOs within their ladder: their SLO-max is only a floor, and the configuration has runs with a measured one. Only objectives read at the SLO-max leave floors out.",
+            description="Runs left out of this estimate because they never failed their SLOs within their ladder, so their SLO-max is only a floor, and that floor is at or below the mean SLO-max of the configuration's measured runs: it says nothing they do not. samples excludes them. Only objectives read at the SLO-max leave floors out.",
             ge=0,
         ),
     ] = 0
@@ -406,7 +406,7 @@ class KvOffloadChange(BaseModel):
     slo_max_rps: Annotated[
         ChangeInterval,
         Field(
-            description="The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did."
+            description="The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some pooled run with the layer held its SLOs at every stage, an upper bound when some pooled baseline run did, unavailable when both did. Each side leaves out such runs whose SLO-max is at or below its measured runs' mean, as a configuration's estimate does (floors_left_out), so samples and baseline_samples count only the runs pooled."
         ),
     ]
 

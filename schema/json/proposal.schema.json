@@ -121,6 +121,7 @@
           "type": "number"
         },
         "run_ids": {
+          "description": "The runs its values come from: its screening runs, or once the confirmation runs are ranked, its confirmation runs.",
           "type": "array",
           "items": {
             "type": "string"
