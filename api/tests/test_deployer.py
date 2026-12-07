@@ -355,6 +355,9 @@ class RaisingClient:
     def apply(self, *args: Any, **kwargs: Any) -> Any:
         raise self.error
 
+    def list(self, *args: Any, **kwargs: Any) -> Any:
+        raise self.error
+
 
 def test_the_cluster_reports_a_kind_it_does_not_serve() -> None:
     cluster = LightkubeManagedCluster(client=RaisingClient(bare_404()))

@@ -166,7 +166,7 @@ GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}
                                   an offline install sets FLASHINFER_NO_DOWNLOAD on its pods
                                   spec.kv_offload.placement: container (default: LMCache in vLLM's container) or sidecar
                                   (a native sidecar, Kubernetes only, lmcache_driven only; device_class, sidecar_image;
-                                  it shares vLLM's GPUs through a DRA ResourceClaimTemplate <name>-gpu);
+                                  it shares vLLM's GPUs through a DRA ResourceClaimTemplate <name>-gpu-<hash>);
                                   a PUT that moves it redeploys a running target first
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU

@@ -20,6 +20,9 @@ from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 HTTP_NOT_FOUND = 404
 
 
+HTTP_FORBIDDEN = 403
+
+
 HTTP_OK = 200
 
 
@@ -61,6 +64,13 @@ class ManagedCluster(Protocol):
 
     def pods(self, namespace: str, labels: Mapping[str, str]) -> list[dict[str, Any]]: ...
 
+    def labelled(
+        self, api_version: str, kind: str, namespace: str, labels: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """The objects of a kind that carry these labels. Raises ResourceTypeMissingError when the
+        cluster serves no such kind, and ForbiddenError when servtuner may not list it."""
+        ...
+
     def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
         """The container's log. For a container that is terminated or in CrashLoopBackOff, kubelet
         serves the instance that exited (no newer one exists yet)."""
@@ -90,6 +100,14 @@ class ResourceTypeMissingError(LookupError):
 
     def __init__(self, kind: str) -> None:
         super().__init__(f"the cluster serves no {kind} resource")
+        self.kind = kind
+
+
+class ForbiddenError(PermissionError):
+    """servtuner's role does not cover this kind (an api newer than its chart's RBAC)."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"servtuner may not list {kind} resources")
         self.kind = kind
 
 

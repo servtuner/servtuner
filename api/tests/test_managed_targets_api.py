@@ -448,7 +448,10 @@ def test_moving_lmcache_redeploys_a_running_target(
     first = deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": knobs})
     assert first.status_code == 202, first.text
     assert deployments(cluster) == 1
-    assert has_sidecar(cluster) and claim_templates(cluster) == [created.json()["name"] + "-gpu"]
+    assert has_sidecar(cluster) and [
+        template.startswith(created.json()["name"] + "-gpu-")
+        for template in claim_templates(cluster)
+    ] == [True]
 
     # Into vLLM's container: redeployed with the knobs it ran, the claim template gone, and the
     # runs say container.
