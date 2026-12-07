@@ -566,7 +566,11 @@ describe("run detail tabs", () => {
       expect(within(row).getByText(cell)).toBeInTheDocument();
     }
     await userEvent.hover(within(row).getByText("−50 ms"));
-    expect(await screen.findByText("95% interval; the smaller group has 100 requests")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "95% interval; the smaller group has 100 requests. It treats them as independent, so under load it is narrower than the truth.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("sets prefill speed against LMCache's load speed in a part of its own", async () => {
