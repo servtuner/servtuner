@@ -884,8 +884,9 @@ def lmcache_runspec(deployment: Deployment) -> dict[str, Any]:
 
 def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
     """The snapshot read LMCache's connector and frontend, the analysis split prompt tokens by
-    source with some loaded through LMCache, and the LMCache advisor named the vendored connector
-    (K8). Each check has a wide margin: nothing depends on how fast the mock answered."""
+    source with some loaded through LMCache, some stage has a response time split (from the mock's
+    vLLM request histograms), and the LMCache advisor named the vendored connector (K8). Each check
+    has a wide margin: nothing depends on how fast the mock answered."""
     snapshot = api.get(f"/runs/{run_id}/files/target/snapshot-pre.json").json()
     offloads: list[dict[str, Any]] = [
         info["kv_offload"]
@@ -910,6 +911,8 @@ def check_lmcache_bundle(api: httpx2.Client, run_id: str) -> None:
         sources.get("prompt_tokens", 0) > 0 and sources.get("kv_offload_share", 0) > 0,
         f"the analysis splits prompt tokens by source, some loaded through LMCache ({sources})",
     )
+    splits = [split for stage in analysis["stages"] if (split := stage.get("response_time_split"))]
+    check(bool(splits), f"the analysis splits response time by vLLM's request phases ({splits})")
     recommendations = api.get(f"/runs/{run_id}/recommendations").json()["recommendations"]
     rules = {item["rule"] for item in recommendations}
     check("K8" in rules, f"the LMCache advisor names the vendored connector, K8 ({sorted(rules)})")
