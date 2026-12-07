@@ -1,6 +1,6 @@
 # vLLM with LMCache in a sidecar container, lmcache_driven, one GPU shared through one DRA claim.
 # The Kubernetes form of the docker layout that passed in the #380 check (see README.md): the GPU host
-# cannot run the NVIDIA DRA driver (WSL2), so this manifest itself was not applied with a GPU.
+# cannot run the NVIDIA DRA driver (WSL2), so this manifest was never applied to a cluster.
 apiVersion: resource.k8s.io/v1
 kind: ResourceClaimTemplate
 metadata:
