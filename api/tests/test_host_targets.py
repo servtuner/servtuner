@@ -18,7 +18,11 @@ from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError
-from servtuner_api.deployer.launcher import LauncherDeployer, LauncherError
+from servtuner_api.deployer.launcher import (
+    LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS,
+    LauncherDeployer,
+    LauncherError,
+)
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
@@ -70,6 +74,10 @@ class FakeLauncher:
         # host's network lets servtuner reach it.
         self.lmcache_key = LMCACHE_KEY
         self.lmcache_reachable = True
+        # A port the host's firewall filters: the connection neither opens nor is refused, so it
+        # ends when the client's connect timeout does (recorded here).
+        self.lmcache_filtered = False
+        self.lmcache_connect_timeouts: list[float] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.port != LAUNCHER_PORT:
@@ -107,6 +115,9 @@ class FakeLauncher:
     def handle_lmcache(self, request: httpx2.Request) -> httpx2.Response:
         if not self.lmcache_reachable:
             raise httpx2.ConnectError("connection refused", request=request)
+        if self.lmcache_filtered:
+            self.lmcache_connect_timeouts.append(request.extensions["timeout"]["connect"])
+            raise httpx2.ConnectTimeout("timed out", request=request)
         self.requests.append(
             (request.method, f"lmcache:{request.url.port}{request.url.path}", None)
         )
@@ -846,6 +857,23 @@ def test_a_keyed_hosts_readiness_reads_lmcaches_frontend_with_the_key(tmp_path: 
         "ready"
     )
     assert not any(path.startswith("lmcache:") for _, path, _ in launcher.requests)
+
+
+def test_a_filtered_lmcache_frontend_port_is_not_reachable_before_the_gateway_gives_up(
+    tmp_path: Path,
+) -> None:
+    # A firewall that drops packets to kv_offload.http_port (a WSL2 host without its port proxy)
+    # never refuses the connection: readiness gives up after a short connect timeout and says why,
+    # before the gateway in front of the api answers 504.
+    launcher = FakeLauncher()
+    host = deployer(tmp_path, launcher, render_lmcache=fake_lmcache_args)
+    keyed = offloaded(api_key={"name": "lmcache-key", "key": "token"}, http_port=8090)
+    opened = deployment(host.deploy("rtx3070", "servtuner-external", keyed, {}), frontend_open=True)
+    launcher.lmcache_filtered = True
+    filtered = host.poll("01T", "rtx3070", "servtuner-external", keyed, opened)
+    assert filtered.state == "failed"
+    assert "http://vllm-host.example:8090 is not reachable from servtuner" in filtered.reason
+    assert launcher.lmcache_connect_timeouts == [LMCACHE_FRONTEND_CONNECT_TIMEOUT_SECONDS]
 
 
 def test_lmcache_on_a_host_is_refused_without_its_parts(tmp_path: Path) -> None:
