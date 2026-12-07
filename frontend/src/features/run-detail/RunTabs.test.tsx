@@ -579,7 +579,35 @@ describe("run detail tabs", () => {
     await userEvent.hover(within(row).getByText("−50 ms"));
     expect(
       await screen.findByText(
-        "95% interval from 18 batches of neighbouring requests; the smaller group has 100 requests.",
+        "95% interval from 18 batches of neighbouring requests; the smaller group has 100 requests. The interval allows for neighbouring requests moving together, not for latency that rises through the stage while the cached share drifts.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(table).getByText(/with its 95% interval from batches of neighbouring requests\. The interval allows/),
+    ).toBeInTheDocument();
+    expect(within(table).queryByText(/as independent/)).toBeNull();
+  });
+
+  it("keeps the independence caveat for a change from before batch means, a bootstrap with no batches", async () => {
+    const [first, ...rest] = kvOffloadAnalysis.stages;
+    const change = {
+      ttft: { value: -0.05, ci_low: -0.07, ci_high: -0.03, samples: 100 },
+      e2e: { value: 0, ci_low: -0.01, ci_high: 0.01, samples: 100 },
+    };
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, cached_share_change: change }, ...rest] });
+    renderApp(`/runs/${succeededRun.id}?tab=server`);
+    const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
+    expect(
+      within(table).getByText(
+        /with its 95% interval\. The interval treats the stage's requests as independent, so under load it is narrower than the truth\./,
+      ),
+    ).toBeInTheDocument();
+    expect(within(table).queryByText(/batches of neighbouring requests/)).toBeNull();
+    const row = within(table).getByRole("row", { name: /^Stage 0/ });
+    await userEvent.hover(within(row).getByText("−50 ms"));
+    expect(
+      await screen.findByText(
+        "95% interval; the smaller group has 100 requests. The interval treats the stage's requests as independent, so under load it is narrower than the truth.",
       ),
     ).toBeInTheDocument();
   });

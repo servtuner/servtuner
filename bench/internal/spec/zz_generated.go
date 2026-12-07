@@ -695,13 +695,17 @@ func (j *BundleLocation) UnmarshalJSON(value []byte) error {
 // the time, in send order (the schedule's), are cut into 20 contiguous batches as
 // equal as the count allows, the change is taken in each batch with requests in
 // both groups (batches), and a Student t interval over those batch changes is set
-// around the stage's change. Each time needs at least 40 requests in the two
-// groups (two a batch) and 10 batches with both groups; fewer give the
-// insufficient-samples form. Not the cache's saving alone: in a conversation, the
-// mostly cached requests are the later turns, with longer prompts, so the change
-// also holds the cost of a longer prompt (compare the groups' mean_input_tokens).
-// Present when the stage has both a none and a most group; each time is present
-// when both groups have it.
+// around the stage's change. Each batch change counts the same whatever its
+// groups' balance, which errs wide. The interval allows for neighbouring requests
+// moving together, not for latency that rises through the stage while the cached
+// share drifts (a queue growing past capacity while later, cached turns arrive):
+// the stage's change then mixes the two, and the interval can miss. Each time
+// needs at least 40 requests in the two groups (two a batch) and 10 batches with
+// both groups; fewer give the insufficient-samples form. Not the cache's saving
+// alone: in a conversation, the mostly cached requests are the later turns, with
+// longer prompts, so the change also holds the cost of a longer prompt (compare
+// the groups' mean_input_tokens). Present when the stage has both a none and a
+// most group; each time is present when both groups have it.
 type CachedShareChange struct {
 	// E2E corresponds to the JSON schema field "e2e".
 	E2E *GroupDifference `json:"e2e,omitempty,omitzero"`
