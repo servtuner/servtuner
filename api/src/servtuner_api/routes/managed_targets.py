@@ -123,7 +123,8 @@ async def update_managed_target(
 ) -> ManagedTargetResource:
     """Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and
     spec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored
-    credential, and an explicit null removes it (with a Secret servtuner made for it)."""
+    credential, and an explicit null removes it (with a Secret servtuner made for it). Leaving
+    out kv_offload altogether removes LMCache's key with it: the slot lives inside kv_offload."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors():

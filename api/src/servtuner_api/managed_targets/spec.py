@@ -136,7 +136,8 @@ SERVTUNER_OWNED_FLAGS = frozenset(
 
 # What a PUT does with a host target's credential slot (ManagedTargetService.update).
 HOST_CREDENTIAL_ON_UPDATE = (
-    "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+    "On a host target, a credential: on PUT, leaving it out keeps the stored one; null"
+    " removes it."
 )
 
 

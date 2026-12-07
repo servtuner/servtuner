@@ -535,6 +535,11 @@ def test_an_update_keeps_each_credential_it_leaves_out_and_null_removes_it(
     assert store.read(secret["lmcache_api_key"]) is None
     assert api.get(route).json()["credentials"] == credentials
 
+    edited["spec"]["launcher_token"] = None
+    no_token = api.put(route, json=edited)
+    assert no_token.status_code == 200, no_token.text
+    assert no_token.json()["credentials"]["launcher_token"] == {"is_set": False}
+
 
 def test_a_hosts_run_target_names_lmcache_only_when_it_runs_with_its_key() -> None:
     key = {"name": "lm", "key": "token"}
