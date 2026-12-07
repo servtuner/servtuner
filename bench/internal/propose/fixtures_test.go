@@ -1,8 +1,10 @@
 package propose
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,9 +13,10 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
-// updateFixtures rewrites bench/testdata/propose/runs from the table below:
+// updateFixtures rewrites bench/testdata/propose/runs from the table below;
+// without it, TestFixtureBundlesAreCurrent fails when they drift:
 //
-//	go test ./internal/propose -run TestWriteFixtureBundles -update
+//	go test ./internal/propose -run TestFixtureBundlesAreCurrent -update
 var updateFixtures = flag.Bool("update", false, "rewrite the fixture bundles under bench/testdata/propose")
 
 const (
@@ -124,16 +127,19 @@ func fixtureBundles() []fixtureBundle {
 	return bundles
 }
 
-func TestWriteFixtureBundles(t *testing.T) {
-	if !*updateFixtures {
-		t.Skip("pass -update to rewrite the fixture bundles")
-	}
+func TestFixtureBundlesAreCurrent(t *testing.T) {
 	base, err := os.ReadFile(minimalRunSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without -update the bundles are written to a scratch directory and
+	// compared with the committed ones.
+	root := t.TempDir()
+	if *updateFixtures {
+		root = fixtureDir
+	}
 	for _, fixture := range fixtureBundles() {
-		directory := filepath.Join(fixtureDir, "runs", fixture.dir)
+		directory := filepath.Join(root, "runs", fixture.dir)
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -152,6 +158,41 @@ func TestWriteFixtureBundles(t *testing.T) {
 		writeFixtureDocument(t, directory, bundle.AnalysisJSON, spec.SchemaAnalysis, fixtureAnalysis(fixture))
 		if fixture.advice != nil {
 			writeFixtureDocument(t, directory, bundle.RecommendationsJSON, spec.SchemaRecommendations, fixtureRecommendations(fixture.advice))
+		}
+	}
+	if !*updateFixtures {
+		assertSameFiles(t, filepath.Join(root, "runs"), filepath.Join(fixtureDir, "runs"))
+	}
+}
+
+// assertSameFiles fails unless the two trees hold the same files, byte for byte.
+func assertSameFiles(t *testing.T, want, got string) {
+	t.Helper()
+	read := func(root string) map[string][]byte {
+		files := map[string][]byte{}
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			content, err := os.ReadFile(path)
+			relative, _ := filepath.Rel(root, path)
+			files[relative] = content
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+	wantFiles, gotFiles := read(want), read(got)
+	for name, content := range wantFiles {
+		if !bytes.Equal(gotFiles[name], content) {
+			t.Errorf("%s is stale or missing: rerun with -update", filepath.Join(got, name))
+		}
+	}
+	for name := range gotFiles {
+		if _, ok := wantFiles[name]; !ok {
+			t.Errorf("%s is not in the fixture table: remove it", filepath.Join(got, name))
 		}
 	}
 }

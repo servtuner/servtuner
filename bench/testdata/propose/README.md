@@ -8,10 +8,10 @@ TTFT p95 500 ms, ITL p95 50 ms, errors 1%), `analysis.json` and, when an advisor
 fired, `recommendations.json`. There are no request records, no capacity
 model and no Prometheus series.
 
-The bundles live in `runs/` (the repository's .gitignore ignores a directory named `bundles`), one line of JSON per file (the repo-wide duplication check counts lines), and are written by `TestWriteFixtureBundles` in
+The bundles live in `runs/` (the repository's .gitignore ignores a directory named `bundles`), one line of JSON per file (the repo-wide duplication check counts lines), and are written by `TestFixtureBundlesAreCurrent` in
 `bench/internal/propose/fixtures_test.go`
-(`go test ./internal/propose -run TestWriteFixtureBundles -update`); edit the
-table there, not the files. The manifest, RunSpec and analysis are validated
+(`go test ./internal/propose -run TestFixtureBundlesAreCurrent -update`), which
+fails without `-update` when they drift from the table; edit the table there, not the files. The manifest, RunSpec and analysis are validated
 against their schemas when written. Every RunSpec carries the labels a proposal asks for (`servtuner.dev/tuning-ladder`, `servtuner.dev/tuning-config`); `confirm-seqs128-aborted` is a confirmation run whose ladder stopped one stage early (not recorded).
 
 | Bundle | Run id | Declared `max_num_seqs` | SLO-max (req/s) | Source |
