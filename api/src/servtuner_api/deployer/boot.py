@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
+from servtuner_api.deployer.memory_lines import inflated_cuda_graphs
 from servtuner_api.deployer.redact import redact_secrets
 
 # T0: the root cause is logged well before the generic last
@@ -27,18 +28,12 @@ MAX_LOG_TAIL_LINES = 1000
 SIZING_LOG_TAIL_LINES = MAX_LOG_TAIL_LINES
 
 
-# vLLM 0.34's sizing margin on CUDA (extensible_kv_cache.py):
-# max(1 GiB, 0.75 x the allocated transient peak). ROCm's floor is 3 GiB.
-KV_MARGIN_FLOOR_GIB = 1.0
-
-
-KV_MARGIN_FRACTION = 0.75
-
-
 ARGPARSE_EXIT_CODE = 2
 
 
-FailureKind = Literal["infeasible", "render_bug", "deploy_defect", "sharing", "unknown"]
+FailureKind = Literal[
+    "infeasible", "render_bug", "deploy_defect", "sharing", "transient", "unknown"
+]
 
 
 @dataclass(frozen=True)
@@ -348,6 +343,12 @@ SGLANG_BOOT_RULES: tuple[BootRule, ...] = (
 )
 
 
+# A no-kv-blocks boot whose CUDA graph figure is another process's allocation
+# (memory_lines.CUDA_GRAPH_BUDGET_FRACTION): transient, so a tuning session boots it once more
+# before recording it infeasible.
+CUDA_GRAPHS_INFLATED = "cuda-graph-memory-inflated"
+
+
 @dataclass(frozen=True)
 class BootFailure:
     kind: FailureKind
@@ -355,19 +356,6 @@ class BootFailure:
     message: str
     excerpt: list[str]
     exit_code: int | None = None
-
-
-_STARTUP_FREE = re.compile(
-    r"Free memory on device \((?P<free>[\d.]+)/(?P<total>[\d.]+) GiB\) on startup"
-)
-
-
-_AFTER_WARMUP = re.compile(
-    r"Memory after warmup: (?P<free>[\d.]+) GiB free, (?P<committed>[\d.]+) GiB committed to the KV"
-    r" cache, [\d.]+ GiB kept for transient activations \((?P<peak>[\d.]+) GiB allocated at peak,"
-    r" (?P<growth>[\d.]+) GiB of torch reservation growth\); \d+ KV cache blocks"
-    r" \((?P<kv>[\d.]+) GiB\) fit within the requested (?P<requested>[\d.]+) GiB"
-)
 
 
 # Developer pointers in log lines (pydantic's "For further information visit https://errors.
@@ -382,33 +370,6 @@ _URL = re.compile(r"\s*\(?https?://\S+?\)?(?=\s|$)")
 def user_facing(line: str) -> str:
     """A log line as a reason: without developer links, trimmed."""
     return _URL.sub("", _FURTHER_INFORMATION.sub("", line)).strip()
-
-
-def parse_kv_sizing(log: str) -> dict[str, Any] | None:
-    """Which limit sized vLLM's extensible KV cache (vLLM 0.34+), from its two sizing lines.
-
-    The cache gets the smaller of gpu_memory_utilization x total less what vLLM uses besides
-    the cache, and the memory free after warmup less a margin. None when the log lacks either
-    line: an older vLLM, or the extensible cache is off.
-    The figures are vLLM's, rounded to 0.01 GiB, so a boot right at the crossover may be
-    named either way; its block count is what folds configurations.
-    """
-    startup = _STARTUP_FREE.search(log)
-    warmup = _AFTER_WARMUP.search(log)
-    if startup is None or warmup is None:
-        return None
-    free, committed = float(warmup["free"]), float(warmup["committed"])
-    requested = float(warmup["requested"])
-    margin = max(KV_MARGIN_FLOOR_GIB, KV_MARGIN_FRACTION * float(warmup["peak"]))
-    memory_limit = free + committed - margin
-    utilization_limit = requested - (float(startup["free"]) - free - committed)
-    return {
-        "bound": "utilization" if utilization_limit < memory_limit else "memory",
-        "kv_cache_gib": float(warmup["kv"]),
-        "requested_gib": requested,
-        "memory_limit_gib": round(memory_limit, 2),
-        "utilization_limit_gib": round(utilization_limit, 2),
-    }
 
 
 def classify_boot_failure(
@@ -433,6 +394,17 @@ def classify_boot_failure(
             continue
         at = next((i for i, line in enumerate(lines) if rule.pattern.search(line)), len(lines) - 1)
         excerpt = lines[max(0, at - EXCERPT_LINES // 2) : at + EXCERPT_LINES // 2]
+        if rule.rule == "no-kv-blocks" and (graphs := inflated_cuda_graphs(window)) is not None:
+            return BootFailure(
+                "transient",
+                CUDA_GRAPHS_INFLATED,
+                "vLLM's memory profile counted another process's GPU allocation as its CUDA"
+                f" graphs ({graphs.graphs_gib} GiB of the {graphs.requested_gib} GiB it may use,"
+                f" {graphs.free_gib}/{graphs.total_gib} GiB free at startup): not a result about"
+                " the configuration; a tuning session boots it once more",
+                excerpt,
+                exit_code,
+            )
         return BootFailure(rule.kind, rule.rule, rule.meaning, excerpt, exit_code)
     if exit_code == ARGPARSE_EXIT_CODE:
         return BootFailure(

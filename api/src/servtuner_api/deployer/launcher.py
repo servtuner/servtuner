@@ -120,8 +120,15 @@ class LauncherDeployer(BootProbes):
     transport: Any = None
 
     def deploy(
-        self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
+        self,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        knobs: Mapping[str, Any],
+        restarted_at: str | None = None,
     ) -> list[str]:
+        """Start vLLM (and LMCache) with these knobs. Every PUT /server restarts the server, so a
+        restart (``restarted_at``) needs nothing more."""
         spec, knobs = with_offload_choice(host_spec(any_spec), knobs)
         server_knobs, lmcache_knobs = split_knobs(knobs)
         if lmcache_knobs and spec.kv_offload is None:

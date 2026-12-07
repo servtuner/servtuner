@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from servtuner_api.cli_contract import error_message
-from servtuner_api.deployer.boot import BootFailure, parse_kv_sizing, user_facing
+from servtuner_api.deployer.boot import BootFailure, user_facing
+from servtuner_api.deployer.memory_lines import parse_kv_sizing
 from servtuner_api.managed_targets.runs import deployed_run_target, run_target
 from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 

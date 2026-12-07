@@ -214,13 +214,15 @@ class TuningService:
             row, status=status, proposal=proposal, step={"phase": phase, "proposed": proposed}
         )
 
-    def _deploy(self, row: TuningSessionRow, step: dict[str, Any]) -> TuningSessionRow:
+    def _deploy(
+        self, row: TuningSessionRow, step: dict[str, Any], restart: bool = False
+    ) -> TuningSessionRow:
         knobs = step["proposed"]["knobs"]
-        self._managed.deploy(row.managed_target_id, json.dumps({"knobs": knobs}).encode())
+        body = json.dumps({"knobs": knobs}).encode()
+        self._managed.deploy(row.managed_target_id, body, restart=restart)
         started = self._clock().isoformat()
-        return self._save(
-            row, step={"phase": "booting", "proposed": step["proposed"], "deployed_at": started}
-        )
+        booting = {"phase": "booting", "proposed": step["proposed"], "deployed_at": started}
+        return self._save(row, step={**booting, "boot_retried": restart})
 
     def _booting(self, row: TuningSessionRow, step: dict[str, Any]) -> TuningSessionRow:
         proposed = step["proposed"]
@@ -249,12 +251,16 @@ class TuningService:
                     step={**step, "phase": "running", "repeat": 0, "run_ids": [], "retried": False},
                 )
             if readiness.state == "infeasible":
-                result = {
-                    "knobs": infeasible_knobs(proposed["knobs"], readiness.failure),
-                    "outcome": "infeasible",
-                    "reason": readiness.reason,
-                }
-                return self._step_done(row, step, boot_result=result)
+                return self._step_done(
+                    row, step, boot_result=infeasible_result(proposed, readiness)
+                )
+        failure = readiness.failure
+        if readiness.state == "failed" and failure is not None and failure.kind == "transient":
+            # One retry: a boot another process disturbed (boot.CUDA_GRAPHS_INFLATED) is no result
+            # about the configuration, but one that fails so twice is recorded as infeasible.
+            if not step.get("boot_retried"):
+                return self._deploy(row, step, restart=True)
+            return self._step_done(row, step, boot_result=infeasible_result(proposed, readiness))
         if readiness.state == "failed":
             return self._finish(row, "failed", {"reason": f"deploy failed: {readiness.reason}"})
         deployed_at = datetime.fromisoformat(step["deployed_at"])
@@ -424,6 +430,15 @@ class TuningService:
 
     def _elapsed_hours(self, row: TuningSessionRow) -> float:
         return (self._clock() - row.created_at).total_seconds() / 3600
+
+
+def infeasible_result(proposed: dict[str, Any], readiness: Any) -> dict[str, Any]:
+    """The boot result of a configuration that did not boot, from its readiness."""
+    return {
+        "knobs": infeasible_knobs(proposed["knobs"], readiness.failure),
+        "outcome": "infeasible",
+        "reason": readiness.reason,
+    }
 
 
 def infeasible_knobs(knobs: dict[str, Any], failure: Any) -> dict[str, Any]:

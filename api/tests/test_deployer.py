@@ -22,11 +22,11 @@ from servtuner_api.deployer.base import (
 from servtuner_api.deployer.boot import (
     BOOT_RULES,
     classify_boot_failure,
-    parse_kv_sizing,
     user_facing,
 )
 from servtuner_api.deployer.kubernetes import Deployer, LightkubeManagedCluster
 from servtuner_api.deployer.manifests import labels_of, render_manifests, serving_args
+from servtuner_api.deployer.memory_lines import parse_kv_sizing
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from servtuner_api.resources.targets import TargetCheckView
@@ -735,6 +735,27 @@ def test_poll_fails_on_a_rendering_bug_and_a_pull_error(tmp_path: Path) -> None:
     ]
     readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
     assert (readiness.state, readiness.reason) == ("failed", "ImagePullBackOff: not found")
+
+
+def test_a_restart_boots_a_new_pod_and_reads_only_its_exit(tmp_path: Path) -> None:
+    """A restart stamps the pod template, so unchanged knobs still boot a new pod, and the old
+    pod's exit, while it is still listed, is not the new boot's."""
+    cluster = FakeCluster()
+    deployed = deployer(cluster, tmp_path)
+    deployed.deploy(NAME, NAMESPACE, PLAIN, {})
+    args = deployed.deploy(NAME, NAMESPACE, PLAIN, {}, restarted_at="2026-12-07T05:16:00+00:00")
+    workload = cluster.objects[ObjectRef("apps/v1", "Deployment", NAMESPACE, NAME)]
+    annotations = workload["spec"]["template"]["metadata"]["annotations"]
+    assert annotations == {"servtuner.dev/restarted-at": "2026-12-07T05:16:00+00:00"}
+    old = pod("qwen-1", {"terminated": {"exitCode": 1, "reason": "Error"}})
+    cluster.pod_list = [old]
+    cluster.logs["qwen-1"] = "ValueError: No available memory for the cache blocks."
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args)).state == "pending"
+    new = pod("qwen-2", {"terminated": {"exitCode": 1, "reason": "Error"}})
+    new["metadata"]["annotations"] = dict(annotations)
+    cluster.pod_list = [old, new]
+    cluster.logs["qwen-2"] = cluster.logs["qwen-1"]
+    assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args)).state == "infeasible"
 
 
 def test_a_restarted_instance_that_runs_is_still_pending(tmp_path: Path) -> None:

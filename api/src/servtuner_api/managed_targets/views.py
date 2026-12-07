@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import HostRow, ManagedTargetRow
+from servtuner_api.deployer.boot import FailureKind
 from servtuner_api.hosts import declared_hardware, infra_pricing
 from servtuner_api.managed_targets.runs import (
     credential_statuses,
@@ -69,7 +70,7 @@ class DeploymentView(BaseModel):
 class BootFailureView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["infeasible", "render_bug", "deploy_defect", "sharing", "unknown"]
+    kind: FailureKind
     rule: str
     message: str
     excerpt: list[str]
