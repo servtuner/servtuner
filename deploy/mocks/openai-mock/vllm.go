@@ -16,6 +16,7 @@ package main
 // Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -75,6 +76,8 @@ type VLLMEmulation struct {
 	// LMCacheServer is set instead when the config names the LMCache server (lmcache.mp.server_urls): the
 	// mock asks that server, an `lmcache server` mock in the same container (lmcache_server.go).
 	LMCacheServer string
+	// LMCacheKey is the key sent to that server, from LMCACHE_API_KEY_FILE; empty: none.
+	LMCacheKey string
 }
 
 type vllmArgs struct {
@@ -178,9 +181,14 @@ func runVLLM(args []string, environment func(string) string, stdout, stderr io.W
 	logKVSizing(stderr, cfg.VLLM)
 	if cfg.VLLM.LMCacheServer != "" {
 		engine := lmcacheEngine{Model: cfg.ModelName, GPUBlocks: cfg.VLLM.GPUBlocks, BlockSize: cfg.VLLM.BlockSize}
-		if err := newLMCacheClient(cfg.VLLM.LMCacheServer).register(engine); err != nil {
-			// As vLLM's connector fails the engine when it cannot reach the server.
+		if err := newLMCacheClient(cfg.VLLM.LMCacheServer, cfg.VLLM.LMCacheKey).register(engine); err != nil {
+			// As vLLM's connector fails the engine when it cannot reach the server, or the server refuses its key.
 			fmt.Fprintln(stderr, "ERROR EngineCore failed to start.")
+			if errors.Is(err, errLMCacheUnauthenticated) {
+				fmt.Fprintln(stderr, "PermissionError: ZMQ request authentication failed")
+				fmt.Fprintln(stderr, "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}")
+				return vllmFailureExit
+			}
 			fmt.Fprintf(stderr, "RuntimeError: cannot reach the LMCache server at %s: %v\n", cfg.VLLM.LMCacheServer, err)
 			return vllmFailureExit
 		}
@@ -243,6 +251,12 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 	if err != nil {
 		return Config{}, err
 	}
+	lmcacheKey := ""
+	if path := environment(lmcacheKeyFileEnv); path != "" && lmcacheServer != "" {
+		if lmcacheKey, err = readKeyFile(lmcacheKeyFileEnv, path); err != nil {
+			return Config{}, err
+		}
+	}
 	cfg.VLLM = &VLLMEmulation{
 		GPUBlocks:           int(math.Round(baseBlocks * tensorParallel * math.Min(memoryUtil, memoryBound) / memoryBound)),
 		MemoryBound:         memoryBound,
@@ -254,6 +268,7 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 		PromptTokensDetails: promptTokensDetails,
 		Offload:             offload,
 		LMCacheServer:       lmcacheServer,
+		LMCacheKey:          lmcacheKey,
 	}
 	return cfg, nil
 }

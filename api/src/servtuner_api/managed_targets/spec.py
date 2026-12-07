@@ -348,7 +348,17 @@ KV_OFFLOAD_OWNED_FLAGS = frozenset({KV_TRANSFER_CONFIG_FLAG, "--num-gpu-blocks-o
 
 
 # LMCache reports anonymous usage statistics unless this is set; the deployer sets it to 1.
-KV_OFFLOAD_OWNED_ENV = "DO_NOT_TRACK"
+LMCACHE_NO_TRACKING_ENV = "DO_NOT_TRACK"
+
+
+# Where vLLM's LMCache connector reads the key it sends: the server's --api-key-file guards the
+# request port the connector talks to as well as the frontend, and refuses a connector without it.
+# The deployer points it at the server's own key file.
+LMCACHE_KEY_FILE_ENV = "LMCACHE_API_KEY_FILE"
+
+
+# The variables the deployer sets beside a KV offload layer, so a target's env may not.
+KV_OFFLOAD_OWNED_ENV = frozenset({LMCACHE_NO_TRACKING_ENV, LMCACHE_KEY_FILE_ENV})
 
 
 class KvOffloadSpec(BaseModel):
@@ -536,10 +546,11 @@ class ManagedTargetSpec(BaseModel):
                 "kv_offload port and http_port are for hosts: on Kubernetes LMCache listens on"
                 " the pod's own ports"
             )
-        if self.kv_offload is not None and KV_OFFLOAD_OWNED_ENV in self.env:
+        owned = sorted(set(self.env) & KV_OFFLOAD_OWNED_ENV)
+        if self.kv_offload is not None and owned:
             raise ValueError(
-                f"with kv_offload, servtuner sets {KV_OFFLOAD_OWNED_ENV} itself: LMCache's usage"
-                " statistics stay off"
+                f"with kv_offload, servtuner sets {', '.join(owned)} itself: LMCache's usage"
+                " statistics stay off, and vLLM's connector sends LMCache's key"
             )
         return self
 

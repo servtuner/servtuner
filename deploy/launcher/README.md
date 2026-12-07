@@ -31,7 +31,9 @@ it when LMCache stops, so a request never names a path and no cache outlives its
 filesystem, or than the space free there once the old tier is gone, is refused. A `lmcache_disk_dir` must exist and be
 writable by the launcher's user (the system unit's `StateDirectory`, the default log dir, is). Starts are serialised, and a `DELETE` cancels a start still
 waiting for LMCache. `lmcache_api_key_file` (`--lmcache-api-key-file`, or the `lmcache-api-key` credential under
-systemd) gives its frontend a key, passed as `--api-key-file`. Without a key the frontend listens on loopback only
+systemd) gives its frontend a key, passed as `--api-key-file`. LMCache's key guards the request port vLLM's
+connector talks to as well, so the launcher points vLLM's `LMCACHE_API_KEY_FILE` at the same file; a request
+may not set that variable. Without a key the frontend listens on loopback only
 (`--http-host` 127.0.0.1, localhost or ::1): it answers its configuration, status and admin routes to whoever
 reaches it. With a key it may listen on the host's network (`--http-host 0.0.0.0`), which servtuner asks for at the next deploy
 once it has a copy of the key (the managed target's `lmcache_api_key` credential). Every route but `/` and

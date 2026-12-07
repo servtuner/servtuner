@@ -93,6 +93,16 @@ def test_lmcache_runs_in_vllms_container_with_its_key_scrape_and_memory(tmp_path
     assert container["resources"]["requests"]["memory"] == "22Gi"
     assert container["resources"]["limits"]["memory"] == "22Gi"
     assert {"name": "DO_NOT_TRACK", "value": "1"} in container["env"]
+    # vLLM's connector sends the key the server's --api-key-file reads (the mounted Secret), or
+    # LMCache refuses it on the request port.
+    assert {"name": "LMCACHE_API_KEY_FILE", "value": "/etc/servtuner/lmcache/api-key"} in container[
+        "env"
+    ]
+    assert {
+        "name": "lmcache-key",
+        "mountPath": "/etc/servtuner/lmcache",
+        "readOnly": True,
+    } in container["volumeMounts"]
     assert {"name": "lmcache", "containerPort": 8080} in container["ports"]
     assert {
         "name": "lmcache-key",

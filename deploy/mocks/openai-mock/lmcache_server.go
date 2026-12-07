@@ -3,8 +3,9 @@ package main
 // The mock as `lmcache server`, the process servtuner's deployer starts beside vLLM in one container
 // (api/src/servtuner_api/deployer/lmcache.py): it keeps the memory tier (kvcache.go), serves LMCache's HTTP
 // frontend (lmcache.go) on --http-host:--http-port behind --api-key-file, and answers the mock vLLM's lookups
-// on its request port (--host:--port). The real server speaks ZMQ there; the mock speaks JSON over HTTP, which
-// only the mock's own vLLM (lmcacheClient) talks to. The memory tier is --l1-size-gb and --chunk-size, its
+// on its request port (--host:--port), behind the same key, as LMCache 0.5.8 guards both. The real server
+// speaks ZMQ there; the mock speaks JSON over HTTP, which only the mock's own vLLM (lmcacheClient) talks to,
+// sending the key it reads from LMCACHE_API_KEY_FILE as LMCache's connector does. The memory tier is --l1-size-gb and --chunk-size, its
 // KV size and speed LMCACHE_MOCK_BYTES_PER_TOKEN and LMCACHE_MOCK_LOAD_PER_TOKEN; other flags (LMCache's knobs)
 // are accepted and ignored.
 //
@@ -21,7 +22,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"strconv"
 	"strings"
@@ -41,6 +41,8 @@ const (
 	// The request port's two routes, the mock's own protocol.
 	lmcacheRegisterPath = "/mock/register"
 	lmcacheLookupPath   = "/mock/lookup"
+	// lmcacheKeyFileEnv is where LMCache's connector, in vLLM, reads the key it sends on the request port.
+	lmcacheKeyFileEnv = "LMCACHE_API_KEY_FILE"
 	// How long the mock vLLM waits for one answer on the request port: the server is on loopback.
 	lmcacheRequestTimeout = 2 * time.Second
 	// python3 -c's GET timeout: the deployer's health check passes timeout=2 to urlopen.
@@ -106,12 +108,8 @@ func lmcacheServerOffload(flags map[string]string, environment func(string) stri
 	}
 	offload.ListenAddress = net.JoinHostPort(flagOr(flags, "--http-host", lmcacheDefaultHTTPHost), flagOr(flags, "--http-port", lmcacheDefaultHTTPPort))
 	if path := flags["--api-key-file"]; path != "" {
-		key, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("--api-key-file: %w", err)
-		}
-		if offload.APIKey = strings.TrimSpace(string(key)); offload.APIKey == "" {
-			return nil, fmt.Errorf("--api-key-file %s is empty", path)
+		if offload.APIKey, err = readKeyFile("--api-key-file", path); err != nil {
+			return nil, err
 		}
 	}
 	return offload, nil
@@ -166,7 +164,7 @@ func serveLMCache(ctx context.Context, offload *offloadEmulation, requestListene
 	kv := newKVCacheModel(0, 1, 0, offload)
 	frontend := newLMCacheFrontend(kv)
 	servers := []*http.Server{
-		{Handler: lmcacheRequestHandler(kv, frontend), ReadHeaderTimeout: 10 * time.Second},
+		{Handler: requireKey(offload.APIKey, "", lmcacheRequestHandler(kv, frontend)), ReadHeaderTimeout: 10 * time.Second},
 		{Handler: frontend.handler, ReadHeaderTimeout: 10 * time.Second},
 	}
 	listeners := []net.Listener{requestListener, frontendListener}
@@ -216,22 +214,26 @@ func lmcacheRequestHandler(kv *kvCacheModel, frontend *lmcacheFrontend) http.Han
 	return mux
 }
 
+// errLMCacheUnauthenticated is the server refusing the client's key, or its lack of one.
+var errLMCacheUnauthenticated = errors.New("ZMQ request authentication failed")
+
 // lmcacheClient is the mock vLLM's side of the request port.
 type lmcacheClient struct {
 	base   string
+	key    string // sent as a bearer key when set
 	client *http.Client
 	// warned is set after the first failed lookup is logged, so a server that went away logs once.
 	warned sync.Once
 }
 
 // newLMCacheClient reaches the server at a connector URL: tcp://host:port (the scheme is LMCache's
-// transport; the mock speaks HTTP to the same address).
-func newLMCacheClient(url string) *lmcacheClient {
+// transport; the mock speaks HTTP to the same address), sending key when it is set.
+func newLMCacheClient(url, key string) *lmcacheClient {
 	_, address, found := strings.Cut(url, "://")
 	if !found {
 		address = url
 	}
-	return &lmcacheClient{base: "http://" + address, client: &http.Client{Timeout: lmcacheRequestTimeout}}
+	return &lmcacheClient{base: "http://" + address, key: key, client: &http.Client{Timeout: lmcacheRequestTimeout}}
 }
 
 func (c *lmcacheClient) register(engine lmcacheEngine) error {
@@ -254,11 +256,22 @@ func (c *lmcacheClient) post(path string, body, answer any) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	response, err := c.client.Post(c.base+path, "application/json", bytes.NewReader(payload))
+	request, err := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		request.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	response, err := c.client.Do(request)
 	if err != nil {
 		return 0, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized {
+		return response.StatusCode, errLMCacheUnauthenticated
+	}
 	if response.StatusCode/100 != 2 {
 		text, _ := io.ReadAll(io.LimitReader(response.Body, 512))
 		return response.StatusCode, fmt.Errorf("%s: %s %s", path, response.Status, strings.TrimSpace(string(text)))

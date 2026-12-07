@@ -146,6 +146,10 @@ func TestKVOffloadStartsBeforeVLLMAndStopsWithIt(t *testing.T) {
 		_, vllmLog := call(t, server, http.MethodGet, "/server/log", nil)
 		return strings.Contains(string(vllmLog), "vllm do not track: 1")
 	}, "DO_NOT_TRACK=1 in vLLM's environment")
+	// The server's key guards the request port vLLM's connector talks to: vLLM gets the same key file.
+	if _, vllmLog := call(t, server, http.MethodGet, "/server/log", nil); !strings.Contains(string(vllmLog), "lmcache key file: "+filepath.Join(dir, "lmcache-key")) {
+		t.Errorf("vLLM's environment lacks LMCache's key file:\n%s", vllmLog)
+	}
 	call(t, server, http.MethodDelete, "/server", nil)
 	stopped := status(t, server)
 	if stopped.State != StateStopped || stopped.KVOffload == nil || stopped.KVOffload.State != StateStopped {

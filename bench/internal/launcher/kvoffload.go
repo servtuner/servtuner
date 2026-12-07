@@ -93,6 +93,11 @@ var kvOffloadEnv = map[string]bool{"LMCACHE_LOG_LEVEL": true}
 // kvOffloadPrivacyEnv turns LMCache's anonymous usage statistics off.
 var kvOffloadPrivacyEnv = []string{"DO_NOT_TRACK=1", "LMCACHE_TRACK_USAGE=false"}
 
+// lmcacheKeyFileEnv is where vLLM's LMCache connector reads the key it sends: the server's --api-key-file
+// guards the request port the connector talks to as well as the frontend, and refuses a connector without
+// it. It has no allowed prefix (allowedEnvPrefixes), so only the launcher sets it.
+const lmcacheKeyFileEnv = "LMCACHE_API_KEY_FILE"
+
 // KVOffloadRequest is PUT /server's kv_offload: the LMCache server's args and LMCACHE_ environment, and
 // the size of its disk tier in GB (GiB), which the launcher keeps in a directory of its own (0: none).
 type KVOffloadRequest struct {

@@ -423,6 +423,13 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "lmcache-server-unreachable",
             "deploy_defect",
         ),
+        # LMCache 0.5.8's key guards its request port: a connector without it is refused.
+        (
+            "(EngineCore pid=4242) ERROR 12-06 21:14:03 [core.py:1033] PermissionError: ZMQ"
+            " request authentication failed",
+            "lmcache-key-refused",
+            "deploy_defect",
+        ),
         (
             "ConnectionError: Cannot reach the LMCache server's fd channel at"
             " /dev/shm/lmcache_fd_6555.sock: [Errno 2] No such file or directory. The server"
@@ -585,6 +592,21 @@ def test_the_lmcache_servers_own_failure_wins_over_vllm_not_reaching_it() -> Non
         assert classify_boot_failure(log, 1, "Error").rule == root_rule
 
 
+def test_a_connector_lmcaches_key_refuses_has_its_own_reason() -> None:
+    # As a GPU host logged it: the server rejects the request, then vLLM's engine core fails.
+    log = "\n".join(
+        [
+            "LMCache WARNING: Rejected unauthenticated ZMQ request (mq.py:409)",
+            "(EngineCore) ERROR get_lmcache_chunk_size PermissionError: ZMQ request"
+            " authentication failed",
+            "RuntimeError: Engine core initialization failed. See root cause above.",
+        ]
+    )
+    failure = classify_boot_failure(log, 1, "Error")
+    assert (failure.rule, failure.kind) == ("lmcache-key-refused", "deploy_defect")
+    assert "refused vLLM's KV connector" in failure.message
+
+
 def test_lmcache_lines_match_inside_their_logging_and_tracebacks() -> None:
     # LMCache's logger colours its prefix; the fd-channel error follows a FileNotFoundError.
     coloured = (
@@ -616,6 +638,7 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"flashinfer-kernel-unbuildable"}
     tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "zmq-port-in-use"}
     tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
+    tested |= {"lmcache-key-refused"}
     tested |= {
         "lmcache-memory-tier-unpinnable",
         "lmcache-connector-missing",

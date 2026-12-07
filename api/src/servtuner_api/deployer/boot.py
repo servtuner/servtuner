@@ -206,6 +206,14 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " another host or port than lmcache.mp.host and lmcache.mp.port name",
     ),
     BootRule(
+        "lmcache-key-refused",
+        "deploy_defect",
+        re.compile(r"ZMQ request authentication failed"),
+        "the LMCache server refused vLLM's KV connector: the server has a key (--api-key-file) and"
+        " the connector did not send it; vLLM reads the key from the file LMCACHE_API_KEY_FILE"
+        " names, which must hold the server's key",
+    ),
+    BootRule(
         "lmcache-fd-channel-missing",
         "deploy_defect",
         re.compile(r"Cannot reach the LMCache server's fd channel at (\S+?):"),
