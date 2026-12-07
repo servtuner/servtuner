@@ -4603,7 +4603,7 @@ type KvOffloadChange struct {
 	BaselineConfigurationId string `json:"baseline_configuration_id"`
 
 	// The baseline's runs on that ladder, which the change was measured against.
-	BaselineRunIds []string `json:"baseline_run_ids"`
+	BaselineRunIds []string `json:"baseline_run_ids,omitempty,omitzero"`
 
 	// ConfigurationId corresponds to the JSON schema field "configuration_id".
 	ConfigurationId string `json:"configuration_id"`
@@ -4615,7 +4615,7 @@ type KvOffloadChange struct {
 	E2E ChangeInterval `json:"e2e"`
 
 	// The rate that ladder offered at reference_stage_index, in requests per second.
-	OfferedRps float64 `json:"offered_rps"`
+	OfferedRps *float64 `json:"offered_rps,omitempty,omitzero"`
 
 	// Other corresponds to the JSON schema field "other".
 	Other ChangeInterval `json:"other"`
@@ -4634,13 +4634,14 @@ type KvOffloadChange struct {
 
 	// The highest stage valid in every run of run_ids and baseline_run_ids: where the
 	// response time parts and the pairing are read.
-	ReferenceStageIndex int `json:"reference_stage_index"`
+	ReferenceStageIndex *int `json:"reference_stage_index,omitempty,omitzero"`
 
 	// The configuration's runs the change was measured on: those on the ladder
 	// (offered rate at each stage) that the most runs of the pair share, ties going
 	// to the ladder run latest. The configuration's runs on other ladders are left
-	// out.
-	RunIds []string `json:"run_ids"`
+	// out. Absent in comparisons from before analyzer 1.40.0, as are
+	// baseline_run_ids, reference_stage_index and offered_rps.
+	RunIds []string `json:"run_ids,omitempty,omitzero"`
 
 	// The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in
 	// requests per second: the highest load that holds the SLOs, with the layer
@@ -4661,9 +4662,6 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["baseline_configuration_id"]; raw != nil && !ok {
 		return fmt.Errorf("field baseline_configuration_id in KvOffloadChange: required")
 	}
-	if _, ok := raw["baseline_run_ids"]; raw != nil && !ok {
-		return fmt.Errorf("field baseline_run_ids in KvOffloadChange: required")
-	}
 	if _, ok := raw["configuration_id"]; raw != nil && !ok {
 		return fmt.Errorf("field configuration_id in KvOffloadChange: required")
 	}
@@ -4672,9 +4670,6 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["e2e"]; raw != nil && !ok {
 		return fmt.Errorf("field e2e in KvOffloadChange: required")
-	}
-	if _, ok := raw["offered_rps"]; raw != nil && !ok {
-		return fmt.Errorf("field offered_rps in KvOffloadChange: required")
 	}
 	if _, ok := raw["other"]; raw != nil && !ok {
 		return fmt.Errorf("field other in KvOffloadChange: required")
@@ -4690,12 +4685,6 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["queue"]; raw != nil && !ok {
 		return fmt.Errorf("field queue in KvOffloadChange: required")
-	}
-	if _, ok := raw["reference_stage_index"]; raw != nil && !ok {
-		return fmt.Errorf("field reference_stage_index in KvOffloadChange: required")
-	}
-	if _, ok := raw["run_ids"]; raw != nil && !ok {
-		return fmt.Errorf("field run_ids in KvOffloadChange: required")
 	}
 	if _, ok := raw["slo_max_rps"]; raw != nil && !ok {
 		return fmt.Errorf("field slo_max_rps in KvOffloadChange: required")
@@ -4714,10 +4703,10 @@ func (j *KvOffloadChange) UnmarshalJSON(value []byte) error {
 	if utf8.RuneCountInString(string(plain.ConfigurationId)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "configuration_id", 1)
 	}
-	if 0 > plain.OfferedRps {
+	if plain.OfferedRps != nil && 0 > *plain.OfferedRps {
 		return fmt.Errorf("field %s: must be >= %v", "offered_rps", 0)
 	}
-	if 0 > plain.ReferenceStageIndex {
+	if plain.ReferenceStageIndex != nil && 0 > *plain.ReferenceStageIndex {
 		return fmt.Errorf("field %s: must be >= %v", "reference_stage_index", 0)
 	}
 	if plain.RunIds != nil && len(plain.RunIds) < 1 {

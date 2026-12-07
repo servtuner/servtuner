@@ -3886,7 +3886,7 @@ export interface components {
              * Baseline Run Ids
              * @description The baseline's runs on that ladder, which the change was measured against.
              */
-            baseline_run_ids: components["schemas"]["BaselineRunId"][];
+            baseline_run_ids?: components["schemas"]["BaselineRunId"][] | null;
             /** Configuration Id */
             configuration_id: string;
             decode: components["schemas"]["ChangeInterval"];
@@ -3895,7 +3895,7 @@ export interface components {
              * Offered Rps
              * @description The rate that ladder offered at reference_stage_index, in requests per second.
              */
-            offered_rps: number;
+            offered_rps?: number | null;
             other: components["schemas"]["ChangeInterval"];
             paired_e2e: components["schemas"]["PairedDifference"];
             paired_ttft: components["schemas"]["PairedDifference"];
@@ -3905,12 +3905,12 @@ export interface components {
              * Reference Stage Index
              * @description The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.
              */
-            reference_stage_index: number;
+            reference_stage_index?: number | null;
             /**
              * Run Ids
-             * @description The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.
+             * @description The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out. Absent in comparisons from before analyzer 1.40.0, as are baseline_run_ids, reference_stage_index and offered_rps.
              */
-            run_ids: components["schemas"]["RunId"][];
+            run_ids?: components["schemas"]["RunId"][] | null;
             /** @description The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did. */
             slo_max_rps: components["schemas"]["ChangeInterval"];
         };

@@ -321,6 +321,13 @@ func TestKVOffloadChangeSplitsTheEndToEndChange(t *testing.T) {
 	}
 }
 
+func derefInt(value *int) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
 func deref(value *float64) any {
 	if value == nil {
 		return nil
@@ -625,9 +632,9 @@ func TestKVOffloadChangesPairTheSharedLadder(t *testing.T) {
 		}
 		change := changeOf(t, result, "B1")
 		if !slices.Equal(change.RunIds, testCase.runs) || !slices.Equal(change.BaselineRunIds, testCase.baselineRuns) ||
-			change.ReferenceStageIndex != testCase.reference || change.OfferedRps != testCase.offered {
-			t.Errorf("%s: runs %v against %v at stage %d (%v RPS), want %v against %v at stage %d (%v RPS)", name,
-				change.RunIds, change.BaselineRunIds, change.ReferenceStageIndex, change.OfferedRps,
+			change.ReferenceStageIndex == nil || *change.ReferenceStageIndex != testCase.reference || change.OfferedRps == nil || *change.OfferedRps != testCase.offered {
+			t.Errorf("%s: runs %v against %v at stage %v (%v RPS), want %v against %v at stage %d (%v RPS)", name,
+				change.RunIds, change.BaselineRunIds, derefInt(change.ReferenceStageIndex), deref(change.OfferedRps),
 				testCase.runs, testCase.baselineRuns, testCase.reference, testCase.offered)
 		}
 		if change.E2E.Value == nil || *change.E2E.Value != -0.5 || change.E2E.Samples != len(testCase.runs) {
