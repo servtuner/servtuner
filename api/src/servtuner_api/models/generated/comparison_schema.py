@@ -335,33 +335,33 @@ class KvOffloadChange(BaseModel):
     configuration_id: Annotated[str, Field(min_length=1)]
     baseline_configuration_id: Annotated[str, Field(min_length=1)]
     run_ids: Annotated[
-        list[RunId],
+        list[RunId] | None,
         Field(
-            description="The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.",
+            description="The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out. Absent in comparisons from before analyzer 1.40.0, as are baseline_run_ids, reference_stage_index and offered_rps.",
             min_length=1,
         ),
-    ]
+    ] = None
     baseline_run_ids: Annotated[
-        list[BaselineRunId],
+        list[BaselineRunId] | None,
         Field(
             description="The baseline's runs on that ladder, which the change was measured against.",
             min_length=1,
         ),
-    ]
+    ] = None
     reference_stage_index: Annotated[
-        int,
+        int | None,
         Field(
             description="The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.",
             ge=0,
         ),
-    ]
+    ] = None
     offered_rps: Annotated[
-        float,
+        float | None,
         Field(
             description="The rate that ladder offered at reference_stage_index, in requests per second.",
             ge=0.0,
         ),
-    ]
+    ] = None
     e2e: ChangeInterval
     queue: ChangeInterval
     prefill: ChangeInterval

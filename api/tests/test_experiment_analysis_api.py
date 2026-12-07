@@ -177,3 +177,24 @@ def test_without_bench_the_analysis_is_unavailable(
         run_id = finished_run(client, fake_runner, data_dir)
         RunRepository(create_session_factory(engine)).replace_metrics(run_id, metric_rows(ANALYSIS))
         assert client.post("/experiments/concurrency/analyze").status_code == 503
+
+
+def test_an_analysis_stored_before_its_kv_offload_changes_named_their_runs_still_loads(
+    analyze_client: TestClient, engine: Engine, fake_runner: FakeRunner, data_dir: Path, bench: Path
+) -> None:
+    # bench's KV offload golden as analyzer 1.39.0 wrote it: the same changes, without the
+    # runs, reference stage and offered rate each was measured on.
+    goldens = Path(__file__).resolve().parents[2] / "bench" / "testdata" / "analysis" / "comparison"
+    golden = goldens / "kv-offload.json"
+    stored = json.loads(golden.read_text())
+    for change in stored["kv_offload_changes"]:
+        for name in ("run_ids", "baseline_run_ids", "reference_stage_index", "offered_rps"):
+            del change[name]
+    (bench.parent / "comparison.json").write_text(json.dumps(stored))
+    wait_indexed(engine, finished_run(analyze_client, fake_runner, data_dir))
+    assert analyze_client.post("/experiments/concurrency/analyze", json={}).status_code == 201
+
+    response = analyze_client.get("/experiments/concurrency")
+    assert response.status_code == 200, response.text
+    changes = response.json()["latest_analysis"]["comparison"]["kv_offload_changes"]
+    assert len(changes) == 2 and "run_ids" not in changes[0]

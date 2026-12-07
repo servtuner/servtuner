@@ -229,9 +229,25 @@ describe("experiments with and without KV offload", () => {
     await screen.findByRole("heading", { name: "With and without KV offload" });
     const block = changeBlock("c2");
     const measured = within(block).getByText(/^At stage/);
-    expect(measured).toHaveTextContent("At stage 4, 140 RPS offered, on 2 runs against 2 that share a ladder");
+    expect(measured).toHaveTextContent("At stage 4, 140 RPS offered, on 2 runs against 2 with the same load steps");
     await userEvent.hover(measured);
     expect(await screen.findByText("Runs F3, F4 against F1, F2.")).toBeInTheDocument();
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
+  });
+
+  it("says nothing of what a change was measured on in a comparison from before bench recorded it", async () => {
+    const older = structuredClone(kvOffloadComparison);
+    for (const change of older.kv_offload_changes!) {
+      delete change.run_ids;
+      delete change.baseline_run_ids;
+      delete change.reference_stage_index;
+      delete change.offered_rps;
+    }
+    serveExperiment(analysisOf(older));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const block = changeBlock("c2");
+    expect(within(block).queryByText(/^At stage/)).not.toBeInTheDocument();
     expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
   });
 

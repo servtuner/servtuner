@@ -6345,13 +6345,20 @@
             "type": "string"
           },
           "baseline_run_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BaselineRunId"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The baseline's runs on that ladder, which the change was measured against.",
-            "items": {
-              "$ref": "#/components/schemas/BaselineRunId"
-            },
-            "minItems": 1,
-            "title": "Baseline Run Ids",
-            "type": "array"
+            "title": "Baseline Run Ids"
           },
           "configuration_id": {
             "minLength": 1,
@@ -6365,10 +6372,17 @@
             "$ref": "#/components/schemas/ChangeInterval"
           },
           "offered_rps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The rate that ladder offered at reference_stage_index, in requests per second.",
-            "minimum": 0.0,
-            "title": "Offered Rps",
-            "type": "number"
+            "title": "Offered Rps"
           },
           "other": {
             "$ref": "#/components/schemas/ChangeInterval"
@@ -6386,19 +6400,33 @@
             "$ref": "#/components/schemas/ChangeInterval"
           },
           "reference_stage_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.",
-            "minimum": 0.0,
-            "title": "Reference Stage Index",
-            "type": "integer"
+            "title": "Reference Stage Index"
           },
           "run_ids": {
-            "description": "The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.",
-            "items": {
-              "$ref": "#/components/schemas/RunId"
-            },
-            "minItems": 1,
-            "title": "Run Ids",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RunId"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out. Absent in comparisons from before analyzer 1.40.0, as are baseline_run_ids, reference_stage_index and offered_rps.",
+            "title": "Run Ids"
           },
           "slo_max_rps": {
             "$ref": "#/components/schemas/ChangeInterval",
@@ -6408,10 +6436,6 @@
         "required": [
           "configuration_id",
           "baseline_configuration_id",
-          "run_ids",
-          "baseline_run_ids",
-          "reference_stage_index",
-          "offered_rps",
           "e2e",
           "queue",
           "prefill",

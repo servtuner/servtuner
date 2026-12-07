@@ -271,7 +271,7 @@ func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, e
 		stage, _ := stageAggregate(runs[0], *reference) // a valid stage of the shared ladder
 		change := spec.KvOffloadChange{
 			ConfigurationId: config.id, BaselineConfigurationId: baseline.id,
-			RunIds: runIDs(runs), BaselineRunIds: runIDs(baselineRuns), ReferenceStageIndex: *reference, OfferedRps: stage.OfferedRps,
+			RunIds: runIDs(runs), BaselineRunIds: runIDs(baselineRuns), ReferenceStageIndex: reference, OfferedRps: &stage.OfferedRps,
 		}
 		for _, part := range responseTimeParts {
 			*part.into(&change) = meanChange(runs, baselineRuns, *reference, part.of, part.missing)
