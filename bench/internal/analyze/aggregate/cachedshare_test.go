@@ -2,6 +2,8 @@ package aggregate
 
 import (
 	"math"
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,49 +96,65 @@ func TestCachedShareOf(t *testing.T) {
 	}
 }
 
-// TestCachedShareChange: mostly cached minus miss, negative when faster, with an interval around it that is the
-// same on every analysis; too few requests in a group give the reason and no number, and a stage without both
-// groups has no change.
+// TestCachedShareChange: mostly cached minus miss, negative when faster, with
+// an interval from the 20 batches around it; too few requests, or misses that
+// all come before the cached requests so few batches hold both, give the
+// reason and no number, and a stage without both groups has no change.
 func TestCachedShareChange(t *testing.T) {
 	stage := input.Stage{Index: 2, OfferedRPS: 1, Start: testStart, End: testStart.Add(400 * time.Second)}
 	changeOf := func(rows []engine.RequestRow) *spec.CachedShareChange {
 		return AggregateStage(StageInput{RunID: "run", Stage: stage, Rows: rows}).Aggregate.CachedShareChange
 	}
+	sentAt := func(request engine.RequestRow, second int) engine.RequestRow {
+		request.SentAt = testStart.Add(time.Duration(second) * time.Second)
+		return request
+	}
 	var rows []engine.RequestRow
-	for i := range 100 { // p50's Rule A count in each group
+	for i := range 100 {
 		spread := float64(i%10) / 100
 		rows = append(rows,
-			cachedRow(0.40+spread, 1.4+spread, 2000, 32),   // miss
-			cachedRow(0.10+spread, 1.2+spread, 2000, 1536), // mostly cached: 300 ms faster to the first token, 200 ms overall
-			cachedRow(9, 9, 2000, 256),                     // partly cached: not in the change
+			sentAt(cachedRow(0.40+spread, 1.4+spread, 2000, 32), i),     // miss
+			sentAt(cachedRow(0.10+spread/2, 1.2+spread, 2000, 1536), i), // mostly cached: about 300 ms faster to the first token, 200 ms overall
+			sentAt(cachedRow(9, 9, 2000, 256), i),                       // partly cached: not in the change
 		)
 	}
+	// Recorded in completion order, not send order: the change sorts them.
+	slices.Reverse(rows)
 	change := changeOf(rows)
 	if change == nil || change.Ttft == nil || change.E2E == nil {
 		t.Fatalf("change %+v", change)
 	}
 	for _, c := range []struct {
 		name       string
-		difference *spec.BootstrapDifference
+		difference *spec.GroupDifference
 		want       float64
-	}{{"ttft", change.Ttft, -0.3}, {"e2e", change.E2E, -0.2}} {
+	}{{"ttft", change.Ttft, -0.3 - 0.0225}, {"e2e", change.E2E, -0.2}} {
 		d := c.difference
-		if d.Value == nil || math.Abs(*d.Value-c.want) > 1e-9 || d.Samples != 100 {
-			t.Errorf("%s change %+v, want %v from 100 samples", c.name, d, c.want)
+		if d.Value == nil || math.Abs(*d.Value-c.want) > 1e-9 || d.Samples != 100 || d.Batches == nil || *d.Batches != MeanBatches {
+			t.Errorf("%s change %+v, want %v from 100 samples in %d batches", c.name, d, c.want, MeanBatches)
 			continue
 		}
-		if !(*d.CiLow < *d.Value && *d.Value < *d.CiHigh) || *d.CiHigh-*d.CiLow > 0.05 {
+		if !(*d.CiLow <= *d.Value && *d.Value <= *d.CiHigh) || *d.CiHigh-*d.CiLow > 0.05 {
 			t.Errorf("%s interval [%v, %v] around %v", c.name, *d.CiLow, *d.CiHigh, *d.Value)
 		}
 	}
-	if again := changeOf(rows); *again.Ttft.CiLow != *change.Ttft.CiLow || *again.E2E.CiHigh != *change.E2E.CiHigh {
-		t.Error("the interval differs between analyses of the same records")
+	if ttft := change.Ttft; *ttft.CiHigh-*ttft.CiLow == 0 {
+		t.Error("the TTFT change varies from batch to batch, but its interval has no width")
 	}
 
-	short := rows[3:] // 99 misses
-	if small := changeOf(short).Ttft; small.Value != nil || small.Samples != 99 || small.InsufficientSamplesReason == nil {
-		t.Errorf("99 misses: %+v", small)
+	// 38 requests in the two groups: under two a batch.
+	if few := changeOf(rows[len(rows)-57:]).Ttft; few == nil || few.Value != nil || few.InsufficientSamplesReason == nil || few.Samples != 19 {
+		t.Errorf("38 requests: %+v", few)
 	}
+	// Every miss before every mostly cached request: no batch holds both.
+	var apart []engine.RequestRow
+	for i := range 100 {
+		apart = append(apart, sentAt(cachedRow(0.4, 1.4, 2000, 32), i), sentAt(cachedRow(0.1, 1.2, 2000, 1536), 100+i))
+	}
+	if split := changeOf(apart).E2E; split == nil || split.Value != nil || split.InsufficientSamplesReason == nil || split.Samples != 100 {
+		t.Errorf("misses all before the cached requests: %+v", split)
+	}
+
 	var cachedOnly []engine.RequestRow
 	for _, row := range rows {
 		if share, _ := CachedShareOf(row); share != spec.CachedShareLatencyShareNone {
@@ -145,5 +163,79 @@ func TestCachedShareChange(t *testing.T) {
 	}
 	if missing := changeOf(cachedOnly); missing != nil {
 		t.Errorf("a change without misses: %+v", missing)
+	}
+}
+
+// Simulated stages for the coverage test.
+const (
+	simulatedStages   = 500  // replications: enough for coverage to within about 0.01
+	simulatedRequests = 2000 // requests a stage, about a 20 s stage at 100 RPS
+	cachedSaving      = 0.2  // seconds the mostly cached requests save: the true change is -cachedSaving
+)
+
+// simulatedStage is a stage of misses and mostly cached requests under load.
+// Their end-to-end times share an AR(1) queueing term with lag-1
+// autocorrelation phi and unit variance, and whether a request is cached
+// persists from one request to the next with probability stay, as a
+// conversation's later turns come in runs.
+func simulatedStage(random *rand.Rand, phi, stay float64) *cachedShares {
+	var shares cachedShares
+	queue, most := random.NormFloat64(), random.IntN(2) == 0
+	for i := range simulatedRequests {
+		if i > 0 {
+			queue = phi*queue + math.Sqrt(1-phi*phi)*random.NormFloat64()
+			if random.Float64() >= stay {
+				most = !most
+			}
+		}
+		e2e, cached := 5+queue, int64(32)
+		if most {
+			e2e, cached = e2e-cachedSaving, 1536
+		}
+		request := cachedRow(e2e, e2e, 2000, cached)
+		request.SentAt = testStart.Add(time.Duration(i) * 10 * time.Millisecond)
+		shares.add(request)
+	}
+	return &shares
+}
+
+// independentHalfWidth is the half-width of a normal 95% interval of the
+// change that takes every request as independent, as the bootstrap this
+// interval replaced did.
+func independentHalfWidth(shares *cachedShares) float64 {
+	without, with := shares.e2e[spec.CachedShareLatencyShareNone], shares.e2e[spec.CachedShareLatencyShareMost]
+	variance := func(values []float64) float64 {
+		return math.Pow(StandardDeviation(values, Mean(values)), 2) / float64(len(values))
+	}
+	return 1.96 * math.Sqrt(variance(without)+variance(with))
+}
+
+// TestCachedShareChangeHoldsUnderAutocorrelation: with lag-1 autocorrelation
+// 0.8 in the queueing, as neighbouring requests under load have, and cached
+// requests in runs, batch means cover the true change about 95% of the time,
+// where an interval that takes the requests as independent covers it far
+// less often.
+func TestCachedShareChangeHoldsUnderAutocorrelation(t *testing.T) {
+	random := rand.New(rand.NewPCG(416, 1)) // seeded, so the coverage is the same every run
+	var batched, independent, stages int
+	for range simulatedStages {
+		shares := simulatedStage(random, 0.8, 0.9)
+		change := shares.change()
+		if change == nil || change.E2E.Value == nil {
+			continue
+		}
+		stages++
+		e2e := change.E2E
+		if *e2e.CiLow <= -cachedSaving && -cachedSaving <= *e2e.CiHigh {
+			batched++
+		}
+		if math.Abs(*e2e.Value+cachedSaving) <= independentHalfWidth(shares) {
+			independent++
+		}
+	}
+	batchedCoverage, independentCoverage := float64(batched)/float64(stages), float64(independent)/float64(stages)
+	t.Logf("coverage over %d stages: batch means %.3f, independent %.3f", stages, batchedCoverage, independentCoverage)
+	if stages < simulatedStages*9/10 || batchedCoverage < 0.9 || batchedCoverage > 0.99 || independentCoverage > 0.8 {
+		t.Errorf("coverage over %d stages: batch means %.3f, want 0.9 to 0.99; independent %.3f, want under 0.8", stages, batchedCoverage, independentCoverage)
 	}
 }

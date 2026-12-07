@@ -63,11 +63,13 @@ func checkStageAggregate(stage spec.StageAggregate, report func(string, ...any))
 	if change := stage.CachedShareChange; change != nil {
 		for _, entry := range []struct {
 			name       string
-			difference *spec.BootstrapDifference
+			difference *spec.GroupDifference
 		}{{"ttft", change.Ttft}, {"e2e", change.E2E}} {
 			if entry.difference != nil {
-				// The same fields as a BootstrapInterval, only signed.
-				checkInterval(fmt.Sprintf("stage %d cached share change %s", stage.StageIndex, entry.name), spec.BootstrapInterval(*entry.difference), report)
+				d := entry.difference
+				// The fields a BootstrapInterval checks, only signed.
+				interval := spec.BootstrapInterval{Value: d.Value, CiLow: d.CiLow, CiHigh: d.CiHigh, Samples: d.Samples, InsufficientSamplesReason: d.InsufficientSamplesReason}
+				checkInterval(fmt.Sprintf("stage %d cached share change %s", stage.StageIndex, entry.name), interval, report)
 			}
 		}
 	}

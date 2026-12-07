@@ -92,45 +92,47 @@ class ErrorClassCount(BaseModel):
     count: Annotated[int, Field(ge=0)]
 
 
-class BootstrapDifference1(BaseModel):
+class GroupDifference1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     value: float
     ci_low: float
     ci_high: float
-    samples: Annotated[
-        int,
+    samples: Annotated[int, Field(description="Requests in the smaller of the two groups.", ge=0)]
+    batches: Annotated[
+        int | None,
         Field(
-            description="Requests in the smaller of the two groups, which the minimum applies to.",
-            ge=0,
+            description="How many batch changes the interval is from. Absent without an interval, and in analyses from before analyzer 1.47.0, whose interval is a bootstrap that takes the requests as independent.",
+            ge=2,
         ),
-    ]
+    ] = None
     insufficient_samples_reason: Annotated[str | None, Field(min_length=1)] = None
 
 
-class BootstrapDifference2(BaseModel):
+class GroupDifference2(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     value: float | None = None
     ci_low: float | None = None
     ci_high: float | None = None
-    samples: Annotated[
-        int,
+    samples: Annotated[int, Field(description="Requests in the smaller of the two groups.", ge=0)]
+    batches: Annotated[
+        int | None,
         Field(
-            description="Requests in the smaller of the two groups, which the minimum applies to.",
-            ge=0,
+            description="How many batch changes the interval is from. Absent without an interval, and in analyses from before analyzer 1.47.0, whose interval is a bootstrap that takes the requests as independent.",
+            ge=2,
         ),
-    ]
+    ] = None
     insufficient_samples_reason: Annotated[str, Field(min_length=1)]
 
 
-class BootstrapDifference(RootModel[BootstrapDifference1 | BootstrapDifference2]):
+class GroupDifference(RootModel[GroupDifference1 | GroupDifference2]):
     root: Annotated[
-        BootstrapDifference1 | BootstrapDifference2,
+        GroupDifference1 | GroupDifference2,
         Field(
-            description="A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check."
+            description="A difference of two groups' means, of either sign, with its 95% interval, in seconds. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check."
         ),
     ]
 
@@ -354,8 +356,8 @@ class CachedShareChange(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    ttft: BootstrapDifference | None = None
-    e2e: BootstrapDifference | None = None
+    ttft: GroupDifference | None = None
+    e2e: GroupDifference | None = None
 
 
 class CachedShareLatency(BaseModel):

@@ -192,7 +192,7 @@ func AggregateStage(in StageInput) StageResult {
 	aggregate.Tpot = Summarize(in.RunID, label("tpot"), series.tpot)
 	aggregate.E2E = Summarize(in.RunID, label("e2e"), series.e2e)
 	aggregate.LatencyByCachedShare = shares.groups(in.RunID, in.Stage.Index)
-	aggregate.CachedShareChange = shares.change(in.RunID, in.Stage.Index)
+	aggregate.CachedShareChange = shares.change()
 	setSendLag(&aggregate, series.sendLag)
 	aggregate.SloResults = in.SLOs.evaluate(aggregate)
 	return StageResult{Aggregate: aggregate, MeanE2ESeconds: Mean(series.e2e)}

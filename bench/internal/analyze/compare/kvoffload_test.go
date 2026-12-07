@@ -452,7 +452,7 @@ func TestPairedDifferenceLeavesOutTheRequestsSpread(t *testing.T) {
 		}),
 	}, "")
 	e2e := changeOf(t, result, "B").PairedE2E
-	if e2e.Pairs != 100 || e2e.Batches == nil || *e2e.Batches != pairedBatches || e2e.Value == nil || math.Abs(*e2e.Value+0.2) > 1e-9 || *e2e.CiHigh-*e2e.CiLow > 0.01 {
+	if e2e.Pairs != 100 || e2e.Batches == nil || *e2e.Batches != aggregate.MeanBatches || e2e.Value == nil || math.Abs(*e2e.Value+0.2) > 1e-9 || *e2e.CiHigh-*e2e.CiLow > 0.01 {
 		t.Errorf("paired e2e %+v (value %v [%v, %v]), want -0.2 over 100 pairs, within 0.01", e2e, deref(e2e.Value), deref(e2e.CiLow), deref(e2e.CiHigh))
 	}
 	if ttft := changeOf(t, result, "B").PairedTtft; ttft.Value == nil || math.Abs(*ttft.Value+0.2) > 1e-9 || *ttft.CiHigh-*ttft.CiLow > 1e-9 {
@@ -480,13 +480,6 @@ func differenceSeries(random *rand.Rand, phi float64) []float64 {
 	return series
 }
 
-// naiveHalfWidth is the half-width of a Student t 95% interval over the
-// differences as if they were independent, the interval batch means replaced.
-func naiveHalfWidth(differences []float64) float64 {
-	mean := aggregate.Mean(differences)
-	return studentT975(len(differences)-1) * standardDeviation(differences, mean) / math.Sqrt(float64(len(differences)))
-}
-
 // TestBatchMeansHoldUnderAutocorrelation: with lag-1 autocorrelation 0.8, as
 // neighbouring requests under load have, batch means cover the true change
 // about 95% of the time, where an interval that takes the requests as
@@ -500,7 +493,7 @@ func TestBatchMeansHoldUnderAutocorrelation(t *testing.T) {
 		if *interval.CiLow <= 0 && 0 <= *interval.CiHigh {
 			batched++
 		}
-		if math.Abs(*interval.Value) <= naiveHalfWidth(differences) {
+		if math.Abs(*interval.Value) <= aggregate.THalfWidth(differences) { // the requests as if independent
 			naive++
 		}
 	}
@@ -520,7 +513,7 @@ func TestBatchMeansOfIndependentDifferences(t *testing.T) {
 	for range simulatedStages {
 		differences := differenceSeries(random, 0)
 		interval := batchMeansInterval(differences)
-		ratios += (*interval.CiHigh - *interval.CiLow) / 2 / naiveHalfWidth(differences)
+		ratios += (*interval.CiHigh - *interval.CiLow) / 2 / aggregate.THalfWidth(differences) // over the requests as if independent
 	}
 	ratio := ratios / simulatedStages
 	t.Logf("batch means half-width over the independent one: %.3f", ratio)

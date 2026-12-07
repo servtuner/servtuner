@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.44.0" // 1.44.0: a host target's scrape interval and job come from the job its metrics name, and the low-resolution message names a job only for the scrape term
+const AnalyzerVersion = "1.47.0" // 1.47.0: the cached-share change's interval is from batch means over the stage's requests in send order, not a bootstrap that takes them as independent
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

@@ -26,7 +26,7 @@ export type CapacityTable = components["schemas"]["CapacityTable"];
 export type ClientTimeseries = components["schemas"]["ClientTimeseries"];
 export type LatencyHistograms = components["schemas"]["LatencyHistograms"];
 export type BootstrapInterval = components["schemas"]["BootstrapInterval"];
-export type BootstrapDifference = components["schemas"]["BootstrapDifference"];
+export type GroupDifference = components["schemas"]["GroupDifference"];
 export type BundleFile = components["schemas"]["BundleFileResource"];
 
 // Experiments.
