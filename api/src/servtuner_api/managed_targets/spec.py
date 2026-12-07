@@ -134,6 +134,12 @@ SERVTUNER_OWNED_FLAGS = frozenset(
 )
 
 
+# What a PUT does with a host target's credential slot (ManagedTargetService.update).
+HOST_CREDENTIAL_ON_UPDATE = (
+    "A host target's credential: on PUT, leaving it out keeps the stored one; null removes it."
+)
+
+
 class SecretKeyRef(BaseModel):
     """A key of a Secret in the managed namespace, by name only (root rule 4)."""
 
@@ -394,7 +400,7 @@ class KvOffloadSpec(BaseModel):
     # copy of the key its launcher gives LMCache (servtuner launcher --lmcache-api-key-file; the
     # lmcache_api_key credential). With it the frontend opens on the host's network, so bench reads
     # it and runs can be tuned; without it the frontend stays on the host's loopback.
-    api_key: SecretKeyRef | None = None
+    api_key: SecretKeyRef | None = Field(default=None, description=HOST_CREDENTIAL_ON_UPDATE)
     # A host: the ports LMCache listens on (its request port on loopback, which vLLM's connector
     # reaches, and its HTTP frontend), when the defaults (5555, 8080) are taken there.
     # On Kubernetes they are the pod's own and fixed.
@@ -643,7 +649,7 @@ class HostTargetSpec(BaseModel):
     launcher_url: str = Field(pattern=r"^https?://[^/\s]+/?$", max_length=512)
     # Set with the target, or afterwards through PUT .../credentials/launcher_token (a pasted
     # token servtuner keeps in a Secret it owns); deploys need it.
-    launcher_token: SecretKeyRef | None = None
+    launcher_token: SecretKeyRef | None = Field(default=None, description=HOST_CREDENTIAL_ON_UPDATE)
     # The vLLM base URL clients reach (through any port proxy), and the port vLLM binds on the host.
     endpoint: str = Field(pattern=r"^http://[^\s]+/v1$", max_length=512)
     port: int = Field(default=SERVING_PORT, ge=1, le=65535)
@@ -651,7 +657,7 @@ class HostTargetSpec(BaseModel):
     served_model_name: str | None = Field(default=None, min_length=1, max_length=256)
     base_flags: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
-    auth: SecretKeyRef | None = None
+    auth: SecretKeyRef | None = Field(default=None, description=HOST_CREDENTIAL_ON_UPDATE)
     metrics: TargetMetricsRef
     # An LMCache server the host's launcher starts beside vLLM (its lmcache executable).
     kv_offload: KvOffloadSpec | None = None

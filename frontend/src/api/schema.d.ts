@@ -460,7 +460,12 @@ export interface paths {
         };
         /** Get Managed Target */
         get: operations["get_managed_target_managed_targets__target_id__get"];
-        /** Update Managed Target */
+        /**
+         * Update Managed Target
+         * @description Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and
+         *     spec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored
+         *     credential, and an explicit null removes it (with a Secret servtuner made for it).
+         */
         put: operations["update_managed_target_managed_targets__target_id__put"];
         post?: never;
         /**
@@ -3464,6 +3469,7 @@ export interface components {
          *     namespace, by name only.
          */
         HostTargetSpec: {
+            /** @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it. */
             auth?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /** Base Flags */
             base_flags?: string[];
@@ -3476,6 +3482,7 @@ export interface components {
             /** Host Id */
             host_id?: string | null;
             kv_offload?: components["schemas"]["KvOffloadSpec"] | null;
+            /** @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it. */
             launcher_token?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /** Launcher Url */
             launcher_url: string;
@@ -4057,6 +4064,7 @@ export interface components {
          *     its cache empty.
          */
         KvOffloadSpec: {
+            /** @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it. */
             api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
             /** Disk Tier Gb */
             disk_tier_gb?: number | null;
@@ -4248,7 +4256,10 @@ export interface components {
          *     namespace, by name only.
          */
         ManagedTargetCreate_HostTargetSpec: {
-            /** @default null */
+            /**
+             * @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it.
+             * @default null
+             */
             auth: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /** Base Flags */
             base_flags?: string[];
@@ -4265,7 +4276,10 @@ export interface components {
             host_id: string | null;
             /** @default null */
             kv_offload: components["schemas"]["ManagedTargetCreate_KvOffloadSpec"] | null;
-            /** @default null */
+            /**
+             * @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it.
+             * @default null
+             */
             launcher_token: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /** Launcher Url */
             launcher_url: string;
@@ -4302,7 +4316,10 @@ export interface components {
          *     its cache empty.
          */
         ManagedTargetCreate_KvOffloadSpec: {
-            /** @default null */
+            /**
+             * @description A host target's credential: on PUT, leaving it out keeps the stored one; null removes it.
+             * @default null
+             */
             api_key: components["schemas"]["ManagedTargetCreate_SecretKeyRef"] | null;
             /**
              * Disk Tier Gb

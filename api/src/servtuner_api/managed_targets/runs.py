@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
+from pydantic import BaseModel
+
 from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
     MANAGED_TARGET_LABEL,
@@ -243,6 +245,30 @@ def with_host_credential(
         offload = spec.kv_offload.model_copy(update={"api_key": ref})
         return spec.model_copy(update={"kv_offload": offload})
     return spec.model_copy(update={HOST_CREDENTIAL_FIELDS[slot]: ref})
+
+
+def mentions_host_credential(spec: HostTargetSpec, slot: str) -> bool:
+    """Whether the request that gave this spec named the slot at all, a null included (pydantic's
+    fields set): an update that leaves a slot out keeps its credential."""
+    *parents, field = HOST_CREDENTIAL_FIELDS[slot].split(".")
+    holder: BaseModel = spec
+    for part in parents:
+        holder = getattr(holder, part)
+    return field in holder.model_fields_set
+
+
+def with_kept_credentials(
+    stored: ManagedTargetSpec | HostTargetSpec, new: ManagedTargetSpec | HostTargetSpec
+) -> ManagedTargetSpec | HostTargetSpec:
+    """The updated spec, with each credential slot it leaves out pointing where the stored spec's
+    does; removing a credential takes an explicit null. A slot the new spec no longer has (no
+    kv_offload, or a Kubernetes spec) has nothing to keep."""
+    if not isinstance(stored, HostTargetSpec) or not isinstance(new, HostTargetSpec):
+        return new
+    for slot in HOST_CREDENTIAL_FIELDS:
+        if host_has_slot(new, slot) and not mentions_host_credential(new, slot):
+            new = with_host_credential(new, slot, host_credential(stored, slot))
+    return new
 
 
 def managed_credential_name(target_id: str, slot: str) -> str:

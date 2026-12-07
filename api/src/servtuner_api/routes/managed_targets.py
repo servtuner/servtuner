@@ -121,6 +121,9 @@ def get_managed_target(target_id: str, service: Service) -> ManagedTargetResourc
 async def update_managed_target(
     target_id: str, request: Request, service: Service
 ) -> ManagedTargetResource:
+    """Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and
+    spec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored
+    credential, and an explicit null removes it (with a Secret servtuner made for it)."""
     body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors():
