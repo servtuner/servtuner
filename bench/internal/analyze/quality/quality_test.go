@@ -251,6 +251,23 @@ func TestLowResolutionFromRequestDurationAndRequestCount(t *testing.T) {
 	}
 }
 
+func TestMeanE2ELowResolutionDoesNotNameAScrapeJob(t *testing.T) {
+	in := stageInput(600, 0, nil)
+	for i := range in.Rows {
+		in.Rows[i].E2ESeconds = 8 // 10 x 8s = 80s, longer than the 60s stage and the 5s interval's 60s
+	}
+	in.Aggregate = aggregate.AggregateStage(aggregate.StageInput{RunID: "run", Stage: in.Stage, Rows: in.Rows})
+	var message string
+	for _, issue := range mustCheckStage(t, in).Quality.Issues {
+		if issue.Code == spec.QualityIssueCodeLowResolution {
+			message = issue.Message
+		}
+	}
+	if !strings.Contains(message, "10 x the mean E2E") || strings.Contains(message, "job") || strings.Contains(message, "interval of") {
+		t.Errorf("a mean E2E shortfall is not caused by a scrape job: %q", message)
+	}
+}
+
 func TestRuntimeWarningsAreCarriedIntoTheIssues(t *testing.T) {
 	in := stageInput(600, 0, nil)
 	in.Warnings = []spec.StageLengthWarning{

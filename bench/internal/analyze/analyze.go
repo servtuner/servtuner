@@ -10,7 +10,6 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/engine/loadgen/pacer"
-	"github.com/servtuner/servtuner/bench/internal/prometheus"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
 	"github.com/servtuner/servtuner/bench/internal/workload"
@@ -64,7 +63,7 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 		ReplicaPods:        signals.ReplicaPodsOf(run.PreSnapshot, run.PostSnapshot),
 		BifrostConcurrency: knobNumber(run.CapturedKnobs, bifrostConcurrencyKnob),
 	})
-	interval, err := aggregate.ResolveInterval(run.Targets, run.Queries, prometheus.InKubernetes(run.Spec.Target))
+	interval, err := aggregate.ResolveInterval(run.Targets, run.Queries, run.Spec.Target)
 	if err != nil {
 		return spec.AnalysisResult{}, err
 	}
