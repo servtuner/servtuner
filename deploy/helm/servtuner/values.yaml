@@ -232,6 +232,12 @@ rbac:
     # managed server form can say whether a model fits the matching nodes' GPUs (GPU Feature
     # Discovery or cloud labels). false: the estimate states the GPU memory needed only.
     readNodes: false
+    # true (the default): the api may read DRA DeviceClasses and ResourceSlices (get, list, watch;
+    # one ClusterRole: both are cluster-wide), to say whether LMCache can run in a sidecar beside
+    # vLLM (kv_offload placement sidecar) and through which device class. On by default because
+    # without it the sidecar check reads "no access" and every sidecar is saved with that warning.
+    # It reads only which device classes exist and the devices the DRA drivers publish per node.
+    readDRA: true
   bench:
     targetNamespaces: []   # namespaces where bench may read workloads (read-only); nodes are cluster-wide read
     # true: bench reads workloads in every namespace (one ClusterRole), so a target servtuner does not

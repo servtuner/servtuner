@@ -31,8 +31,10 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "ser
 subjects:
   - {kind: ServiceAccount, name: {{ .Values.serviceAccounts.api.name }}, namespace: {{ .Release.Namespace }}}
 ---
+{{- if .Values.rbac.api.readDRA }}
 # api: read the cluster's DRA device classes and slices (cluster-wide), to say whether LMCache's
-# sidecar can share vLLM's GPUs (kv_offload placement sidecar) and through which class. Read-only.
+# sidecar can share vLLM's GPUs (kv_offload placement sidecar) and through which class. Read-only;
+# rbac.api.readDRA.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -54,6 +56,7 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ inclu
 subjects:
   - {kind: ServiceAccount, name: {{ .Values.serviceAccounts.api.name }}, namespace: {{ .Release.Namespace }}}
 ---
+{{- end }}
 {{- if .Values.rbac.api.readNodes }}
 # api: read nodes for the fit estimate (their GPU labels), when rbac.api.readNodes allows it.
 apiVersion: rbac.authorization.k8s.io/v1

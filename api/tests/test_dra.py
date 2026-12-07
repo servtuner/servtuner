@@ -15,6 +15,7 @@ from servtuner_api.deployer.dra import (
     NO_DRA_ACCESS,
     NO_DRIVER_GPUS,
     NO_GPU_CLASS,
+    SidecarSharing,
     read_sidecar_sharing,
     sidecar_sharing,
 )
@@ -33,9 +34,30 @@ from tests.test_deployer import RaisingClient, bare_404
 def test_the_drivers_gpu_class_with_a_published_gpu_shares_it() -> None:
     sharing = sidecar_sharing([GPU_CLASS, MIG_CLASS], [GPU_SLICE])
     assert (sharing.device_classes, sharing.reason) == (("gpu.nvidia.com",), None)
-    assert sharing.class_problem("gpu.nvidia.com") is None
-    problem = sharing.class_problem("mig.nvidia.com")
-    assert problem is not None and "the classes that do: gpu.nvidia.com" in problem
+    assert sharing.class_check("gpu.nvidia.com") == (None, None)
+    refusal, warning = sharing.class_check("mig.nvidia.com")
+    assert refusal is None and warning is not None
+    assert (
+        "selects none of the whole GPUs" in warning
+        and "the classes that do: gpu.nvidia.com" in warning
+    )
+
+
+def test_only_a_missing_dra_or_class_refuses_a_save() -> None:
+    assert SidecarSharing(reason=NO_DRA, dra_missing=True).class_check("gpu.nvidia.com") == (
+        NO_DRA,
+        None,
+    )
+    sharing = sidecar_sharing([GPU_CLASS, MIG_CLASS], [GPU_SLICE])
+    refusal, warning = sharing.class_check("gpu.example.com")
+    assert warning is None
+    assert refusal == (
+        "the cluster has no DeviceClass gpu.example.com (it has: gpu.nvidia.com, mig.nvidia.com)"
+    )
+    # What can change without servtuner only warns: no GPU published now, or a read that failed.
+    assert sidecar_sharing([GPU_CLASS], []).class_check("gpu.nvidia.com") == (None, NO_DRIVER_GPUS)
+    unread = SidecarSharing(reason=NO_DRA_ACCESS, unread=True)
+    assert unread.class_check("gpu.nvidia.com") == (None, NO_DRA_ACCESS)
 
 
 def test_classes_without_a_published_gpu_are_not_enough() -> None:
@@ -51,7 +73,8 @@ def test_classes_without_a_published_gpu_are_not_enough() -> None:
 def test_a_published_gpu_needs_a_class_that_selects_it() -> None:
     sharing = sidecar_sharing([MIG_CLASS], [GPU_SLICE])
     assert sharing.reason == NO_GPU_CLASS
-    assert sharing.class_problem("gpu.nvidia.com") == NO_GPU_CLASS
+    refusal, warning = sharing.class_check("mig.nvidia.com")
+    assert refusal is None and warning is not None and "selects none" in warning
 
 
 def test_class_selectors_servtuner_can_read_and_those_it_cannot() -> None:
@@ -67,6 +90,10 @@ def test_class_selectors_servtuner_can_read_and_those_it_cannot() -> None:
     clever["spec"]["selectors"][0]["cel"]["expression"] += " && device.capacity['x'] > 1"
     sharing = sidecar_sharing([own, anything, clever], [GPU_SLICE])
     assert sharing.device_classes == ("anything", "whole-gpus")
+    # Named explicitly, it is not refused for what servtuner cannot tell: it warns.
+    assert sharing.unevaluated == ("clever",)
+    refusal, warning = sharing.class_check("clever")
+    assert refusal is None and warning is not None and "could not be evaluated" in warning
 
 
 def test_a_slice_may_qualify_its_drivers_attributes() -> None:

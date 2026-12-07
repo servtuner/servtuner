@@ -103,6 +103,10 @@ def test_lmcaches_own_exit_is_classified_with_the_shared_rules() -> None:
     assert classify_boot_failure("", 137, "OOMKilled", "lmcache").message.startswith(
         "the kernel killed LMCache"
     )
+    # A server it has no name for reads as vLLM, as before.
+    assert classify_boot_failure("", 137, "OOMKilled", "other").message.startswith(
+        "the kernel killed vLLM"
+    )
 
 
 # --- readiness of a sidecar pod

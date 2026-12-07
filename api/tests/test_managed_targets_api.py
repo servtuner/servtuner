@@ -14,7 +14,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from servtuner_api.app import create_app
-from servtuner_api.deployer.base import DeployInputError, ObjectRef
+from servtuner_api.deployer.base import (
+    DeployInputError,
+    ForbiddenError,
+    ObjectRef,
+    ResourceTypeMissingError,
+)
 from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.secret_store import FileSecretStore
@@ -493,37 +498,80 @@ def test_moving_lmcache_redeploys_a_running_target(
 # --- LMCache in a sidecar: what the cluster's DRA allows
 
 
-def test_a_sidecar_is_refused_where_the_cluster_cannot_share_its_gpus(
+def test_a_sidecar_without_published_gpus_is_saved_with_a_warning(
     deploying: TestClient, cluster: FakeCluster
 ) -> None:
-    # The driver's classes are there, but no node publishes a GPU.
+    # The driver's classes are there, but no node publishes a GPU now (a pool scaled to zero, a
+    # restarting driver): saved, with the reason the deploy would fail.
     del cluster.cluster_objects["ResourceSlice"]
-    refused = deploying.post("/managed-targets", json=with_offload(placement="sidecar"))
-    assert refused.status_code == 422
-    (violation,) = refused.json()["detail"]["violations"]
-    assert violation.startswith("spec.kv_offload.placement: no node publishes a whole GPU")
+    saved = deploying.post("/managed-targets", json=with_offload(placement="sidecar"))
+    assert saved.status_code == 201, saved.text
+    (warning,) = saved.json()["warnings"]
+    assert warning.startswith("spec.kv_offload.placement: no node publishes a whole GPU")
+    assert "warnings" not in deploying.get(f"/managed-targets/{saved.json()['id']}").json()
     defaults = deploying.get("/run-defaults").json()
-    assert defaults["capabilities"]["lmcache_sidecar"] == violation.split(": ", 1)[1]
+    assert defaults["capabilities"]["lmcache_sidecar"] == warning.split(": ", 1)[1]
     assert "sidecar_device_classes" not in defaults
-    # LMCache in vLLM's container needs no DRA.
-    assert deploying.post("/managed-targets", json=with_offload()).status_code == 201
+    # LMCache in vLLM's container needs no DRA, and warns of nothing.
+    plain = deploying.post("/managed-targets", json=with_offload() | {"name": "plain"})
+    assert plain.status_code == 201 and "warnings" not in plain.json()
 
 
-def test_a_sidecar_names_a_class_that_gives_whole_gpus(
+def test_a_sidecar_is_refused_without_dra_or_its_device_class(
     deploying: TestClient, cluster: FakeCluster
 ) -> None:
     defaults = deploying.get("/run-defaults").json()
     assert defaults["sidecar_device_classes"] == ["gpu.nvidia.com"]
     assert "lmcache_sidecar" not in defaults["capabilities"]
+    missing = deploying.post(
+        "/managed-targets", json=with_offload(placement="sidecar", device_class="gpu.example.com")
+    )
+    assert missing.status_code == 422
+    assert missing.json()["detail"]["violations"] == [
+        "spec.kv_offload.placement: the cluster has no DeviceClass gpu.example.com"
+        " (it has: gpu.nvidia.com, mig.nvidia.com)"
+    ]
+    # A class that exists but selects no published GPU only warns.
     mig = deploying.post(
         "/managed-targets", json=with_offload(placement="sidecar", device_class="mig.nvidia.com")
     )
-    assert mig.status_code == 422
-    assert "the classes that do: gpu.nvidia.com" in mig.json()["detail"]["violations"][0]
-    assert (
-        deploying.post("/managed-targets", json=with_offload(placement="sidecar")).status_code
-        == 201
+    assert mig.status_code == 201
+    assert "the classes that do: gpu.nvidia.com" in mig.json()["warnings"][0]
+
+    def no_dra(api_version: str, kind: str) -> list[dict[str, Any]]:
+        raise ResourceTypeMissingError(kind)  # no resource.k8s.io/v1 at all
+
+    cluster.cluster_wide = no_dra  # type: ignore[method-assign]
+    refused = deploying.post(
+        "/managed-targets", json=with_offload(placement="sidecar") | {"name": "other"}
     )
+    assert refused.status_code == 422
+    assert "serves no DRA resources" in refused.json()["detail"]["violations"][0]
+
+
+def test_an_unrelated_edit_of_a_sidecar_never_asks_the_cluster(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    created = deploying.post("/managed-targets", json=with_offload(placement="sidecar")).json()
+    asked: list[str] = []
+
+    def unreachable(api_version: str, kind: str) -> list[dict[str, Any]]:
+        asked.append(kind)
+        raise ForbiddenError(kind)
+
+    cluster.cluster_wide = unreachable  # type: ignore[method-assign]
+    body = with_offload(placement="sidecar") | {"description": "renamed"}
+    edited = deploying.put(f"/managed-targets/{created['id']}", json=body)
+    assert edited.status_code == 200, edited.text
+    assert asked == [] and "warnings" not in edited.json()
+    # Another class is checked again; a read it may not make only warns.
+    moved = deploying.put(
+        f"/managed-targets/{created['id']}",
+        json=with_offload(placement="sidecar", device_class="mig.nvidia.com"),
+    )
+    assert moved.status_code == 200, moved.text
+    assert asked == ["DeviceClass"]
+    assert "rbac.api.readDRA" in moved.json()["warnings"][0]
 
 
 def test_without_a_deployer_the_sidecar_is_stored_and_unavailable(client: TestClient) -> None:

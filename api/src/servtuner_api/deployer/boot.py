@@ -244,7 +244,9 @@ BOOT_RULES: tuple[BootRule, ...] = (
         " route with container lmcache)",
     ),
     # Every store fails, the boot does not: requests still succeed, uncached. So the deployer
-    # also looks for it once the pod is ready (SIDECAR_RUNNING_RULES).
+    # also looks for it once the pod is ready (SIDECAR_RUNNING_RULES). A store needs traffic, so
+    # that catches a target polled after requests reached it (check-target's, a run's), not a
+    # fresh one whose cache nothing has used yet.
     BootRule(
         "lmcache-cuda-ipc-failed",
         "deploy_defect",
@@ -472,7 +474,7 @@ def classify_boot_failure(
     """What a failed boot of vLLM (or SGLang, or LMCache's own container: ``server``) says about
     the configuration. ``sidecar_log`` is LMCache's container's, read with vLLM's: the server's
     lines come first and hold the root cause when vLLM then cannot use it."""
-    name = SERVER_NAMES[server]
+    name = SERVER_NAMES.get(server, SERVER_NAMES["vllm"])
     rules = SGLANG_BOOT_RULES if server == "sglang" else BOOT_RULES
     lines = (_window(sidecar_log) if sidecar_log else []) + _window(log)
     window = "\n".join(lines)

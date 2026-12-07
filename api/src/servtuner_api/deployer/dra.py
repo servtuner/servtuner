@@ -33,8 +33,8 @@ NO_DRA = (
 
 
 NO_DRA_ACCESS = (
-    "servtuner may not read the cluster's DeviceClasses and ResourceSlices: upgrade the chart,"
-    " whose role lets the api read them"
+    "servtuner may not read the cluster's DeviceClasses and ResourceSlices: set the chart's"
+    " rbac.api.readDRA (on by default), or upgrade a chart that predates it"
 )
 
 
@@ -54,22 +54,45 @@ NO_GPU_CLASS = (
 
 @dataclass(frozen=True)
 class SidecarSharing:
-    """The DeviceClasses that give a sidecar vLLM's whole GPUs; ``reason`` says why there are
-    none (None when there are some)."""
+    """What the cluster's DRA offers a sidecar: the DeviceClasses that give it vLLM's whole GPUs
+    (``device_classes``), and ``reason``, why there are none (None when there are some).
+    ``known_classes`` are every DeviceClass the cluster has, ``unevaluated`` those whose selectors
+    servtuner cannot read; ``dra_missing`` says the cluster serves no DRA at all, ``unread`` that
+    servtuner could not read it (no access, a failing API server)."""
 
     device_classes: tuple[str, ...] = ()
     reason: str | None = None
+    known_classes: tuple[str, ...] = ()
+    unevaluated: tuple[str, ...] = ()
+    gpus_published: bool = False
+    dra_missing: bool = False
+    unread: bool = False
 
-    def class_problem(self, device_class: str) -> str | None:
-        """Why a sidecar's claim on this class would not be allocated here, or None."""
-        if self.reason is not None:
-            return self.reason
-        if device_class not in self.device_classes:
-            return (
-                f"device class {device_class} gives no whole GPU from the NVIDIA DRA driver on"
-                f" this cluster; the classes that do: {', '.join(self.device_classes)}"
+    def class_check(self, device_class: str) -> tuple[str | None, str | None]:
+        """Saving a sidecar on this class: why it is refused (the cluster has no DRA, or no such
+        class), or a warning (it may not be allocated now), or neither. What can change without
+        servtuner (a GPU pool scaled to zero, a restarting driver, a read that failed) only
+        warns: the deploy says so again if it still holds."""
+        if self.dra_missing:
+            return NO_DRA, None
+        if self.unread:
+            return None, self.reason
+        if device_class not in self.known_classes:
+            known = ", ".join(self.known_classes) or "none"
+            return f"the cluster has no DeviceClass {device_class} (it has: {known})", None
+        if device_class in self.device_classes:
+            return None, None
+        if not self.gpus_published:
+            return None, NO_DRIVER_GPUS
+        if device_class in self.unevaluated:
+            return None, (
+                f"device class {device_class}'s selectors could not be evaluated, so servtuner"
+                " cannot say whether it gives whole GPUs from the NVIDIA DRA driver"
             )
-        return None
+        return None, (
+            f"device class {device_class} selects none of the whole GPUs the NVIDIA DRA driver"
+            f" publishes now; the classes that do: {', '.join(self.device_classes) or 'none'}"
+        )
 
 
 # One clause of the CEL selectors the driver's classes use: the driver's name, or a string
@@ -79,6 +102,10 @@ _ATTRIBUTE_CLAUSE = re.compile(
     r"""device\.attributes\[(['"])(?P<domain>[^'"]+)\1\]\.(?P<name>\w+)"""
     r"""\s*==\s*(['"])(?P<value>[^'"]*)\4"""
 )
+
+
+# A parsed clause: the driver's name, or (domain, attribute, value).
+Clause = str | tuple[str, str, str]
 
 
 def _attribute(device: Mapping[str, Any], driver: str, domain: str, name: str) -> Any:
@@ -91,28 +118,37 @@ def _attribute(device: Mapping[str, Any], driver: str, domain: str, name: str) -
     return (found or {}).get("string")
 
 
-def _selects(expression: str, driver: str, device: Mapping[str, Any]) -> bool | None:
-    """Whether a CEL selector picks the device, when it is only a conjunction of the clauses
-    above; None for any other expression, which servtuner does not evaluate."""
+def _clauses(expression: str) -> list[Clause] | None:
+    """A CEL selector as its clauses, when it is only a conjunction of the clauses above; None
+    for any other expression, which servtuner does not evaluate."""
+    clauses: list[Clause] = []
     for clause in expression.split("&&"):
         clause = clause.strip().strip("()").strip()
         if matched := _DRIVER_CLAUSE.fullmatch(clause):
-            if matched["driver"] != driver:
-                return False
+            clauses.append(matched["driver"])
         elif matched := _ATTRIBUTE_CLAUSE.fullmatch(clause):
-            if _attribute(device, driver, matched["domain"], matched["name"]) != matched["value"]:
-                return False
+            clauses.append((matched["domain"], matched["name"], matched["value"]))
         else:
             return None
-    return True
+    return clauses
 
 
-def _class_selects(device_class: Mapping[str, Any], driver: str, device: Mapping[str, Any]) -> bool:
-    selectors = (device_class.get("spec") or {}).get("selectors") or []
-    return all(
-        _selects(str((selector.get("cel") or {}).get("expression", "")), driver, device) is True
-        for selector in selectors
-    )
+def _class_clauses(device_class: Mapping[str, Any]) -> list[Clause] | None:
+    """Every clause of a class's selectors (all must hold), or None when one is unreadable."""
+    clauses: list[Clause] = []
+    for selector in (device_class.get("spec") or {}).get("selectors") or []:
+        parsed = _clauses(str((selector.get("cel") or {}).get("expression", "")))
+        if parsed is None:
+            return None
+        clauses += parsed
+    return clauses
+
+
+def _holds(clause: Clause, driver: str, device: Mapping[str, Any]) -> bool:
+    if isinstance(clause, str):
+        return clause == driver
+    domain, name, value = clause
+    return _attribute(device, driver, domain, name) == value
 
 
 def sidecar_sharing(
@@ -126,14 +162,23 @@ def sidecar_sharing(
         for device in (item.get("spec") or {}).get("devices") or []
         if _attribute(device, NVIDIA_GPU_DRIVER, NVIDIA_GPU_DRIVER, "type") == GPU_DEVICE_TYPE
     ]
-    if not gpus:
-        return SidecarSharing(reason=NO_DRIVER_GPUS)
-    names = sorted(
-        str(device_class["metadata"]["name"])
-        for device_class in device_classes
-        if any(_class_selects(device_class, NVIDIA_GPU_DRIVER, gpu) for gpu in gpus)
+    parsed = {str(item["metadata"]["name"]): _class_clauses(item) for item in device_classes}
+    usable = tuple(
+        sorted(
+            name
+            for name, clauses in parsed.items()
+            if clauses is not None
+            and any(all(_holds(c, NVIDIA_GPU_DRIVER, gpu) for c in clauses) for gpu in gpus)
+        )
     )
-    return SidecarSharing(tuple(names)) if names else SidecarSharing(reason=NO_GPU_CLASS)
+    reason = None if usable else NO_GPU_CLASS if gpus else NO_DRIVER_GPUS
+    return SidecarSharing(
+        usable,
+        reason,
+        known_classes=tuple(sorted(parsed)),
+        unevaluated=tuple(sorted(name for name, clauses in parsed.items() if clauses is None)),
+        gpus_published=bool(gpus),
+    )
 
 
 def read_sidecar_sharing(cluster: ManagedCluster) -> SidecarSharing:
@@ -142,9 +187,10 @@ def read_sidecar_sharing(cluster: ManagedCluster) -> SidecarSharing:
         classes = cluster.cluster_wide(DRA_API_VERSION, "DeviceClass")
         slices = cluster.cluster_wide(DRA_API_VERSION, "ResourceSlice")
     except ResourceTypeMissingError:
-        return SidecarSharing(reason=NO_DRA)
+        return SidecarSharing(reason=NO_DRA, dra_missing=True)
     except ForbiddenError:
-        return SidecarSharing(reason=NO_DRA_ACCESS)
+        return SidecarSharing(reason=NO_DRA_ACCESS, unread=True)
     except Exception as error:  # noqa: BLE001 - an API server that fails: say so, never fail
-        return SidecarSharing(reason=f"the cluster's DRA devices could not be read: {error}")
+        reason = f"the cluster's DRA devices could not be read: {error}"
+        return SidecarSharing(reason=reason, unread=True)
     return sidecar_sharing(classes, slices)
