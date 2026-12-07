@@ -24,6 +24,7 @@
     },
     "kv_offload": {
       "type": "lmcache",
+      "placement": "sidecar",
       "endpoint": "https://lmcache.example:8443",
       "tls": {
         "enabled": true,

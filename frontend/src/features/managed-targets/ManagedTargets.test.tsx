@@ -392,7 +392,12 @@ describe("managed target page", () => {
         base_flags: [],
         env: {},
         metrics: { job: "servtuner-external", pod: "qwen" },
-        kv_offload: { kind: "lmcache", memory_tier_gb: 8, api_key: { name: "servtuner-managed-x", key: "token" } },
+        kv_offload: {
+          kind: "lmcache",
+          placement: "container",
+          memory_tier_gb: 8,
+          api_key: { name: "servtuner-managed-x", key: "token" },
+        },
       },
       credentials: { lmcache_api_key: { is_set: true, source: "managed", secret_name: "servtuner-managed-x" } },
     } as ManagedTarget);

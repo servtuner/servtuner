@@ -317,6 +317,11 @@
       "required": ["type", "endpoint", "tls"],
       "properties": {
         "type": { "$ref": "#/definitions/kvOffloadType" },
+        "placement": {
+          "description": "Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host).",
+          "type": "string",
+          "enum": ["container", "sidecar"]
+        },
         "endpoint": {
           "description": "The layer's HTTP frontend (lmcache server --http-host and --http-port), not the request port vLLM connects to.",
           "type": "string",

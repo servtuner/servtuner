@@ -58,8 +58,9 @@ EVICTION_POLICY_KNOB = "lmcache.eviction_policy"
 DEFAULT_EVICTION_POLICY = "LRU"
 
 
-# Bytes of the container's memory the LMCache server needs beyond its memory tier: its Python
-# runtime, torch and its CUDA context. An allowance until a managed run measures it.
+# Bytes of memory the LMCache server needs beyond its memory tier: its Python runtime, torch and
+# its CUDA context. An allowance until a managed run measures it: unmeasured in vLLM's container
+# and in a sidecar's alike, so both layouts count the same.
 LMCACHE_OVERHEAD_BYTES = 2 * 1024**3
 
 
@@ -89,10 +90,15 @@ def kv_offload_disk_limit(disk_tier_gb: float) -> str:
     return memory_quantity(disk_tier_gb * GIB * LMCACHE_DISK_HEADROOM)
 
 
+def kv_offload_server_bytes(memory_tier_gb: float) -> float:
+    """The LMCache server's memory: its memory tier and its overhead. A sidecar's container asks
+    for this much."""
+    return memory_tier_gb * GIB + LMCACHE_OVERHEAD_BYTES
+
+
 def kv_offload_container_bytes(vllm_bytes: float, memory_tier_gb: float) -> float:
-    """The container's memory with LMCache in it: vLLM's own, the memory tier and the server's
-    overhead."""
-    return vllm_bytes + memory_tier_gb * GIB + LMCACHE_OVERHEAD_BYTES
+    """The container's memory with LMCache in it: vLLM's own and the server's."""
+    return vllm_bytes + kv_offload_server_bytes(memory_tier_gb)
 
 
 # The flags servtuner sets on the server: where it listens and its key. The catalog refuses each

@@ -175,6 +175,7 @@ def run_target(
         # cover it.
         target["kv_offload"] = {
             "type": spec.kv_offload.kind,
+            "placement": spec.kv_offload.placement,
             "endpoint": f"http://{name}.{namespace}.svc:{LMCACHE_HTTP_PORT}",
             "auth": {
                 "secretRef": {"name": lmcache_key_secret_name(name), "key": LMCACHE_KEY_FIELD}
