@@ -314,18 +314,36 @@ func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
 }
 
 // TestArgsWithoutAKnobStillSayNoConnector: a default deployment's args set no
-// knob, yet they were read, so naming no connector means vLLM ran without one.
-// A container with no args (vLLM in its command) proves nothing.
+// knob, yet they were read, so naming no connector means vLLM ran without one,
+// when every container has args. A container with none (vLLM from its command
+// or image default, which the snapshot does not keep) leaves it uncaptured, even
+// beside a proxy with args; a host's launcher args are its one container.
 func TestArgsWithoutAKnobStillSayNoConnector(t *testing.T) {
+	proxy := spec.Container{Name: "proxy", Args: []string{"--listen=:9100"}}
 	for name, testCase := range map[string]struct {
-		args []string
-		want any
-	}{"default args": {[]string{"m", "--port=8000"}, KVOffloadOff}, "no args": {nil, nil}} {
+		containers []spec.Container
+		want       any
+	}{
+		"default args":             {[]spec.Container{{Args: []string{"m", "--port=8000"}}}, KVOffloadOff},
+		"no args":                  {[]spec.Container{{}}, nil},
+		"vllm without args, proxy": {[]spec.Container{{Name: "vllm"}, proxy}, nil},
+		"all with args":            {[]spec.Container{{Name: "vllm", Args: []string{"m"}}, proxy}, KVOffloadOff},
+	} {
 		snapshot := vllmSnapshot(nil)
-		snapshot.Workloads[0].Pods[0].Containers[0].Args = testCase.args
+		snapshot.Workloads[0].Pods[0].Containers = testCase.containers
 		if knobs, err := SnapshotKnobs(spec.TargetTypeVllm, snapshot); err != nil || knobs[KnobKVOffload] != testCase.want {
 			t.Errorf("%s: kv_offload %v (%v), want %v", name, knobs[KnobKVOffload], err, testCase.want)
 		}
+	}
+}
+
+// TestLauncherArgsSayNoConnector: a host's launcher args are its one container's.
+func TestLauncherArgsSayNoConnector(t *testing.T) {
+	snapshot := vllmSnapshot(nil)
+	snapshot.Workloads[0].Pods = nil
+	snapshot.Workloads[0].Launcher = &spec.LauncherServer{Args: []string{"m", "--port=8000"}}
+	if knobs, _ := SnapshotKnobs(spec.TargetTypeVllm, snapshot); knobs[KnobKVOffload] != KVOffloadOff {
+		t.Errorf("launcher args: kv_offload %v, want off", knobs[KnobKVOffload])
 	}
 }
 
