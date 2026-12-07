@@ -79,6 +79,12 @@ func TestFetchKVOffloadServerReadsTheRecordedFrontend(t *testing.T) {
 	if server.Config["mp.chunk_size"] != float64(256) || server.Config["storage_manager.l1_manager_config.memory_config.size_in_bytes"] != float64(1<<30) {
 		t.Errorf("config %v", server.Config)
 	}
+	// Fields that are no knob but that the analyzer reads are still copied.
+	for _, key := range []string{"storage_manager.l1_manager_config.memory_config.use_lazy", "storage_manager.store_policy", "storage_manager.prefetch_policy"} {
+		if _, copied := server.Config[key]; !copied {
+			t.Errorf("config dropped %s", key)
+		}
+	}
 	// The recorded server ran --l1-size-gb 1 --chunk-size 256, and its /config
 	// reports every knob the table names.
 	knobs := LMCacheConfigKnobs(server.Config)

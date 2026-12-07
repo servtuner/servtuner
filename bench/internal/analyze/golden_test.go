@@ -11,6 +11,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/analyzetest"
 	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 var update = flag.Bool("update", false, "rewrite the expected analyses under testdata/analysis from the scenarios")
@@ -91,6 +92,30 @@ func TestRecommendationTextCitesNoInternalDocs(t *testing.T) {
 		for _, text := range shown {
 			if internalDocReference.MatchString(text) {
 				t.Errorf("%s: user-facing text cites an internal document: %q", filepath.Base(path), text)
+			}
+		}
+	}
+}
+
+// TestScenarioLMCacheConfigIsWhatSnapshotsCopy: the scenarios write their
+// snapshots' LMCache server config directly, so every field they give must be
+// one a real snapshot copies from /config; otherwise a golden could rest on a
+// field no real run has.
+func TestScenarioLMCacheConfigIsWhatSnapshotsCopy(t *testing.T) {
+	for _, scenario := range analyzetest.Scenarios() {
+		for _, snapshot := range []*spec.TargetSnapshot{scenario.Pre, scenario.Post} {
+			if snapshot == nil {
+				continue
+			}
+			for _, workload := range snapshot.Workloads {
+				if workload.TargetInfo == nil || workload.TargetInfo.KvOffload == nil || workload.TargetInfo.KvOffload.Server == nil {
+					continue
+				}
+				for key := range workload.TargetInfo.KvOffload.Server.Config {
+					if !target.CopiesLMCacheConfigKey(key) {
+						t.Errorf("%s: server config %s is not a field snapshots copy", scenario.Name, key)
+					}
+				}
 			}
 		}
 	}
