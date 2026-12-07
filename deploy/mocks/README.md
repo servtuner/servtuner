@@ -70,6 +70,16 @@ The image also installs the binary as `/usr/local/bin/vllm`. Invoked as `vllm se
   KV-cache usage, token and preemption counters;
 - `--max-num-seqs` (default 256) caps requests in service, the rest queue, so the scheduler knob changes
   throughput. Latency and the other knobs still come from `OPENAI_MOCK_*`;
+- vLLM 0.34's request histograms, with its names, `model_name` and `engine` labels and default buckets,
+  recorded once per completed request from its real timings: `request_queue_time_seconds` (waiting for a
+  running slot, plus any `extraLatency` fault), `request_prefill_time_seconds` (the TTFT knob plus the
+  prefill and LMCache load delays), `request_decode_time_seconds` (the inter-token delays),
+  `request_inference_time_seconds`, `e2e_request_latency_seconds`, `time_to_first_token_seconds`,
+  `inter_token_latency_seconds`, `request_time_per_output_token_seconds`, `request_prompt_tokens`,
+  `request_generation_tokens` (buckets up to `--max-model-len`, default 32768) and `iteration_tokens_total`,
+  plus `request_success_total` by `finished_reason`. Queue, prefill and decode add up to e2e, so a run gets
+  a response time split. The mock has no engine steps, so `iteration_tokens_total` counts each request's
+  prefill step and then one step per further token; a client that disconnects is not recorded;
 - a prefix cache: an LRU over 16-token blocks (`--block-size`) of whole-word tokens, as large as the KV cache,
   off with `--no-enable-prefix-caching`. A request hits the longest run of its blocks the cache holds;
   `vllm:prefix_cache_queries_total` and `vllm:prefix_cache_hits_total` count tokens,

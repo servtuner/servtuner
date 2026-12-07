@@ -11,7 +11,8 @@ package main
 //   - /health, and vLLM's metric names: cache_config_info whose num_gpu_blocks grows with
 //     --tensor-parallel-size, and with --gpu-memory-utilization only up to VLLM_MOCK_MEMORY_BOUND (0.8), as
 //     vLLM 0.34's extensible KV cache does; the two sizing log lines say which limit applied;
-//   - --max-num-seqs caps requests in service (the rest queue), so the scheduler knob changes throughput.
+//   - --max-num-seqs caps requests in service (the rest queue), so the scheduler knob changes throughput;
+//   - vLLM's per-request latency and token histograms, from each request's real timings (vllm_requests.go).
 // Every other flag is accepted and ignored: the mock emulates the interface, not the engine.
 
 import (
@@ -50,6 +51,9 @@ const (
 	vllmMockDefaultBootSec = 3
 	vllmArgparseExit       = 2
 	vllmFailureExit        = 1
+	// The mock model's context length when --max-model-len is not given (the request-token buckets
+	// stop at it), as for the SGLang mode.
+	vllmMockMaxModelLen = 32768
 	// The tokens one running request is assumed to hold, for kv_cache_usage_perc.
 	vllmMockTokensPerRequest = 512
 )
@@ -61,6 +65,7 @@ type VLLMEmulation struct {
 	GPUMemoryUtil   float64
 	MemoryBound     float64 // the utilization above which free memory sizes the cache
 	MaxNumSeqs      int
+	MaxModelLen     int
 	PrefixCachingOn bool
 	// PromptTokensDetails is --enable-prompt-tokens-details: usage reports the cached prompt tokens.
 	PromptTokensDetails bool
@@ -244,6 +249,7 @@ func vllmConfig(parsed vllmArgs, environment func(string) string) (Config, error
 		BlockSize:           int(parsed.number("--block-size", vllmDefaultBlockSize)),
 		GPUMemoryUtil:       memoryUtil,
 		MaxNumSeqs:          maxNumSeqs,
+		MaxModelLen:         vllmMaxModelLen(parsed),
 		PrefixCachingOn:     !prefixOff,
 		PromptTokensDetails: promptTokensDetails,
 		Offload:             offload,

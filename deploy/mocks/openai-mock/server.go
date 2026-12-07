@@ -57,6 +57,8 @@ type server struct {
 	requests atomic.Uint64
 	// kv is the prefix caches, nil unless the mock is vLLM with prefix caching on.
 	kv *kvCacheModel
+	// vllmRequests is vLLM's per-request histograms, nil unless the mock is vLLM.
+	vllmRequests *vllmRequestMetrics
 }
 
 // newHandlers returns the handler for the main listener and the /metrics-only handler for the metrics
@@ -86,6 +88,7 @@ func newHandlers(cfg Config) (main, metricsOnly http.Handler, m *metrics) {
 	if cfg.VLLM != nil {
 		mux.HandleFunc("GET /health", health) // vLLM's path, which the deployer's probes use
 		registerVLLMMetrics(m, *cfg.VLLM, s.kv)
+		s.vllmRequests = newVLLMRequestMetrics(m.registry, cfg.ModelName, cfg.VLLM.MaxModelLen)
 	}
 	if cfg.SGLang != nil {
 		registerSGLang(mux, m, cfg)
@@ -152,12 +155,14 @@ type endpoint struct {
 
 func (s *server) handleInference(ep endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		times := requestTimes{arrival: time.Now()}
 		release, handled := s.faults.Admit(w, r)
 		if handled {
 			return
 		}
 		defer release()
 		start := time.Now()
+		times.scheduled = start
 		s.metrics.inFlight.Inc()
 		defer s.metrics.inFlight.Dec()
 
@@ -170,9 +175,9 @@ func (s *server) handleInference(ep endpoint) http.HandlerFunc {
 
 		plan := s.plan(ep, req)
 		if req.stream {
-			err = s.stream(w, r.Context(), start, ep, req, plan)
+			err = s.stream(w, r.Context(), &times, ep, req, plan)
 		} else {
-			err = s.writeComplete(w, r.Context(), start, ep, plan)
+			err = s.writeComplete(w, r.Context(), &times, ep, plan)
 		}
 
 		code := http.StatusOK
@@ -184,6 +189,13 @@ func (s *server) handleInference(ep endpoint) http.HandlerFunc {
 			s.metrics.requestDuration.Observe(time.Since(start).Seconds())
 			s.metrics.promptTokens.Add(float64(plan.promptTokens))
 			s.metrics.outputTokens.Add(float64(plan.completionTokens))
+			if s.vllmRequests != nil {
+				s.vllmRequests.observe(finishedRequest{
+					times: times, finished: time.Now(), promptTokens: plan.promptTokens,
+					computedTokens: plan.promptTokens - plan.cachedTokens, generationTokens: plan.completionTokens,
+					finishReason: plan.finishReason,
+				})
+			}
 		}
 	}
 }
@@ -224,12 +236,17 @@ func (p completionPlan) usage() usage {
 }
 
 // writeComplete serves a non-streaming response after the time a streaming one would take to finish
-// generating.
-func (s *server) writeComplete(w http.ResponseWriter, ctx context.Context, start time.Time, ep endpoint, plan completionPlan) error {
-	generationTime := s.cfg.TimeToFirstToken + plan.prefillDelay + time.Duration(plan.completionTokens-1)*s.cfg.InterTokenLatency
-	if err := sleep(ctx, generationTime); err != nil {
+// generating. It fills in when the first and last tokens were generated.
+func (s *server) writeComplete(w http.ResponseWriter, ctx context.Context, times *requestTimes, ep endpoint, plan completionPlan) error {
+	start := times.scheduled
+	if err := sleep(ctx, s.cfg.TimeToFirstToken+plan.prefillDelay); err != nil {
 		return err
 	}
+	times.firstToken = time.Now()
+	if err := sleep(ctx, time.Duration(plan.completionTokens-1)*s.cfg.InterTokenLatency); err != nil {
+		return err
+	}
+	times.lastToken = time.Now()
 	s.metrics.timeToFirstByte.Observe(time.Since(start).Seconds())
 	s.metrics.timeToFirst.Observe(time.Since(start).Seconds())
 	writeJSON(w, http.StatusOK, ep.completeBody(plan, s.cfg.ModelName, strings.Repeat(contentToken, plan.completionTokens)))
@@ -238,8 +255,9 @@ func (s *server) writeComplete(w http.ResponseWriter, ctx context.Context, start
 
 // stream writes server-sent events. loadgen distinguishes TTFB (headers) from TTFT (first content
 // token), so with SendRoleOnlyFirstChunk the headers and a content-free opening chunk go out before the TTFT
-// delay.
-func (s *server) stream(w http.ResponseWriter, ctx context.Context, start time.Time, ep endpoint, req inferenceRequest, plan completionPlan) error {
+// delay. It fills in when the first and last tokens were generated.
+func (s *server) stream(w http.ResponseWriter, ctx context.Context, times *requestTimes, ep endpoint, req inferenceRequest, plan completionPlan) error {
+	start := times.scheduled
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "response writer cannot stream")
@@ -268,6 +286,7 @@ func (s *server) stream(w http.ResponseWriter, ctx context.Context, start time.T
 	if err := sleep(ctx, s.cfg.TimeToFirstToken+plan.prefillDelay); err != nil {
 		return err
 	}
+	times.firstToken = time.Now()
 	for i := range plan.completionTokens {
 		if i > 0 {
 			if err := sleep(ctx, s.cfg.InterTokenLatency); err != nil {
@@ -279,6 +298,7 @@ func (s *server) stream(w http.ResponseWriter, ctx context.Context, start time.T
 			s.metrics.timeToFirst.Observe(time.Since(start).Seconds())
 		}
 	}
+	times.lastToken = time.Now()
 	send(finishEvent)
 	if req.includeUsage {
 		send(usageEvent)
