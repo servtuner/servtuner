@@ -57,6 +57,12 @@ func pairedRequests(run Run, ttft, e2e, jitter float64) Run {
 // but the change pairs the full ladder's runs, which most runs share, at its
 // top stage; the probe and screening runs, far slower, take no part.
 //
+// kv-offload-past-capacity: kv-offload.json's A and B with a stage above
+// their top one, where every run failed its TTFT SLO and a backlog grew, 8s
+// without LMCache and 2s with. The comparison's reference stage is that one,
+// but the change is read at the stage below, which every run sustained, and
+// matches kv-offload.json's.
+//
 // The times are sums of powers of two, so means and differences are exact and
 // a part that did not change reads 0, not floating point's 1e-17.
 func TestKVOffloadComparisonGolden(t *testing.T) {
@@ -81,6 +87,12 @@ func TestKVOffloadComparisonGolden(t *testing.T) {
 			sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F2", 104), fullLadder...), 1.125, 0.125, 0.625, 0.25), 0.625, 1.125, 0)),
 			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F3", 140, 20, 256), fullLadder...), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04)),
 			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F4", 144, 20, 256), fullLadder...), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04)),
+		},
+		"kv-offload-past-capacity": {
+			sharingAPrefix(pastCapacity(pairedRequests(withSplit(plainRun("A1", 100), 1.0, 0.125, 0.5, 0.25), 0.5, 1.0, 0), 8)),
+			sharingAPrefix(pastCapacity(pairedRequests(withSplit(plainRun("A2", 104), 1.125, 0.125, 0.625, 0.25), 0.625, 1.125, 0), 8)),
+			sharingAPrefix(pastCapacity(pairedRequests(withSplit(lmcacheRun("B1", 140, 20, 256), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04), 2)),
+			sharingAPrefix(pastCapacity(pairedRequests(withSplit(lmcacheRun("B2", 144, 20, 256), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04), 2)),
 		},
 		"kv-offload-no-reuse": {
 			censored(withSplit(plainRun("A", 100), 1.0, 0.125, 0.5, 0.25)),

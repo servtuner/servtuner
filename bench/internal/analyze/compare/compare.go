@@ -28,7 +28,8 @@
 //   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
 //     reported settings beside it where they differ, never a reason runs are
 //     not comparable. Its changes pair the runs on the ladder most of the
-//     pair's runs share, so runs on different ladders still give them.
+//     pair's runs share, so runs on different ladders still give them, at the
+//     highest stage where all those runs held their SLOs.
 package compare
 
 import (
@@ -40,6 +41,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -546,12 +548,31 @@ func missingCatalogs(runs []Run) []string {
 // referenceStage is the highest stage index that is valid and not excluded in
 // every run, or nil when there is none.
 func referenceStage(runs []Run) *int {
+	return highestStage(runs, nil)
+}
+
+// sustainedStage is the highest stage index that is valid and not excluded in
+// every run, and where every run met its SLOs, or nil when there is none.
+func sustainedStage(runs []Run) *int {
+	return highestStage(runs, aggregate.MeetsSLOs)
+}
+
+// highestStage is the highest stage index that is valid and not excluded in
+// every run, and where every run's stage holds when holds is not nil, or nil
+// when there is none.
+func highestStage(runs []Run, holds func(spec.StageAggregate) bool) *int {
 	counts := map[int]int{}
 	for _, run := range runs {
 		for _, stage := range run.Analysis.Quality.Stages {
-			if stage.IsValid && !stage.IsExcluded {
-				counts[stage.StageIndex]++
+			if !stage.IsValid || stage.IsExcluded {
+				continue
 			}
+			if holds != nil {
+				if measured, ok := stageAggregate(run, stage.StageIndex); !ok || !holds(measured) {
+					continue
+				}
+			}
+			counts[stage.StageIndex]++
 		}
 	}
 	best := -1

@@ -232,8 +232,9 @@ var responseTimeParts = []struct {
 // kvOffloadChanges is what each configuration with a KV offload layer changed
 // in mean response time against its baseline, the configuration with the same
 // knobs apart from the layer's and no layer, over the runs of the two that
-// share a ladder (sharedLadder), at those runs' reference stage; nil when no
-// pair has such runs.
+// share a ladder (sharedLadder), at the highest stage all those runs sustained
+// (sustainedStage), unavailable when there is none; nil when no pair has such
+// runs. The SLO-max change reads no stage, so it is there either way.
 func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, error) {
 	baselines := map[string]configuration{}
 	withLayer := []configuration{}
@@ -264,29 +265,40 @@ func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, e
 			continue
 		}
 		runs, baselineRuns := sharedLadder(config.runs, baseline.runs)
-		reference := referenceStage(slices.Concat(runs, baselineRuns))
-		if reference == nil { // no shared ladder, or no stage valid in all its runs
+		if runs == nil {
 			continue
 		}
-		stage, _ := stageAggregate(runs[0], *reference) // a valid stage of the shared ladder
 		change := spec.KvOffloadChange{
-			ConfigurationId: config.id, BaselineConfigurationId: baseline.id,
-			RunIds: runIDs(runs), BaselineRunIds: runIDs(baselineRuns), ReferenceStageIndex: reference, OfferedRps: &stage.OfferedRps,
+			ConfigurationId: config.id, BaselineConfigurationId: baseline.id, RunIds: runIDs(runs), BaselineRunIds: runIDs(baselineRuns),
+			SloMaxRps: sloMaxChange(runs, baselineRuns),
 		}
+		// Past capacity a stage's response times measure how fast its backlog grew, which a
+		// longer stage would make worse: the changes are read where every run kept up.
+		sustained := sustainedStage(slices.Concat(runs, baselineRuns))
+		if sustained == nil {
+			reason := "no stage was sustained by every run: none is valid with its SLOs met in all of them"
+			for _, part := range responseTimeParts {
+				*part.into(&change) = spec.ChangeInterval{Samples: len(runs), BaselineSamples: len(baselineRuns), UnavailableReason: &reason}
+			}
+			change.PairedTtft, change.PairedE2E = pairedChanges(side{reason: reason}, side{})
+			changes = append(changes, change)
+			continue
+		}
+		stage, _ := stageAggregate(runs[0], *sustained) // a valid stage of the shared ladder
+		change.ReferenceStageIndex, change.OfferedRps = sustained, &stage.OfferedRps
 		for _, part := range responseTimeParts {
-			*part.into(&change) = meanChange(runs, baselineRuns, *reference, part.of, part.missing)
+			*part.into(&change) = meanChange(runs, baselineRuns, *sustained, part.of, part.missing)
 		}
-		change.SloMaxRps = sloMaxChange(runs, baselineRuns)
-		key := fmt.Sprint(*reference, change.BaselineRunIds)
+		key := fmt.Sprint(*sustained, change.BaselineRunIds)
 		without, ok := baselineSides[key]
 		if !ok {
 			var err error
-			if without, err = readSide(baselineRuns, *reference); err != nil {
+			if without, err = readSide(baselineRuns, *sustained); err != nil {
 				return nil, err
 			}
 			baselineSides[key] = without
 		}
-		with, err := readSide(runs, *reference)
+		with, err := readSide(runs, *sustained)
 		if err != nil {
 			return nil, err
 		}

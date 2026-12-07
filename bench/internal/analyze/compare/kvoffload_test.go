@@ -589,6 +589,87 @@ func onLadder(run Run, offered ...float64) Run {
 	return run
 }
 
+// ttftSLO is the TTFT SLO pastCapacity judges stages against, in seconds.
+const ttftSLO = 2.0
+
+// pastCapacity adds a stage above the run's top one, offering twice its rate,
+// where the TTFT SLO failed: a backlog grew through it, so every request took
+// backlog seconds longer. The stages below met the SLO. Call it after giving
+// the top stage its times.
+func pastCapacity(run Run, backlog float64) Run {
+	met := []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: ttftSLO, IsMet: true}}
+	stages := slices.Clone(run.Analysis.Stages)
+	for i := range stages {
+		stages[i].SloResults = met
+	}
+	top := stages[len(stages)-1]
+	e2e := *top.E2E.MeanSeconds + backlog
+	observed := ttftSLO + backlog
+	past := spec.StageAggregate{
+		StageIndex: top.StageIndex + 1, OfferedRps: 2 * top.OfferedRps, AchievedRps: 2 * top.OfferedRps, Requests: top.Requests,
+		E2E:        &spec.LatencySummary{MeanSeconds: &e2e},
+		SloResults: []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: ttftSLO, Observed: &observed}},
+	}
+	run.Analysis.Stages = append(stages, past)
+	run.Analysis.Quality.Stages = append(slices.Clone(run.Analysis.Quality.Stages), spec.StageQuality{StageIndex: past.StageIndex, IsValid: true})
+	sloMax := *run.Analysis.Capacity.SloMax // a copy: the run's own is shared with the caller's
+	failed := past.StageIndex
+	sloMax.ValidStageIndex, sloMax.FailedStageIndex = top.StageIndex, &failed
+	run.Analysis.Capacity.SloMax = &sloMax
+	requests := run.Requests
+	run.Requests = func(stageIndex int) ([]Request, error) {
+		got, err := requests(stageIndex)
+		if err != nil || stageIndex != past.StageIndex {
+			return got, err
+		}
+		slow := slices.Clone(got)
+		for i, request := range slow {
+			if request.E2E != nil {
+				ttft, e2e := *request.TTFT+backlog, *request.E2E+backlog
+				slow[i].TTFT, slow[i].E2E = &ttft, &e2e
+			}
+		}
+		return slow, nil
+	}
+	return run
+}
+
+// TestKVOffloadChangesAreReadAtASustainedStage: runs that failed their SLOs at
+// the top stage, the comparison's reference stage, give changes from the
+// stage below, where every run held them, and say so; when no stage held in
+// every run the changes that read a stage are unavailable, and the SLO-max
+// change, which reads none, is not.
+func TestKVOffloadChangesAreReadAtASustainedStage(t *testing.T) {
+	paired := func(run Run, e2e float64) Run {
+		return withRequests(run, indexRange(0, 100), func(int64) (float64, float64) { return e2e / 2, e2e })
+	}
+	without := pastCapacity(paired(withE2E(plainRun("A", 100), 1), 1), 8)
+	with := pastCapacity(paired(withE2E(lmcacheRun("B", 140, 20, 256), 0.75), 0.75), 2)
+	result := mustExperiment(t, []Run{without, with}, "")
+	change := changeOf(t, result, "B")
+	if derefInt(result.ReferenceStageIndex) != 2 || derefInt(change.ReferenceStageIndex) != 1 || deref(change.OfferedRps) != 100.0 {
+		t.Errorf("comparison at stage %v, change at stage %v (%v RPS), want 2, and 1 (100 RPS)",
+			derefInt(result.ReferenceStageIndex), derefInt(change.ReferenceStageIndex), deref(change.OfferedRps))
+	}
+	if deref(change.E2E.Value) != -0.25 || deref(change.PairedE2E.Value) != -0.25 {
+		t.Errorf("e2e %v, paired %v, want -0.25 from the sustained stage, not the backlog's -6", deref(change.E2E.Value), deref(change.PairedE2E.Value))
+	}
+	// The baseline missed its SLO at every stage: none was sustained by both sides.
+	for i := range without.Analysis.Stages {
+		without.Analysis.Stages[i].SloResults = []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: ttftSLO}}
+	}
+	change = changeOf(t, mustExperiment(t, []Run{without, with}, ""), "B")
+	const reason = "no stage was sustained by every run"
+	for name, got := range map[string]*string{"e2e": change.E2E.UnavailableReason, "prefill": change.Prefill.UnavailableReason, "paired e2e": change.PairedE2E.UnavailableReason} {
+		if got == nil || !strings.Contains(*got, reason) {
+			t.Errorf("%s: reason %v, want %q", name, got, reason)
+		}
+	}
+	if change.ReferenceStageIndex != nil || change.OfferedRps != nil || change.E2E.Value != nil || change.PairedTtft.Value != nil || change.SloMaxRps.Value == nil {
+		t.Errorf("%+v, want no stage, no e2e or paired change, and an SLO-max change", change)
+	}
+}
+
 // TestKVOffloadChangesPairTheSharedLadder: runs on different ladders are not
 // comparable, but the change pairs the runs that share one, the ladder most
 // of them share, ties going to the ladder run latest, at its own reference
