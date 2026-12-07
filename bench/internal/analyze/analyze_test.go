@@ -205,6 +205,18 @@ func TestGoldenBundles(t *testing.T) {
 			},
 			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
 		},
+		// A host target has no pods: kv_offload and the LMCache knobs come from
+		// its frontend alone.
+		"lmcache-host-knobs": {
+			grade:                  spec.QualityGradeDegraded,
+			runIssues:              []spec.QualityIssueCode{spec.QualityIssueCodeKnobMismatch},
+			excludedFromComparison: true,
+			knobs: map[string]spec.KnobStatus{
+				"kv_offload": spec.KnobStatusVerified, "lmcache.l1_size_gb": spec.KnobStatusVerified,
+				"lmcache.chunk_size": spec.KnobStatusMismatch,
+			},
+			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
+		},
 		"lmcache-setup-risk": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 			advice: []string{"K8"},

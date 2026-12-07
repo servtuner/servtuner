@@ -18,7 +18,7 @@ func Scenarios() []Scenario {
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
 		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
-		lmcacheTierPressure(), lmcacheKnobs(),
+		lmcacheTierPressure(), lmcacheKnobs(), lmcacheHostKnobs(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
 	for i := range scenarios {
@@ -262,6 +262,59 @@ func lmcacheKnobs() Scenario {
 			},
 		}}
 	}
+	return s
+}
+
+// lmcacheHostKnobs: the knob check against a host target (a vLLM the launcher
+// runs, outside Kubernetes), from a real host snapshot, trimmed: no pods, so no
+// args, only target_info, where LMCache's frontend lists the engine registered
+// with it and /config reports a 0.5 GB memory tier and 256-token chunks. The
+// run declares LMCache and its 0.5 GB tier (both verified) and 512-token
+// chunks (a mismatch, so the run is excluded from comparisons).
+func lmcacheHostKnobs() Scenario {
+	s := healthy("lmcache-host-knobs", stage60(4), stage60(4))
+	s.Knobs = map[string]any{
+		target.KnobKVOffload:        target.KVOffloadOn,
+		target.KnobLMCacheL1SizeGB:  0.5,
+		target.KnobLMCacheChunkSize: 512,
+	}
+	chunkSize, kvBytesPerToken, worldSize, gpuBlocks, tokensPerBlock := 256, 12288, 1, 576, 64
+	version, transferMode, evictionPolicy, backend := "0.34.0", "lmcache_driven", "LRU", "dram"
+	host := func(phase spec.SnapshotPhase) *spec.TargetSnapshot {
+		return &spec.TargetSnapshot{
+			Phase: phase, CapturedAt: spec.NewUTCTimestamp(StartTime),
+			Workloads: []spec.Workload_2{{
+				Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeVllm, Pods: []spec.Pod{},
+				TargetInfo: &spec.TargetInfo{
+					Version: &version, Models: []string{"example/model-8b"},
+					CacheConfig: map[string]string{
+						"block_size": "64", "num_gpu_blocks": "576", "enable_prefix_caching": "True", "gpu_memory_utilization": "0.3",
+					},
+					KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: &spec.KvOffloadServer{
+						Version: "0.5.8-g651617ef", ChunkSizeTokens: &chunkSize, TransferMode: &transferMode, EvictionPolicy: &evictionPolicy,
+						MemoryTier: &spec.KvOffloadMemoryTier{Backend: &backend, CapacityBytes: 1 << 29},
+						Engines: []spec.KvOffloadEngine{{
+							Model: "example/model-8b", KvBytesPerToken: &kvBytesPerToken, WorldSize: &worldSize, GpuBlocks: &gpuBlocks, TokensPerBlock: &tokensPerBlock,
+						}},
+						Config: spec.KvOffloadServerConfig{
+							"mp.chunk_size": 256.0, "mp.engine_type": "default", "mp.hash_algorithm": "blake3", "mp.isolated_ipc": false,
+							"mp.max_cpu_workers": 1.0, "mp.max_gpu_workers": 1.0, "mp.max_workers": 1.0,
+							"mp.supported_transfer_mode": "lmcache_driven", "mp.transport": "zmq",
+							"storage_manager.eviction_config.eviction_policy":               "LRU",
+							"storage_manager.eviction_config.eviction_ratio":                0.2,
+							"storage_manager.eviction_config.trigger_watermark":             0.8,
+							"storage_manager.l1_manager_config.memory_config.size_in_bytes": float64(1 << 29),
+							"storage_manager.l1_manager_config.memory_config.use_lazy":      true,
+							"storage_manager.prefetch_inflight_watermark":                   0.5,
+							"storage_manager.prefetch_policy":                               "default",
+							"storage_manager.store_policy":                                  "default",
+						},
+					}},
+				},
+			}},
+		}
+	}
+	s.Pre, s.Post = host(spec.SnapshotPhasePre), host(spec.SnapshotPhasePost)
 	return s
 }
 
