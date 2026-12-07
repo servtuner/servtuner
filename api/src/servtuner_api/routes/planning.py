@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from servtuner_api.deployer.lmcache import released_image
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
+from servtuner_api.managed_targets.spec import default_sidecar_image
 from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, WorkloadPreset
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
@@ -138,6 +139,7 @@ def run_defaults(service: Service) -> RunDefaults:
         lmcache_image=released_image(build_info().version, service.image_registry),
         managed_namespace=service.managed_targets.managed_namespace,
         sidecar_device_classes=list(sharing.device_classes) if sharing.reason is None else None,
+        sidecar_image=default_sidecar_image(service.image_registry),
         capabilities=Capabilities(
             deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,
             deploy_hosts=service.managed_targets.host_deploy_unavailable,

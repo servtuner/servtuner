@@ -97,6 +97,8 @@ class Deployer(BootProbes):
     offline: bool = False
     # LMCache's flags (servtuner lmcache-args), for targets with kv_offload.
     render_lmcache: LMCacheRenderer | None = None
+    # Air-gapped installs: the registry a sidecar's default image comes from.
+    image_registry: str | None = None
 
     def deploy(
         self,
@@ -124,7 +126,9 @@ class Deployer(BootProbes):
                 raise DeployInputError(
                     ["no secret store: LMCache's key cannot reach the runs namespace"]
                 )
-            kv_offload, connector_args = render_kv_offload(spec, lmcache_knobs, self.render_lmcache)
+            kv_offload, connector_args = render_kv_offload(
+                spec, lmcache_knobs, self.render_lmcache, self.image_registry
+            )
         elif lmcache_knobs:
             raise DeployInputError(
                 [

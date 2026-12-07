@@ -171,6 +171,7 @@ def build_deployer(
         prometheus=default_prometheus(settings),
         image_pull_secrets=settings.kubernetes.image_pull_secrets,
         offline=settings.offline,
+        image_registry=settings.image_registry,
         monitor=(
             "scrape-annotations"
             if settings.tuning_monitor == "scrape-annotations"
