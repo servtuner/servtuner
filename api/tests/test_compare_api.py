@@ -14,6 +14,14 @@ from tests.support.specs import example_bytes, run_spec_bytes
 
 ANALYSIS: dict[str, Any] = json.loads(example_bytes("analysis", "valid", "degraded-with-capacity"))
 UNKNOWN_RUN = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+# A saved target's RunSpec with LMCache beside vLLM: it declares no kv_offload knob.
+LMCACHE_TARGET: dict[str, Any] = json.loads(run_spec_bytes())["target"] | {
+    "kv_offload": {
+        "type": "lmcache",
+        "endpoint": "http://lmcache.example:8080",
+        "tls": {"enabled": False},
+    }
+}
 
 
 def analysis_with(slo_max_rps: float, offered_scale: float = 1.0) -> dict[str, Any]:
@@ -30,9 +38,12 @@ def indexed_run(
     analysis: dict[str, Any] | None,
     knobs: dict[str, Any],
     experiment: str | None = "concurrency",
+    **changes: Any,
 ) -> str:
     """A run created through the api, indexed directly (indexing has its own tests)."""
-    body = run_spec_bytes(knobs=knobs, **({"experiment": experiment} if experiment else {}))
+    body = run_spec_bytes(
+        knobs=knobs, **({"experiment": experiment} if experiment else {}), **changes
+    )
     response = client.post("/runs", content=body)
     assert response.status_code == 201, response.text
     run_id = str(response.json()["id"])
@@ -116,3 +127,38 @@ def test_an_experiment_shows_its_runs_and_the_knobs_it_varies(
     assert [run["id"] for run in detail["comparison"]["runs"]] == [first, second]
     assert cell(detail["comparison"], "run", "slo_max_rps") == [40, 50]
     assert client.get("/experiments/missing").status_code == 404
+
+
+def test_a_kv_offload_layer_differs_from_none(client: TestClient, engine: Engine) -> None:
+    offloaded = indexed_run(client, engine, analysis_with(50), {}, target=LMCACHE_TARGET)
+    plain = indexed_run(client, engine, analysis_with(40), {})
+    comparison = client.get(f"/compare?runs={offloaded},{plain}").json()
+    assert comparison["knobs"] == [
+        {"name": "kv_offload", "values": ["lmcache", "none"], "differs": True}
+    ]
+    assert comparison["runs"][0]["knobs"] == {}, "the run keeps the knobs it declared"
+
+
+def test_the_same_kv_offload_layer_or_none_adds_no_knob(client: TestClient, engine: Engine) -> None:
+    first = indexed_run(client, engine, analysis_with(50), {"c": 1}, target=LMCACHE_TARGET)
+    second = indexed_run(client, engine, analysis_with(40), {"c": 2}, target=LMCACHE_TARGET)
+    third = indexed_run(client, engine, analysis_with(50), {"c": 1})
+    fourth = indexed_run(client, engine, analysis_with(40), {"c": 2})
+    for pair in (f"{first},{second}", f"{third},{fourth}"):
+        knobs = client.get(f"/compare?runs={pair}").json()["knobs"]
+        assert [knob["name"] for knob in knobs] == ["c"]
+
+
+def test_a_declared_kv_offload_knob_keeps_its_value(client: TestClient, engine: Engine) -> None:
+    # A managed target's A/B: both RunSpecs name LMCache, one deploy turned it off.
+    off = indexed_run(
+        client, engine, analysis_with(40), {"kv_offload": "none"}, target=LMCACHE_TARGET
+    )
+    on = indexed_run(client, engine, analysis_with(50), {}, target=LMCACHE_TARGET)
+    same = indexed_run(client, engine, analysis_with(50), {"kv_offload": "lmcache"})
+    assert client.get(f"/compare?runs={off},{on}").json()["knobs"] == [
+        {"name": "kv_offload", "values": ["none", "lmcache"], "differs": True}
+    ]
+    assert client.get(f"/compare?runs={on},{same}").json()["knobs"] == [
+        {"name": "kv_offload", "values": ["lmcache", "lmcache"], "differs": False}
+    ]
