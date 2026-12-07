@@ -268,10 +268,9 @@ function Speeds({ stages }: { stages: Stage[] }) {
       <Text size="xs" c="dimmed">
         Saved per 1k tokens is what loading them saves over prefilling them. It follows the stage&apos;s prefill speed
         per request, which falls as load rises, so the stages are not a trend in LMCache itself. It is an upper
-        estimate: prefill time in a run that loads can include waiting for loads. LMCache loads whole chunks only, so a
-        hit of a whole chunk or more pays whenever the saving is positive. No break-even prefix length is shown: LMCache
-        exports no lookup or load latency, and a shared prefix has one hit length, so a fixed cost per hit can&apos;t be
-        told apart from the saving per token. <DocsLink path={READ_THE_REPORT} />
+        estimate: prefill time in a run that loads can include waiting for loads. A prefix shorter than one LMCache
+        chunk never hits; a longer one pays whenever the saving is positive, less an unmeasured fixed cost per hit.{" "}
+        <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
   );
