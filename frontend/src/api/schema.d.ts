@@ -466,6 +466,12 @@ export interface paths {
          *     spec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored
          *     credential, and an explicit null removes it (with a Secret servtuner made for it). Leaving
          *     out kv_offload altogether removes LMCache's key with it: the slot lives inside kv_offload.
+         *
+         *     The new spec is only stored, except one change: a body that moves LMCache
+         *     (spec.kv_offload.placement) on a deployed, not scaled-down target redeploys it first with the
+         *     knobs it runs and the whole new spec, so the body's other changes deploy too (the same changes
+         *     without a move are only stored). The redeploy restarts the pod, and LMCache's cache starts
+         *     empty. A redeploy that is refused answers 422 and changes nothing.
          */
         put: operations["update_managed_target_managed_targets__target_id__put"];
         post?: never;

@@ -17,6 +17,7 @@ from servtuner_api.managed_targets.spec import (
     ManagedTargetSpec,
     kv_offload_session_problem,
     parse_spec,
+    placement_moved,
     sidecar_knob_problems,
 )
 from tests.support.managed import NAME, NAMESPACE, FakeCluster
@@ -81,7 +82,10 @@ def test_a_host_runs_lmcache_beside_vllm_only() -> None:
         "model": "Qwen/Qwen3-0.6B",
         "metrics": {"job": "vllm", "pod": "vllm-host"},
     }
-    HostTargetSpec.model_validate(host | {"kv_offload": {"memory_tier_gb": 4}})
+    on_host = HostTargetSpec.model_validate(host | {"kv_offload": {"memory_tier_gb": 4}})
+    # Moving a target between a host and Kubernetes is not a placement move.
+    assert not placement_moved(on_host, kubernetes(placement="sidecar"))
+    assert placement_moved(kubernetes(), kubernetes(placement="sidecar"))
     with pytest.raises(ValidationError, match="placement sidecar is for Kubernetes targets"):
         HostTargetSpec.model_validate(
             host | {"kv_offload": {"memory_tier_gb": 4, "placement": "sidecar"}}
@@ -95,12 +99,15 @@ def test_the_sidecar_moves_kv_lmcache_driven_only() -> None:
         {
             "lmcache.supported_transfer_mode": "auto",
             "lmcache.mp.mp_transfer_mode": "engine_driven",
+            "lmcache.isolated_ipc": True,
             "lmcache.mp.isolated_ipc": True,
         }
     )
-    assert len(problems) == 3
+    assert len(problems) == 4
     assert problems[0].startswith("knob lmcache.supported_transfer_mode='auto'")
     assert "takes only 'lmcache_driven'" in problems[0]
+    assert problems[2].startswith("knob lmcache.isolated_ipc=True")
+    assert "isolated IPC fails across two containers" in problems[2]
 
 
 def test_the_deployer_refuses_a_sidecar_until_it_can_render_one(tmp_path: Path) -> None:
