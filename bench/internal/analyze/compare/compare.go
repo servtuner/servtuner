@@ -27,7 +27,8 @@
 //     a primed run of a workload that reuses KV cache.
 //   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
 //     reported settings beside it where they differ, never a reason runs are
-//     not comparable.
+//     not comparable. Its changes pair the runs on the ladder most of the
+//     pair's runs share, so runs on different ladders still give them.
 package compare
 
 import (
@@ -152,7 +153,8 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	}
 	result.Objective = objective
 	result.Experiment = sharedExperiment(sorted)
-	result.Comparability = comparability(sorted, included)
+	var sameApartFromLadder bool
+	result.Comparability, sameApartFromLadder = comparability(sorted, included)
 	if len(included) == 0 {
 		result.Comparability.IsComparable = false
 		return result, nil
@@ -193,12 +195,14 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		result.Configurations[i].IsPareto = contains(result.ParetoConfigurationIds, result.Configurations[i].Id)
 	}
 	result.Recommendation = recommend(result, configurations)
-	if result.Comparability.IsComparable {
-		if result.KvOffloadChanges, err = kvOffloadChanges(configurations, reference); err != nil {
+	// A KV offload change pairs only runs on one ladder (sharedLadder), so a
+	// tuning session's mix of probe, screening and full ladders still has one.
+	if sameApartFromLadder {
+		if result.KvOffloadChanges, err = kvOffloadChanges(configurations); err != nil {
 			return spec.Comparison{}, err
 		}
 		if len(result.KvOffloadChanges) > 0 {
-			// A comparable comparison has one workload, so the first run's is every run's.
+			// Runs that measured the same thing share one workload, so the first run's is every run's.
 			reuses := reusesKVCache(configurations[0].runs[0])
 			result.WorkloadReusesKvCache = &reuses
 		}
@@ -327,10 +331,12 @@ func variedKnobs(configurations []configuration) []string {
 // comparability checks that the runs measured the same thing. It looks at
 // every run, excluded ones too, because an excluded run that measured
 // something else is still a sign the experiment was not run as designed.
-func comparability(all, included []Run) spec.Comparability {
-	result := spec.Comparability{IsComparable: true, Issues: []spec.ComparisonIssue{}}
+// sameApartFromLadder says whether only the ladder, if anything, keeps the
+// runs from being comparable: runs that share a ladder may then be paired.
+func comparability(all, included []Run) (result spec.Comparability, sameApartFromLadder bool) {
+	result = spec.Comparability{IsComparable: true, Issues: []spec.ComparisonIssue{}}
 	if len(included) == 0 {
-		return result
+		return result, true
 	}
 	breaking := func(code spec.ComparisonIssueCode, what string, value func(Run) string) {
 		if values := distinct(included, value); len(values) > 1 {
@@ -359,6 +365,8 @@ func comparability(all, included []Run) spec.Comparability {
 		// side by side, the gap would read as the configuration's.
 		breaking(spec.ComparisonIssueCodePrimingDiffers, "how the runs met their caches", priming)
 	}
+	// Every check above that breaks comparability is one the ladder cannot excuse.
+	sameApartFromLadder = result.IsComparable
 	if !laddersMatch(included) {
 		result.IsComparable = false
 		result.Issues = append(result.Issues, issue(spec.ComparisonIssueCodeLadderDiffers,
@@ -388,7 +396,7 @@ func comparability(all, included []Run) spec.Comparability {
 		}
 		result.WorkloadPreset = sharedPreset(included)
 	}
-	return result
+	return result, sameApartFromLadder
 }
 
 // sharedPreset is the workload preset every run named, or nil when any run
@@ -494,20 +502,22 @@ func distinct(runs []Run, value func(Run) string) []string {
 	return values
 }
 
-// laddersMatch reports whether every run has the same stages offering the
-// same RPS at each index.
+// laddersMatch reports whether every run has the same ladder as the first.
 func laddersMatch(runs []Run) bool {
-	first := runs[0].Analysis.Stages
-	for _, run := range runs[1:] {
-		stages := run.Analysis.Stages
-		if len(stages) != len(first) {
+	return !slices.ContainsFunc(runs[1:], func(run Run) bool { return !sameLadder(runs[0], run) })
+}
+
+// sameLadder reports whether two runs have the same stages offering the same
+// RPS at each index.
+func sameLadder(x, y Run) bool {
+	first, stages := x.Analysis.Stages, y.Analysis.Stages
+	if len(stages) != len(first) {
+		return false
+	}
+	for i := range stages {
+		a, b := stages[i].OfferedRps, first[i].OfferedRps
+		if stages[i].StageIndex != first[i].StageIndex || math.Abs(a-b) > ladderRelativeTolerance*math.Max(math.Abs(a), math.Abs(b)) {
 			return false
-		}
-		for i := range stages {
-			a, b := stages[i].OfferedRps, first[i].OfferedRps
-			if stages[i].StageIndex != first[i].StageIndex || math.Abs(a-b) > ladderRelativeTolerance*math.Max(math.Abs(a), math.Abs(b)) {
-				return false
-			}
 		}
 	}
 	return true

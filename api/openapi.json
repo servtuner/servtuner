@@ -557,6 +557,11 @@
         "title": "AwsPricing",
         "type": "object"
       },
+      "BaselineRunId": {
+        "minLength": 1,
+        "title": "BaselineRunId",
+        "type": "string"
+      },
       "Basis": {
         "enum": [
           "measured",
@@ -1683,7 +1688,7 @@
                 "type": "null"
               }
             ],
-            "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
+            "description": "What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at their own reference stage (the change says which runs and which stage), so both sides offered the same rate: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it and a stage valid in all those runs.",
             "title": "Kv Offload Changes"
           },
           "objective": {
@@ -6339,6 +6344,15 @@
             "title": "Baseline Configuration Id",
             "type": "string"
           },
+          "baseline_run_ids": {
+            "description": "The baseline's runs on that ladder, which the change was measured against.",
+            "items": {
+              "$ref": "#/components/schemas/BaselineRunId"
+            },
+            "minItems": 1,
+            "title": "Baseline Run Ids",
+            "type": "array"
+          },
           "configuration_id": {
             "minLength": 1,
             "title": "Configuration Id",
@@ -6349,6 +6363,12 @@
           },
           "e2e": {
             "$ref": "#/components/schemas/ChangeInterval"
+          },
+          "offered_rps": {
+            "description": "The rate that ladder offered at reference_stage_index, in requests per second.",
+            "minimum": 0.0,
+            "title": "Offered Rps",
+            "type": "number"
           },
           "other": {
             "$ref": "#/components/schemas/ChangeInterval"
@@ -6365,6 +6385,21 @@
           "queue": {
             "$ref": "#/components/schemas/ChangeInterval"
           },
+          "reference_stage_index": {
+            "description": "The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.",
+            "minimum": 0.0,
+            "title": "Reference Stage Index",
+            "type": "integer"
+          },
+          "run_ids": {
+            "description": "The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.",
+            "items": {
+              "$ref": "#/components/schemas/RunId"
+            },
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          },
           "slo_max_rps": {
             "$ref": "#/components/schemas/ChangeInterval",
             "description": "The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did."
@@ -6373,6 +6408,10 @@
         "required": [
           "configuration_id",
           "baseline_configuration_id",
+          "run_ids",
+          "baseline_run_ids",
+          "reference_stage_index",
+          "offered_rps",
           "e2e",
           "queue",
           "prefill",

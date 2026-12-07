@@ -50,9 +50,19 @@ func pairedRequests(run Run, ttft, e2e, jitter float64) Run {
 // workload that reuses nothing, LMCache slower; the baseline held its SLOs at
 // every stage, so the SLO-max change is an upper bound.
 //
+// kv-offload-mixed-ladders: a tuning session's runs, on a shared prefix. P1
+// (probe ladder, no layer), S1 and S2 (screening ladder, without and with
+// LMCache), and F1 to F4 (full ladder, two without and two with, the numbers
+// of kv-offload.json's A and B on five stages). The runs are not comparable,
+// but the change pairs the full ladder's runs, which most runs share, at its
+// top stage; the probe and screening runs, far slower, take no part.
+//
 // The times are sums of powers of two, so means and differences are exact and
 // a part that did not change reads 0, not floating point's 1e-17.
 func TestKVOffloadComparisonGolden(t *testing.T) {
+	// A session's ladders: the probe doubles, screening and full centre on
+	// what the probe found, at different steps and lengths.
+	probeLadder, screenLadder, fullLadder := []float64{8, 16, 32, 64}, []float64{80, 100, 120}, []float64{60, 80, 100, 120, 140}
 	disk := lmcacheRun("C1", 150, 40, 256)
 	disk.KVOffload.Server.StorageTiers = []string{"fs_native"}
 	for name, input := range map[string][]Run{
@@ -62,6 +72,15 @@ func TestKVOffloadComparisonGolden(t *testing.T) {
 			sharingAPrefix(pairedRequests(withSplit(lmcacheRun("B1", 140, 20, 256), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04)),
 			sharingAPrefix(pairedRequests(withSplit(lmcacheRun("B2", 144, 20, 256), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04)),
 			sharingAPrefix(censored(withE2E(disk, 0.5625))),
+		},
+		"kv-offload-mixed-ladders": {
+			sharingAPrefix(withSplit(onLadder(plainRun("P1", 12), probeLadder...), 4.0, 2.0, 1.0, 0.5)),
+			sharingAPrefix(withSplit(onLadder(plainRun("S1", 100), screenLadder...), 2.0, 1.0, 0.5, 0.25)),
+			sharingAPrefix(withSplit(onLadder(lmcacheRun("S2", 140, 20, 256), screenLadder...), 0.25, 0.125, 0.0625, 0.03125)),
+			sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F1", 100), fullLadder...), 1.0, 0.125, 0.5, 0.25), 0.5, 1.0, 0)),
+			sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F2", 104), fullLadder...), 1.125, 0.125, 0.625, 0.25), 0.625, 1.125, 0)),
+			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F3", 140, 20, 256), fullLadder...), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04)),
+			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F4", 144, 20, 256), fullLadder...), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04)),
 		},
 		"kv-offload-no-reuse": {
 			censored(withSplit(plainRun("A", 100), 1.0, 0.125, 0.5, 0.25)),

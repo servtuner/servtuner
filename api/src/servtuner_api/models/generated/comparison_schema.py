@@ -175,6 +175,10 @@ class ObjectiveRanking(BaseModel):
     reason: Annotated[str, Field(min_length=1)]
 
 
+class BaselineRunId(RootModel[str]):
+    root: Annotated[str, Field(min_length=1)]
+
+
 class PairedDifference1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -330,6 +334,34 @@ class KvOffloadChange(BaseModel):
     )
     configuration_id: Annotated[str, Field(min_length=1)]
     baseline_configuration_id: Annotated[str, Field(min_length=1)]
+    run_ids: Annotated[
+        list[RunId],
+        Field(
+            description="The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out.",
+            min_length=1,
+        ),
+    ]
+    baseline_run_ids: Annotated[
+        list[BaselineRunId],
+        Field(
+            description="The baseline's runs on that ladder, which the change was measured against.",
+            min_length=1,
+        ),
+    ]
+    reference_stage_index: Annotated[
+        int,
+        Field(
+            description="The highest stage valid in every run of run_ids and baseline_run_ids: where the response time parts and the pairing are read.",
+            ge=0,
+        ),
+    ]
+    offered_rps: Annotated[
+        float,
+        Field(
+            description="The rate that ladder offered at reference_stage_index, in requests per second.",
+            ge=0.0,
+        ),
+    ]
     e2e: ChangeInterval
     queue: ChangeInterval
     prefill: ChangeInterval
@@ -412,7 +444,7 @@ class Comparison(BaseModel):
     kv_offload_changes: Annotated[
         list[KvOffloadChange] | None,
         Field(
-            description="What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Read at reference_stage_index, so both offered the same rate. Absent when the runs are not comparable, there is no reference stage, or no configuration with a layer has a baseline.",
+            description="What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at their own reference stage (the change says which runs and which stage), so both sides offered the same rate: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it and a stage valid in all those runs.",
             min_length=1,
         ),
     ] = None
