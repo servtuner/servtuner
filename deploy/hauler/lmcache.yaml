@@ -1,0 +1,9 @@
+# The optional LMCache archive's third-party image: LMCache's own, for a sidecar. servtuner's vLLM with LMCache is added from the build (just release --with-lmcache).
+# Generated from deploy/release/images.lock by `just images-lock`; never edit by hand.
+apiVersion: content.hauler.cattle.io/v1
+kind: Images
+metadata:
+  name: servtuner-lmcache
+spec:
+  images:
+    - name: docker.io/lmcache/standalone:v0.5.8@sha256:2799cf6b8ad6dea54a25bdda35c0a066a33d69c07d0f449f934f52b1228ac802

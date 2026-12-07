@@ -90,7 +90,11 @@ export function TargetPage() {
       {saved.target.kv_offload && (
         <Stack gap="sm">
           <Title order={4}>KV offload</Title>
-          <CheckedKvOffload view={check} waiting="Check the connection to read LMCache's settings." />
+          <CheckedKvOffload
+            view={check}
+            waiting="Check the connection to read LMCache's settings."
+            placement={saved.target.kv_offload.placement}
+          />
         </Stack>
       )}
 

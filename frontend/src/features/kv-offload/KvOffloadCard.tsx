@@ -1,4 +1,5 @@
 import { Anchor, Code, Paper, Stack, Table, Text } from "@mantine/core";
+import { LMCACHE_PLACEMENT_LABEL, type LMCachePlacement } from "../../api/kvOffload";
 import type { components } from "../../api/schema";
 import type { TargetCheckView } from "../../api/types";
 import { DOCS_BASE } from "../../components/PageIntro";
@@ -33,18 +34,22 @@ function engineText(engine: NonNullable<KvOffloadServer["engines"]>[number]): st
 
 /**
  * What a KV offload layer's frontend reported (LMCache's /version, /status and /config), with
- * the connector vLLM names when a run's arguments give it, or why the frontend was not read.
+ * the connector vLLM names when a run's arguments give it, or why the frontend was not read; and
+ * where it ran beside vLLM, when that was stated (servtuner's Kubernetes servers).
  */
 export function KvOffloadCard({
   server,
   connector,
   absentReason,
+  placement,
 }: {
   server?: KvOffloadServer | null;
   connector?: KvConnector | null;
   absentReason?: string | null;
+  placement?: LMCachePlacement | null;
 }) {
   const rows: [string, React.ReactNode][] = [];
+  if (placement) rows.push(["Placement", LMCACHE_PLACEMENT_LABEL[placement]]);
   if (server) {
     rows.push(["Version", server.version]);
     if (server.transfer_mode) rows.push(["Transfer mode", server.transfer_mode]);
@@ -104,8 +109,16 @@ export function KvOffloadCard({
  * The card from a check's read of the frontend; after a check that did not read it, the kv_offload
  * step's own message; otherwise, what brings one.
  */
-export function CheckedKvOffload({ view, waiting }: { view?: TargetCheckView | null; waiting: string }) {
-  if (view?.result.kv_offload) return <KvOffloadCard server={view.result.kv_offload} />;
+export function CheckedKvOffload({
+  view,
+  waiting,
+  placement,
+}: {
+  view?: TargetCheckView | null;
+  waiting: string;
+  placement?: LMCachePlacement | null;
+}) {
+  if (view?.result.kv_offload) return <KvOffloadCard server={view.result.kv_offload} placement={placement} />;
   return (
     <Text size="sm" c="dimmed">
       {/* A check from before kv_offload was set has no such step: it never tried, so say what brings one. */}

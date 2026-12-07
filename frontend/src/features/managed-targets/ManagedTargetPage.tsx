@@ -14,8 +14,8 @@ import {
   Title,
 } from "@mantine/core";
 import { useMemo, useState } from "react";
-import { KV_OFFLOAD_KNOB } from "../../api/kvOffload";
-import { Link, useNavigate, useParams } from "react-router";
+import { KV_OFFLOAD_KNOB, LMCACHE_PLACEMENT_LABEL } from "../../api/kvOffload";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   useRunDefaults,
   useHosts,
@@ -75,6 +75,11 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const runsGate = useGate("runs.write");
   const tuningGate = useGate("tuning.write");
   const writeGate = useGate("targets.write");
+  const update = useSaveManagedTarget(target.id);
+  const location = useLocation();
+  // What may still stop its deploy, from the save that just happened: an edit here, or New managed server's.
+  // An edit's save replaces New managed server's warnings, even with none.
+  const warnings = update.data ? update.data.warnings : (location.state as { warnings?: string[] } | null)?.warnings;
   return (
     <Stack gap="lg">
       <Anchor component={Link} to="/managed-targets" size="sm">
@@ -154,6 +159,23 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           </Text>
         )
       )}
+      {warnings?.length ? (
+        <Alert
+          color="yellow"
+          title="Saved, with a warning"
+          withCloseButton
+          onClose={() => {
+            update.reset();
+            void navigate(location.pathname, { replace: true, state: null });
+          }}
+        >
+          {warnings.map((warning) => (
+            <Text key={warning} size="sm">
+              {warning}
+            </Text>
+          ))}
+        </Alert>
+      ) : null}
       {failedAction?.error && (
         <Alert color="red" title="That did not work">
           {failedAction.error.message}
@@ -196,12 +218,20 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           <CheckedKvOffload
             view={isUp && readiness.data?.state === "ready" ? readiness.data.check : undefined}
             waiting="LMCache's settings appear once the server is ready."
+            placement={
+              target.spec.placement === "kubernetes" ? (target.spec.kv_offload.placement ?? "container") : null
+            }
           />
         </Stack>
       )}
 
       {target.deployment && (
-        <LogPanel targetId={target.id} isBooting={readiness.data?.state === "pending"} serverName={serverName} />
+        <LogPanel
+          targetId={target.id}
+          isBooting={readiness.data?.state === "pending"}
+          serverName={serverName}
+          hasSidecar={target.spec.placement === "kubernetes" && target.spec.kv_offload?.placement === "sidecar"}
+        />
       )}
 
       <DeployForm
@@ -218,7 +248,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         target={target}
         onUse={(sizes) => setEditing({ ...target, spec: { ...target.spec, ...sizes } } as ManagedTarget)}
       />
-      <Details target={target} editing={editing} setEditing={setEditing} />
+      <Details target={target} update={update} editing={editing} setEditing={setEditing} />
     </Stack>
   );
 }
@@ -353,14 +383,16 @@ function DeployForm({
 
 function Details({
   target,
+  update,
   editing,
   setEditing,
 }: {
   target: ManagedTarget;
+  update: ReturnType<typeof useSaveManagedTarget>;
   editing: ManagedTarget | null;
   setEditing: (target: ManagedTarget | null) => void;
 }) {
-  const update = useSaveManagedTarget(target.id);
+  const sidecarDefaults = useRunDefaults().data;
   const editGate = useGate("targets.write");
   const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
@@ -399,8 +431,19 @@ function Details({
       "KV offload",
       spec.placement === "host"
         ? `LMCache, started by the launcher before vLLM, ${tiers}, on the host's loopback${offload.port || offload.http_port ? ` (ports: ${[offload.port, offload.http_port].filter(Boolean).join(", ")} set)` : ""} (deployed, not tuned on a host yet)`
-        : `LMCache in the server's container, ${tiers}, key from Secret ${offload.api_key?.name ?? "?"}`,
+        : `LMCache, ${tiers}, key from Secret ${offload.api_key?.name ?? "?"}`,
     ]);
+    if (spec.placement === "kubernetes") {
+      const placement = offload.placement ?? "container";
+      rows.push(["LMCache placement", LMCACHE_PLACEMENT_LABEL[placement]]);
+      if (placement === "sidecar") {
+        // Unset: what the deployer runs, which GET /run-defaults names.
+        const orDefault = (value: string | null | undefined, fallback: string | undefined) =>
+          value ?? (fallback ? `${fallback} (default)` : "The default");
+        rows.push(["Sidecar GPU device class", orDefault(offload.device_class, sidecarDefaults?.sidecar_device_class)]);
+        rows.push(["Sidecar image", orDefault(offload.sidecar_image, sidecarDefaults?.sidecar_image)]);
+      }
+    }
   }
   return (
     // Folded: what servtuner deploys matters when editing it, not on every visit. Editing keeps it open.
@@ -434,7 +477,8 @@ function Details({
                   onCancel={() => setEditing(null)}
                 />
                 <Text size="xs" c="dimmed" mt="sm">
-                  Saving changes nothing that is running: the next deploy uses them.
+                  Saving changes nothing that is running: the next deploy uses them. Moving LMCache is the exception: it
+                  redeploys a running server.
                 </Text>
               </Paper>
             ) : (

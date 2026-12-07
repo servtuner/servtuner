@@ -4,6 +4,14 @@ import type { KnobDescription } from "./types";
 export const KV_OFFLOAD_ON = "lmcache";
 export const KV_OFFLOAD_OFF = "none";
 
+// Where LMCache runs beside a Kubernetes vLLM (kv_offload.placement): in vLLM's own container, or in a
+// container of its own in vLLM's pod, sharing vLLM's GPUs. Absent on a stored spec: container.
+export type LMCachePlacement = "container" | "sidecar";
+export const LMCACHE_PLACEMENT_LABEL: Record<LMCachePlacement, string> = {
+  container: "In vLLM's container",
+  sidecar: "In a sidecar",
+};
+
 // The structural knob that turns a configuration's KV offload layer on or off (bench target.KnobKVOffload,
 // the api's KV_OFFLOAD_KNOB): no server's catalog has it, as it picks whether LMCache runs at all.
 export const KV_OFFLOAD_KNOB: KnobDescription = {

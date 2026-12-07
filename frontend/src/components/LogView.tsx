@@ -13,6 +13,7 @@ export function LogView({
   tailLines,
   onTailLines,
   following,
+  source,
 }: {
   title: string;
   log: UseQueryResult<{ source: string; lines: string[] }>;
@@ -20,12 +21,15 @@ export function LogView({
   onTailLines: (value: string) => void;
   /** What the log follows while it refreshes on its own ("the boot", "the run"), if anything. */
   following?: string;
+  /** A choice of whose log it is, beside the window's, if the caller offers one. */
+  source?: React.ReactNode;
 }) {
   return (
     <Stack gap="xs">
       <Group justify="space-between" maw={900}>
         <Title order={4}>{title}</Title>
         <Group gap="xs">
+          {source}
           <SegmentedControl
             size="xs"
             value={tailLines}

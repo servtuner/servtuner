@@ -5,6 +5,7 @@ import { pollIntervalFor } from "./runStatus";
 import { KV_OFFLOAD_KNOB } from "./kvOffload";
 import type {
   HostCredentialSlot,
+  LogContainer,
   ManagedTargetCreate,
   HostCreate,
   HostReadInput,
@@ -629,7 +630,8 @@ export function useSaveManagedTarget(id?: string) {
       const saved = id ? await client.updateManagedTarget(id, body) : await client.createManagedTarget(body);
       const pasted = Object.entries(credentials) as [HostCredentialSlot, string][];
       for (const [slot, value] of pasted) await client.setManagedTargetCredential(saved.id, slot, value);
-      return pasted.length > 0 ? client.getManagedTarget(saved.id) : saved;
+      // The save's warnings come only with its response: the fresh read keeps them.
+      return pasted.length > 0 ? { ...(await client.getManagedTarget(saved.id)), warnings: saved.warnings } : saved;
     },
     onSuccess: (saved) =>
       Promise.all(
@@ -663,15 +665,20 @@ export function useManagedTargetReadiness(id: string, isDeployed: boolean) {
 }
 
 /**
- * vLLM's log tail; it follows a boot (polled while the target is starting), else on demand. The
+ * vLLM's log tail (or a sidecar's LMCache's); it follows a boot (polled while the target is starting), else on demand. The
  * boot state is in the key, so the end of a boot fetches once more: the last lines (the server's
  * startup) come after the final poll.
  */
-export function useManagedTargetLogs(id: string, tailLines: number, isBooting: boolean) {
+export function useManagedTargetLogs(
+  id: string,
+  tailLines: number,
+  isBooting: boolean,
+  container: LogContainer = "vllm",
+) {
   const client = useApiClient();
   return useQuery({
-    queryKey: ["managed-target-logs", id, tailLines, isBooting],
-    queryFn: () => client.getManagedTargetLogs(id, tailLines),
+    queryKey: ["managed-target-logs", id, tailLines, isBooting, container],
+    queryFn: () => client.getManagedTargetLogs(id, tailLines, container),
     refetchInterval: isBooting ? BOOTING_POLL_MS : false,
   });
 }

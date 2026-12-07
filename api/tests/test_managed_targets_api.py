@@ -523,6 +523,9 @@ def test_a_sidecar_is_refused_without_dra_or_its_device_class(
     defaults = deploying.get("/run-defaults").json()
     assert defaults["sidecar_device_classes"] == ["gpu.nvidia.com"]
     assert "lmcache_sidecar" not in defaults["capabilities"]
+    # What a sidecar runs when kv_offload leaves them unset, for the form to say.
+    assert defaults["sidecar_device_class"] == "gpu.nvidia.com"
+    assert defaults["sidecar_image"] == "lmcache/standalone:v0.5.8"
     missing = deploying.post(
         "/managed-targets", json=with_offload(placement="sidecar", device_class="gpu.example.com")
     )

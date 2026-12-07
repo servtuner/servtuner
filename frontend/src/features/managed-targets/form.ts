@@ -1,4 +1,4 @@
-import { KV_OFFLOAD_ON } from "../../api/kvOffload";
+import { KV_OFFLOAD_ON, type LMCachePlacement } from "../../api/kvOffload";
 import { generateName } from "./names";
 import { parseDocument, stringify } from "yaml";
 import type { HostCredentialSlot, ManagedTarget, ManagedTargetCreate } from "../../api/types";
@@ -57,6 +57,10 @@ export type FormFields = {
   diskTierGb: string;
   // Kubernetes: the Secret holding the key of LMCache's frontend, which listens on the pod's network.
   lmcacheKeySecret: string;
+  // Kubernetes: where LMCache runs, and a sidecar's DRA device class and LMCache image (empty: the api's defaults).
+  lmcachePlacement: LMCachePlacement;
+  sidecarDeviceClass: string;
+  sidecarImage: string;
   /** A host's copy of its launcher's LMCache key, pasted, or a Secret the user names: the lmcache_api_key
    * credential. Apart from lmcacheKeySecret, a Kubernetes Secret in another namespace. */
   lmcacheKey: string;
@@ -130,6 +134,33 @@ export function withKvOffload(
   return { ...state, fields };
 }
 
+/** The state with LMCache moved between vLLM's container and a sidecar. An air-gapped install pulls LMCache's
+ * image from its own registry, so a sidecar with no image of its own starts with the default under it. */
+export function withLMCachePlacement(
+  state: FormState,
+  lmcachePlacement: LMCachePlacement,
+  images: { registry?: string | null; sidecarImage?: string | null },
+): FormState {
+  const fields: FormFields = { ...state.fields, lmcachePlacement };
+  if (lmcachePlacement === "sidecar" && images.registry && images.sidecarImage && !fields.sidecarImage.trim())
+    fields.sidecarImage = withRegistry(images.sidecarImage, images.registry);
+  return { ...state, fields };
+}
+
+/** Whether saving moves a running server's LMCache between vLLM's container and a sidecar, which the api
+ * does at once (managed_targets/spec.py placement_moved): it redeploys, and the pod restarts. */
+export function movesRunningLMCache(state: FormState, existing: ManagedTarget | undefined): boolean {
+  if (!existing?.deployment || existing.deployment.scaled_down_at) return false;
+  const stored = existing.spec.placement === "kubernetes" ? existing.spec.kv_offload : undefined;
+  return (
+    stored != null &&
+    state.placement === "kubernetes" &&
+    state.server === "vllm" &&
+    state.fields.kvOffload === KV_OFFLOAD_ON &&
+    (stored.placement ?? "container") !== state.fields.lmcachePlacement
+  );
+}
+
 /** An image under the install's registry (GET /run-defaults image_registry), named the way the
  * chart and `hauler store copy` name it: the registry replaces Docker Hub and the repository path is kept. */
 export function withRegistry(image: string, registry: string | null | undefined): string {
@@ -199,6 +230,9 @@ const BLANK: FormFields = {
   memoryTierGb: String(DEFAULT_MEMORY_TIER_GB),
   diskTierGb: "",
   lmcacheKeySecret: "",
+  lmcachePlacement: "container",
+  sidecarDeviceClass: "",
+  sidecarImage: "",
   lmcacheKey: "",
   lmcacheHostKeySecret: "",
   lmcachePort: "",
@@ -292,6 +326,9 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
     // of which only a Secret the user named shows (servtuner's own, from a pasted key, stays hidden).
     lmcacheKeySecret: existing.spec.placement === "host" ? "" : (offload.api_key?.name ?? ""),
     lmcacheHostKeySecret: existing.spec.placement === "host" ? externalSecret(existing, "lmcache_api_key") : "",
+    lmcachePlacement: offload.placement ?? "container",
+    sidecarDeviceClass: offload.device_class ?? "",
+    sidecarImage: offload.sidecar_image ?? "",
     lmcachePort: "port" in offload && offload.port ? String(offload.port) : "",
     lmcacheHttpPort: "http_port" in offload && offload.http_port ? String(offload.http_port) : "",
   };
@@ -366,7 +403,17 @@ function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> |
     // After the stored spec, so an emptied field drops a stored tier.
     disk_tier_gb: fields.diskTierGb.trim() ? Number(fields.diskTierGb.trim()) : undefined,
     ...(state.placement === "kubernetes"
-      ? { api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key) }
+      ? {
+          api_key: optionalSecretRef(fields.lmcacheKeySecret, stored.api_key),
+          placement: fields.lmcachePlacement,
+          // After the stored spec: the api refuses a sidecar's settings in vLLM's container.
+          ...(fields.lmcachePlacement === "sidecar"
+            ? {
+                device_class: fields.sidecarDeviceClass.trim() || undefined,
+                sidecar_image: fields.sidecarImage.trim() || undefined,
+              }
+            : { device_class: undefined, sidecar_image: undefined }),
+        }
       : {
           port: port(fields.lmcachePort),
           http_port: port(fields.lmcacheHttpPort),
