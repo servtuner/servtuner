@@ -130,9 +130,12 @@ class ManagedTargetService:
         return row
 
     def update(self, target_id: str, raw: bytes) -> ManagedTargetRow:
-        """Store the new spec. A running target whose LMCache moves (kv_offload placement) is
-        redeployed with the knobs it runs, first: its runs record the placement from the spec, so
-        the pod must match it, and a deploy the new placement cannot have leaves both unchanged."""
+        """Store the new spec. A running target (deployed, not scaled down) whose LMCache moves
+        (kv_offload placement) is redeployed first, with the knobs it runs and the whole new spec:
+        other changes in the same body deploy with it, while the same changes without a move are
+        only stored until the next deploy. The redeploy restarts the pod (with LMCache in a
+        sidecar, its cache starts empty). Its runs record the placement from the spec, so the pod
+        must match it; a deploy the new spec cannot have leaves both unchanged."""
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
         stored = parse_spec(row.spec)
