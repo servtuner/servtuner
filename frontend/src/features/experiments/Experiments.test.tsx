@@ -258,4 +258,33 @@ describe("experiments with and without KV offload", () => {
     const rows = within(table).getAllByRole("row");
     expect(rows[3]).toHaveTextContent("KV offload lmcache, Storage tiers fs_native, Memory tier (GB) 40");
   });
+
+  it("shows each run's KV offload in the runs table when the experiment varies it", async () => {
+    const detail = detailWith(null);
+    const run = (id: string, kvOffload: string) => ({
+      ...succeededRun,
+      id,
+      name: `kv-${kvOffload}`,
+      experiment: NAME,
+      knobs: { kv_offload: kvOffload },
+    });
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/experiments/:name`, () =>
+        HttpResponse.json<ExperimentDetail>({
+          ...detail,
+          run_count: 2,
+          varied_knobs: ["kv_offload"],
+          comparison: {
+            ...detail.comparison,
+            runs: [run("01JKVOFFLOADON000000000000", "lmcache"), run("01JKVOFFLOADOFF00000000000", "none")],
+            knobs: [{ name: "kv_offload", values: ["lmcache", "none"], differs: true }],
+          },
+        }),
+      ),
+    );
+    renderApp(`/experiments/${NAME}`);
+    const table = (await screen.findByRole("heading", { name: "Runs" })).parentElement!;
+    expect(within(table).getByRole("row", { name: /kv-lmcache/ })).toHaveTextContent("KV offload lmcache");
+    expect(within(table).getByRole("row", { name: /kv-none/ })).toHaveTextContent("KV offload none");
+  });
 });

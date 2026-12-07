@@ -1,8 +1,8 @@
 """Line runs up for GET /compare and GET /experiments/{name} (api/CLAUDE.md).
 
 This is a view over run_metrics and the runs' declared knobs, plus the
-kv_offload knob each run's RunSpec implies (as bench's compare adds it): it
-aligns values, it does not judge them. Which configuration wins, with CIs across
+kv_offload knob each run's RunSpec implies (its target's kv_offload type, or
+none): it aligns values, it does not judge them. Which configuration wins, with CIs across
 repeats, is experiment analysis, and all analysis lives in bench.
 
 Stages are aligned by index. That is only meaningful when every run offered
@@ -73,8 +73,8 @@ def align(runs: Sequence[RunRow], rows: Sequence[RunMetricRow]) -> Alignment:
 def align_knobs(runs: Sequence[RunRow]) -> list[AlignedKnob]:
     """Every knob any run declares; a knob a run does not declare is None for it.
 
-    kv_offload is aligned too when a run declares it or it differs, as bench's compare adds it:
-    a run that does not declare it has the layer its RunSpec's target names, or none."""
+    kv_offload is aligned too when a run declares it or it differs: a run that does not declare
+    it has the layer its RunSpec's target.kv_offload names, or none."""
     declared = {name for run in runs for name in run.knobs}
     knobs = [
         _aligned(name, [run.knobs.get(name) for run in runs])
