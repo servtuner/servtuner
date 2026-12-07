@@ -22,6 +22,7 @@ import goldenAnalysisJson from "../../../bench/testdata/analysis/bifrost-concurr
 import kvOffloadAnalysisJson from "../../../bench/testdata/analysis/kv-offload-token-sources.json?raw";
 import kvOffloadComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload.json?raw";
 import kvOffloadNoReuseComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-no-reuse.json?raw";
+import kvOffloadMixedLaddersComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-mixed-ladders.json?raw";
 import coldFirstStageAnalysisJson from "../../../bench/testdata/analysis/kv-offload-cold-first-stage.json?raw";
 import type {
   SearchSpaceTemplate,
@@ -73,6 +74,9 @@ export const notComparableComparison: Comparison = JSON.parse(notComparableJson)
 export const kvOffloadComparison: Comparison = JSON.parse(kvOffloadComparisonJson);
 // One run with LMCache against one without on a workload that reuses nothing; the baseline held its SLOs throughout.
 export const kvOffloadNoReuseComparison: Comparison = JSON.parse(kvOffloadNoReuseComparisonJson);
+// A tuning session's runs on probe, screening and full ladders, so not comparable: the change pairs the full ladder's
+// runs, two with LMCache (c2) against two without (c1).
+export const kvOffloadMixedLaddersComparison: Comparison = JSON.parse(kvOffloadMixedLaddersComparisonJson);
 
 export const environment: Environment = JSON.parse(environmentJson);
 export const snapshot: TargetSnapshot = JSON.parse(snapshotJson);

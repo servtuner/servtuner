@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Comparison, ExperimentAnalysis, ExperimentDetail, ExperimentResource } from "../../api/types";
 import {
   kvOffloadComparison,
+  kvOffloadMixedLaddersComparison,
   kvOffloadNoReuseComparison,
   notComparableComparison,
   winnerComparison,
@@ -220,6 +221,18 @@ describe("experiments with and without KV offload", () => {
     const block = changeBlock("c2");
     expect(rowOf(block, "End-to-end")).toHaveTextContent("+62.5 ms single run");
     expect(rowOf(block, "SLO-max rate").lastElementChild).toHaveTextContent(/^at most −10 RPS$/);
+  });
+
+  it("says which runs and stage each change was measured on", async () => {
+    serveExperiment(analysisOf(kvOffloadMixedLaddersComparison));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const block = changeBlock("c2");
+    const measured = within(block).getByText(/^At stage/);
+    expect(measured).toHaveTextContent("At stage 4, 140 RPS offered, on 2 runs against 2 that share a ladder");
+    await userEvent.hover(measured);
+    expect(await screen.findByText("Runs F3, F4 against F1, F2.")).toBeInTheDocument();
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
   });
 
   it("labels the KV offload knobs in the configurations table", async () => {
