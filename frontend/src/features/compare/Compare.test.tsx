@@ -98,6 +98,14 @@ describe("compare", () => {
     expect(within(stage).getByRole("row", { name: /Valid/ })).toHaveTextContent("YesNo");
   });
 
+  it("shows a KV offload layer that differs under its label", async () => {
+    serve(comparison({ knobs: [{ name: "kv_offload", values: ["lmcache", "none"], differs: true }] }));
+    renderApp(`/compare?runs=${A.id},${B.id}`);
+    const diff = (await screen.findByRole("heading", { name: "What differs" })).parentElement!;
+    expect(within(diff).getByRole("row", { name: /KV offload/ })).toHaveTextContent("KV offloadlmcachenone");
+    expect(within(diff).queryByText(/declare the same knobs/)).toBeNull();
+  });
+
   it("shows each run's priced cost, and a dash for an unpriced one (never $0)", async () => {
     serve(
       comparison({
