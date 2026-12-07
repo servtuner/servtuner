@@ -26,9 +26,10 @@ type RunInput struct {
 	Queries *spec.PrometheusQueries
 	// BurstStages are the indexes of the RunSpec's is_burst stages.
 	BurstStages map[int]bool
-	// SharedPrefix is true when the workload shares prefixes
-	// (dataset.shared_prefix): the prefix cache must then be at steady state.
-	SharedPrefix bool
+	// SteadyCache is true when the workload's hit share should stay level across stages, so the
+	// prefix cache must be at steady state: shared prefixes (dataset.shared_prefix), or a
+	// conversation workload recorded with the staggered layout.
+	SteadyCache bool
 }
 
 // RunResult is the run quality plus the facts the capacity model reuses.

@@ -17,7 +17,18 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.38.0" // 1.38.0: a staggered conversation workload's reused KV pool counts slots at mixed depths
+const AnalyzerVersion = "1.39.0" // 1.39.0: the steady-state check covers conversation workloads recorded with the staggered layout
+
+// reusesCacheAtSteadyState is true when the workload's prefix-cache hit share should stay level across
+// stages: shared prefixes, or conversation slots at staggered turns. An aligned conversation run's share
+// swings per cycle by design, so it is not checked.
+func reusesCacheAtSteadyState(run input.Run) bool {
+	workload := run.Spec.Workload
+	if workload.Dataset != nil && workload.Dataset.SharedPrefix != nil {
+		return true
+	}
+	return workload.Conversation != nil && run.ConversationLayout == spec.WorkloadInfoConversationLayoutStaggered
+}
 
 // Analyze turns the raw data of one run into analysis.json's content: the
 // quality gate, the per-stage client aggregates
@@ -76,8 +87,8 @@ func Analyze(run input.Run) (spec.AnalysisResult, error) {
 		Stages: stageInputs, Warnings: run.Phases.Warnings,
 		Declared: run.Spec.Knobs, Captured: run.CapturedKnobs,
 		Pre: run.PreSnapshot, Post: run.PostSnapshot, Series: series, Matrix: matrix, Queries: run.Queries,
-		BurstStages:  burstStages(run.Spec.Load),
-		SharedPrefix: run.Spec.Workload.Dataset != nil && run.Spec.Workload.Dataset.SharedPrefix != nil,
+		BurstStages: burstStages(run.Spec.Load),
+		SteadyCache: reusesCacheAtSteadyState(run),
 	})
 	if err != nil {
 		return spec.AnalysisResult{}, fmt.Errorf("quality gate: %w", err)

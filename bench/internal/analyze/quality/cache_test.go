@@ -38,7 +38,7 @@ func prefixStages(shares ...float64) (RunInput, spec.RunQuality) {
 	hits = append(hits, input.Sample{At: end, Value: hitTotal})
 	queries = append(queries, input.Sample{At: end, Value: queryTotal})
 	return RunInput{
-		Stages: stages, SharedPrefix: true,
+		Stages: stages, SteadyCache: true,
 		Series: input.MapSignals{input.PrefixCacheHits: hits, input.PrefixCacheQueries: queries},
 	}, spec.RunQuality{Stages: qualities}
 }
@@ -114,7 +114,7 @@ func TestASteadyCacheIsNotFlagged(t *testing.T) {
 	falling, fallingQuality := prefixStages(0.60, 0.40, 0.30)
 	single, singleQuality := prefixStages(0.10)
 	noPrefix, noPrefixQuality := prefixStages(0.10, 0.60, 0.60)
-	noPrefix.SharedPrefix = false
+	noPrefix.SteadyCache = false
 	noCounters, noCountersQuality := prefixStages(0.10, 0.60, 0.60)
 	noCounters.Series = input.NoSignals{}
 	for name, testCase := range map[string]struct {
@@ -196,5 +196,24 @@ func TestWithoutConnectorTokensThePrefixCountersDecide(t *testing.T) {
 	in, quality := offloadStages([]float64{0.1, 0.6, 0.6}, []float64{0, 0, 0})
 	if issues, _ := applyCacheSteadiness(&quality, in); issues != nil {
 		t.Errorf("the counters are steady at 40%%, yet %+v", issues)
+	}
+}
+
+// TestConversationRunsAreCheckedOnlyWhenStaggered: the workload decides through RunInput.SteadyCache,
+// which the analyzer sets for a conversation recorded with the staggered layout; a cold first stage
+// is excluded, a primed run passes, and an aligned run (SteadyCache false) is not checked.
+func TestConversationRunsAreCheckedOnlyWhenStaggered(t *testing.T) {
+	cold, coldQuality := prefixStages(0.05, 0.60, 0.62, 0.61)
+	if issues, err := applyCacheSteadiness(&coldQuality, cold); err != nil || len(issues) != 1 || !slices.Equal(excludedStages(coldQuality), []int{0}) {
+		t.Errorf("cold first stage: issues %v, err %v, excluded %v", issues, err, excludedStages(coldQuality))
+	}
+	primed, primedQuality := prefixStages(0.60, 0.62, 0.61)
+	if issues, _ := applyCacheSteadiness(&primedQuality, primed); issues != nil || len(excludedStages(primedQuality)) != 0 {
+		t.Errorf("primed run flagged: %v", issues)
+	}
+	aligned, alignedQuality := prefixStages(0.05, 0.60, 0.62, 0.61)
+	aligned.SteadyCache = false
+	if issues, _ := applyCacheSteadiness(&alignedQuality, aligned); issues != nil || len(excludedStages(alignedQuality)) != 0 {
+		t.Errorf("aligned run checked: %v", issues)
 	}
 }
