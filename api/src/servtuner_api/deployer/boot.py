@@ -210,8 +210,16 @@ BOOT_RULES: tuple[BootRule, ...] = (
         "deploy_defect",
         re.compile(r"ZMQ request authentication failed"),
         "the LMCache server refused vLLM's KV connector: the server has a key (--api-key-file) and"
-        " the connector did not send it; vLLM reads the key from the file LMCACHE_API_KEY_FILE"
-        " names, which must hold the server's key",
+        " the connector did not send it, or sent another; vLLM reads the key from the file"
+        " LMCACHE_API_KEY_FILE names, which must hold the server's key",
+    ),
+    BootRule(
+        "lmcache-key-sources",
+        "deploy_defect",
+        re.compile(r"Configure exactly one request client API key source"),
+        "vLLM's KV connector found more than one LMCache key: the target's environment sets an"
+        " LMCache key (LMCACHE_API_KEY or LMCACHE_HTTP_API_KEY) beside the one servtuner already"
+        " gives it; remove it from the environment",
     ),
     BootRule(
         "lmcache-fd-channel-missing",

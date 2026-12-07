@@ -70,10 +70,22 @@ def test_a_host_target_takes_a_copy_of_its_launchers_lmcache_key() -> None:
             {**KUBERNETES, "base_flags": ["--kv-transfer-config", "{}"], "kv_offload": KEYED},
             "--kv-transfer-config",
         ),
-        ({**KUBERNETES, "env": {"DO_NOT_TRACK": "0"}, "kv_offload": KEYED}, "sets DO_NOT_TRACK"),
+        ({**KUBERNETES, "env": {"DO_NOT_TRACK": "0"}, "kv_offload": KEYED}, "owns DO_NOT_TRACK"),
         (
             {**KUBERNETES, "env": {"LMCACHE_API_KEY_FILE": "/tmp/k"}, "kv_offload": KEYED},
-            "sets LMCACHE_API_KEY_FILE",
+            "owns LMCACHE_API_KEY_FILE",
+        ),
+        (
+            {**KUBERNETES, "env": {"LMCACHE_API_KEY": "k"}, "kv_offload": KEYED},
+            "owns LMCACHE_API_KEY:",
+        ),
+        (
+            {**KUBERNETES, "env": {"LMCACHE_HTTP_API_KEY": "k"}, "kv_offload": KEYED},
+            "owns LMCACHE_HTTP_API_KEY:",
+        ),
+        (
+            {**KUBERNETES, "env": {"LMCACHE_HTTP_API_KEY_FILE": "/tmp/k"}, "kv_offload": KEYED},
+            "owns LMCACHE_HTTP_API_KEY_FILE",
         ),
         ({**KUBERNETES, "kv_offload": {**KEYED, "port": 6555}}, "are for hosts"),
         ({**HOST, "server": "sglang", "kv_offload": {"memory_tier_gb": 2}}, "beside vLLM only"),

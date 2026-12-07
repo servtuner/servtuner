@@ -431,6 +431,11 @@ def test_deploy_checks_its_secrets_before_applying(tmp_path: Path) -> None:
             "deploy_defect",
         ),
         (
+            "ValueError: Configure exactly one request client API key source",
+            "lmcache-key-sources",
+            "deploy_defect",
+        ),
+        (
             "ConnectionError: Cannot reach the LMCache server's fd channel at"
             " /dev/shm/lmcache_fd_6555.sock: [Errno 2] No such file or directory. The server"
             " must run on this host, and both processes must share /dev/shm (--ipc host).",
@@ -638,7 +643,7 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"flashinfer-kernel-unbuildable"}
     tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "zmq-port-in-use"}
     tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
-    tested |= {"lmcache-key-refused"}
+    tested |= {"lmcache-key-refused", "lmcache-key-sources"}
     tested |= {
         "lmcache-memory-tier-unpinnable",
         "lmcache-connector-missing",

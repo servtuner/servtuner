@@ -357,8 +357,18 @@ LMCACHE_NO_TRACKING_ENV = "DO_NOT_TRACK"
 LMCACHE_KEY_FILE_ENV = "LMCACHE_API_KEY_FILE"
 
 
-# The variables the deployer sets beside a KV offload layer, so a target's env may not.
-KV_OFFLOAD_OWNED_ENV = frozenset({LMCACHE_NO_TRACKING_ENV, LMCACHE_KEY_FILE_ENV})
+# The variables servtuner owns beside a KV offload layer, so a target's env may not set them: the
+# two the deployer sets, and LMCache's other key sources (LMCACHE_API_KEY and the legacy HTTP
+# pair), since the connector refuses to start when it finds more than one key.
+KV_OFFLOAD_OWNED_ENV = frozenset(
+    {
+        LMCACHE_NO_TRACKING_ENV,
+        LMCACHE_KEY_FILE_ENV,
+        "LMCACHE_API_KEY",
+        "LMCACHE_HTTP_API_KEY",
+        "LMCACHE_HTTP_API_KEY_FILE",
+    }
+)
 
 
 class KvOffloadSpec(BaseModel):
@@ -549,8 +559,8 @@ class ManagedTargetSpec(BaseModel):
         owned = sorted(set(self.env) & KV_OFFLOAD_OWNED_ENV)
         if self.kv_offload is not None and owned:
             raise ValueError(
-                f"with kv_offload, servtuner sets {', '.join(owned)} itself: LMCache's usage"
-                " statistics stay off, and vLLM's connector sends LMCache's key"
+                f"with kv_offload, servtuner owns {', '.join(owned)}: it keeps LMCache's usage"
+                " statistics off and gives LMCache and vLLM's connector their one key"
             )
         return self
 
