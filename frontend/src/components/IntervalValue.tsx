@@ -8,6 +8,13 @@ import { formatSeconds, formatSecondsRange, formatSigned, formatSignedRange } fr
  * "n/a (n=…)" with the reason on hover, never as a number. A difference is
  * signed, as are its interval's ends, and its samples are the smaller group's.
  */
+/** What a group difference's batch-means interval leaves out. */
+export const TREND_CAVEAT =
+  "The interval allows for neighbouring requests moving together, not for latency that rises through the stage while the cached share drifts.";
+/** What the bootstrap interval of analyses before analyzer 1.47.0 leaves out. */
+export const INDEPENDENCE_CAVEAT =
+  "The interval treats the stage's requests as independent, so under load it is narrower than the truth.";
+
 export function IntervalValue(
   props:
     | { interval: BootstrapInterval | null | undefined; difference?: false }
@@ -35,14 +42,12 @@ export function IntervalValue(
   const range = difference
     ? formatSignedRange(interval.ci_low, interval.ci_high, formatSeconds)
     : formatSecondsRange(interval.ci_low, interval.ci_high);
-  // Batches are absent from analyses made before the difference's interval came from batch means.
-  const batches =
-    "batches" in interval && interval.batches != null
-      ? ` from ${interval.batches} batches of neighbouring requests`
-      : "";
-  const label = difference
-    ? `95% interval${batches}; the smaller group has ${interval.samples} requests.`
-    : `95% interval from ${interval.samples} samples`;
+  const label = !difference
+    ? `95% interval from ${interval.samples} samples`
+    : "batches" in interval && interval.batches != null
+      ? `95% interval from ${interval.batches} batches of neighbouring requests; the smaller group has ${interval.samples} requests. ${TREND_CAVEAT}`
+      : // An analysis from before analyzer 1.47.0: a bootstrap over the requests.
+        `95% interval; the smaller group has ${interval.samples} requests. ${INDEPENDENCE_CAVEAT}`;
   return (
     <Tooltip label={label} multiline w={difference ? 300 : undefined}>
       <span>

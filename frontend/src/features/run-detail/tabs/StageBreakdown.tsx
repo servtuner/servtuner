@@ -3,7 +3,7 @@ import type { AnalysisResult } from "../../../api/types";
 import { TABLE_MIN_WIDTH } from "../../../components/layout";
 import { formatNumber, formatSeconds, formatSigned, formatWhole } from "../../../components/format";
 import { DocsLink, LMCACHE_GUIDE } from "../../../components/PageIntro";
-import { IntervalValue } from "../../../components/IntervalValue";
+import { INDEPENDENCE_CAVEAT, IntervalValue, TREND_CAVEAT } from "../../../components/IntervalValue";
 
 type Stage = AnalysisResult["stages"][number];
 type Sources = NonNullable<Stage["prompt_token_sources"]>;
@@ -127,6 +127,13 @@ function CachedShare({ stages }: { stages: Stage[] }) {
   const hasSome = stages.some((stage) => groupsOf(stage).some((group) => group.share === "some"));
   const shares = (Object.keys(SHARE_LABEL) as Share[]).filter((share) => share !== "some" || hasSome);
   const measures = Object.keys(MEASURE_LABEL) as Measure[];
+  // Analyses before analyzer 1.47.0 give the change a bootstrap interval, with no batches.
+  const bootstrapped = stages.some((stage) =>
+    measures.some((measure) => {
+      const change = stage.cached_share_change?.[measure];
+      return change?.value != null && change.batches == null;
+    }),
+  );
   return (
     <Stack gap="xs">
       <Title order={4}>Response time by cached share</Title>
@@ -172,7 +179,7 @@ function CachedShare({ stages }: { stages: Stage[] }) {
         Mean response times, with requests grouped by how much of their prompt the server reported as cached. In a
         conversation, longer prompts are both more cached and slower, so check each group&apos;s prompt length: hover a
         value for its requests and prompt length. Change is mostly cached minus miss, negative when faster, with its 95%
-        interval from batches of neighbouring requests, as requests under load share the server&apos;s queues.{" "}
+        interval{bootstrapped ? `. ${INDEPENDENCE_CAVEAT}` : ` from batches of neighbouring requests. ${TREND_CAVEAT}`}{" "}
         <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
