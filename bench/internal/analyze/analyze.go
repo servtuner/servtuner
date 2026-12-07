@@ -17,7 +17,8 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.40.0" // 1.40.0: KV offload changes pair the runs that share a ladder, at their own reference stage, and say which
+const AnalyzerVersion = "1.44.0" // 1.44.0: a host target's scrape interval and job come from the job its metrics name, and the low-resolution message names a job only for the scrape term
+// 1.40.0: KV offload changes pair the runs that share a ladder, at their own reference stage, and say which
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

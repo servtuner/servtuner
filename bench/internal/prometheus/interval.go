@@ -69,7 +69,8 @@ func AssumedResolution() Resolution {
 //     assumed interval is returned.
 //   - When the run names the job of its target (targetJob, from target.metrics),
 //     that job is the target role: the run's queries select its series, so no
-//     other target job sets the interval, whatever the job is called. A name
+//     other target job, upstream jobs included, sets the interval, whatever the
+//     job is called. A name
 //     that Prometheus does not list leaves the role to the usual rules.
 func ResolveScrapeInterval(targets spec.PrometheusTargets, relevantRoles []spec.JobRole, targetJob string) Resolution {
 	perRole := map[spec.JobRole]ScrapeInterval{}
