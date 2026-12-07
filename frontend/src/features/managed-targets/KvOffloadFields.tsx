@@ -1,4 +1,13 @@
-import { PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
+import {
+  Autocomplete,
+  PasswordInput,
+  SegmentedControl,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { KV_OFFLOAD_ON, LMCACHE_PLACEMENT_LABEL, type LMCachePlacement } from "../../api/kvOffload";
 import type { ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
@@ -16,7 +25,7 @@ import type { Field } from "./ManagedTargetForm";
 export type SidecarDefaults = {
   /** Why this cluster cannot run one (capabilities.lmcache_sidecar), or null. */
   unavailable?: string | null;
-  /** The DeviceClasses its GPU claim can name; empty or absent: unknown, typed instead. */
+  /** The DeviceClasses its GPU claim can name, suggested as one is typed; empty or absent: unknown. */
   deviceClasses?: string[] | null;
   /** What it runs when the target leaves them unset. */
   deviceClass?: string;
@@ -67,6 +76,7 @@ export function KvOffloadFields({
             update(withLMCachePlacement(state, placement, { registry: images.registry, sidecarImage: sidecar.image }))
           }
           unavailable={sidecar.unavailable}
+          stored={existing?.spec.placement === "kubernetes" ? existing.spec.kv_offload?.placement : undefined}
         />
       )}
       {isOn && isSidecar && (
@@ -167,10 +177,13 @@ function PlacementChoice({
   state,
   setPlacement,
   unavailable,
+  stored,
 }: {
   state: FormState;
   setPlacement: (placement: LMCachePlacement) => void;
   unavailable?: string | null;
+  /** Where the saved target's LMCache runs, if it has one. */
+  stored?: LMCachePlacement | null;
 }) {
   const placement = state.fields.lmcachePlacement;
   return (
@@ -184,8 +197,8 @@ function PlacementChoice({
         data={(["container", "sidecar"] as const).map((value) => ({
           value,
           label: LMCACHE_PLACEMENT_LABEL[value],
-          // A stored sidecar stays choosable, so moving it back is the only change on offer.
-          disabled: value === "sidecar" && Boolean(unavailable) && placement !== "sidecar",
+          // A stored sidecar stays choosable, so moving it to the container and back is not a one-way trip.
+          disabled: value === "sidecar" && Boolean(unavailable) && stored !== "sidecar",
         }))}
       />
       <Text size="xs" c="dimmed">
@@ -215,27 +228,18 @@ function SidecarSettings({
   const classPlaceholder = sidecar.deviceClass ? `Default: ${sidecar.deviceClass}` : undefined;
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
-      {sidecar.deviceClasses?.length ? (
-        <Select
-          label="GPU device class"
-          description={classHint}
-          placeholder={classPlaceholder}
-          clearable
-          data={sidecar.deviceClasses}
-          value={deviceClass.value || null}
-          error={deviceClass.error}
-          onChange={(value) => setDeviceClass(value ?? "")}
-          comboboxProps={{ withinPortal: false }}
-        />
-      ) : (
-        <TextInput
-          label="GPU device class"
-          description={classHint}
-          placeholder={classPlaceholder}
-          spellCheck={false}
-          {...deviceClass}
-        />
-      )}
+      {/* Typed, with the cluster's classes as suggestions: a stored class outside them shows as it is. */}
+      <Autocomplete
+        label="GPU device class"
+        description={classHint}
+        placeholder={classPlaceholder}
+        spellCheck={false}
+        data={sidecar.deviceClasses ?? []}
+        value={deviceClass.value}
+        error={deviceClass.error}
+        onChange={setDeviceClass}
+        comboboxProps={{ withinPortal: false }}
+      />
       <TextInput
         label="LMCache image"
         description="Optional: the sidecar's image, pinned to a version"

@@ -107,14 +107,55 @@ describe("LMCache in a sidecar, on the form", () => {
     });
   }, 15_000); // types a whole form
 
-  it("takes a typed device class when the cluster's are unknown", async () => {
+  it("sends a typed device class, one the cluster does not list included", async () => {
     const user = userEvent.setup();
-    serveDefaults({});
+    let created: ManagedTargetCreate | undefined;
+    serveDefaults({ sidecar_device_classes: ["gpu.nvidia.com"] });
+    server.use(
+      http.post(`${API}/managed-targets`, async ({ request }) => {
+        created = (await request.json()) as ManagedTargetCreate;
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+    );
+    serveTarget(managedTarget);
     await newWithOffload(user);
     await user.click(screen.getByText("In a sidecar"));
-    const deviceClass = screen.getByLabelText(/^GPU device class/);
-    await user.type(deviceClass, "gpu.example.com");
-    expect(deviceClass).toHaveValue("gpu.example.com");
+    await user.type(screen.getByRole("combobox", { name: /^GPU device class/ }), "gpu.example.com");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    await waitFor(() => expect(created?.spec.kv_offload).toMatchObject({ device_class: "gpu.example.com" }));
+  }, 15_000); // types a whole form
+
+  it("shows a stored device class the cluster does not list, and keeps it", async () => {
+    const user = userEvent.setup();
+    let saved: ManagedTargetCreate | undefined;
+    serveDefaults({ sidecar_device_classes: ["gpu.nvidia.com"] });
+    serveTarget(withOffload({ placement: "sidecar", device_class: "custom.example.com" }));
+    server.use(
+      http.put(ROUTE, async ({ request }) => {
+        saved = (await request.json()) as ManagedTargetCreate;
+        return HttpResponse.json(withOffload({ placement: "sidecar", device_class: "custom.example.com" }));
+      }),
+    );
+    renderApp(PAGE);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("combobox", { name: /^GPU device class/ })).toHaveValue("custom.example.com");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saved?.spec.kv_offload).toMatchObject({ device_class: "custom.example.com" }));
+  });
+
+  it("lets a stored sidecar move to the container and back while the cluster offers none", async () => {
+    const user = userEvent.setup();
+    serveDefaults({ capabilities: { lmcache_sidecar: NO_DRA } });
+    serveTarget(withOffload({ placement: "sidecar" }));
+    renderApp(PAGE);
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(screen.getByText("In vLLM's container"));
+    expect(screen.getByRole("radio", { name: "In vLLM's container" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "In a sidecar" })).toBeEnabled();
+    await user.click(screen.getByText("In a sidecar"));
+    expect(screen.getByRole("radio", { name: "In a sidecar" })).toBeChecked();
   });
 
   it("shows the save's warnings on the new server's page", async () => {
