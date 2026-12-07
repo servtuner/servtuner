@@ -281,13 +281,20 @@ KV_OFFLOAD_ENV = {
     "LMCACHE_MOCK_BYTES_PER_TOKEN": "65536",
     "LMCACHE_MOCK_LOAD_PER_TOKEN": "10us",
 }
+# kv_offload is screened in the fine-tuning tier, after the scheduler tier where K2 sizes the
+# memory tier, not in the structural tier before it. At the starting tier LMCache serves about a
+# tenth of prompt tokens, so it is only about 10% faster than no offload (the mock locally: 12.0
+# against 11.0 RPS at saturation), and the baseline's SLO-max comes from the coarse probe ladder,
+# its 16 RPS stage far past saturation, while the A/B's comes from a screen ladder around it. A
+# structural A/B there is a toss-up against the 5% noise floor: when no offload wins it, K2's step
+# never runs, as the leader has no LMCache. Against the raised tier the A/B has a wide margin.
 KV_OFFLOAD_SPACE: dict[str, Any] = {
     "objective": "slo_max_rps",
     "min_concurrency": 1,
     "knobs": [
         {
             "name": "kv_offload",
-            "tier": "structural",
+            "tier": "fine_tuning",
             "values": ["lmcache", "none"],
             "default": "lmcache",
         },
