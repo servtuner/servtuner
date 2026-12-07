@@ -535,7 +535,7 @@ def test_a_transient_boot_is_booted_once_more_then_recorded_infeasible(
     session = engine.create(new_session(service))
     engine.tick(session.id)  # propose
     engine.tick(session.id)  # deploy
-    reason = "cuda-graph-memory-inflated: vLLM's memory profile counted another process's"
+    reason = "cuda-graph-memory-inflated: vLLM's memory profile likely counted"
     managed.readiness_state, managed.readiness_reason = "failed", reason
     managed.readiness_failure = BootFailureView(
         kind="transient", rule="cuda-graph-memory-inflated", message=reason, excerpt=[]

@@ -21,10 +21,11 @@ KV_MARGIN_FRACTION = 0.75
 # capture size, a fraction of the tokens the activation peak is profiled with, so they take less
 # than the activation peak, and never the larger part of a budget that also holds the weights
 # (seen live: 0.39 GiB of a 2.4 GiB budget on an 8 GiB GPU). vLLM measures them as the drop in
-# the device's free memory while it captures, so another process allocating on the GPU then (an
-# LMCache server, or one left from an earlier boot) is counted as graphs: a boot of that same
-# configuration logged 4.13 GiB and fit no KV block. A figure over half the budget is that, not
-# the configuration. (Free memory less the weights, 5.69 GiB there, would let 4.13 GiB through.)
+# the device's free memory while it captures, so any other process allocating on the GPU then is
+# counted as graphs: a boot of that same configuration logged 4.13 GiB and fit no KV block. A
+# figure over half the budget is most likely that, not the configuration; at a very low
+# gpu_memory_utilization (a budget under about twice the real figure) a genuine failure is
+# retried once too. (Free memory less the weights, 5.69 GiB there, would let 4.13 GiB through.)
 CUDA_GRAPH_BUDGET_FRACTION = 0.5
 
 

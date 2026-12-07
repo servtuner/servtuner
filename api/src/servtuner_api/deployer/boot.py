@@ -398,10 +398,10 @@ def classify_boot_failure(
             return BootFailure(
                 "transient",
                 CUDA_GRAPHS_INFLATED,
-                "vLLM's memory profile counted another process's GPU allocation as its CUDA"
-                f" graphs ({graphs.graphs_gib} GiB of the {graphs.requested_gib} GiB it may use,"
-                f" {graphs.free_gib}/{graphs.total_gib} GiB free at startup): not a result about"
-                " the configuration; a tuning session boots it once more",
+                "vLLM's memory profile likely counted another process's GPU allocation as its"
+                f" CUDA graphs ({graphs.graphs_gib} GiB of the {graphs.requested_gib} GiB it may"
+                f" use, {graphs.free_gib}/{graphs.total_gib} GiB free at startup), so this may be"
+                " no result about the configuration; a tuning session boots it once more",
                 excerpt,
                 exit_code,
             )
