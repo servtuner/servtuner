@@ -363,12 +363,16 @@ func TestABiggerTierTheAdvisorNamesRunsBeforeOffloadIsSettled(t *testing.T) {
 		t.Errorf("tiers %+v", proposal.Tiers)
 	}
 
-	// The 2 GB tier ran and lost: kv_offload is settled and the search moves on to confirmation.
+	// The 2 GB tier ran on the leader's ladder and held no stage of it (no SLO-max), with K2 firing
+	// again: it lost. The 0.5 GB configuration stays the best with offload, its move has run, so
+	// kv_offload is settled and the search moves on to confirmation.
 	large := small.with(target.KnobLMCacheL1SizeGB, 2.0)
-	evidence = append(evidence, tierSessionRun(t, "01M981000000000000000000AA", LadderScreen, large, []float64{13.08, 18.69, 24.3}, 12.0, nil))
+	lost := tierSessionRun(t, "01M981000000000000000000AA", LadderScreen, large, []float64{13.08, 18.69, 24.3}, 12.0, k2)
+	lost.Run.Analysis.Capacity.SloMax = nil
+	evidence = append(evidence, lost)
 	proposal = mustPropose(t, space, BootResults{}, evidence)
 	if proposal.Phase != PhaseConfirm || proposal.Tiers[1].State != TierConverged ||
-		!strings.Contains(*proposal.Tiers[1].Reason, "no LMCache advisor move is left on "+large.id()) {
+		!strings.Contains(*proposal.Tiers[1].Reason, "no LMCache advisor move is left on "+small.id()) {
 		t.Fatalf("%s, tiers %+v, proposals %+v", proposal.Phase, proposal.Tiers, proposal.Proposals)
 	}
 }
