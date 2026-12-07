@@ -7,6 +7,7 @@ import {
   kvOffloadComparison,
   kvOffloadMixedLaddersComparison,
   kvOffloadNoReuseComparison,
+  kvOffloadPastCapacityComparison,
   notComparableComparison,
   winnerComparison,
 } from "../../test/bundles";
@@ -229,10 +230,48 @@ describe("experiments with and without KV offload", () => {
     await screen.findByRole("heading", { name: "With and without KV offload" });
     const block = changeBlock("c2");
     const measured = within(block).getByText(/^At stage/);
-    expect(measured).toHaveTextContent("At stage 4, 140 RPS offered, on 2 runs against 2 with the same load steps");
+    expect(measured).toHaveTextContent(
+      "At stage 4, 140 RPS offered, the highest load every run sustained, on 2 runs against 2 with the same load steps",
+    );
     await userEvent.hover(measured);
     expect(await screen.findByText("Runs F3, F4 against F1, F2.")).toBeInTheDocument();
     expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
+  });
+
+  it("reads the changes at the highest load every run sustained, below the comparison's reference stage", async () => {
+    expect(kvOffloadPastCapacityComparison.reference_stage_index).toBe(2);
+    serveExperiment(analysisOf(kvOffloadPastCapacityComparison));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const block = changeBlock("c2");
+    expect(within(block).getByText(/^At stage/)).toHaveTextContent(
+      "At stage 1, 100 RPS offered, the highest load every run sustained, on 2 runs against 2 with the same load steps",
+    );
+    expect(rowOf(block, "End-to-end")).toHaveTextContent("−375 ms −755 ms to +5.34 ms");
+  });
+
+  it("says no load was sustained by every run when none was, and why the changes are unavailable", async () => {
+    // What bench writes when no stage was valid with its SLOs met in every run: runs, no stage, and a reason.
+    const unsustained = structuredClone(kvOffloadPastCapacityComparison);
+    const change = unsustained.kv_offload_changes![0]!;
+    const reason = "no stage was sustained by every run: none is valid with its SLOs met in all of them";
+    delete change.reference_stage_index;
+    delete change.offered_rps;
+    for (const part of [change.e2e, change.queue, change.prefill, change.decode, change.other]) {
+      for (const key of ["value", "ci_low", "ci_high", "method"] as const) delete part[key];
+      part.unavailable_reason = reason;
+    }
+    change.paired_ttft = change.paired_e2e = { pairs: 0, unavailable_reason: reason };
+    serveExperiment(analysisOf(unsustained));
+    renderApp(`/experiments/${NAME}`);
+    await screen.findByRole("heading", { name: "With and without KV offload" });
+    const block = changeBlock("c2");
+    expect(
+      within(block).getByText("On 2 runs against 2 with the same load steps; no load was sustained by every run"),
+    ).toBeInTheDocument();
+    await userEvent.hover(within(rowOf(block, "End-to-end")).getByText("unavailable"));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(rowOf(block, "SLO-max rate")).toHaveTextContent("+40 RPS +27.8 RPS to +52.2 RPS");
   });
 
   it("says nothing of what a change was measured on in a comparison from before bench recorded it", async () => {

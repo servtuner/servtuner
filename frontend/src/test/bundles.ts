@@ -23,6 +23,7 @@ import kvOffloadAnalysisJson from "../../../bench/testdata/analysis/kv-offload-t
 import kvOffloadComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload.json?raw";
 import kvOffloadNoReuseComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-no-reuse.json?raw";
 import kvOffloadMixedLaddersComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-mixed-ladders.json?raw";
+import kvOffloadPastCapacityComparisonJson from "../../../bench/testdata/analysis/comparison/kv-offload-past-capacity.json?raw";
 import coldFirstStageAnalysisJson from "../../../bench/testdata/analysis/kv-offload-cold-first-stage.json?raw";
 import type {
   SearchSpaceTemplate,
@@ -77,6 +78,9 @@ export const kvOffloadNoReuseComparison: Comparison = JSON.parse(kvOffloadNoReus
 // A tuning session's runs on probe, screening and full ladders, so not comparable: the change pairs the full ladder's
 // runs, two with LMCache (c2) against two without (c1).
 export const kvOffloadMixedLaddersComparison: Comparison = JSON.parse(kvOffloadMixedLaddersComparisonJson);
+// Two runs with LMCache (c2) against two without (c1) that all failed their SLOs at the top stage, the comparison's
+// reference stage: the change is read at the stage below, which every run sustained.
+export const kvOffloadPastCapacityComparison: Comparison = JSON.parse(kvOffloadPastCapacityComparisonJson);
 
 export const environment: Environment = JSON.parse(environmentJson);
 export const snapshot: TargetSnapshot = JSON.parse(snapshotJson);

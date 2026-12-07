@@ -309,6 +309,17 @@ func (t SLOThresholds) evaluate(aggregate spec.StageAggregate) []spec.SloResult 
 	return results
 }
 
+// MeetsSLOs reports whether the stage met every SLO it was judged against
+// (evaluate); a stage with no SLO configured has nothing to miss.
+func MeetsSLOs(stage spec.StageAggregate) bool {
+	for _, result := range stage.SloResults {
+		if !result.IsMet {
+			return false
+		}
+	}
+	return true
+}
+
 func sortedKeys(counts map[string]int) []string {
 	keys := make([]string, 0, len(counts))
 	for key := range counts {
