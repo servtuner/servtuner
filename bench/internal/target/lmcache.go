@@ -31,16 +31,21 @@ const lmcacheL1SizeKey = "storage_manager.l1_manager_config.memory_config.size_i
 // the LMCache catalog, by dotted path, with the knob each one reports: the one
 // table that turns the snapshot's server.config into captured knobs
 // (LMCacheConfigKnobs). Each field is the value LMCache built from that flag
-// alone (lmcache.v1.multiprocess.config and lmcache.v1.distributed.config at
-// v0.5.8), so a declared knob can be checked against it; the memory tier's size
-// is the one field in another unit (bytes, converted back in
-// lmcacheConfigKnobValue). The worker counts are the effective ones
-// (--max-gpu-workers and --max-cpu-workers default to --max-workers), and
-// use_lazy is off when hugepages or the device rule it out: what the server
-// runs, which is what a declared knob is checked against. Left out because
-// their field is not the flag's value alone: --l1-init-size-gb (capped at the
-// tier's size) and --rocm-host-event-wait (an environment variable turns it on
-// too).
+// alone (lmcache.v1.multiprocess.config, lmcache.v1.distributed.config and
+// lmcache.v1.mp_observability.config at v0.5.8) and never changes afterwards, so
+// a field that differs from a declared knob means the knob was not applied. The
+// memory tier's size is the one field in another unit (bytes, converted back
+// in lmcacheConfigKnobValue). The worker counts are the effective ones
+// (--max-gpu-workers and --max-cpu-workers default to --max-workers), which
+// equal a declared value.
+//
+// Left out because LMCache changes the field after parsing, so a run that
+// applied the knob could still read back another value: use_lazy
+// (--l1-use-lazy, turned off with hugepages and where memory cannot be pinned),
+// store_policy and prefetch_policy (--l2-store-policy and --l2-prefetch-policy,
+// rewritten when peer-to-peer writes are on), and init_size_in_bytes
+// (--l1-init-size-gb, capped at the tier's size). Left out because another
+// setting can turn it on: rocm_host_event_wait (an environment variable).
 var lmcacheConfigKnobs = map[string]string{
 	"mp.chunk_size":                        KnobLMCacheChunkSize,
 	"mp.max_workers":                       "lmcache.max_workers",
@@ -61,7 +66,6 @@ var lmcacheConfigKnobs = map[string]string{
 	"mp.worker_reap_timeout_seconds":       "lmcache.worker_reap_timeout_seconds",
 	"mp.worker_registration_grace_seconds": "lmcache.worker_registration_grace_seconds",
 	lmcacheL1SizeKey:                       KnobLMCacheL1SizeGB,
-	"storage_manager.l1_manager_config.memory_config.use_lazy":      "lmcache.l1_use_lazy",
 	"storage_manager.l1_manager_config.memory_config.align_bytes":   "lmcache.l1_align_bytes",
 	"storage_manager.l1_manager_config.memory_config.use_hugepages": "lmcache.l1_use_hugepages",
 	"storage_manager.l1_manager_config.memory_config.mlock":         "lmcache.l1_mlock",
@@ -70,8 +74,6 @@ var lmcacheConfigKnobs = map[string]string{
 	"storage_manager.eviction_config.eviction_policy":               "lmcache.eviction_policy",
 	"storage_manager.eviction_config.trigger_watermark":             "lmcache.eviction_trigger_watermark",
 	"storage_manager.eviction_config.eviction_ratio":                "lmcache.eviction_ratio",
-	"storage_manager.store_policy":                                  "lmcache.l2_store_policy",
-	"storage_manager.prefetch_policy":                               "lmcache.l2_prefetch_policy",
 	"storage_manager.prefetch_inflight_watermark":                   "lmcache.l2_prefetch_inflight_watermark",
 	"storage_manager.periodic_notifier_interval_ms":                 "lmcache.periodic_notifier_interval_ms",
 	"observability.metrics_sample_rate":                             "lmcache.metrics_sample_rate",
@@ -95,11 +97,20 @@ var lmcacheConfigKeys = func() map[string]bool {
 	return keys
 }()
 
-// lmcacheGBDecimals rounds the memory tier's size in GB read back from bytes.
+// lmcacheGBDecimals rounds a memory tier's size in GB read back from bytes.
 // LMCache truncates G x 2^30 to whole bytes, so the bytes fall short of the
 // size asked for by under one byte; a millionth of a GB (about 1 KiB) absorbs
 // that and still tells apart any two sizes typed with six decimals or fewer.
+// Coarser rounding would not: at 0.01 GB a declared 0.125 reads back as 0.13.
 const lmcacheGBDecimals = 6
+
+// LMCacheSizeGB is a memory tier of the given bytes in LMCache's GB (2^30
+// bytes), as the size --l1-size-gb was given: the one conversion the knob
+// check, the comparison and the memory-tier advisor share.
+func LMCacheSizeGB(bytes float64) float64 {
+	scale := math.Pow(10, lmcacheGBDecimals)
+	return math.Round(bytes/LMCacheSizeBytesPerGB*scale) / scale
+}
 
 // LMCacheConfigKnobs are the knobs an LMCache server's /config reported (the
 // snapshot's kv_offload.server.config), under their catalog names and in the
@@ -132,8 +143,7 @@ func lmcacheConfigKnobValue(key string, value spec.KnobValue) (spec.KnobValue, b
 	if !ok || bytes <= 0 {
 		return nil, false
 	}
-	scale := math.Pow(10, lmcacheGBDecimals)
-	return math.Round(bytes/LMCacheSizeBytesPerGB*scale) / scale, true
+	return LMCacheSizeGB(bytes), true
 }
 
 // lmcacheDefaultTier is the tag of LMCache's single memory tier.

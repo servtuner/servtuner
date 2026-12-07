@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // lmcacheRun is a vLLM run whose snapshot found LMCache with a 20 GiB memory
@@ -16,7 +17,7 @@ func lmcacheRun(id string, sloMax float64, tierGiB, chunk int) Run {
 	run.KVOffload = &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache}
 	if tierGiB > 0 {
 		run.KVOffload.Server = &spec.KvOffloadServer{
-			MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: tierGiB * gibibyte}, ChunkSizeTokens: &chunk,
+			MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: tierGiB * target.LMCacheSizeBytesPerGB}, ChunkSizeTokens: &chunk,
 		}
 	}
 	return run
