@@ -8943,7 +8943,9 @@ type ProposalRationale struct {
 	// The leader's config_id, for a step that is an A/B against it.
 	Against *string `json:"against,omitempty,omitzero"`
 
-	// Run ids the proposal reads: the leader's, or the confirmed configuration's.
+	// Run ids the proposal reads: the leader's, the configuration whose advisor rule
+	// it follows (a move on the best configuration with KV offload when the leader
+	// runs without it), or the confirmed configuration's.
 	BasedOnRuns []string `json:"based_on_runs"`
 
 	// GridCell corresponds to the JSON schema field "grid_cell".

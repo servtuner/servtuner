@@ -2,6 +2,7 @@ package propose
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -297,5 +298,87 @@ func TestOffloadDefaultsFollowTheBaseline(t *testing.T) {
 	}
 	if off := (Knobs{target.KnobKVOffload: target.KVOffloadOff}); s.withOffloadDefaults(off).key() != off.key() {
 		t.Errorf("filled a set with offload off: %v", s.withOffloadDefaults(off))
+	}
+}
+
+// tierSessionSpace is a session that asks whether LMCache pays: kv_offload lmcache or none, and
+// LMCache's memory tier from 0.5 to 2 GB.
+const tierSessionSpace = `objective: slo_max_rps
+knobs:
+  - {name: kv_offload, tier: structural, values: [lmcache, none], default: lmcache}
+  - {name: lmcache.l1_size_gb, tier: scheduler, min: 0.5, max: 2, default: 0.5}
+ladder: {probe_rps: [2, 4, 8], screen_factors: [0.7, 1, 1.3], full_factors: [0.7, 1, 1.3]}
+`
+
+// tierSessionRun is a fixture bundle rewritten as one run of that session: its knobs, ladder and
+// SLO-max (above the top rung: the SLOs held at every stage, so it is a floor).
+func tierSessionRun(t *testing.T, id string, ladder LadderKind, knobs Knobs, offered []float64, sloMax float64, advice []Advice) Evidence {
+	t.Helper()
+	item := loadBundles(t, "seqs128")[0]
+	item.Run.ID = id
+	item.Run.Spec.Knobs = spec.RunSpecKnobs(knobs)
+	item.Run.Spec.Labels = spec.RunSpecLabels{LabelLadder: string(ladder), LabelConfig: knobs.id()}
+	item.Run.Analysis = fixtureAnalysis(fixtureBundle{offered: offered, sloMax: sloMax})
+	item.Advice = advice
+	return item
+}
+
+// TestABiggerTierTheAdvisorNamesRunsBeforeOffloadIsSettled: LMCache at 0.5 GB held its SLOs to the
+// top of the probe ladder (a floor of 8.24 RPS) and K2 named 2 GB; the A/B without offload
+// measured 14.38 RPS and leads. The structural tier runs the 2 GB tier against that leader before it
+// counts kv_offload as settled, and only then moves on.
+func TestABiggerTierTheAdvisorNamesRunsBeforeOffloadIsSettled(t *testing.T) {
+	space := parseSpace(t, tierSessionSpace)
+	small := Knobs{target.KnobKVOffload: target.KVOffloadOn, target.KnobLMCacheL1SizeGB: 0.5}
+	none := Knobs{target.KnobKVOffload: target.KVOffloadOff}
+	k2 := []Advice{
+		{Rule: lmcache.RuleMemoryTierSmall, Knob: target.KnobLMCacheL1SizeGB, Recommended: ptr(2.0)},
+		{Rule: "V2", Knob: target.KnobVLLMMaxNumSeqs}, // not an LMCache move: not followed here
+	}
+	evidence := []Evidence{
+		tierSessionRun(t, "01M98061W8VP9E2BWEG0CX8W4Z", LadderProbe, small, []float64{2, 4, 8}, 8.24, k2),
+		tierSessionRun(t, "01M980MCD6N0RWW8EZ4B625041", LadderScreen, none, []float64{7.5, 10.71, 13.92}, 14.38, nil),
+	}
+
+	proposal := mustPropose(t, space, BootResults{}, evidence)
+	if proposal.Leader == nil || proposal.Leader.ConfigId != none.id() {
+		t.Fatalf("leader %+v, want %s", proposal.Leader, none.id())
+	}
+	if proposal.Phase != PhaseScreen || len(proposal.Proposals) != 1 {
+		t.Fatalf("%s with proposals %+v, notes %v", proposal.Phase, proposal.Proposals, proposal.Notes)
+	}
+	bigger := proposal.Proposals[0]
+	rationale := bigger.Rationale
+	if bigger.Knobs[target.KnobLMCacheL1SizeGB] != 2.0 || bigger.Knobs[target.KnobKVOffload] != target.KVOffloadOn ||
+		rationale.Kind != KindAdvisor || *rationale.Tier != TierStructural || *rationale.Advisor != lmcache.RuleMemoryTierSmall ||
+		*rationale.Against != none.id() || !slices.Equal(rationale.BasedOnRuns, []string{"01M98061W8VP9E2BWEG0CX8W4Z"}) ||
+		!strings.Contains(rationale.Text, "move lmcache.l1_size_gb from 0.5 to 2") {
+		t.Fatalf("proposed %+v, rationale %+v", bigger.Knobs, rationale)
+	}
+	// The leader's floor of 14.38 centres the ladder at 14.38 x 1.3, as every screening run's is.
+	if bigger.Ladder == nil || !slices.Equal(bigger.Ladder.Rps, []float64{13.08, 18.69, 24.3}) {
+		t.Errorf("ladder %+v", bigger.Ladder)
+	}
+	if proposal.Tiers[1].State != TierActive {
+		t.Errorf("tiers %+v", proposal.Tiers)
+	}
+
+	// The 2 GB tier ran and lost: kv_offload is settled and the search moves on to confirmation.
+	large := small.with(target.KnobLMCacheL1SizeGB, 2.0)
+	evidence = append(evidence, tierSessionRun(t, "01M981000000000000000000AA", LadderScreen, large, []float64{13.08, 18.69, 24.3}, 12.0, nil))
+	proposal = mustPropose(t, space, BootResults{}, evidence)
+	if proposal.Phase != PhaseConfirm || proposal.Tiers[1].State != TierConverged ||
+		!strings.Contains(*proposal.Tiers[1].Reason, "no LMCache advisor move is left on "+large.id()) {
+		t.Fatalf("%s, tiers %+v, proposals %+v", proposal.Phase, proposal.Tiers, proposal.Proposals)
+	}
+}
+
+// TestNoOffloadRivalWhenTheLeaderRunsLMCache: with LMCache leading, its moves are the scheduler
+// tier's, and the structural tier follows none.
+func TestNoOffloadRivalWhenTheLeaderRunsLMCache(t *testing.T) {
+	s := lmcacheState(t, tierSessionSpace, Knobs{target.KnobKVOffload: target.KVOffloadOn, target.KnobLMCacheL1SizeGB: 0.5},
+		[]Advice{{Rule: lmcache.RuleMemoryTierSmall, Knob: target.KnobLMCacheL1SizeGB, Recommended: ptr(2.0)}})
+	if rival := s.offloadRival(); rival != nil {
+		t.Errorf("rival %s", rival.id)
 	}
 }

@@ -120,12 +120,19 @@ func (s *state) schedulerStep() ([]Proposed, string, []string) {
 	return b.proposals, converged, b.notes
 }
 
+// followAdvisors follows the advisor rules that fired on the leader.
 func (s *state) followAdvisors(b *batch) {
-	leader := s.leader
+	s.followAdvisorsOn(b, s.leader, TierScheduler, "the leader", func(advisorMove) bool { return true })
+}
+
+// followAdvisorsOn follows, on one configuration, the advisor rules that fired on its screening runs
+// and that include admits. The move is still screened against the leader: subject says whose runs
+// the rule fired on, in the rationale.
+func (s *state) followAdvisorsOn(b *batch, config *configuration, tier Tier, subject string, include func(advisorMove) bool) {
 	moves := s.profile().moves
-	for _, advice := range s.adviceOf(leader) {
+	for _, advice := range s.adviceOf(config) {
 		move, ok := moves[advice.Rule]
-		if !ok || advice.Knob != move.knob {
+		if !ok || advice.Knob != move.knob || !include(move) {
 			continue
 		}
 		knob, inSpace := s.space.knob(move.knob)
@@ -133,11 +140,12 @@ func (s *state) followAdvisors(b *batch) {
 			b.note("%s (advisor rule %s), but %s is not in the search space: add it to tune it", move.finding, advice.Rule, move.knob)
 			continue
 		}
+		rationale := Rationale{Kind: KindAdvisor, Tier: ptr(tier), Advisor: ptr(advice.Rule), Against: ptr(s.leader.id), BasedOnRuns: screeningIDs(config)}
 		if move.turnOn {
-			s.turnOn(b, leader, knob, advice.Rule, move)
+			s.turnOn(b, config, knob, advice.Rule, move, subject, rationale)
 			continue
 		}
-		current, ok := s.currentValue(leader, knob)
+		current, ok := s.currentValue(config, knob)
 		if !ok {
 			b.note("%s (advisor rule %s), but %s has no current value: set it in base or give it a default", move.finding, advice.Rule, move.knob)
 			continue
@@ -148,48 +156,44 @@ func (s *state) followAdvisors(b *batch) {
 		}
 		var ceiling *float64
 		if move.capByCKV {
-			ceiling = s.ceiling(leader)
+			ceiling = s.ceiling(config)
 		}
 		next, ok := knob.step(current, move.direction, advised, ceiling)
 		if !ok {
 			b.note("%s (advisor rule %s), but %s is already at the edge of what the search space allows", move.finding, advice.Rule, move.knob)
 			continue
 		}
-		moved := s.asProposed(leader.knobs.with(move.knob, next))
+		moved := s.asProposed(config.knobs.with(move.knob, next))
 		if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
 			b.note("%s (advisor rule %s): %s to %s would follow, but %s", move.finding, advice.Rule, move.knob, formatValue(next), why)
 			continue
 		}
-		b.admit(moved, Rationale{
-			Kind: KindAdvisor, Tier: ptr(TierScheduler), Advisor: ptr(advice.Rule), Against: ptr(leader.id), BasedOnRuns: screeningIDs(leader),
-			Text: fmt.Sprintf("%s on the leader (advisor rule %s): move %s from %s to %s", move.finding, advice.Rule, move.knob, formatValue(current), formatValue(next)),
-		})
+		rationale.Text = fmt.Sprintf("%s on %s (advisor rule %s): move %s from %s to %s", move.finding, subject, advice.Rule, move.knob, formatValue(current), formatValue(next))
+		b.admit(moved, rationale)
 	}
 }
 
 // turnOn follows a rule that turns a boolean knob on: when the space allows true
-// and the leader runs it off.
-func (s *state) turnOn(b *batch, leader *configuration, knob KnobSpec, rule string, move advisorMove) {
-	current, set := leader.knobs[knob.Name]
+// and the configuration runs it off.
+func (s *state) turnOn(b *batch, config *configuration, knob KnobSpec, rule string, move advisorMove, subject string, rationale Rationale) {
+	current, set := config.knobs[knob.Name]
 	if !set {
 		current = knob.Default
 	}
 	if current == true {
-		return // already on: the rule fired on a leader whose setting the snapshot did not show
+		return // already on: the rule fired on a configuration whose setting the snapshot did not show
 	}
 	if !slices.Contains(knob.Values, KnobValue(true)) {
 		b.note("%s (advisor rule %s), but the search space does not allow %s true", move.finding, rule, knob.Name)
 		return
 	}
-	moved := s.asProposed(leader.knobs.with(knob.Name, true))
+	moved := s.asProposed(config.knobs.with(knob.Name, true))
 	if why, unviable := s.whyNotViable(moved); unviable && !s.tried(moved) {
 		b.note("%s (advisor rule %s): %s on would follow, but %s", move.finding, rule, knob.Name, why)
 		return
 	}
-	b.admit(moved, Rationale{
-		Kind: KindAdvisor, Tier: ptr(TierScheduler), Advisor: ptr(rule), Against: ptr(leader.id), BasedOnRuns: screeningIDs(leader),
-		Text: fmt.Sprintf("%s on the leader (advisor rule %s): turn %s on", move.finding, rule, knob.Name),
-	})
+	rationale.Text = fmt.Sprintf("%s on %s (advisor rule %s): turn %s on", move.finding, subject, rule, knob.Name)
+	b.admit(moved, rationale)
 }
 
 // currentValue is the knob's value on the configuration, or its default.

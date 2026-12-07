@@ -160,7 +160,7 @@ class ProposalRationale(BaseModel):
     based_on_runs: Annotated[
         list[str],
         Field(
-            description="Run ids the proposal reads: the leader's, or the confirmed configuration's."
+            description="Run ids the proposal reads: the leader's, the configuration whose advisor rule it follows (a move on the best configuration with KV offload when the leader runs without it), or the confirmed configuration's."
         ),
     ]
     text: str
