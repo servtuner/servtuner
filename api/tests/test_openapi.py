@@ -69,6 +69,7 @@ def test_document_embeds_the_generated_models_and_routes() -> None:
         "/managed-targets/{target_id}/deploy",
         "/managed-targets/{target_id}/readiness",
         "/managed-targets/{target_id}/logs",
+        "/managed-targets/{target_id}/run-target",
         "/search-spaces",
         "/knobs",
         "/run-defaults",

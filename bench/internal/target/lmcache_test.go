@@ -313,6 +313,22 @@ func TestKVOffloadIsCapturedFromTheConnector(t *testing.T) {
 	}
 }
 
+// TestArgsWithoutAKnobStillSayNoConnector: a default deployment's args set no
+// knob, yet they were read, so naming no connector means vLLM ran without one.
+// A container with no args (vLLM in its command) proves nothing.
+func TestArgsWithoutAKnobStillSayNoConnector(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		args []string
+		want any
+	}{"default args": {[]string{"m", "--port=8000"}, KVOffloadOff}, "no args": {nil, nil}} {
+		snapshot := vllmSnapshot(nil)
+		snapshot.Workloads[0].Pods[0].Containers[0].Args = testCase.args
+		if knobs, err := SnapshotKnobs(spec.TargetTypeVllm, snapshot); err != nil || knobs[KnobKVOffload] != testCase.want {
+			t.Errorf("%s: kv_offload %v (%v), want %v", name, knobs[KnobKVOffload], err, testCase.want)
+		}
+	}
+}
+
 func vllmSnapshot(info *spec.TargetInfo) *spec.TargetSnapshot {
 	return &spec.TargetSnapshot{Workloads: []spec.Workload_2{{
 		Role: spec.WorkloadRoleTarget, TargetInfo: info,

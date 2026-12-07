@@ -3,7 +3,7 @@
 import pytest
 
 from servtuner_api.deployer.boot import classify_boot_failure
-from servtuner_api.deployer.redact import REDACTED, redact_args, redact_secrets
+from servtuner_api.deployer.redact import ARG_REDACTED, REDACTED, redact_args, redact_secrets
 
 KEY = "sentinel-secret-api-key"
 
@@ -55,14 +55,35 @@ def test_a_boot_excerpt_never_carries_the_key() -> None:
     assert all(KEY not in line for line in failure.excerpt)
 
 
-def test_a_secret_flags_value_is_redacted_in_argv() -> None:
-    """Both spellings, and a flag given no value leaves the next flag alone."""
-    args = ["q", "--api-key", KEY, f"--admin-api-key={KEY}", "--ssl-keyfile-password", "--port=1"]
-    assert redact_args(args) == [
-        "q",
-        "--api-key",
-        REDACTED,
-        f"--admin-api-key={REDACTED}",
-        "--ssl-keyfile-password",
-        "--port=1",
-    ]
+# The same vector as bench's TestRedactArgsSharedVector (internal/target/redact_test.go): a
+# server's argv goes into the RunSpec through the api's copy of the rules and into the snapshot
+# through bench's, so both must store the same thing.
+SHARED_ARGS = [
+    "example/model-8b",
+    "--hf-token",
+    "abc",
+    "--otlp-traces-endpoint=https://u:p@h/x",
+    "--api-key=x",
+    "--api-key",
+    "x",
+    "--max-num-batched-tokens=8192",
+    "--tokenizer=t",
+    "--port=8000",
+]
+SHARED_REDACTED = [
+    "example/model-8b",
+    "--hf-token",
+    "[REDACTED]",
+    "[REDACTED]",
+    "--api-key=[REDACTED]",
+    "--api-key",
+    "[REDACTED]",
+    "--max-num-batched-tokens=8192",
+    "--tokenizer=t",
+    "--port=8000",
+]
+
+
+def test_argv_is_redacted_as_bench_redacts_it() -> None:
+    assert redact_args(SHARED_ARGS) == SHARED_REDACTED
+    assert ARG_REDACTED == "[REDACTED]"

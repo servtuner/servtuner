@@ -307,7 +307,7 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 		if knobs == nil {
 			knobs = Knobs{}
 		}
-		if value, ok := kvOffloadKnob(offload, len(knobs) > 0); ok {
+		if value, ok := kvOffloadKnob(offload, argsRead(workload)); ok {
 			knobs[KnobKVOffload] = value
 		}
 		maps.Copy(knobs, LMCacheKnobs(offload))
@@ -320,22 +320,37 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 }
 
 // kvOffloadKnob is the kv_offload a vLLM ran with: on with a KV connector (from
-// its args or /server_info); off when its args yielded a knob (argsHaveKnobs,
-// so they were read) and name none; else on when the LMCache frontend lists an
-// engine registered with it. The snapshot keeps an engine's model name only, so
+// its args or /server_info); off when the snapshot holds its args (argsRead)
+// and they name none; else on when the LMCache frontend lists an engine
+// registered with it. The snapshot keeps an engine's model name only, so
 // that engine is a vLLM running the connector, not necessarily this target's:
 // sound for a managed host target, whose frontend the api names only when the
 // args carry the connector and whose LMCache stops with its vLLM, but a
 // frontend an external target shares can mislead. A frontend that answered
 // with no engine, or the RunSpec's naming one alone, proves nothing.
-func kvOffloadKnob(offload *spec.KvOffloadInfo, argsHaveKnobs bool) (string, bool) {
+func kvOffloadKnob(offload *spec.KvOffloadInfo, hasArgs bool) (string, bool) {
 	switch {
 	case offload != nil && offload.Connector != nil:
 		return KVOffloadOn, true
-	case argsHaveKnobs:
+	case hasArgs:
 		return KVOffloadOff, true
 	case offload != nil && offload.Server != nil && len(offload.Server.Engines) > 0:
 		return KVOffloadOn, true
 	}
 	return "", false
+}
+
+// argsRead reports whether the snapshot holds a server command line: some
+// container's args, or a host's launcher args (CommandLinePods). Then a
+// connector they do not name is one vLLM ran without, even when they set no
+// knob (a default deployment).
+func argsRead(workload spec.Workload_2) bool {
+	for _, pod := range CommandLinePods(workload) {
+		for _, container := range pod.Containers {
+			if len(container.Args) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }

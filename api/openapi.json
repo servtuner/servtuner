@@ -20555,6 +20555,46 @@
         "summary": "Managed Target Readiness"
       }
     },
+    "/managed-targets/{target_id}/run-target": {
+      "get": {
+        "description": "The RunSpec target of a run starting now (New run): the resource's run_target, and a host\ntarget's with the args its launcher reports (target.launcher, secrets redacted).",
+        "operationId": "managed_target_run_target_managed_targets__target_id__run_target_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Target"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Managed Target Run Target"
+      }
+    },
     "/managed-targets/{target_id}/scale-down": {
       "post": {
         "description": "Free the GPU: the Deployment goes to 0 replicas; the objects and cache stay.",

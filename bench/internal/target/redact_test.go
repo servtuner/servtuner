@@ -3,6 +3,7 @@ package target
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,6 +70,18 @@ func TestRedactArgs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("RedactArgs =\n %q\nwant\n %q", got, want)
+	}
+}
+
+// TestRedactArgsSharedVector: the same vector as the api's
+// test_argv_is_redacted_as_bench_redacts_it (api/tests/test_redact.py). A host's
+// args reach the RunSpec through the api's copy of these rules and the snapshot
+// through RedactArgs, so both must store the same thing.
+func TestRedactArgsSharedVector(t *testing.T) {
+	args := []string{"example/model-8b", "--hf-token", "abc", "--otlp-traces-endpoint=https://u:p@h/x", "--api-key=x", "--api-key", "x", "--max-num-batched-tokens=8192", "--tokenizer=t", "--port=8000"}
+	want := []string{"example/model-8b", "--hf-token", "[REDACTED]", "[REDACTED]", "--api-key=[REDACTED]", "--api-key", "[REDACTED]", "--max-num-batched-tokens=8192", "--tokenizer=t", "--port=8000"}
+	if got := RedactArgs(args); !slices.Equal(got, want) {
+		t.Errorf("RedactArgs = %q, want %q", got, want)
 	}
 }
 

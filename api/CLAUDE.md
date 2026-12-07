@@ -180,6 +180,8 @@ PUT    /managed-targets/{id}/credentials/{launcher_token|api_key|lmcache_api_key
                                   204, write-only; DELETE clears; the resource shows only where each lives
 POST   /managed-targets/{id}/check-launcher  a host target's launcher with its token: ok (and what vLLM runs),
                                   unreachable, refused, no_token or error; read-only
+GET    /managed-targets/{id}/run-target  the RunSpec target of a run starting now (New run copies it): run_target,
+                                  and a host target's with its launcher's args (target.launcher, secrets redacted)
 GET    /managed-targets/{id}/logs?tail_lines=  {source, lines}: the end of vLLM's log (default 200, at most 1000):
                                   the newest pod's (a crash-looping one's last exit) or the host launcher's
 GET    /hosts                     and POST, GET/PUT/DELETE /hosts/{id}: the machines host targets run on:
