@@ -32,11 +32,6 @@ const (
 	// kvOffloadStorageKnob lists the storage tiers' types in cascade order; no
 	// one knob sets them.
 	kvOffloadStorageKnob = "kv_offload.storage_tiers"
-	// gibibyte is LMCache's GB in a size (--l1-size-gb allocates size x 2^30 bytes).
-	gibibyte = target.LMCacheSizeBytesPerGB
-	// memoryTierDecimals rounds the tier's size in GB, so the bytes LMCache
-	// allocated read back as the size that was asked for.
-	memoryTierDecimals = 2
 )
 
 // kvOffloadKnobs are the KV offload pseudo-knobs of each run, keyed by run
@@ -120,8 +115,7 @@ func candidateKVOffloadKnobs(run Run) spec.RunSpecKnobs {
 	}
 	server := run.KVOffload.Server
 	if tier := server.MemoryTier; tier != nil && tier.CapacityBytes > 0 {
-		scale := math.Pow(10, memoryTierDecimals)
-		knobs[kvOffloadMemoryTierKnob] = math.Round(float64(tier.CapacityBytes)/gibibyte*scale) / scale
+		knobs[kvOffloadMemoryTierKnob] = target.LMCacheSizeGB(float64(tier.CapacityBytes))
 	}
 	if server.ChunkSizeTokens != nil {
 		knobs[kvOffloadChunkKnob] = float64(*server.ChunkSizeTokens) // knob numbers are float64, as decoded JSON

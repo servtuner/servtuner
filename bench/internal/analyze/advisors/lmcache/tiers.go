@@ -65,7 +65,7 @@ func (in Input) watermark() float64 {
 
 // currentTierGB is the memory tier's size in LMCache's GB (GiB), 0 when not read.
 func (in Input) currentTierGB() float64 {
-	return math.Round(float64(in.MemoryTierBytes)/gibibyte*100) / 100 // to the 0.01 GB a user would type
+	return target.LMCacheSizeGB(float64(in.MemoryTierBytes))
 }
 
 // gibibyte is LMCache's GB in a size: --l1-size-gb allocates size x 2^30 bytes.
