@@ -2207,7 +2207,7 @@ export interface components {
             experiment?: string | null;
             /**
              * Kv Offload Changes
-             * @description What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at the highest stage all of them sustained (the change says which runs and which stage), so both sides offered the same rate and kept up with it: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it.
+             * @description What KV offload changed in mean response time: one entry for each configuration with a KV offload layer that has a baseline, the configuration with the same knobs but no layer. Each is read on the runs of the pair that share one ladder, at the highest stage where all of them met their SLOs, or the highest valid one when they have no SLO results (the change says which runs and which stage, and slos_judged which rule), so both sides offered the same rate: runs on other ladders, such as a tuning session's probe and screening runs, are not paired. Present when the runs measured the same thing apart from their ladders; absent when they did not, or no configuration with a layer has a baseline that shares a ladder with it.
              */
             kv_offload_changes?: components["schemas"]["KvOffloadChange"][] | null;
             /** @description The primary objective: the one the recommendation and the Pareto set use. */
@@ -3903,7 +3903,7 @@ export interface components {
             queue: components["schemas"]["ChangeInterval"];
             /**
              * Reference Stage Index
-             * @description The highest stage valid in every run of run_ids and baseline_run_ids with every SLO met (slo_results in analysis.json) in all of them: where the response time parts and the pairing are read. Past a server's capacity, response times in a stage grow with its backlog, so a change read there would depend on how long the stage ran. Absent when no stage was sustained by every run; the parts and the pairing are then unavailable, and slo_max_rps, which reads no stage, is not. It can differ from the comparison's own reference_stage_index, which asks only that the stage be valid.
+             * @description The highest stage valid in every run of run_ids and baseline_run_ids with every SLO met (slo_results in analysis.json) in all of them, or only valid when slos_judged is false: where the response time parts and the pairing are read. Past a server's capacity, response times in a stage grow with its backlog, so a change read there would depend on how long the stage ran. Absent when there is no such stage; the parts and the pairing are then unavailable, and slo_max_rps, which reads no stage, is not. It can differ from the comparison's own reference_stage_index, which asks only that the stage be valid.
              */
             reference_stage_index?: number | null;
             /**
@@ -3913,6 +3913,11 @@ export interface components {
             run_ids?: components["schemas"]["RunId"][] | null;
             /** @description The change in each run's SLO-max rate (analysis.json capacity.slo_max.rps), in requests per second: the highest load that holds the SLOs, with the layer against without. Load is offered at a rate, so this is the capacity answer; requests in flight are an outcome of the rate and the response time, and fall when the layer makes responses faster. Positive is more capacity with the layer. A lower bound when some run with the layer held its SLOs at every stage, an upper bound when some baseline run did, unavailable when both did. */
             slo_max_rps: components["schemas"]["ChangeInterval"];
+            /**
+             * Slos Judged
+             * @description True when some run of run_ids or baseline_run_ids has SLO results (slo_results in analysis.json), so reference_stage_index is the highest valid stage where every run met its SLOs; an SLO that could not be measured, with too few requests for its percentile, counts as missed. False when none has any: the stage is then the highest valid one, which may be past the server's capacity. Absent in comparisons from before analyzer 1.42.0, whose stage is the highest valid one.
+             */
+            slos_judged?: boolean | null;
         };
         /** KvOffloadEngine */
         KvOffloadEngine: {
@@ -4900,11 +4905,16 @@ export interface components {
         Pacing: "constant" | "poisson" | "linear" | "sine";
         /**
          * PairedDifference
-         * @description The mean of per-request differences, in seconds, between requests with the same request_index at reference_stage_index: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there and had it succeed. The 95% interval is from batch means, because requests in one stage share the server's queues, so neighbouring differences move together: the differences, in request_index order (the schedule's), are cut into 20 contiguous batches as equal as the count allows, and a Student t interval on 19 degrees of freedom over the batch means is set around the mean of all pairs. It describes these runs' requests only: the variation from one run to the next is not in it (the Welch interval on e2e is the one across runs). Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than 40 indices pair (two a batch).
+         * @description The mean of per-request differences, in seconds, between requests with the same request_index at reference_stage_index: requests of the same shape, so the difference leaves out the spread that comes from requests being different. Each index's value on a side is its mean over that side's runs that sent it there and had it succeed. The 95% interval is from batch means, because requests in one stage share the server's queues, so neighbouring differences move together: the differences, in request_index order (the schedule's), are cut into 20 contiguous batches (batches) as equal as the count allows, and a Student t interval on 19 degrees of freedom over the batch means is set around the mean of all pairs. It describes these runs' requests only: the variation from one run to the next is not in it (the Welch interval on e2e is the one across runs). Negative is faster with the layer. Unavailable when a run has no request records or does not number its requests, or fewer than 40 indices pair (two a batch).
          */
         PairedDifference: components["schemas"]["PairedDifference1"] | components["schemas"]["PairedDifference2"];
         /** PairedDifference1 */
         PairedDifference1: {
+            /**
+             * Batches
+             * @description How many batch means the interval is from. Absent without an interval, and in comparisons from before analyzer 1.42.0, whose interval is a Student t interval over the pairs.
+             */
+            batches?: number | null;
             /** Ci High */
             ci_high: number;
             /** Ci Low */
@@ -4921,6 +4931,11 @@ export interface components {
         };
         /** PairedDifference2 */
         PairedDifference2: {
+            /**
+             * Batches
+             * @description How many batch means the interval is from. Absent without an interval, and in comparisons from before analyzer 1.42.0, whose interval is a Student t interval over the pairs.
+             */
+            batches?: number | null;
             /** Ci High */
             ci_high?: number | null;
             /** Ci Low */
