@@ -136,8 +136,7 @@ SERVTUNER_OWNED_FLAGS = frozenset(
 
 # What a PUT does with a host target's credential slot (ManagedTargetService.update).
 HOST_CREDENTIAL_ON_UPDATE = (
-    "On a host target, a credential: on PUT, leaving it out keeps the stored one; null"
-    " removes it."
+    "On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it."
 )
 
 
@@ -385,9 +384,28 @@ KvOffloadPlacement = Literal["container", "sidecar"]
 
 
 # The sidecar's defaults: the NVIDIA DRA driver's device class for whole GPUs, and the LMCache
-# image the sidecar layout was verified with.
+# image the sidecar layout was verified with (under the install's registry: default_sidecar_image).
 DEFAULT_SIDECAR_DEVICE_CLASS = "gpu.nvidia.com"
 DEFAULT_SIDECAR_IMAGE = "lmcache/standalone:v0.5.8"
+
+
+def under_registry(image: str, registry: str | None) -> str:
+    """An image under the install's registry (global.imageRegistry), named as the chart's
+    servtuner.withRegistry names it: the first path component is replaced when it is a registry
+    host (it has a "." or ":" or is "localhost"), else the registry is prefixed; the repository path
+    is kept. Unchanged without a registry."""
+    if not registry:
+        return image
+    first, slash, rest = image.partition("/")
+    if slash and ("." in first or ":" in first or first == "localhost"):
+        image = rest
+    return f"{registry.rstrip('/')}/{image}"
+
+
+def default_sidecar_image(registry: str | None) -> str:
+    """The image a sidecar runs when kv_offload names none: LMCache's, under the install's
+    registry, where an air-gapped install's archive puts it."""
+    return under_registry(DEFAULT_SIDECAR_IMAGE, registry)
 
 
 # A DNS subdomain: the name of a Kubernetes DeviceClass.
@@ -438,7 +456,7 @@ class KvOffloadSpec(BaseModel):
     placement: KvOffloadPlacement = "container"
     # A sidecar's: the DRA device class its claim names, which gives vLLM's and LMCache's
     # containers the same GPUs (default DEFAULT_SIDECAR_DEVICE_CLASS), and LMCache's image
-    # (default DEFAULT_SIDECAR_IMAGE).
+    # (default default_sidecar_image: DEFAULT_SIDECAR_IMAGE under the install's registry).
     device_class: str | None = Field(default=None, pattern=DNS_SUBDOMAIN, max_length=253)
     sidecar_image: str | None = Field(default=None, pattern=IMAGE, max_length=512)
     # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob

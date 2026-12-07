@@ -18,7 +18,6 @@ from typing import Any
 from servtuner_api.deployer.base import DeployInputError, LMCacheDisk, LMCacheRenderer
 from servtuner_api.managed_targets.spec import (
     DEFAULT_SIDECAR_DEVICE_CLASS,
-    DEFAULT_SIDECAR_IMAGE,
     KV_OFFLOAD_KNOB,
     KV_OFFLOAD_OFF,
     KV_OFFLOAD_ON,
@@ -29,8 +28,10 @@ from servtuner_api.managed_targets.spec import (
     KvOffloadSpec,
     ManagedTargetSpec,
     SecretKeyRef,
+    default_sidecar_image,
     memory_quantity,
     quantity_value,
+    under_registry,
 )
 from servtuner_api.version import DEV_VERSION
 
@@ -192,8 +193,7 @@ ENTRYPOINT_NAME = "servtuner-vllm-lmcache"
 
 # vLLM with LMCache as each release publishes it, tagged with the release's version
 # (docker-bake.hcl vllm-lmcache, .github/workflows/release.yml); a site registry keeps the path.
-RELEASED_IMAGE_REGISTRY = "ghcr.io"
-RELEASED_IMAGE_PATH = "servtuner/servtuner-vllm-lmcache"
+RELEASED_IMAGE = "ghcr.io/servtuner/servtuner-vllm-lmcache"
 
 
 def released_image(version: str, registry: str | None) -> str | None:
@@ -202,8 +202,7 @@ def released_image(version: str, registry: str | None) -> str | None:
     which has no published image."""
     if version == DEV_VERSION:
         return None
-    host = registry.rstrip("/") if registry else RELEASED_IMAGE_REGISTRY
-    return f"{host}/{RELEASED_IMAGE_PATH}:{version}"
+    return under_registry(f"{RELEASED_IMAGE}:{version}", registry)
 
 
 @dataclass(frozen=True)
@@ -274,9 +273,13 @@ def split_knobs(knobs: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any
 
 
 def render_kv_offload(
-    spec: ManagedTargetSpec, lmcache_knobs: Mapping[str, Any], render: LMCacheRenderer | None
+    spec: ManagedTargetSpec,
+    lmcache_knobs: Mapping[str, Any],
+    render: LMCacheRenderer | None,
+    image_registry: str | None = None,
 ) -> tuple[KvOffloadPod, list[str]]:
-    """LMCache's part of a deploy: the pod's additions, and the vLLM args for its connector."""
+    """LMCache's part of a deploy: the pod's additions, and the vLLM args for its connector. A
+    sidecar with no image runs the default under the install's registry."""
     assert spec.kv_offload is not None and spec.kv_offload.api_key is not None  # the spec's rules
     if render is None:
         raise DeployInputError(["this servtuner cannot render LMCache's flags: no bench binary"])
@@ -289,7 +292,7 @@ def render_kv_offload(
     sidecar: KvOffloadSidecar | None = None
     if spec.kv_offload.placement == "sidecar":
         sidecar = KvOffloadSidecar(
-            spec.kv_offload.sidecar_image or DEFAULT_SIDECAR_IMAGE,
+            spec.kv_offload.sidecar_image or default_sidecar_image(image_registry),
             spec.kv_offload.device_class or DEFAULT_SIDECAR_DEVICE_CLASS,
         )
         memory = memory_quantity(kv_offload_server_bytes(tier_gb))

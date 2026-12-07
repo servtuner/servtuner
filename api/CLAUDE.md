@@ -59,7 +59,7 @@ concerns.
 ```python
 class Runner(Protocol):
     def launch(self, run: Run, spec: ResolvedSpec) -> RunHandle: ...
-    def status(self, handle: RunHandle) -> RunnerStatus: ...   # authoritative final state
+    def status(self, handle: RunHandle) -> RunnerStatus: ...  # authoritative final state
     def cancel(self, handle: RunHandle) -> None: ...
     def logs(self, handle: RunHandle) -> Iterator[str]: ...
 ```
@@ -152,7 +152,8 @@ GET    /run-defaults              {prometheus?, infra_pricing?, token_pricing?, 
                                   release's vLLM with LMCache image (absent on a dev build); capabilities.lmcache_sidecar
                                   says why LMCache cannot run in a sidecar here (deployer/dra.py: a ResourceSlice from the
                                   NVIDIA DRA driver with a type gpu device, and a DeviceClass that selects it), else
-                                  sidecar_device_classes lists the classes that can
+                                  sidecar_device_classes lists the classes that can; sidecar_device_class and sidecar_image
+                                  name what a sidecar runs when kv_offload leaves them unset (the image under image_registry)
 GET    /price-book                and PUT: the install's price book: source none | static | aws, discount,
                                   node types, per-GPU prices, aws_region; the response carries the infra_pricing block
                                   new runs and Kubernetes managed targets' runs (run_analysis) get; hosts keep their own;
@@ -168,7 +169,8 @@ GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}
                                   deleted) or object_store (vLLM streams s3/gs/az weights; keys by Secret name);
                                   an offline install sets FLASHINFER_NO_DOWNLOAD on its pods
                                   spec.kv_offload.placement: container (default: LMCache in vLLM's container) or sidecar
-                                  (a native sidecar, Kubernetes only, lmcache_driven only; device_class, sidecar_image;
+                                  (a native sidecar, Kubernetes only, lmcache_driven only; device_class, sidecar_image (unset: LMCache's
+                                  default under SERVTUNER_IMAGE_REGISTRY);
                                   it shares vLLM's GPUs through a DRA ResourceClaimTemplate <name>-gpu-<hash>);
                                   a PUT that moves it redeploys a running target first; a new sidecar, or one that names
                                   another class, is refused (422) on a cluster without DRA or without that DeviceClass,

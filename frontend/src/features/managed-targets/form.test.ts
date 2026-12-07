@@ -261,24 +261,13 @@ describe("managed target form body", () => {
     const defaults = (buildBody(state, sidecar).spec as Record<string, unknown>).kv_offload as Record<string, unknown>;
     expect([defaults.device_class, defaults.sidecar_image]).toEqual([undefined, undefined]);
     // Back in vLLM's container, the stored settings go: the api refuses them there.
-    const container = withLMCachePlacement(initialState(sidecar), "container", {});
+    const container = withLMCachePlacement(initialState(sidecar), "container");
     expect((buildBody(container, sidecar).spec as Record<string, unknown>).kv_offload).toEqual({
       kind: "lmcache",
       placement: "container",
       memory_tier_gb: 16,
       api_key: { name: "lmcache-key", key: "token" },
     });
-  });
-
-  it("starts an air-gapped install's sidecar with LMCache's image under its registry, keeping a typed one", () => {
-    const images = { registry: "reg:5000", sidecarImage: "lmcache/standalone:v0.5.8" };
-    const state = withKvOffload(initialState(undefined, "kubernetes", "reg:5000"), true, {});
-    expect(withLMCachePlacement(state, "sidecar", images).fields.sidecarImage).toBe(
-      "reg:5000/lmcache/standalone:v0.5.8",
-    );
-    expect(withLMCachePlacement(state, "sidecar", { sidecarImage: images.sidecarImage }).fields.sidecarImage).toBe("");
-    state.fields.sidecarImage = "reg:5000/team/lmcache:custom";
-    expect(withLMCachePlacement(state, "sidecar", images).fields.sidecarImage).toBe("reg:5000/team/lmcache:custom");
   });
 
   it("knows when saving moves a running server's LMCache, which redeploys it", () => {
@@ -292,7 +281,7 @@ describe("managed target form body", () => {
     } as unknown as ManagedTarget;
     const state = initialState(running);
     expect(movesRunningLMCache(state, running)).toBe(false);
-    const moved = withLMCachePlacement(state, "sidecar", {});
+    const moved = withLMCachePlacement(state, "sidecar");
     expect(movesRunningLMCache(moved, running)).toBe(true);
     // Stopped, never deployed, or turning KV offload on or off: nothing restarts on save.
     const stopped = { ...running, deployment: { ...running.deployment!, scaled_down_at: "2026-11-24T10:00:00Z" } };

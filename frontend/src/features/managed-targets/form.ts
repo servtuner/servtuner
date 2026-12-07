@@ -134,17 +134,10 @@ export function withKvOffload(
   return { ...state, fields };
 }
 
-/** The state with LMCache moved between vLLM's container and a sidecar. An air-gapped install pulls LMCache's
- * image from its own registry, so a sidecar with no image of its own starts with the default under it. */
-export function withLMCachePlacement(
-  state: FormState,
-  lmcachePlacement: LMCachePlacement,
-  images: { registry?: string | null; sidecarImage?: string | null },
-): FormState {
-  const fields: FormFields = { ...state.fields, lmcachePlacement };
-  if (lmcachePlacement === "sidecar" && images.registry && images.sidecarImage && !fields.sidecarImage.trim())
-    fields.sidecarImage = withRegistry(images.sidecarImage, images.registry);
-  return { ...state, fields };
+/** The state with LMCache moved between vLLM's container and a sidecar. A sidecar with no image of its own runs
+ * the api's default, under an air-gapped install's registry (GET /run-defaults sidecar_image). */
+export function withLMCachePlacement(state: FormState, lmcachePlacement: LMCachePlacement): FormState {
+  return { ...state, fields: { ...state.fields, lmcachePlacement } };
 }
 
 /** Whether saving moves a running server's LMCache between vLLM's container and a sidecar, which the api

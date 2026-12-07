@@ -5852,10 +5852,7 @@ export interface components {
             sidecar_device_class: string;
             /** Sidecar Device Classes */
             sidecar_device_classes?: string[] | null;
-            /**
-             * Sidecar Image
-             * @default lmcache/standalone:v0.5.8
-             */
+            /** Sidecar Image */
             sidecar_image: string;
             /** Token Pricing */
             token_pricing?: {

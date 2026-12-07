@@ -207,7 +207,8 @@ def test_run_defaults_name_the_releases_lmcache_image(
     engine: Engine, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A managed server with KV offload runs servtuner's vLLM with LMCache image, the one this
-    release published, from the install's registry when it has one; a dev build has none."""
+    release published, from the install's registry when it has one; a dev build has none. A
+    sidecar's default LMCache image is under the registry too."""
     service = build_service(engine, FakeRunner(), data_dir)
     monkeypatch.setattr(planning, "build_info", lambda: BuildInfo(version="0.4.0", commit="c"))
     with TestClient(create_app(lambda: service)) as client:
@@ -215,11 +216,15 @@ def test_run_defaults_name_the_releases_lmcache_image(
             client.get("/run-defaults").json()["lmcache_image"]
             == "ghcr.io/servtuner/servtuner-vllm-lmcache:0.4.0"
         )
+        assert client.get("/run-defaults").json()["sidecar_image"] == "lmcache/standalone:v0.5.8"
         service.image_registry = "registry.localtest.me/"
+        defaults = client.get("/run-defaults").json()
         assert (
-            client.get("/run-defaults").json()["lmcache_image"]
+            defaults["lmcache_image"]
             == "registry.localtest.me/servtuner/servtuner-vllm-lmcache:0.4.0"
         )
+        # A sidecar's LMCache image too, as the deployer runs it.
+        assert defaults["sidecar_image"] == "registry.localtest.me/lmcache/standalone:v0.5.8"
     monkeypatch.setattr(planning, "build_info", lambda: BuildInfo(version=DEV_VERSION, commit="c"))
     with TestClient(create_app(lambda: service)) as client:
         assert "lmcache_image" not in client.get("/run-defaults").json()

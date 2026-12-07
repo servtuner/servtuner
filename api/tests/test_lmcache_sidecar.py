@@ -186,6 +186,22 @@ def test_the_sidecars_image_device_class_tier_and_disk_come_from_the_spec(tmp_pa
     assert disk in lmcache["volumeMounts"] and disk not in vllm["volumeMounts"]
 
 
+def test_a_sidecar_with_no_image_runs_the_default_under_the_installs_registry(
+    tmp_path: Path,
+) -> None:
+    """An air-gapped install's archive carries LMCache's image under its registry."""
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.image_registry = "registry.example.internal:5000"
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    (lmcache,) = pod_of(cluster)["initContainers"]
+    assert lmcache["image"] == f"registry.example.internal:5000/{DEFAULT_SIDECAR_IMAGE}"
+    # An image the spec names is its own, registry or not.
+    deployed.deploy(NAME, NAMESPACE, spec(placement="sidecar", sidecar_image="team/lmcache:v1"), {})
+    (lmcache,) = pod_of(cluster)["initContainers"]
+    assert lmcache["image"] == "team/lmcache:v1"
+
+
 def test_switching_placements_adds_and_removes_the_claim_template(tmp_path: Path) -> None:
     cluster = FakeCluster()
     deployed, _ = deployer(cluster, tmp_path)

@@ -72,9 +72,7 @@ export function KvOffloadFields({
       {isOn && !isHost && (
         <PlacementChoice
           state={state}
-          setPlacement={(placement) =>
-            update(withLMCachePlacement(state, placement, { registry: images.registry, sidecarImage: sidecar.image }))
-          }
+          setPlacement={(placement) => update(withLMCachePlacement(state, placement))}
           unavailable={sidecar.unavailable}
           stored={existing?.spec.placement === "kubernetes" ? existing.spec.kv_offload?.placement : undefined}
         />
