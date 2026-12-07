@@ -7,11 +7,15 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // fakeDisk is a filesystem of total GiB with free GiB available.
 func fakeDisk(total, free float64) DiskSpace {
-	return func(string) (uint64, uint64, error) { return uint64(total * gibibyte), uint64(free * gibibyte), nil }
+	return func(string) (uint64, uint64, error) {
+		return uint64(total * target.LMCacheSizeBytesPerGB), uint64(free * target.LMCacheSizeBytesPerGB), nil
+	}
 }
 
 func withDiskTier(body map[string]any, gigabytes float64) map[string]any {

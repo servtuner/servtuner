@@ -270,9 +270,9 @@ func RefsFromRunSpec(runTarget spec.Target, client *http.Client, authorization s
 // target type that wrote it (KnobsFromWorkload), so the extraction rules live
 // in one place; nil without a snapshot. For vLLM it adds whether vLLM ran with
 // LMCache (its connector in the captured args, so a declared kv_offload is
-// verified, not merely named) and the LMCache knobs its frontend's /config
-// reported. Knobs that only the live endpoints reveal are not in the snapshot
-// document; environment.json carries those.
+// verified, not merely named) and the LMCache knobs its connector's options
+// and its frontend's /config reported. Knobs that only the live endpoints
+// reveal are not in the snapshot document; environment.json carries those.
 func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (Knobs, error) {
 	if snapshot == nil {
 		return nil, nil
@@ -299,13 +299,11 @@ func SnapshotKnobs(targetType spec.TargetType, snapshot *spec.TargetSnapshot) (K
 				knobs[KnobKVOffload] = KVOffloadOn
 			}
 		}
-		if offload != nil && offload.Server != nil {
-			for name, value := range LMCacheConfigKnobs(offload.Server.Config) {
-				if knobs == nil {
-					knobs = Knobs{}
-				}
-				knobs[name] = value
+		for name, value := range LMCacheKnobs(offload) {
+			if knobs == nil {
+				knobs = Knobs{}
 			}
+			knobs[name] = value
 		}
 		return knobs, nil
 	}

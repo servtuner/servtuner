@@ -73,23 +73,15 @@ func TestRenderLMCacheServerArgs(t *testing.T) {
 // TestRenderLMCacheConnectorReadsBack: every connector setting and the
 // server's URL land in one --kv-transfer-config for LMCache's own connector,
 // which the vLLM adapter reads back as the same connector, endpoint and
-// options. The settings servtuner renders are the ones the adapter records.
+// options, and captures as the same knobs: capture is rendering's inverse.
 func TestRenderLMCacheConnectorReadsBack(t *testing.T) {
 	connector := Knobs{}
 	for key, setting := range lmcacheConnectorSettings {
-		if !kvConnectorOptionKeys[key] {
-			t.Errorf("connector setting %s is rendered but the snapshot does not record it", key)
-		}
 		value := setting.fallback
 		if number, isInt := value.(int); isInt {
 			value = float64(number) // knobs arrive as JSON, where every number is a float64
 		}
 		connector[key] = value
-	}
-	for key := range kvConnectorOptionKeys {
-		if _, known := lmcacheConnectorSettings[key]; !known {
-			t.Errorf("the snapshot records %s, which is not a connector setting", key)
-		}
 	}
 	connector[KnobLMCacheLazyOffload], connector[KnobLMCacheSaveUnfullChunk] = true, false // LMCache refuses both on
 	knobs := required(connector)
@@ -102,9 +94,16 @@ func TestRenderLMCacheConnectorReadsBack(t *testing.T) {
 		*info.Connector.ModulePath != lmcacheConnectorModulePath || *info.Connector.Role != lmcacheConnectorRole || *info.Connector.Endpoint != testServerURL {
 		t.Fatalf("read back %+v from %q", info, rendered.VLLMArgs)
 	}
+	captured := LMCacheKnobs(info)
+	if len(info.Connector.Options) != len(connector) || len(captured) != len(connector) {
+		t.Errorf("options %v, captured %v, want %v", info.Connector.Options, captured, connector)
+	}
 	for key, want := range connector {
 		if got := info.Connector.Options[key]; got != want {
-			t.Errorf("option %s = %v, want %v", key, info.Connector.Options[key], want)
+			t.Errorf("option %s = %v, want %v", key, got, want)
+		}
+		if got := captured[key]; got != want {
+			t.Errorf("captured %s = %v, want %v", key, got, want)
 		}
 	}
 }
