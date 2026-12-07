@@ -87,7 +87,7 @@ func TestFetchKVOffloadServerReadsTheRecordedFrontend(t *testing.T) {
 	}
 	// The recorded server ran --l1-size-gb 1 --chunk-size 256, and its /config
 	// reports every knob the table names.
-	knobs := LMCacheConfigKnobs(server.Config)
+	knobs := LMCacheKnobs(&spec.KvOffloadInfo{Server: server})
 	if knobs[KnobLMCacheL1SizeGB] != 1.0 || knobs[KnobLMCacheChunkSize] != 256.0 || len(knobs) != len(lmcacheConfigKnobs) {
 		t.Errorf("knobs %v, want all %d", knobs, len(lmcacheConfigKnobs))
 	}
@@ -303,22 +303,24 @@ func vllmSnapshot(info *spec.TargetInfo) *spec.TargetSnapshot {
 
 // TestLMCacheKnobsAreCapturedFromTheFrontendConfig: the knobs LMCache's /config
 // reports are captured under their catalog names, the memory tier in LMCache's
-// GB (2^30 bytes), even with no pod args to read. Neither a setting that is no
-// knob (mp.transport) nor one LMCache changes after parsing (use_lazy) is.
+// GB (2^30 bytes), even with no pod args to read, and so are the connector's
+// options. Neither a setting that is no knob (mp.transport) nor one LMCache
+// changes after parsing (use_lazy) is.
 func TestLMCacheKnobsAreCapturedFromTheFrontendConfig(t *testing.T) {
 	server := &spec.KvOffloadServer{Version: "0.5.8", Config: spec.KvOffloadServerConfig{
 		lmcacheL1SizeKey: 268435456.0, "mp.chunk_size": 256.0, "mp.transport": "zmq",
 		"storage_manager.l1_manager_config.memory_config.use_lazy": true,
 		"storage_manager.eviction_config.eviction_policy":          "LRU",
 	}}
-	info := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Server: server}}
+	connector := &spec.KvConnector{Name: lmcacheConnector, Options: spec.KvConnectorOptions{KnobLMCacheEagerPrefetch: true}}
+	info := &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{Type: spec.KvOffloadKindLmcache, Connector: connector, Server: server}}
 	snapshot := vllmSnapshot(info)
 	snapshot.Workloads[0].Pods = nil // a server outside Kubernetes: only the frontend was read
 	knobs, err := SnapshotKnobs(spec.TargetTypeVllm, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Knobs{KnobLMCacheL1SizeGB: 0.25, KnobLMCacheChunkSize: 256.0, "lmcache.eviction_policy": "LRU"}
+	want := Knobs{KnobLMCacheL1SizeGB: 0.25, KnobLMCacheChunkSize: 256.0, "lmcache.eviction_policy": "LRU", KnobLMCacheEagerPrefetch: true}
 	if len(knobs) != len(want) {
 		t.Fatalf("knobs %v, want %v", knobs, want)
 	}

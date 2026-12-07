@@ -30,7 +30,7 @@ const lmcacheL1SizeKey = "storage_manager.l1_manager_config.memory_config.size_i
 // lmcacheConfigKnobs are the /config fields that report the value of a knob in
 // the LMCache catalog, by dotted path, with the knob each one reports: the one
 // table that turns the snapshot's server.config into captured knobs
-// (LMCacheConfigKnobs). Each field is the value LMCache built from that flag
+// (LMCacheKnobs). Each field is the value LMCache built from that flag
 // alone (lmcache.v1.multiprocess.config, lmcache.v1.distributed.config and
 // lmcache.v1.mp_observability.config at v0.5.8) and never changes afterwards, so
 // a field that differs from a declared knob means the knob was not applied. The
@@ -133,23 +133,37 @@ func LMCacheSizeGB(bytes float64) float64 {
 	return math.Round(bytes/LMCacheSizeBytesPerGB*scale) / scale
 }
 
-// LMCacheConfigKnobs are the knobs an LMCache server's /config reported (the
-// snapshot's kv_offload.server.config), under their catalog names and in the
-// knobs' own units; nil when it reported none. A knob /config does not report
-// is absent, so a declared one stays unverified.
-func LMCacheConfigKnobs(config spec.KvOffloadServerConfig) Knobs {
-	var knobs Knobs
-	for key, value := range config {
-		name, isKnob := lmcacheConfigKnobs[key]
-		if !isKnob {
-			continue
-		}
-		if converted, ok := lmcacheConfigKnobValue(key, value); ok {
-			if knobs == nil {
-				knobs = Knobs{}
+// LMCacheKnobs are the LMCache knobs a vLLM's kv_offload reports, under their
+// catalog names and in the knobs' own units; nil when it reports none. The
+// connector's options (from --kv-transfer-config) give the lmcache.mp.* knobs,
+// each under its own key, as RenderLMCache writes them; the server's /config
+// gives the knobs lmcacheConfigKnobs names. A knob neither reports is absent,
+// so a declared one stays unverified.
+func LMCacheKnobs(offload *spec.KvOffloadInfo) Knobs {
+	if offload == nil {
+		return nil
+	}
+	knobs := Knobs{}
+	if offload.Connector != nil {
+		for key, value := range offload.Connector.Options {
+			if _, setting := lmcacheConnectorSettings[key]; setting {
+				knobs[key] = value
 			}
-			knobs[name] = converted
 		}
+	}
+	if offload.Server != nil {
+		for key, value := range offload.Server.Config {
+			name, isKnob := lmcacheConfigKnobs[key]
+			if !isKnob {
+				continue
+			}
+			if converted, ok := lmcacheConfigKnobValue(key, value); ok {
+				knobs[name] = converted
+			}
+		}
+	}
+	if len(knobs) == 0 {
+		return nil
 	}
 	return knobs
 }

@@ -235,23 +235,28 @@ func lmcacheConfig(tierBytes int) spec.KvOffloadServerConfig {
 }
 
 // lmcacheKnobs: the knob check against a vLLM with LMCache, whose frontend's
-// /config reports a 0.25 GB memory tier and 256-token chunks. The run declares
-// a 0.5 GB tier (a mismatch, so the run is excluded from comparisons), the
-// chunk size it runs (verified) and eager prefetch, a connector setting
-// /config does not report (unverified).
+// /config reports a 0.25 GB memory tier and 256-token chunks, and whose
+// --kv-transfer-config turns eager prefetch on with the EVICTION_AWARE lazy
+// offload policy. The run declares a 0.5 GB tier (a mismatch, so the run is
+// excluded from comparisons), the chunk size it runs and eager prefetch
+// (verified), the FIFO policy (a mismatch) and saving decode tokens, which the
+// connector's settings do not name (unverified).
 func lmcacheKnobs() Scenario {
 	s := healthy("lmcache-knobs", stage60(4), stage60(4))
 	s.Signals[input.ReadyPods] = []float64{1}
 	s.Knobs = map[string]any{
-		target.KnobLMCacheL1SizeGB:      0.5,
-		target.KnobLMCacheChunkSize:     256,
-		target.KnobLMCacheEagerPrefetch: true,
+		target.KnobLMCacheL1SizeGB:          0.5,
+		target.KnobLMCacheChunkSize:         256,
+		target.KnobLMCacheEagerPrefetch:     true,
+		target.KnobLMCacheLazyOffloadPolicy: "FIFO",
+		"lmcache.mp.save_decode_cache":      true,
 	}
 	modulePath := "lmcache.integration.vllm.lmcache_mp_connector"
+	options := spec.KvConnectorOptions{target.KnobLMCacheEagerPrefetch: true, target.KnobLMCacheLazyOffloadPolicy: "EVICTION_AWARE"}
 	for _, snapshot := range []*spec.TargetSnapshot{s.Pre, s.Post} {
 		snapshot.Workloads[0].TargetInfo = &spec.TargetInfo{KvOffload: &spec.KvOffloadInfo{
 			Type:      spec.KvOffloadKindLmcache,
-			Connector: &spec.KvConnector{Name: "LMCacheMPConnector", ModulePath: &modulePath},
+			Connector: &spec.KvConnector{Name: "LMCacheMPConnector", ModulePath: &modulePath, Options: options},
 			Server: &spec.KvOffloadServer{
 				Version: "0.5.8", MemoryTier: &spec.KvOffloadMemoryTier{CapacityBytes: 1 << 28}, Config: lmcacheConfig(1 << 28),
 			},
