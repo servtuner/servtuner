@@ -122,7 +122,9 @@ func (c *cachedShares) change() *spec.CachedShareChange {
 		return nil
 	}
 	// Send order is schedule order, give or take send lag; the stable sort
-	// keeps requests sent in the same nanosecond in record order.
+	// keeps requests sent in the same nanosecond in record order. It sorts
+	// c.timed in place: change runs once, after the stage's last add, and
+	// nothing else reads the order.
 	slices.SortStableFunc(c.timed, func(a, b timedRequest) int { return cmp.Compare(a.sentAt, b.sentAt) })
 	return &spec.CachedShareChange{
 		Ttft: groupDifference(c.timed, c.ttft[none], c.ttft[most], func(r timedRequest) *float64 { return r.ttft }),
@@ -142,7 +144,12 @@ const minChangeBatches = MeanBatches / 2
 // requests as independent is too narrow. The requests with the time, in send
 // order, are cut into contiguous batches (Batches); the change is taken in
 // each batch with both groups, and the interval is a Student t interval over
-// those batch changes, centred on the stage's change. Too few requests, or
+// those batch changes, centred on the stage's change. Each batch change
+// counts the same whatever its groups' balance, which errs wide. It allows
+// for neighbouring requests moving together, not for latency that rises
+// through the stage while the cached share drifts: the centre then holds
+// some of the trend, which the within-batch changes do not, and the schema
+// says so. Too few requests, or
 // fewer than minChangeBatches batches with both groups, give the reason and
 // no number. Samples is the smaller group's size. Nil when either group has
 // no request with the time.
