@@ -403,6 +403,13 @@ def exercise_tuning_kv_offload(
             prime.get("groups", 0) > 0 and prime.get("primed") == prime.get("groups"),
             f"run {run_id} was not primed: {prime}",
         )
+        # The deployer started vLLM with --enable-prompt-tokens-details, so the run recorded
+        # cached tokens and the analysis has response time by cached share.
+        stages = api.get(f"/runs/{run_id}/analysis").json().get("stages", [])
+        check(
+            any(stage.get("latency_by_cached_share") for stage in stages),
+            f"run {run_id} has no stage with latency_by_cached_share",
+        )
     # An advisor step moved LMCache's memory tier above the start.
     raised = [
         entry
