@@ -12,6 +12,7 @@ from servtuner_api.deployer.base import (
     HTTP_BAD_REQUEST,
     HTTP_NOT_FOUND,
     HTTP_OK,
+    PROMPT_TOKENS_DETAILS_FLAG,
     AnySpec,
     BootProbes,
     Checker,
@@ -21,7 +22,6 @@ from servtuner_api.deployer.base import (
     VllmLog,
     host_spec,
     offline_env,
-    with_prompt_tokens_details,
 )
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, SIZING_LOG_TAIL_LINES, classify_boot_failure
 from servtuner_api.deployer.lmcache import (
@@ -58,19 +58,17 @@ class LauncherError(RuntimeError):
 
 def host_args(spec: HostTargetSpec, knob_args: list[str]) -> list[str]:
     """The server's args on a host: the model, where it listens, the base flags, then the knobs.
-    vllm serve takes the model first and gets its prompt tokens details unless they set it;
+    vllm serve takes the model first, and its prompt tokens details before the base flags;
     SGLang takes --model-path and needs --enable-metrics for the series runs read. The launcher
     adds the program and passes the API key itself."""
-    flags = spec.base_flags + knob_args
     if spec.server == "sglang":
         args = [f"--model-path={spec.model}", "--host=0.0.0.0", f"--port={spec.port}"]
         args.append("--enable-metrics")
     else:
-        args = [spec.model, "--host=0.0.0.0", f"--port={spec.port}"]
-        flags = with_prompt_tokens_details(flags)
+        args = [spec.model, "--host=0.0.0.0", f"--port={spec.port}", PROMPT_TOKENS_DETAILS_FLAG]
     if spec.served_model_name:
         args.append(f"--served-model-name={spec.served_model_name}")
-    return args + flags
+    return args + spec.base_flags + knob_args
 
 
 # How messages name each model server.

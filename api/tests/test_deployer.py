@@ -954,31 +954,19 @@ def test_sglang_manifests_run_its_server_with_metrics_on() -> None:
     assert serving["startupProbe"]["httpGet"]["path"] == "/health"
 
 
-# A vLLM reports cached prompt tokens only with this flag, so the deployer adds it once: before the
-# base flags when neither they nor the knobs name it, and not at all when they do, in any spelling.
-@pytest.mark.parametrize(
-    ("base_flags", "knob_args", "expected"),
-    [
-        ([], [], ["--enable-prompt-tokens-details"]),
-        (
-            ["--max-model-len=32768"],
-            ["--max-num-seqs=256"],
-            ["--enable-prompt-tokens-details", "--max-model-len=32768", "--max-num-seqs=256"],
-        ),
-        (["--enable-prompt-tokens-details"], [], ["--enable-prompt-tokens-details"]),
-        (["--enable-prompt-tokens-details=true"], [], ["--enable-prompt-tokens-details=true"]),
-        (["--disable-prompt-tokens-details"], [], ["--disable-prompt-tokens-details"]),
-        # The knob vllm.enable_prompt_tokens_details renders the flag or its off spelling.
-        ([], ["--enable-prompt-tokens-details"], ["--enable-prompt-tokens-details"]),
-        ([], ["--disable-prompt-tokens-details"], ["--disable-prompt-tokens-details"]),
-    ],
-)
-def test_vllm_gets_prompt_tokens_details_once(
-    base_flags: list[str], knob_args: list[str], expected: list[str]
-) -> None:
-    spec = ManagedTargetSpec.model_validate(BASE | {"base_flags": base_flags})
-    args = serving_args(NAME, spec, knob_args)
-    assert args[4:] == expected
+# A vLLM reports cached prompt tokens only with this flag, so the deployer puts it once before the
+# base flags: argparse keeps the last spelling, so a base flag that turns it off still wins.
+def test_vllm_gets_prompt_tokens_details_before_the_base_flags() -> None:
+    spec = ManagedTargetSpec.model_validate(
+        BASE | {"base_flags": ["--disable-prompt-tokens-details"]}
+    )
+    args = serving_args(NAME, spec, KNOB_ARGS)
+    assert args[3:] == [
+        "--download-dir=/models/hf",
+        "--enable-prompt-tokens-details",
+        "--disable-prompt-tokens-details",
+        "--max-num-seqs=256",
+    ]
     sglang = ManagedTargetSpec.model_validate(SGLANG)
     assert not any("prompt-tokens-details" in flag for flag in serving_args(NAME, sglang, []))
 

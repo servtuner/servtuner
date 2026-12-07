@@ -292,16 +292,6 @@ def offline_env(env: Mapping[str, str], offline: bool) -> dict[str, str]:
 
 # vLLM reports each response's cached prompt tokens (usage.prompt_tokens_details) only with this
 # flag, and the analysis's response time by cached share needs them, so every managed vLLM gets it.
+# It goes before the base flags and knobs: argparse keeps the last spelling, so a user's own
+# (--disable-prompt-tokens-details, say) still wins.
 PROMPT_TOKENS_DETAILS_FLAG = "--enable-prompt-tokens-details"
-# Its spellings a base flag or knob may already use, on or off: the user's own stands.
-PROMPT_TOKENS_DETAILS_FLAGS = frozenset(
-    {PROMPT_TOKENS_DETAILS_FLAG, "--disable-prompt-tokens-details"}
-)
-
-
-def with_prompt_tokens_details(flags: list[str]) -> list[str]:
-    """A vLLM's base flags and knobs, after the prompt tokens details flag unless they already
-    name it (bare or with a value), so it is there once and the knobs stay last."""
-    if any(flag.split("=", 1)[0] in PROMPT_TOKENS_DETAILS_FLAGS for flag in flags):
-        return flags
-    return [PROMPT_TOKENS_DETAILS_FLAG, *flags]
