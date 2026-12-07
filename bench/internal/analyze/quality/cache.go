@@ -1,13 +1,13 @@
 package quality
 
-// The steady-state check for prefix caches (vLLM's own, and LMCache's beside it). A shared-prefix workload, or
-// a conversation workload with staggered turns (the share stays level after one cycle), is
-// measured at steady state only when the cache already holds what it will hold:
-// with an LRU cache and a fixed prefix pool, the hit share depends on the pool
-// against the cache, not on the request rate, so every stage of a rate ladder
-// should hit about the same share. Leading stages that hit far less than the
-// later ones met a cache that was still filling: they measured a different
-// system, so they are excluded, as a stage after a configuration change is.
+// The steady-state check for prefix caches (vLLM's own, and LMCache's beside it).
+// Some workloads reuse a fixed body of prompt tokens: shared prefixes drawn from
+// a pool, or conversations whose slots sit at staggered turns. Once the cache
+// holds what it will hold, the hit share depends on that body against the cache,
+// not on the request rate, so every stage of a rate ladder should hit about the
+// same share. Leading stages that hit far less than the later ones met a cache
+// that was still filling: they measured a different system, so they are
+// excluded, as a stage after a configuration change is.
 
 import (
 	"fmt"
@@ -74,7 +74,7 @@ func applyCacheSteadiness(quality *spec.RunQuality, in RunInput) ([]spec.Quality
 		})
 	}
 	message := fmt.Sprintf("the prefix cache was still filling in stages %s, against %.0f%% (median) later, so they are excluded; "+
-		"a longer warmup lets every shared prefix reach the cache before the first stage", strings.Join(names, ", "), 100*reference)
+		"keep load.prime auto, or lengthen the warmup where nothing primes (load.prime off, a sharded run), so the cache is full before the first stage", strings.Join(names, ", "), 100*reference)
 	if remaining := len(shares) - len(filling); remaining < minSteadyStages {
 		quality.IsExcludedFromComparison = true
 		message += fmt.Sprintf("; only %d stage at steady state remains, so the run is excluded from experiment comparisons", remaining)
@@ -87,7 +87,7 @@ func applyCacheSteadiness(quality *spec.RunQuality, in RunInput) ([]spec.Quality
 // baseline is the last sample before the stage, which can still hold warmup or
 // the previous stage.
 func stageShares(quality *spec.RunQuality, in RunInput) ([]stageShare, error) {
-	if !in.SteadyCache || in.Series == nil {
+	if !in.ExpectLevelHitShare || in.Series == nil {
 		return nil, nil
 	}
 	hits, queries, found, err := offloadedShareSignals(in.Series)

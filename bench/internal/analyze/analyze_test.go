@@ -173,6 +173,20 @@ func TestGoldenBundles(t *testing.T) {
 			notStageIssues: map[int][]spec.QualityIssueCode{1: {spec.QualityIssueCodeCacheNotSteady}, 2: {spec.QualityIssueCodeCacheNotSteady}},
 			sloMax:         &sloExpectation{validStage: 2, failedStage: -1},
 		},
+		// A staggered conversation run without priming: stage 0 met an empty cache. The aligned run
+		// with the same series is not checked.
+		"conversation-cold-first-stage": {
+			grade:          spec.QualityGradeDegraded,
+			runIssues:      []spec.QualityIssueCode{spec.QualityIssueCodeCacheNotSteady},
+			excluded:       []int{0},
+			stageIssues:    map[int][]spec.QualityIssueCode{0: {spec.QualityIssueCodeCacheNotSteady}},
+			notStageIssues: map[int][]spec.QualityIssueCode{1: {spec.QualityIssueCodeCacheNotSteady}, 2: {spec.QualityIssueCodeCacheNotSteady}},
+			sloMax:         &sloExpectation{validStage: 2, failedStage: -1},
+		},
+		"conversation-aligned-cold-first-stage": {
+			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
+			notStageIssues: map[int][]spec.QualityIssueCode{0: {spec.QualityIssueCodeCacheNotSteady}},
+		},
 		"lmcache-tier-pressure": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},
 			advice: []string{"K2", "K3", "K6", "K7"},

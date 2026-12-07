@@ -39,6 +39,10 @@ func (s Scenario) WriteBundle(dir string) error {
 		BenchVersion: "0.0.0-synthetic", GoVersion: "go0", Pod: &pod, ClockSource: "synthetic",
 		Engine: spec.EngineInfo{Name: "loadgen", Version: "0"}, Transport: spec.HopTransports{Target: spec.HopTransport{}},
 	}
+	if s.ConversationLayout != "" {
+		layout := s.ConversationLayout
+		environment.Workload = &spec.WorkloadInfo{Generator: "synthetic", Hash: "synthetic", ConversationLayout: &layout}
+	}
 	if s.Bifrost != nil {
 		environment.Knobs = s.Bifrost.knobs()
 		configFiles, err := s.bifrostFiles()
