@@ -340,17 +340,19 @@ func kvOffloadKnob(offload *spec.KvOffloadInfo, hasArgs bool) (string, bool) {
 	return "", false
 }
 
-// argsRead reports whether the snapshot holds a server command line: some
-// container's args, or a host's launcher args (CommandLinePods). Then a
-// connector they do not name is one vLLM ran without, even when they set no
-// knob (a default deployment).
+// argsRead reports whether the snapshot holds the server's command line: every
+// container has args (a host's launcher args count as one container,
+// CommandLinePods). The snapshot keeps no container's command, so a container
+// without args may be vLLM running from its command or image default, with a
+// connector nobody read: then kv_offload stays uncaptured rather than off.
 func argsRead(workload spec.Workload_2) bool {
-	for _, pod := range CommandLinePods(workload) {
+	pods := CommandLinePods(workload)
+	for _, pod := range pods {
 		for _, container := range pod.Containers {
-			if len(container.Args) > 0 {
-				return true
+			if len(container.Args) == 0 {
+				return false
 			}
 		}
 	}
-	return false
+	return len(pods) > 0
 }
