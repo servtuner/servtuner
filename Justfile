@@ -8,6 +8,8 @@ zizmor_version := `awk '$1 == "zizmor" {print $2}' .tool-versions`
 image_tag := env("SERVTUNER_IMAGE_TAG", "e2e")
 # The version stamped into the images (bench_version in every bundle); a release sets it from its tag.
 image_version := env("SERVTUNER_VERSION", "0.0.0-dev")
+# The images `just images` builds and `just kind-load` loads.
+images := "bench api frontend mock"
 
 default:
     @just --list
@@ -74,18 +76,12 @@ e2e-local-loadgen:
     cd bench && go test -tags e2e -count=1 -v ./internal/e2e/...
 
 # Build all four images (servtuner-api, servtuner-bench, servtuner-frontend, servtuner-mock), all tagged image_tag.
-images: (_bake "bench" "api" "frontend" "mock")
+images: (_bake images)
 
-# Give each build a new SERVTUNER_IMAGE_TAG and set it in the chart's image tags: the pull policy is IfNotPresent,
-# so a node that already has a tag keeps running that image.
+# For an install that runs local builds: chart image repositories servtuner-<image>, tags SERVTUNER_IMAGE_TAG.
 # Build the four images and load them into the kind cluster SERVTUNER_KIND_CLUSTER (default kind).
-kind-load: _new-image-tag images
-    for image in bench api frontend mock; do kind load docker-image --name "${SERVTUNER_KIND_CLUSTER:-kind}" "servtuner-$image:{{image_tag}}"; done
-
-# Refuses the default tag before a build that would reuse it.
-[private]
-_new-image-tag:
-    @if [ "{{image_tag}}" = e2e ]; then echo "set SERVTUNER_IMAGE_TAG to a new tag, e.g. dev-$(git rev-parse --short HEAD)" >&2; exit 1; fi
+kind-load: _not-default-image-tag images
+    for image in {{images}}; do kind load docker-image --name "${SERVTUNER_KIND_CLUSTER:-kind}" "servtuner-$image:{{image_tag}}"; done
 
 # Smoke-test the built images offline: schemas load, bench runs in both images (needs `just images` first).
 image-test:
@@ -187,6 +183,12 @@ kind-prometheus:
     deploy/kind/kind-prometheus.sh
 
 # The images are defined once, in docker-bake.hcl; these build them for this machine and load them into docker.
+# Refuses the default tag before a build that would reuse it. Give each build a new SERVTUNER_IMAGE_TAG: the pull
+# policy is IfNotPresent, so a node that already has a tag keeps running that image.
+[private]
+_not-default-image-tag:
+    @if [ "{{image_tag}}" = e2e ]; then echo "set SERVTUNER_IMAGE_TAG to a new tag, e.g. dev-$(git rev-parse --short HEAD)" >&2; exit 1; fi
+
 [private]
 _bake +targets:
     TAG={{image_tag}} VERSION={{image_version}} COMMIT="$(git rev-parse HEAD)" docker buildx bake --load {{targets}}

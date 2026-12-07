@@ -94,7 +94,7 @@ Root recipes run the same-named recipe of every component, in the order
 - `just e2e-smoke`: the UI's Playwright smoke test against the real api and bench.
 - `just e2e-local-tls-off` / `e2e-local-mutual-tls`: api plus the real bench binary, no cluster.
 - `just e2e-tls-off` / `e2e-mutual-tls`: the chart on a kind cluster.
-- `just images`, `just release <version>`, `just e2e-airgap <version>`: images,
+- `just images`, `just kind-load` (with a new `SERVTUNER_IMAGE_TAG`), `just release <version>`, `just e2e-airgap <version>`: images,
   the air-gapped release archive, and its proof on a kind cluster with no egress.
 - Releases are published by `.github/workflows/release.yml` from a `vX.Y.Z` tag;
   `RELEASING.md` has the steps. `docker-bake.hcl` defines the images for both
