@@ -648,6 +648,8 @@ def test_every_rule_has_a_test_line() -> None:
     tested |= {"lmcache-server-unreachable", "lmcache-fd-channel-missing", "zmq-port-in-use"}
     tested |= {"lmcache-transfer-mode-mismatch", "kv-offload-with-gpu-blocks-override"}
     tested |= {"lmcache-key-refused", "lmcache-key-sources"}
+    # LMCache in a sidecar: test_lmcache_sidecar_boot, on its recorded lines.
+    tested |= {"lmcache-gpu-not-visible", "lmcache-register-timeout", "lmcache-cuda-ipc-failed"}
     tested |= {
         "lmcache-memory-tier-unpinnable",
         "lmcache-connector-missing",

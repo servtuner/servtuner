@@ -128,6 +128,7 @@ NO_PRICES = "no prices: runs carry no infrastructure cost (the price book)"
 def run_defaults(service: Service) -> RunDefaults:
     """The install's Prometheus and price book as RunSpec blocks, for New run to fill in
     (tuning sessions add the same ones to their runs)."""
+    sharing = service.managed_targets.sidecar_sharing()
     return RunDefaults(
         prometheus=service.default_prometheus,
         infra_pricing=service.price_book.infra_pricing(),
@@ -136,11 +137,13 @@ def run_defaults(service: Service) -> RunDefaults:
         image_registry=service.image_registry,
         lmcache_image=released_image(build_info().version, service.image_registry),
         managed_namespace=service.managed_targets.managed_namespace,
+        sidecar_device_classes=list(sharing.device_classes) if sharing.reason is None else None,
         capabilities=Capabilities(
             deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,
             deploy_hosts=service.managed_targets.host_deploy_unavailable,
             prometheus=None if service.default_prometheus else NO_PROMETHEUS,
             pricing=None if service.price_book.infra_pricing() else NO_PRICES,
+            lmcache_sidecar=sharing.reason,
         ),
     )
 

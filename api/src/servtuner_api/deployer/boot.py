@@ -221,7 +221,38 @@ BOOT_RULES: tuple[BootRule, ...] = (
         "deploy_defect",
         re.compile(r"Cannot reach the LMCache server's fd channel at (\S+?):"),
         "vLLM could not hand its KV cache to the LMCache server: lmcache_driven transfer needs the"
-        " server on the same host, sharing /dev/shm with vLLM",
+        " server on the same host, sharing /dev/shm with vLLM (in a sidecar, both containers"
+        " mount the pod's shm volume at /dev/shm)",
+    ),
+    # LMCache in a sidecar (LMCache 0.5.8's lmcache/standalone image beside vLLM 0.34), recorded
+    # with two containers that model the pod. The server's line first: it is why vLLM then waits
+    # out lmcache.mp.mq_timeout.
+    BootRule(
+        "lmcache-gpu-not-visible",
+        "deploy_defect",
+        re.compile(r"Device UUID \S+ not found in the discovered devices"),
+        "the LMCache server cannot see vLLM's GPU, so it cannot open vLLM's KV cache: in a sidecar,"
+        " LMCache's container must name the pod's GPU claim beside vLLM's (a device plugin gives a"
+        " GPU to one container only)",
+    ),
+    BootRule(
+        "lmcache-register-timeout",
+        "deploy_defect",
+        re.compile(r"LMCache server did not respond to register_kv_caches within"),
+        "the LMCache server took vLLM's connection but never registered its KV cache: it cannot see"
+        " vLLM's GPUs or open their memory; LMCache's own log says which (in a sidecar, the logs"
+        " route with container lmcache)",
+    ),
+    # Every store fails, the boot does not: requests still succeed, uncached. So the deployer
+    # also looks for it once the pod is ready (SIDECAR_RUNNING_RULES).
+    BootRule(
+        "lmcache-cuda-ipc-failed",
+        "deploy_defect",
+        re.compile(r"CUDA_ERROR_MAP_FAILED\) from cuIpcOpenEventHandle"),
+        "the LMCache server cannot open vLLM's CUDA interprocess events, so every store fails and"
+        " nothing is cached: both processes must run as the same user and share /dev/shm (in a"
+        " sidecar, both containers run as uid 0; an image or admission policy that changes either"
+        " uid breaks it)",
     ),
     BootRule(
         "lmcache-transfer-mode-mismatch",
@@ -343,6 +374,33 @@ SGLANG_BOOT_RULES: tuple[BootRule, ...] = (
 )
 
 
+# The rules that also hold for a pod whose containers are ready: a failure that never stops the
+# boot, read from LMCache's container once vLLM is ready.
+SIDECAR_RUNNING_RULES: tuple[BootRule, ...] = tuple(
+    rule for rule in BOOT_RULES if rule.rule == "lmcache-cuda-ipc-failed"
+)
+
+
+# The scheduler's words (kube-scheduler's DRA plugin) in a pod's PodScheduled condition, as the
+# pod's FailedScheduling event shows them.
+GPU_CLAIM_UNALLOCATABLE = "gpu-claim-unallocatable"
+SCHEDULING_RULES: tuple[BootRule, ...] = (
+    BootRule(
+        GPU_CLAIM_UNALLOCATABLE,
+        "deploy_defect",
+        re.compile(r"cannot allocate all claims"),
+        "no node can give the pod's GPU claim: no node the pod may use has that many free GPUs of"
+        " the claim's device class, as the NVIDIA DRA driver publishes them; free the GPUs another"
+        " pod holds, check that the driver runs on the GPU nodes, or set kv_offload placement to"
+        " container",
+    ),
+)
+
+
+# LMCache's container exited or failed its startup probe, and its log names no known cause.
+LMCACHE_UNHEALTHY = "lmcache-unhealthy"
+
+
 # A no-kv-blocks boot whose CUDA graph figure is another process's allocation
 # (memory_lines.CUDA_GRAPH_BUDGET_FRACTION): transient, so a tuning session boots it once more
 # before recording it infeasible.
@@ -372,14 +430,51 @@ def user_facing(line: str) -> str:
     return _URL.sub("", _FURTHER_INFORMATION.sub("", line)).strip()
 
 
-def classify_boot_failure(
-    log: str, exit_code: int | None, reason: str | None, server: str = "vllm"
-) -> BootFailure:
-    """What a failed boot of vLLM (or SGLang, ``server``) says about the configuration."""
-    name = "SGLang" if server == "sglang" else "vLLM"
-    rules = SGLANG_BOOT_RULES if server == "sglang" else BOOT_RULES
+def _window(log: str) -> list[str]:
     # Excerpts are stored and shown: SGLang's startup line carries its API key.
-    lines = redact_secrets(log).splitlines()[-LOG_TAIL_LINES:]
+    return redact_secrets(log).splitlines()[-LOG_TAIL_LINES:]
+
+
+def _first_match(
+    rules: tuple[BootRule, ...], lines: list[str]
+) -> tuple[BootRule, list[str]] | None:
+    """The first rule the lines match, and the lines around its first match."""
+    window = "\n".join(lines)
+    for rule in rules:
+        if rule.pattern.search(window) is None:
+            continue
+        at = next((i for i, line in enumerate(lines) if rule.pattern.search(line)), len(lines) - 1)
+        return rule, lines[max(0, at - EXCERPT_LINES // 2) : at + EXCERPT_LINES // 2]
+    return None
+
+
+def match_rules(rules: tuple[BootRule, ...], log: str) -> BootFailure | None:
+    """The failure the first matching rule names, or None: for evidence that is not an exit (a
+    running container's log, a pod's scheduling message)."""
+    found = _first_match(rules, _window(log))
+    return (
+        None
+        if found is None
+        else BootFailure(found[0].kind, found[0].rule, found[0].meaning, found[1])
+    )
+
+
+SERVER_NAMES = {"vllm": "vLLM", "sglang": "SGLang", "lmcache": "LMCache"}
+
+
+def classify_boot_failure(
+    log: str,
+    exit_code: int | None,
+    reason: str | None,
+    server: str = "vllm",
+    sidecar_log: str = "",
+) -> BootFailure:
+    """What a failed boot of vLLM (or SGLang, or LMCache's own container: ``server``) says about
+    the configuration. ``sidecar_log`` is LMCache's container's, read with vLLM's: the server's
+    lines come first and hold the root cause when vLLM then cannot use it."""
+    name = SERVER_NAMES[server]
+    rules = SGLANG_BOOT_RULES if server == "sglang" else BOOT_RULES
+    lines = (_window(sidecar_log) if sidecar_log else []) + _window(log)
     window = "\n".join(lines)
     if reason == "OOMKilled":
         return BootFailure(
@@ -389,11 +484,8 @@ def classify_boot_failure(
             lines[-EXCERPT_LINES:],
             exit_code,
         )
-    for rule in rules:
-        if rule.pattern.search(window) is None:
-            continue
-        at = next((i for i, line in enumerate(lines) if rule.pattern.search(line)), len(lines) - 1)
-        excerpt = lines[max(0, at - EXCERPT_LINES // 2) : at + EXCERPT_LINES // 2]
+    if (found := _first_match(rules, lines)) is not None:
+        rule, excerpt = found
         if rule.rule == "no-kv-blocks" and (graphs := inflated_cuda_graphs(window)) is not None:
             return BootFailure(
                 "transient",
@@ -411,6 +503,16 @@ def classify_boot_failure(
             "render_bug",
             "argparse",
             f"{name}'s argument parser refused the args",
+            lines[-EXCERPT_LINES:],
+            exit_code,
+        )
+    if server == "lmcache":
+        return BootFailure(
+            "deploy_defect",
+            LMCACHE_UNHEALTHY,
+            "LMCache's container exited, or did not answer its health check (/healthcheck) in"
+            " time, and its log names no known cause: read it (the logs route with container"
+            " lmcache)",
             lines[-EXCERPT_LINES:],
             exit_code,
         )

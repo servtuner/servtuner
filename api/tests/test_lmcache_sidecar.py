@@ -320,7 +320,7 @@ class NoDraCluster(FakeCluster):
 def test_a_cluster_without_dra_refuses_a_sidecar_and_applies_nothing(tmp_path: Path) -> None:
     cluster = NoDraCluster()
     deployed, _ = deployer(cluster, tmp_path)
-    with pytest.raises(DeployInputError, match="no ResourceClaimTemplate resource.*1.34"):
+    with pytest.raises(DeployInputError, match="serves no DRA resources.*1.34"):
         deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
     # The ownership check reads the template first; nothing else was applied.
     assert cluster.applied == []

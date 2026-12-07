@@ -6,6 +6,7 @@ from typing import Any
 
 from servtuner_api.deployer.base import LMCacheArgs, LMCacheDisk, ObjectRef
 from servtuner_api.resources.targets import TargetCheckView
+from tests.support.dra import WORKING_DRIVER
 
 NAME, NAMESPACE = "qwen", "servtuner-tune-qwen"
 
@@ -89,7 +90,14 @@ class FakeCluster:
             (NAMESPACE, "hf-token"): {"token": "hf_x"}
         }
         self.pod_list: list[dict[str, Any]] = []
+        # By pod (vLLM's container), or by pod and container.
         self.logs: dict[str, str] = {}
+        self.container_logs: dict[tuple[str, str], str] = {}
+        # Cluster-scoped objects by kind: the NVIDIA DRA driver on a GPU node, unless a test
+        # says otherwise.
+        self.cluster_objects: dict[str, list[dict[str, Any]]] = {
+            kind: list(items) for kind, items in WORKING_DRIVER.items()
+        }
         self.applied: list[ObjectRef] = []
         self.deleted: list[ObjectRef] = []
         self.scaled: list[tuple[str, str, int]] = []
@@ -122,8 +130,13 @@ class FakeCluster:
             and labels.items() <= (manifest.get("metadata", {}).get("labels") or {}).items()
         ]
 
+    def cluster_wide(self, api_version: str, kind: str) -> list[dict[str, Any]]:
+        return self.cluster_objects.get(kind, [])
+
     def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
-        return self.logs.get(pod, "")
+        if (pod, container) in self.container_logs:
+            return self.container_logs[(pod, container)]
+        return self.logs.get(pod, "") if container == "vllm" else ""
 
     def secret_value(self, namespace: str, name: str, key: str) -> str | None:
         return self.secrets.get((namespace, name), {}).get(key)

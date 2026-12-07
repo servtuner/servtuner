@@ -16,6 +16,7 @@ from servtuner_api.managed_targets.views import (
     BootProbeView,
     DeployRequest,
     LauncherCheckView,
+    LogContainer,
     LogView,
     ManagedTargetCreate,
     ManagedTargetResource,
@@ -214,11 +215,15 @@ async def managed_target_logs(
     target_id: str,
     service: Service,
     tail_lines: Annotated[int, Query(ge=1, le=MAX_LOG_TAIL_LINES)] = LOG_TAIL_LINES,
+    container: LogContainer = LogContainer.vllm,
 ) -> LogView:
     """The end of vLLM's log: the newest pod's (a crash-looping one's last exit), or the host
-    launcher's. Read-only, so it is allowed while a session tunes the target."""
+    launcher's; with container lmcache, LMCache's sidecar's. Read-only, so it is allowed while a
+    session tunes the target."""
     with target_errors(), deploy_errors():
-        return await run_in_threadpool(service.managed_targets.logs, target_id, tail_lines)
+        return await run_in_threadpool(
+            service.managed_targets.logs, target_id, tail_lines, container.value
+        )
 
 
 @router.post(

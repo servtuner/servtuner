@@ -7,8 +7,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from servtuner_api.database import ManagedTargetRow
+from servtuner_api.deployer.dra import SidecarSharing
 from servtuner_api.deployer.lmcache import split_knobs, with_offload_choice
+from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.redact import redact_secrets
+from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
@@ -21,6 +24,7 @@ from servtuner_api.managed_targets.runs import (
     with_kept_credentials,
 )
 from servtuner_api.managed_targets.spec import (
+    DEFAULT_SIDECAR_DEVICE_CLASS,
     HostTargetSpec,
     ManagedTargetSpec,
     SecretKeyRef,
@@ -254,12 +258,31 @@ class ManagedTargetService:
             deployment = {**row.deployment, "scaled_down_at": self._clock().isoformat()}
             self._repository.update_managed_target(target_id, deployment=deployment)
 
-    def logs(self, target_id: str, tail_lines: int) -> LogView:
-        """The newest vLLM instance's last lines (a crash-looping pod's last exit included), its
-        secrets redacted: SGLang logs its API key at startup."""
+    def logs(self, target_id: str, tail_lines: int, container: str = CONTAINER) -> LogView:
+        """The newest vLLM instance's last lines (a crash-looping pod's last exit included), or
+        those of LMCache's sidecar (``container``), its secrets redacted: SGLang logs its API key
+        at startup."""
         row = self.get(target_id)
         spec = parse_spec(row.spec)
-        log = self._require_deployer(spec).recent_log(row.name, row.namespace, spec, tail_lines)
+        if container == SIDECAR_CONTAINER:
+            if not (
+                isinstance(spec, ManagedTargetSpec)
+                and spec.kv_offload is not None
+                and spec.kv_offload.placement == "sidecar"
+            ):
+                raise TargetInputError(
+                    [
+                        "container lmcache is LMCache's sidecar (kv_offload placement sidecar):"
+                        " elsewhere LMCache's lines are in vLLM's log"
+                    ]
+                )
+            if self._deployer is None:
+                raise DeployerUnavailableError(NO_KUBERNETES_DEPLOYER)
+            log = self._deployer.recent_log(
+                row.name, row.namespace, spec, tail_lines, SIDECAR_CONTAINER
+            )
+        else:
+            log = self._require_deployer(spec).recent_log(row.name, row.namespace, spec, tail_lines)
         return LogView(source=log.source, lines=redact_secrets(log.text).splitlines())
 
     def installed_vllm_version(self, target_id: str) -> str | None:
@@ -405,6 +428,13 @@ class ManagedTargetService:
         """Why this install cannot deploy on Kubernetes, or None when it can."""
         return None if self._deployer is not None else NO_KUBERNETES_DEPLOYER
 
+    def sidecar_sharing(self) -> SidecarSharing:
+        """Whether this install's cluster can run LMCache in a sidecar, and with which device
+        classes."""
+        if self._deployer is None:
+            return SidecarSharing(reason=NO_KUBERNETES_DEPLOYER)
+        return self._deployer.sidecar_sharing()
+
     @property
     def host_deploy_unavailable(self) -> str | None:
         """Why this install cannot drive a host's launcher, or None when it can."""
@@ -454,4 +484,10 @@ class ManagedTargetService:
         if isinstance(body.spec, HostTargetSpec) and (clash := lmcache_port_clash(body.spec)):
             raise TargetInputError([f"spec.kv_offload: {clash}"])
         check_target_shape(run_target(body.name, body.namespace, body.spec))
+        offload = body.spec.kv_offload if isinstance(body.spec, ManagedTargetSpec) else None
+        # Without a deployer nothing can be deployed anyway, so there is no cluster to ask.
+        if offload is not None and offload.placement == "sidecar" and self._deployer is not None:
+            device_class = offload.device_class or DEFAULT_SIDECAR_DEVICE_CLASS
+            if problem := self._deployer.sidecar_sharing().class_problem(device_class):
+                raise TargetInputError([f"spec.kv_offload.placement: {problem}"])
         return body

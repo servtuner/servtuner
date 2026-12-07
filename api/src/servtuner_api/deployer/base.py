@@ -71,6 +71,10 @@ class ManagedCluster(Protocol):
         cluster serves no such kind, and ForbiddenError when servtuner may not list it."""
         ...
 
+    def cluster_wide(self, api_version: str, kind: str) -> list[dict[str, Any]]:
+        """Every object of a cluster-scoped kind, with labelled's errors."""
+        ...
+
     def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
         """The container's log. For a container that is terminated or in CrashLoopBackOff, kubelet
         serves the instance that exited (no newer one exists yet)."""

@@ -189,13 +189,7 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	vllm := tlstest.NewPlainServer(t, fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="8192"`))
-	secrets := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(secrets, "lmcache"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(secrets, "lmcache", "token"), []byte("lmcache-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	secrets := lmcacheSecrets(t)
 	withOffload := func(endpoint string) spec.BootProbeRequest {
 		var request spec.BootProbeRequest
 		document := `{"target": {"type": "vllm", "endpoint": "` + vllm.URL + `/v1", "model": "m", "tls": {"enabled": false},
@@ -241,4 +235,67 @@ func TestBootProbeReadsTheMemoryTier(t *testing.T) {
 	if unread.MemoryTierTokens != nil || unread.CKv == nil || *unread.CKv != 32 {
 		t.Errorf("an unreadable frontend: memory_tier_tokens %v, c_kv %v; want none and 32", unread.MemoryTierTokens, unread.CKv)
 	}
+}
+
+// TestBootProbeReadsTheSidecarsMemoryTier: LMCache in a sidecar answers its
+// frontend as it does inside vLLM's container (the sidecar recordings, whose
+// /version and /config/adapters matched the in-container ones), so the probe
+// reads its memory tier the same way: 1 GiB below the recorded 0.8 watermark, at
+// Qwen2.5-0.5B's 12288 bytes a token.
+func TestBootProbeReadsTheSidecarsMemoryTier(t *testing.T) {
+	testdata := filepath.Join("..", "target", "testdata")
+	pages := map[string]string{
+		"/version":         filepath.Join(testdata, "lmcache", "version.json"),
+		"/config/adapters": filepath.Join(testdata, "lmcache", "config-adapters.json"),
+		"/config":          filepath.Join(testdata, "lmcache-sidecar", "lmcache-driven", "config.json"),
+		"/status":          filepath.Join(testdata, "lmcache-sidecar", "lmcache-driven", "status.json"),
+	}
+	frontend := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer lmcache-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		path, ok := pages[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write(body)
+	}))
+	vllm := tlstest.NewPlainServer(t, fakeBootedVLLM(`block_size="16",engine="0",num_gpu_blocks="384"`))
+	secrets := lmcacheSecrets(t)
+	var request spec.BootProbeRequest
+	document := `{"target": {"type": "vllm", "endpoint": "` + vllm.URL + `/v1", "model": "Qwen/Qwen2.5-0.5B-Instruct",
+		"tls": {"enabled": false},
+		"kv_offload": {"type": "lmcache", "placement": "sidecar", "endpoint": "` + frontend.URL + `",
+			"tls": {"enabled": false}, "auth": {"secretRef": {"name": "lmcache", "key": "token"}}}},
+		"knobs": {}, "tokens_per_request": 4096}`
+	if err := json.Unmarshal([]byte(document), &request); err != nil {
+		t.Fatal(err)
+	}
+	result, err := BootProbe(context.Background(), secrets, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MemoryTierTokens == nil || *result.MemoryTierTokens != 69905 {
+		t.Errorf("memory_tier_tokens = %v, want 69905", result.MemoryTierTokens)
+	}
+}
+
+// lmcacheSecrets is a secrets directory holding LMCache's frontend key
+// (lmcache-key) as the Secret lmcache, key token.
+func lmcacheSecrets(t *testing.T) string {
+	t.Helper()
+	secrets := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(secrets, "lmcache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secrets, "lmcache", "token"), []byte("lmcache-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return secrets
 }

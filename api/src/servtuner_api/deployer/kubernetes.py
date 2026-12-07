@@ -25,10 +25,13 @@ from servtuner_api.deployer.base import (
 from servtuner_api.deployer.boot import (
     LMCACHE_TIER_UNSCHEDULABLE,
     LOG_TAIL_LINES,
+    SIDECAR_RUNNING_RULES,
     SIZING_LOG_TAIL_LINES,
     BootFailure,
     classify_boot_failure,
+    match_rules,
 )
+from servtuner_api.deployer.dra import NO_DRA, SidecarSharing, read_sidecar_sharing
 from servtuner_api.deployer.lmcache import (
     KvOffloadPod,
     render_kv_offload,
@@ -48,7 +51,23 @@ from servtuner_api.deployer.manifests import (
     serving_args,
     tls_secret_name,
 )
-from servtuner_api.deployer.sidecar import CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND
+from servtuner_api.deployer.pods import (
+    annotations_of,
+    boot_readiness,
+    container_args,
+    container_status,
+    exit_outcome,
+    has_sidecar,
+    is_ready,
+    pending_reason,
+    scheduling_failure,
+    unschedulable_for_memory,
+)
+from servtuner_api.deployer.sidecar import (
+    CLAIM_TEMPLATE_API_VERSION,
+    CLAIM_TEMPLATE_KIND,
+    SIDECAR_CONTAINER,
+)
 from servtuner_api.managed_targets.runs import (
     LMCACHE_KEY_FIELD,
     ca_secret_name,
@@ -64,11 +83,6 @@ from servtuner_api.managed_targets.spec import (
     sidecar_knob_problems,
 )
 from servtuner_api.secret_store import SecretStore
-
-# Waiting reasons that never clear by waiting: the deploy itself is wrong.
-DEFECT_WAITING_REASONS = frozenset(
-    {"ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError"}
-)
 
 
 @dataclass
@@ -217,11 +231,11 @@ class Deployer(BootProbes):
             return Readiness("failed", "the Deployment does not exist: deploy first")
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
         # A pod from before a restart may still be listed with its old exit: not this boot's.
-        restarted_at = _annotations((workload.get("spec") or {}).get("template") or {}).get(
+        restarted_at = annotations_of((workload.get("spec") or {}).get("template") or {}).get(
             RESTARTED_AT_ANNOTATION
         )
         for pod in pods:
-            if _annotations(pod).get(RESTARTED_AT_ANNOTATION) != restarted_at:
+            if annotations_of(pod).get(RESTARTED_AT_ANNOTATION) != restarted_at:
                 continue
             outcome = self._boot_outcome(namespace, pod, spec.server)
             if outcome is not None:
@@ -235,7 +249,7 @@ class Deployer(BootProbes):
         )
         if not rolled_out:
             offloaded = spec.kv_offload is not None and deployed_with_offload(args)
-            if offloaded and (unfit := _unschedulable_for_memory(pods)):
+            if offloaded and (unfit := unschedulable_for_memory(pods)):
                 # The pod holds LMCache's memory tier (in either container), which the tuning
                 # loop moves: a tier no node can give is a result about that configuration, not a
                 # defect.
@@ -249,11 +263,17 @@ class Deployer(BootProbes):
                         excerpt=[unfit],
                     ),
                 )
-            return Readiness("pending", _pending_reason(pods))
-        running = [pod for pod in pods if _is_ready(pod)]
+            if (unplaced := scheduling_failure(pods)) is not None:
+                # Pending all the same: the GPUs another pod held (the old one's, during a
+                # rollout) may still come free; a session gives up at its deploy timeout.
+                return Readiness(
+                    "pending", f"{unplaced.rule}: {unplaced.message}", failure=unplaced
+                )
+            return Readiness("pending", pending_reason(pods))
+        running = [pod for pod in pods if is_ready(pod)]
         if len(running) != 1:
             return Readiness("pending", "waiting for the old pod to go")
-        captured = _container_args(running[0])
+        captured = container_args(running[0])
         if captured != args:
             return Readiness(
                 "failed", f"the pod runs other args than rendered: {captured} != {args}"
@@ -274,10 +294,26 @@ class Deployer(BootProbes):
                 "pending", f"check-target not passing yet: {', '.join(failed)}", check=view
             )
         warned = [step.name.value for step in view.result.checks if step.status.value == "warning"]
+        if (broken := self._sidecar_running_failure(namespace, running[0])) is not None:
+            return Readiness("failed", f"{broken.rule}: {broken.message}", failure=broken)
         reason = "rolled out, args as rendered, check-target ok"
         if warned:
             reason += f" (warnings: {', '.join(warned)})"
         return Readiness("ready", reason, check=view)
+
+    def sidecar_sharing(self) -> SidecarSharing:
+        """Whether this cluster can give a sidecar vLLM's GPUs, and through which classes."""
+        return read_sidecar_sharing(self.cluster)
+
+    def _sidecar_running_failure(self, namespace: str, pod: dict[str, Any]) -> BootFailure | None:
+        """A failure LMCache's sidecar logs while vLLM serves: requests succeed, nothing is
+        cached, so a run would measure no cache at all."""
+        if not has_sidecar(pod):
+            return None
+        log = self.cluster.log(
+            namespace, pod["metadata"]["name"], SIDECAR_CONTAINER, LOG_TAIL_LINES
+        )
+        return match_rules(SIDECAR_RUNNING_RULES, log)
 
     def scale_to_zero(self, name: str, namespace: str, spec: AnySpec | None = None) -> None:
         self._require_owned(ObjectRef("apps/v1", "Deployment", namespace, name), name)
@@ -387,7 +423,7 @@ class Deployer(BootProbes):
         running = [
             pod
             for pod in self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
-            if _is_ready(pod)
+            if is_ready(pod)
         ]
         if len(running) != 1:
             return ""
@@ -396,104 +432,71 @@ class Deployer(BootProbes):
         )
 
     @override
-    def recent_log(self, name: str, namespace: str, any_spec: AnySpec, tail_lines: int) -> VllmLog:
+    def recent_log(
+        self,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        tail_lines: int,
+        container: str = CONTAINER,
+    ) -> VllmLog:
+        """The newest pod's log of vLLM's container, or of LMCache's sidecar (``container``)."""
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
         if not pods:
             return VllmLog(source="no pod: not deployed, or scaled to zero", text="")
         # RFC 3339 timestamps in UTC sort as strings.
         newest = max(pods, key=lambda pod: pod["metadata"].get("creationTimestamp") or "")
         pod_name = newest["metadata"]["name"]
-        status = _container_status(newest) or {}
+        status = container_status(newest, container) or {}
         state = status.get("state") or {}
         has_exited_before = "terminated" in (status.get("lastState") or {})  # CrashLoopBackOff
         if not ({"running", "terminated"} & state.keys() or has_exited_before):
             # kubelet has no log for a container that never started (pulling, unschedulable).
             waiting = (state.get("waiting") or {}).get("reason") or "not started"
             return VllmLog(source=f"pod {pod_name} ({waiting})", text="")
-        text = self.cluster.log(namespace, pod_name, CONTAINER, tail_lines)
+        text = self.cluster.log(namespace, pod_name, container, tail_lines)
         return VllmLog(source=f"pod {pod_name}", text=text)
 
     def _boot_outcome(self, namespace: str, pod: dict[str, Any], server: str) -> Readiness | None:
-        status = _container_status(pod)
+        """How the pod's boot ended, if it has: LMCache's sidecar first, since vLLM's container
+        starts only once it is healthy, then vLLM's, read with the sidecar's log."""
+        pod_name = pod["metadata"]["name"]
+        sidecar = container_status(pod, SIDECAR_CONTAINER)
+        if sidecar is not None:
+            # A sidecar should never stop, so even a clean exit (one its failed startup probe
+            # stopped) is a failure.
+            outcome = exit_outcome(sidecar, any_exit=True)
+            if isinstance(outcome, Readiness):
+                return outcome
+            if outcome is not None:
+                log = self.cluster.log(namespace, pod_name, SIDECAR_CONTAINER, LOG_TAIL_LINES)
+                return boot_readiness(
+                    classify_boot_failure(
+                        log, outcome.get("exitCode"), outcome.get("reason"), "lmcache"
+                    )
+                )
+        status = container_status(pod)
         if status is None:
             return None
-        state = status.get("state") or {}
-        waiting = state.get("waiting") or {}
-        if waiting.get("reason") in DEFECT_WAITING_REASONS:
-            return Readiness("failed", f"{waiting['reason']}: {waiting.get('message', '')}".strip())
-        # Classify only while no newer instance runs, so the log read is the one that exited.
-        # A restarted instance that is running is still loading: the next poll sees how it ends.
-        if "running" in state:
-            return None
-        terminated = state.get("terminated") or (status.get("lastState") or {}).get("terminated")
-        if not terminated or terminated.get("exitCode", 0) == 0:
-            return None
-        log = self.cluster.log(namespace, pod["metadata"]["name"], CONTAINER, LOG_TAIL_LINES)
-        failure = classify_boot_failure(
-            log, terminated.get("exitCode"), terminated.get("reason"), server
+        outcome = exit_outcome(status, any_exit=False)
+        if outcome is None or isinstance(outcome, Readiness):
+            return outcome
+        log = self.cluster.log(namespace, pod_name, CONTAINER, LOG_TAIL_LINES)
+        sidecar_log = (
+            self.cluster.log(namespace, pod_name, SIDECAR_CONTAINER, LOG_TAIL_LINES)
+            if sidecar is not None
+            else ""
         )
-        state_name = "infeasible" if failure.kind == "infeasible" else "failed"
-        return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
-
-
-def _annotations(item: Mapping[str, Any]) -> Mapping[str, str]:
-    return (item.get("metadata") or {}).get("annotations") or {}
-
-
-def _container_status(pod: Mapping[str, Any]) -> dict[str, Any] | None:
-    for status in (pod.get("status") or {}).get("containerStatuses") or []:
-        if status.get("name") == CONTAINER:
-            return dict(status)
-    return None
-
-
-def _container_args(pod: Mapping[str, Any]) -> list[str]:
-    for container in pod["spec"]["containers"]:
-        if container["name"] == CONTAINER:
-            return list(container.get("args") or [])
-    return []
-
-
-def _is_ready(pod: Mapping[str, Any]) -> bool:
-    if (pod.get("metadata") or {}).get("deletionTimestamp"):
-        return False
-    status = _container_status(pod)
-    return bool(status and status.get("ready"))
-
-
-def _unschedulable_for_memory(pods: list[dict[str, Any]]) -> str | None:
-    """The scheduler's message when a pod cannot be placed for lack of memory, else None."""
-    for pod in pods:
-        for condition in (pod.get("status") or {}).get("conditions") or []:
-            message = str(condition.get("message", ""))
-            if (
-                condition.get("type") == "PodScheduled"
-                and condition.get("status") == "False"
-                and "Insufficient memory" in message
-            ):
-                return message
-    return None
-
-
-def _pending_reason(pods: list[dict[str, Any]]) -> str:
-    for pod in pods:
-        for condition in (pod.get("status") or {}).get("conditions") or []:
-            if condition.get("type") == "PodScheduled" and condition.get("status") == "False":
-                return f"not scheduled: {condition.get('message', condition.get('reason', ''))}"
-    return "rolling out: the model is loading" if pods else "waiting for a pod"
+        return boot_readiness(
+            classify_boot_failure(
+                log, outcome.get("exitCode"), outcome.get("reason"), server, sidecar_log
+            )
+        )
 
 
 KV_OFFLOAD_NEEDS_PODMONITOR = (
     "kv_offload needs the podmonitor monitor (the Prometheus Operator): LMCache's /metrics needs"
     " its key, which the community chart's servtuner-targets jobs do not send"
-)
-
-
-NO_DRA = (
-    "the cluster has no ResourceClaimTemplate resource (resource.k8s.io/v1, Kubernetes 1.34 or"
-    " later), which kv_offload placement sidecar needs to share vLLM's GPUs with LMCache's"
-    " container: set placement to container, or deploy to a cluster with DRA and the NVIDIA DRA"
-    " driver"
 )
 
 

@@ -95,6 +95,14 @@ class LightkubeManagedCluster:
     def labelled(
         self, api_version: str, kind: str, namespace: str, labels: Mapping[str, str]
     ) -> list[dict[str, Any]]:
+        return self._list(api_version, kind, namespace, labels)
+
+    def cluster_wide(self, api_version: str, kind: str) -> list[dict[str, Any]]:
+        return self._list(api_version, kind, None, {})
+
+    def _list(
+        self, api_version: str, kind: str, namespace: str | None, labels: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
         from lightkube import ApiError
         from lightkube.codecs import resource_registry
 

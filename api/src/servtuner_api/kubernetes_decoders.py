@@ -17,7 +17,7 @@ from lightkube.models.meta_v1 import Status
 from lightkube.resources.apps_v1 import Deployment
 from lightkube.resources.batch_v1 import Job
 from lightkube.resources.core_v1 import ConfigMap, PersistentVolumeClaim, Pod, Secret, Service
-from lightkube.resources.resource_v1 import ResourceClaimTemplate
+from lightkube.resources.resource_v1 import DeviceClass, ResourceClaimTemplate, ResourceSlice
 
 # Every typed resource the runner, the deployer and the secret store read, apply or list.
 RESOURCES = (
@@ -29,9 +29,11 @@ RESOURCES = (
     Service,
     PersistentVolumeClaim,
     ResourceClaimTemplate,
+    DeviceClass,
+    ResourceSlice,
 )
 # Resources servtuner lists: lightkube builds a list model for each on first use.
-LISTED = (Pod,)
+LISTED = (Pod, ResourceClaimTemplate, DeviceClass, ResourceSlice)
 
 _lock = threading.Lock()
 _prepared = False
