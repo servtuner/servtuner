@@ -172,8 +172,8 @@ function CachedShare({ stages }: { stages: Stage[] }) {
         Mean response times, with requests grouped by how much of their prompt the server reported as cached. In a
         conversation, longer prompts are both more cached and slower, so check each group&apos;s prompt length: hover a
         value for its requests and prompt length. Change is mostly cached minus miss, negative when faster, with its 95%
-        interval. The interval treats the stage&apos;s requests as independent, so under load it is narrower than the
-        truth. <DocsLink path={READ_THE_REPORT} />
+        interval from batches of neighbouring requests, as requests under load share the server&apos;s queues.{" "}
+        <DocsLink path={READ_THE_REPORT} />
       </Text>
     </Stack>
   );

@@ -430,20 +430,20 @@
       }
     },
     "cachedShareChange": {
-      "description": "How much faster the stage's mostly cached requests were than its misses (latency_by_cached_share's most and none groups): the most group's mean minus the none group's, in seconds, negative when faster. The interval is a bootstrap 95% interval of the difference, each group resampled on its own. It treats the stage's requests as independent, but under load they share the server's queues, so it is narrower than the truth. Each time needs at least 100 requests with it in each group (the minimum-samples rule's floor, as for p50); fewer give the insufficient-samples form. Not the cache's saving alone: in a conversation, the mostly cached requests are the later turns, with longer prompts, so the change also holds the cost of a longer prompt (compare the groups' mean_input_tokens). Present when the stage has both a none and a most group; each time is present when both groups have it.",
+      "description": "How much faster the stage's mostly cached requests were than its misses (latency_by_cached_share's most and none groups): the most group's mean minus the none group's, in seconds, negative when faster. The 95% interval is from batch means, because requests in one stage share the server's queues, so neighbouring requests move together: the stage's requests in either group with the time, in send order (the schedule's), are cut into 20 contiguous batches as equal as the count allows, the change is taken in each batch with requests in both groups (batches), and a Student t interval over those batch changes is set around the stage's change. Each time needs at least 40 requests in the two groups (two a batch) and 10 batches with both groups; fewer give the insufficient-samples form. Not the cache's saving alone: in a conversation, the mostly cached requests are the later turns, with longer prompts, so the change also holds the cost of a longer prompt (compare the groups' mean_input_tokens). Present when the stage has both a none and a most group; each time is present when both groups have it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "ttft": {
-          "$ref": "#/definitions/bootstrapDifference"
+          "$ref": "#/definitions/groupDifference"
         },
         "e2e": {
-          "$ref": "#/definitions/bootstrapDifference"
+          "$ref": "#/definitions/groupDifference"
         }
       }
     },
-    "bootstrapDifference": {
-      "description": "A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check.",
+    "groupDifference": {
+      "description": "A difference of two groups' means, of either sign, with its 95% interval, in seconds. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check.",
       "type": "object",
       "additionalProperties": false,
       "required": ["samples"],
@@ -451,7 +451,8 @@
         "value": { "type": "number" },
         "ci_low": { "type": "number" },
         "ci_high": { "type": "number" },
-        "samples": { "description": "Requests in the smaller of the two groups, which the minimum applies to.", "type": "integer", "minimum": 0 },
+        "samples": { "description": "Requests in the smaller of the two groups.", "type": "integer", "minimum": 0 },
+        "batches": { "description": "How many batch changes the interval is from. Absent without an interval, and in analyses from before analyzer 1.47.0, whose interval is a bootstrap that takes the requests as independent.", "type": "integer", "minimum": 2 },
         "insufficient_samples_reason": { "type": "string", "minLength": 1 }
       },
       "oneOf": [{ "required": ["value", "ci_low", "ci_high"] }, { "required": ["insufficient_samples_reason"] }]

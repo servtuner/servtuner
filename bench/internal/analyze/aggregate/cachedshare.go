@@ -1,7 +1,9 @@
 package aggregate
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -28,6 +30,18 @@ type cachedShares struct {
 	requests map[spec.CachedShareLatencyShare]int
 	// inputTokens and cachedTokens are each group's totals, for its means.
 	inputTokens, cachedTokens map[spec.CachedShareLatencyShare]int64
+	// timed are the requests of the none and most groups, for the change's
+	// interval, which needs them in send order.
+	timed []timedRequest
+}
+
+// timedRequest is a request of the none or most group with its send time and
+// latencies, for the change's batches.
+type timedRequest struct {
+	sentAt int64 // unix nanoseconds
+	most   bool
+	ttft   *float64
+	e2e    *float64
 }
 
 // cachedShareOrder is the order of the groups in analysis.json.
@@ -64,11 +78,17 @@ func (c *cachedShares) add(row engine.RequestRow) {
 	c.requests[share]++
 	c.inputTokens[share] += *row.InputTokens
 	c.cachedTokens[share] += *row.CachedInputTokens
+	timed := timedRequest{sentAt: row.SentAt.UnixNano(), most: share == spec.CachedShareLatencyShareMost}
 	if finite(row.E2ESeconds) {
 		c.e2e[share] = append(c.e2e[share], row.E2ESeconds)
+		timed.e2e = &row.E2ESeconds
 	}
 	if ttft, ok := TTFT(row); ok {
 		c.ttft[share] = append(c.ttft[share], ttft)
+		timed.ttft = &ttft
+	}
+	if share != spec.CachedShareLatencyShareSome {
+		c.timed = append(c.timed, timed)
 	}
 }
 
@@ -96,14 +116,74 @@ func (c *cachedShares) groups(runID string, stageIndex int) []spec.CachedShareLa
 
 // change is how much faster the mostly cached requests were than the misses,
 // for TTFT and end-to-end time, nil unless the stage has both groups.
-func (c *cachedShares) change(runID string, stageIndex int) *spec.CachedShareChange {
+func (c *cachedShares) change() *spec.CachedShareChange {
 	none, most := spec.CachedShareLatencyShareNone, spec.CachedShareLatencyShareMost
 	if c.requests[none] == 0 || c.requests[most] == 0 {
 		return nil
 	}
-	label := func(metric string) string { return fmt.Sprintf("stage-%d/cached-change/%s", stageIndex, metric) }
+	// Send order is schedule order, give or take send lag; the stable sort
+	// keeps requests sent in the same nanosecond in record order.
+	slices.SortStableFunc(c.timed, func(a, b timedRequest) int { return cmp.Compare(a.sentAt, b.sentAt) })
 	return &spec.CachedShareChange{
-		Ttft: MeanDifference(runID, label("ttft"), c.ttft[none], c.ttft[most]),
-		E2E:  MeanDifference(runID, label("e2e"), c.e2e[none], c.e2e[most]),
+		Ttft: groupDifference(c.timed, c.ttft[none], c.ttft[most], func(r timedRequest) *float64 { return r.ttft }),
+		E2E:  groupDifference(c.timed, c.e2e[none], c.e2e[most], func(r timedRequest) *float64 { return r.e2e }),
 	}
+}
+
+// minChangeBatches is the fewest of the MeanBatches batches that must hold
+// requests of both groups for the change to have an interval: half of them,
+// so the t interval stands on at least 9 degrees of freedom.
+const minChangeBatches = MeanBatches / 2
+
+// groupDifference is the mean of with minus the mean of without (seconds),
+// with a 95% interval from batch means. Requests in a stage share the
+// server's queues, so neighbouring requests move together, and in a
+// conversation the cached ones come in runs: an interval that takes the
+// requests as independent is too narrow. The requests with the time, in send
+// order, are cut into contiguous batches (Batches); the change is taken in
+// each batch with both groups, and the interval is a Student t interval over
+// those batch changes, centred on the stage's change. Too few requests, or
+// fewer than minChangeBatches batches with both groups, give the reason and
+// no number. Samples is the smaller group's size. Nil when either group has
+// no request with the time.
+func groupDifference(ordered []timedRequest, without, with []float64, timeOf func(timedRequest) *float64) *spec.GroupDifference {
+	if len(without) == 0 || len(with) == 0 {
+		return nil
+	}
+	smaller := min(len(without), len(with))
+	insufficient := func(reason string) *spec.GroupDifference {
+		return &spec.GroupDifference{Samples: smaller, InsufficientSamplesReason: &reason}
+	}
+	var timed []timedRequest
+	for _, request := range ordered {
+		if timeOf(request) != nil {
+			timed = append(timed, request)
+		}
+	}
+	batches := Batches(timed)
+	if batches == nil {
+		return insufficient(fmt.Sprintf("%d requests in the two groups; %d are needed for an interval from %d batches", len(timed), MinBatchedItems, MeanBatches))
+	}
+	var changes []float64
+	for _, batch := range batches {
+		var withTimes, withoutTimes []float64
+		for _, request := range batch {
+			if request.most {
+				withTimes = append(withTimes, *timeOf(request))
+			} else {
+				withoutTimes = append(withoutTimes, *timeOf(request))
+			}
+		}
+		if len(withTimes) > 0 && len(withoutTimes) > 0 {
+			changes = append(changes, Mean(withTimes)-Mean(withoutTimes))
+		}
+	}
+	if len(changes) < minChangeBatches {
+		return insufficient(fmt.Sprintf("%d of the %d batches of requests have both mostly cached requests and misses; %d are needed for an interval", len(changes), MeanBatches, minChangeBatches))
+	}
+	value := Mean(with) - Mean(without)
+	half := THalfWidth(changes)
+	low, high := value-half, value+half
+	used := len(changes)
+	return &spec.GroupDifference{Value: &value, CiLow: &low, CiHigh: &high, Samples: smaller, Batches: &used}
 }

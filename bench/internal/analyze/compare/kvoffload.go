@@ -413,17 +413,6 @@ func pairedChanges(with, without side) (ttft, e2e spec.PairedDifference) {
 	return pairedDifference(with.ttft, without.ttft), pairedDifference(with.e2e, without.e2e)
 }
 
-// pairedBatches is how many contiguous batches of request index the paired
-// differences are cut into for their interval: enough degrees of freedom (19)
-// for a Student t interval. A batch spans as many neighbours as the stage has
-// pairs to spare, from minPairsPerBatch up: the more requests, the less
-// queueing correlates one batch's mean with the next.
-const pairedBatches = 20
-
-// minPairsPerBatch is the fewest differences a batch may hold, so each batch
-// mean averages over more than one request.
-const minPairsPerBatch = 2
-
 // pairedDifference is the mean of mean(with) - mean(without) over the indices
 // both sides have, in index order so the sum is reproducible, with its
 // interval from batch means (batchMeansInterval).
@@ -438,28 +427,26 @@ func pairedDifference(with, without indexMeans) spec.PairedDifference {
 }
 
 // batchMeansInterval is the mean of the differences with a 95% interval from
-// batch means. Requests in a stage share the server's queues, so neighbouring
-// differences move together and a t interval over the requests as if they
-// were independent is too narrow. In request index order, which is schedule
-// order, the differences are cut into pairedBatches contiguous batches as
-// equal as the count allows, and the interval is a Student t interval on
-// pairedBatches-1 degrees of freedom over the batch means, around the mean of
-// all of them. Unavailable under minPairsPerBatch differences a batch.
+// batch means: in request index order, which is schedule order, the
+// differences are cut into contiguous batches (aggregate.Batches), and the
+// interval is a Student t interval over the batch means around the mean of
+// all of them.
 func batchMeansInterval(differences []float64) spec.PairedDifference {
 	count := len(differences)
-	if needed := pairedBatches * minPairsPerBatch; count < needed {
-		reason := fmt.Sprintf("%d request indices pair; %d are needed for an interval from %d batches", count, needed, pairedBatches)
+	batches := aggregate.Batches(differences)
+	if batches == nil {
+		reason := fmt.Sprintf("%d request indices pair; %d are needed for an interval from %d batches", count, aggregate.MinBatchedItems, aggregate.MeanBatches)
 		return spec.PairedDifference{Pairs: count, UnavailableReason: &reason}
 	}
-	means := make([]float64, pairedBatches)
-	for batch := range means {
-		means[batch] = aggregate.Mean(differences[batch*count/pairedBatches : (batch+1)*count/pairedBatches])
+	means := make([]float64, len(batches))
+	for i, batch := range batches {
+		means[i] = aggregate.Mean(batch)
 	}
 	mean := aggregate.Mean(differences)
-	half := studentT975(pairedBatches-1) * standardDeviation(means, aggregate.Mean(means)) / math.Sqrt(pairedBatches)
+	half := aggregate.THalfWidth(means)
 	low, high := mean-half, mean+half
-	batches := pairedBatches
-	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: count, Batches: &batches}
+	used := len(batches)
+	return spec.PairedDifference{Value: &mean, CiLow: &low, CiHigh: &high, Pairs: count, Batches: &used}
 }
 
 // hasSLOResults reports whether any stage of the run was judged against an SLO.
@@ -555,16 +542,16 @@ func welchChange(change spec.ChangeInterval, with, without []float64) spec.Chang
 	if len(with) < 2 || len(without) < 2 {
 		return change
 	}
-	varianceWith := math.Pow(standardDeviation(with, meanWith), 2) / float64(len(with))
-	varianceWithout := math.Pow(standardDeviation(without, meanWithout), 2) / float64(len(without))
+	varianceWith := math.Pow(aggregate.StandardDeviation(with, meanWith), 2) / float64(len(with))
+	varianceWithout := math.Pow(aggregate.StandardDeviation(without, meanWithout), 2) / float64(len(without))
 	standardError := math.Sqrt(varianceWith + varianceWithout)
 	low, high := difference, difference // no spread on either side: no doubt either
 	if standardError > 0 {
 		// Welch-Satterthwaite degrees of freedom, rounded down so the interval errs wide;
-		// the floor of 1 keeps studentT975 in its table.
+		// the floor of 1 keeps aggregate.StudentT975 in its table.
 		satterthwaite := math.Pow(standardError, 4) /
 			(varianceWith*varianceWith/float64(len(with)-1) + varianceWithout*varianceWithout/float64(len(without)-1))
-		half := studentT975(max(int(math.Floor(satterthwaite+welchRounding)), 1)) * standardError
+		half := aggregate.StudentT975(max(int(math.Floor(satterthwaite+welchRounding)), 1)) * standardError
 		low, high = difference-half, difference+half
 	}
 	method = spec.IntervalMethodRepeats

@@ -171,44 +171,6 @@ func intervalAround(draws []float64, value float64) (low, high float64) {
 	return min(stats.NearestRank(draws, BootstrapLowerFraction), value), max(stats.NearestRank(draws, BootstrapUpperFraction), value)
 }
 
-// MeanDifference is the mean of with minus the mean of without (seconds), with
-// a bootstrap 95% interval that resamples each group on its own, as the two are
-// independent samples. It also treats each group's requests as independent,
-// which under load they are not (they share the server's queues), so the
-// interval is narrower than the truth there; the schema says so. Each group
-// needs p50's Rule A count: a mean is a central statistic, like the median,
-// and Rule A's floor for one is 100. A smaller group gives the reason and no
-// number. Samples is the smaller group's size. It returns nil when either
-// group is empty.
-func MeanDifference(runID, label string, without, with []float64) *spec.BootstrapDifference {
-	if len(without) == 0 || len(with) == 0 {
-		return nil
-	}
-	smaller := min(len(without), len(with))
-	if needed := RuleFor(spec.PercentileNameP50).MinSamples; smaller < needed {
-		reason := fmt.Sprintf("%d requests in the smaller group, a change needs at least %d in each", smaller, needed)
-		return &spec.BootstrapDifference{Samples: smaller, InsufficientSamplesReason: &reason}
-	}
-	value := Mean(with) - Mean(without)
-	generator := splitMix64{state: seedFor(runID, label)}
-	withPool, withoutPool := thin(stats.SortedCopy(with), BootstrapMaxPoints), thin(stats.SortedCopy(without), BootstrapMaxPoints)
-	draws := make([]float64, BootstrapResamples)
-	for i := range draws {
-		draws[i] = resampledMean(&generator, withPool) - resampledMean(&generator, withoutPool)
-	}
-	low, high := intervalAround(draws, value)
-	return &spec.BootstrapDifference{Value: &value, CiLow: &low, CiHigh: &high, Samples: smaller}
-}
-
-// resampledMean is the mean of one resample of pool, drawn with replacement.
-func resampledMean(generator *splitMix64, pool []float64) float64 {
-	var sum float64
-	for range pool {
-		sum += pool[generator.below(len(pool))]
-	}
-	return sum / float64(len(pool))
-}
-
 // resampleRank returns the sorted index holding the order statistic at the
 // zero-based rank of a resample given as counts per index.
 func resampleRank(counts []int32, rank int) int {

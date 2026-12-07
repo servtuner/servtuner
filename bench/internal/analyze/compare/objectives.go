@@ -331,7 +331,7 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 		interval.Method = &method
 		return interval
 	}
-	half := studentT975(len(values)-1) * standardDeviation(values, mean) / math.Sqrt(float64(len(values)))
+	half := aggregate.THalfWidth(values)
 	low, high := math.Max(mean-half, 0), mean+half
 	method := spec.IntervalMethodRepeats
 	interval.CiLow, interval.CiHigh, interval.Method = &low, &high, &method
@@ -372,29 +372,6 @@ func measuredRuns(runs []Run) ([]Run, int) {
 
 func unavailable(samples int, reason string) spec.ObjectiveInterval {
 	return spec.ObjectiveInterval{Samples: samples, UnavailableReason: &reason}
-}
-
-func standardDeviation(values []float64, mean float64) float64 {
-	var sum float64
-	for _, v := range values {
-		sum += (v - mean) * (v - mean)
-	}
-	return math.Sqrt(sum / float64(len(values)-1))
-}
-
-// tTable holds the 97.5th percentile of Student's t for 1 to 30 degrees of
-// freedom; beyond that the normal 1.96 is within 2%.
-var tTable = []float64{
-	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
-	2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
-	2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
-}
-
-func studentT975(degreesOfFreedom int) float64 {
-	if degreesOfFreedom <= len(tTable) {
-		return tTable[degreesOfFreedom-1]
-	}
-	return 1.96
 }
 
 // ttftAtTargetRPS is the pooled p95 TTFT at the stage offering
