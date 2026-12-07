@@ -57,10 +57,12 @@ from servtuner_api.managed_targets.runs import (
 )
 from servtuner_api.managed_targets.spec import (
     MANAGED_TARGET_LABEL,
+    SIDECAR_NOT_YET_SUPPORTED,
     ManagedTargetSpec,
     ObjectStoreModel,
     TlsTransport,
     deployed_with_offload,
+    sidecar_knob_problems,
 )
 from servtuner_api.secret_store import SecretStore
 
@@ -98,6 +100,10 @@ class Deployer(BootProbes):
         kv_offload: KvOffloadPod | None = None
         connector_args: list[str] = []
         if spec.kv_offload is not None:
+            if spec.kv_offload.placement == "sidecar":
+                raise DeployInputError(
+                    [*sidecar_knob_problems(lmcache_knobs), SIDECAR_NOT_YET_SUPPORTED]
+                )
             if self.monitor == "scrape-annotations":
                 raise DeployInputError([KV_OFFLOAD_NEEDS_PODMONITOR])
             if self.store is None:

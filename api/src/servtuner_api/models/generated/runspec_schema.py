@@ -83,11 +83,22 @@ class KvOffloadType(Enum):
     lmcache = "lmcache"
 
 
+class Placement(Enum):
+    container = "container"
+    sidecar = "sidecar"
+
+
 class KvOffload(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     type: KvOffloadType
+    placement: Annotated[
+        Placement | None,
+        Field(
+            description="Where the layer ran beside vLLM on Kubernetes, so a report says which layout it measured: container (a second process in vLLM's own container) or sidecar (a container of its own in vLLM's pod, sharing vLLM's GPUs). servtuner writes it for the Kubernetes servers it deploys; absent when nobody stated it (a target servtuner does not deploy, or a host)."
+        ),
+    ] = None
     endpoint: Annotated[
         str,
         Field(

@@ -193,6 +193,7 @@ def test_ready_copies_the_key_for_bench_and_runs_read_the_frontend(tmp_path: Pat
     target = deployed.checker.requests[-1]["target"]  # type: ignore[attr-defined]
     assert target["kv_offload"] == {
         "type": "lmcache",
+        "placement": "container",
         "endpoint": "http://qwen.servtuner-tune-qwen.svc:8080",
         "auth": {"secretRef": {"name": "servtuner-managed-qwen-lmcache", "key": "token"}},
         "tls": {"enabled": False},

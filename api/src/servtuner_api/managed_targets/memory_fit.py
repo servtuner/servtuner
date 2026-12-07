@@ -1,8 +1,10 @@
 """A Kubernetes managed server's container memory against the nodes it could land on.
 
 The container's memory request is vLLM's own, plus, with KV offload, LMCache's memory tier (host
-memory it pins) and the server's overhead, as the deployer sizes it. A pod asking for more than any
-matching node's allocatable memory never schedules, so that is certain.
+memory it pins) and the server's overhead, as the deployer sizes it. With LMCache in a sidecar, the
+tier and the overhead are the sidecar container's request instead, and the pod asks for the two
+containers' sum. A pod asking for more than any matching node's allocatable memory never schedules,
+so that is certain.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from servtuner_api.deployer.lmcache import (
     LMCACHE_EVICTION_WATERMARK,
     LMCACHE_OVERHEAD_BYTES,
     kv_offload_container_bytes,
+    kv_offload_server_bytes,
 )
 from servtuner_api.managed_targets.node_gpus import (
     GIB,
@@ -39,6 +42,8 @@ class MemoryRequest:
     node_selector: dict[str, str]
     tolerations: Sequence[Toleration] = field(default_factory=list)
     gpus: int = 1
+    # LMCache in a container of its own (kv_offload placement sidecar), not in vLLM's.
+    sidecar: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,8 @@ class MemoryFit:
     tier_tokens: int | None = None
     # Why it does not fit, or may not.
     reason: str | None = None
+    # LMCache's own container, in a sidecar; the pod asks for it beside the container.
+    sidecar: int | None = None
 
 
 def node_memory_fit(
@@ -79,15 +86,26 @@ def node_memory_fit(
     if body.placement != "kubernetes" or body.memory is None:
         return MemoryFit(tier=tier, tier_tokens=tier_tokens)
     vllm = quantity_value(body.memory)
-    # Rounded up, as the deployer writes the container's quantity.
-    container = math.ceil(kv_offload_container_bytes(vllm, tier_gb) if tier_gb else vllm)
-    if tier_gb is not None:
+    # Rounded up, as the deployer writes the containers' quantities.
+    sidecar = math.ceil(kv_offload_server_bytes(tier_gb)) if tier_gb and body.sidecar else None
+    in_container = tier_gb and sidecar is None
+    container = math.ceil(kv_offload_container_bytes(vllm, tier_gb) if in_container else vllm)
+    # What the scheduler fits on a node: the pod's containers together.
+    pod = container + (sidecar or 0)
+    subject = "The container" if sidecar is None else "The pod"
+    trial = "A tuning trial that sets lmcache.l1_size_gb asks for its own tier instead."
+    if sidecar is not None:
+        basis.append(
+            f"Pod memory {format_gib(pod)}: vLLM's container {body.memory}, and LMCache's "
+            f"{format_gib(sidecar)}, the memory tier and {format_gib(LMCACHE_OVERHEAD_BYTES)} for "
+            f"the LMCache server (an allowance, not measured). {trial}"
+        )
+    elif tier_gb is not None:
         basis.append(
             f"Container memory {format_gib(container)}: vLLM's {body.memory}, the memory tier and "
-            f"{format_gib(LMCACHE_OVERHEAD_BYTES)} for the LMCache server. A tuning trial that "
-            "sets lmcache.l1_size_gb asks for its own tier instead."
+            f"{format_gib(LMCACHE_OVERHEAD_BYTES)} for the LMCache server. {trial}"
         )
-    fit = MemoryFit(container=container, tier=tier, tier_tokens=tier_tokens)
+    fit = MemoryFit(container=container, tier=tier, tier_tokens=tier_tokens, sidecar=sidecar)
     if nodes is None:
         return fit
     try:
@@ -102,30 +120,30 @@ def node_memory_fit(
     largest, smallest = format_gib(found.largest_bytes), format_gib(found.smallest_bytes)
     verdict: Verdict = "fits"
     reason = None
-    if container > found.largest_bytes:
+    if pod > found.largest_bytes:
         verdict = "does_not_fit" if certain else "may_not_fit"
         unsaid = "" if certain else ", though a matching node that does not say its memory might"
         reason = (
-            f"The container asks for {format_gib(container)} of memory; no matching node can "
+            f"{subject} asks for {format_gib(pod)} of memory; no matching node can "
             f"give more than {largest}{unsaid}."
         )
-    elif container > found.smallest_bytes:
+    elif pod > found.smallest_bytes:
         verdict = "may_not_fit"
         reason = (
-            f"The container's {format_gib(container)} of memory fits the larger matching nodes "
+            f"{subject}'s {format_gib(pod)} of memory fits the larger matching nodes "
             f"({largest} allocatable) but not the smaller ({smallest}): a node selector for the "
             "larger ones makes it certain."
         )
     elif not certain:
         verdict = "may_not_fit"
         reason = (
-            f"The container's {format_gib(container)} of memory fits every matching node that "
+            f"{subject}'s {format_gib(pod)} of memory fits every matching node that "
             f"says its memory, but {found.unknown_nodes} do(es) not: a node selector makes it "
             "certain."
         )
     basis.append(
         reason
-        or f"The container's {format_gib(container)} of memory fits the matching nodes' "
+        or f"{subject}'s {format_gib(pod)} of memory fits the matching nodes' "
         f"{smallest} allocatable, before other pods' requests."
     )
-    return MemoryFit(container, found.smallest_bytes, verdict, tier, tier_tokens, reason)
+    return MemoryFit(container, found.smallest_bytes, verdict, tier, tier_tokens, reason, sidecar)

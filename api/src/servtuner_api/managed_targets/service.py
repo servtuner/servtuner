@@ -27,6 +27,7 @@ from servtuner_api.managed_targets.spec import (
     deployed_with_offload,
     lmcache_port_clash,
     parse_spec,
+    placement_moved,
 )
 from servtuner_api.managed_targets.views import (
     BootProbeRequest,
@@ -129,10 +130,20 @@ class ManagedTargetService:
         return row
 
     def update(self, target_id: str, raw: bytes) -> ManagedTargetRow:
+        """Store the new spec. A running target whose LMCache moves (kv_offload placement) is
+        redeployed with the knobs it runs, first: its runs record the placement from the spec, so
+        the pod must match it, and a deploy the new placement cannot have leaves both unchanged."""
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
         stored = parse_spec(row.spec)
         spec = with_kept_credentials(stored, body.spec)
+        redeployed: dict[str, Any] = {}
+        if row.deployment is not None and placement_moved(stored, spec):
+            if row.deployment.get("scaled_down_at") is None:
+                assert body.namespace is not None  # _checked fills or refuses it
+                redeployed["deployment"] = self._deployed(
+                    row.name, body.namespace, spec, row.deployment["knobs"]
+                ).model_dump(mode="json")
         # A Secret servtuner made for a credential the new spec no longer points at (removed with
         # a null, or replaced by one the user names) is servtuner's to delete: nothing else would.
         self._forget_dropped_credentials(row.id, stored, spec)
@@ -143,6 +154,7 @@ class ManagedTargetService:
             namespace=body.namespace,
             spec=spec.model_dump(mode="json", exclude_none=True),
             updated_at=self._clock(),
+            **redeployed,
         )
         assert updated is not None
         return updated
@@ -164,13 +176,30 @@ class ManagedTargetService:
         it again even when the knobs are those already deployed."""
         row = self.get(target_id)
         body = parse_body(raw, DeployRequest)
-        spec = parse_spec(row.spec)
+        deployment = self._deployed(
+            row.name, row.namespace, parse_spec(row.spec), body.knobs, restart
+        )
+        updated = self._repository.update_managed_target(
+            target_id, deployment=deployment.model_dump(mode="json")
+        )
+        assert updated is not None
+        return updated
+
+    def _deployed(
+        self,
+        name: str,
+        namespace: str,
+        spec: ManagedTargetSpec | HostTargetSpec,
+        knobs: Mapping[str, Any],
+        restart: bool = False,
+    ) -> DeploymentView:
+        """Apply the spec with these knobs: the deployment to record."""
         deployed_at = self._clock()
         args = self._require_deployer(spec).deploy(
-            row.name,
-            row.namespace,
+            name,
+            namespace,
             spec,
-            body.knobs,
+            knobs,
             restarted_at=deployed_at.isoformat() if restart else None,
         )
         # A host's deploy opens LMCache's frontend when servtuner has its key
@@ -181,17 +210,12 @@ class ManagedTargetService:
             and spec.kv_offload.api_key is not None
             and deployed_with_offload(args)
         )
-        deployment = DeploymentView(
-            knobs=body.knobs,
+        return DeploymentView(
+            knobs=dict(knobs),
             args=args,
             deployed_at=deployed_at,
             lmcache_frontend_open=frontend_open or None,
         )
-        updated = self._repository.update_managed_target(
-            target_id, deployment=deployment.model_dump(mode="json")
-        )
-        assert updated is not None
-        return updated
 
     def readiness(self, target_id: str) -> ReadinessView:
         row = self.get(target_id)

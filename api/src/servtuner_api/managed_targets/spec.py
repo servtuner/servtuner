@@ -378,16 +378,64 @@ KV_OFFLOAD_OWNED_ENV = frozenset(
 )
 
 
+# Where LMCache runs on a Kubernetes target: in vLLM's own container (container, the default and
+# the layout of targets saved before the choice existed), or in a container of its own in vLLM's
+# pod (sidecar), from LMCache's image, sharing vLLM's GPUs through a DRA device class.
+KvOffloadPlacement = Literal["container", "sidecar"]
+
+
+# The sidecar's defaults: the NVIDIA DRA driver's device class for whole GPUs, and the LMCache
+# image the sidecar layout was verified with.
+DEFAULT_SIDECAR_DEVICE_CLASS = "gpu.nvidia.com"
+DEFAULT_SIDECAR_IMAGE = "lmcache/standalone:v0.5.8"
+
+
+# A DNS subdomain: the name of a Kubernetes DeviceClass.
+DNS_SUBDOMAIN = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+
+
+# The only transfer path between vLLM and a sidecar: the server pulls vLLM's KV cache through
+# device handles over the shared /dev/shm. engine_driven (and auto, which accepts it) is not the
+# sidecar's: only lmcache_driven was verified across two containers.
+SIDECAR_TRANSFER_MODE = "lmcache_driven"
+
+
+# LMCache's knobs the sidecar layout pins, and the values it accepts: both transfer mode knobs
+# (the server's and the connector's) lmcache_driven, and no isolated IPC, which cannot open the
+# KV cache vLLM's memory allocator hands over (a separate container fails to register it).
+SIDECAR_KNOB_VALUES: dict[str, frozenset[str | int | float | bool]] = {
+    "lmcache.supported_transfer_mode": frozenset({SIDECAR_TRANSFER_MODE}),
+    "lmcache.mp.mp_transfer_mode": frozenset({SIDECAR_TRANSFER_MODE}),
+    "lmcache.mp.isolated_ipc": frozenset({False}),
+}
+
+
+# Why a sidecar target does not deploy yet: the sidecar's pod is not rendered by this servtuner.
+SIDECAR_NOT_YET_SUPPORTED = (
+    "kv_offload placement sidecar is not supported by this servtuner yet: it cannot deploy"
+    " LMCache in a container of its own. Set placement to container (LMCache in vLLM's"
+    " container) to deploy this target"
+)
+
+
 class KvOffloadSpec(BaseModel):
     """A KV offload layer beside vLLM: an LMCache server and its memory tier. On Kubernetes the
-    server runs in vLLM's own container, from the target's image, which must carry LMCache: it
-    reaches vLLM's KV cache through the GPU and /dev/shm the two share. Every deployment starts
-    its cache empty.
+    server runs in vLLM's own container (placement container), from the target's image, which
+    must carry LMCache: it reaches vLLM's KV cache through the GPU and /dev/shm the two share; or
+    in a container of its own beside vLLM's (placement sidecar). Every deployment starts its cache
+    empty.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["lmcache"] = "lmcache"
+    # Kubernetes only: where LMCache runs. A change of a deployed target redeploys it.
+    placement: KvOffloadPlacement = "container"
+    # A sidecar's: the DRA device class its claim names, which gives vLLM's and LMCache's
+    # containers the same GPUs (default DEFAULT_SIDECAR_DEVICE_CLASS), and LMCache's image
+    # (default DEFAULT_SIDECAR_IMAGE).
+    device_class: str | None = Field(default=None, pattern=DNS_SUBDOMAIN, max_length=253)
+    sidecar_image: str | None = Field(default=None, pattern=IMAGE, max_length=512)
     # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob
     # (lmcache.l1_size_gb) overrides it for one deploy.
     memory_tier_gb: float = Field(gt=0, le=MAX_KV_OFFLOAD_GB)
@@ -407,6 +455,22 @@ class KvOffloadSpec(BaseModel):
     # On Kubernetes they are the pod's own and fixed.
     port: int | None = Field(default=None, ge=1, le=65535)
     http_port: int | None = Field(default=None, ge=1, le=65535)
+
+    @field_validator("sidecar_image")
+    @classmethod
+    def _pinned(cls, image: str | None) -> str | None:
+        return None if image is None else pinned_image(image)
+
+    @model_validator(mode="after")
+    def _sidecar_settings(self) -> KvOffloadSpec:
+        if self.placement != "sidecar" and (
+            self.device_class is not None or self.sidecar_image is not None
+        ):
+            raise ValueError(
+                "device_class and sidecar_image are for placement sidecar: in vLLM's container"
+                " LMCache runs from the target's image on vLLM's GPUs"
+            )
+        return self
 
 
 # Why a host target with kv_offload and no LMCache key cannot be tuned: its frontend stays on the
@@ -454,7 +518,27 @@ def kv_offload_session_problem(
             f"the search space tunes LMCache ({', '.join(lmcache)}), but the target has no"
             " kv_offload: add one to its spec, or drop those knobs"
         )
+    if spec.kv_offload is not None and spec.kv_offload.placement == "sidecar":
+        pinned = sorted(set(names) & SIDECAR_KNOB_VALUES.keys())
+        if pinned:
+            return (
+                f"the search space tunes {', '.join(pinned)}, which kv_offload placement sidecar"
+                f" pins ({SIDECAR_TRANSFER_MODE} transfer only): drop those knobs"
+            )
+        return SIDECAR_NOT_YET_SUPPORTED
     return None
+
+
+def sidecar_knob_problems(knobs: Mapping[str, Any]) -> list[str]:
+    """Why these LMCache knobs cannot run with kv_offload placement sidecar: only lmcache_driven
+    transfer works across two containers."""
+    return [
+        f"knob {name}={knobs[name]!r}: kv_offload placement sidecar takes only"
+        f" {' or '.join(sorted(map(repr, allowed)))} (KV moves {SIDECAR_TRANSFER_MODE} between its"
+        " two containers)"
+        for name, allowed in SIDECAR_KNOB_VALUES.items()
+        if name in knobs and knobs[name] not in allowed
+    ]
 
 
 def lmcache_port_clash(spec: HostTargetSpec) -> str | None:
@@ -473,6 +557,17 @@ def lmcache_port_clash(spec: HostTargetSpec) -> str | None:
     return (
         f"vLLM's port {spec.port} and LMCache's ports ({ports[1]} for requests, {ports[2]} for "
         "its frontend) must differ: set kv_offload port or http_port"
+    )
+
+
+def placement_moved(
+    current: ManagedTargetSpec | HostTargetSpec, new: ManagedTargetSpec | HostTargetSpec
+) -> bool:
+    """Whether a spec change moves LMCache between vLLM's container and a sidecar."""
+    return (
+        current.kv_offload is not None
+        and new.kv_offload is not None
+        and current.kv_offload.placement != new.kv_offload.placement
     )
 
 
@@ -562,6 +657,11 @@ class ManagedTargetSpec(BaseModel):
             raise ValueError(
                 "kv_offload port and http_port are for hosts: on Kubernetes LMCache listens on"
                 " the pod's own ports"
+            )
+        if self.kv_offload is not None and self.kv_offload.placement == "sidecar" and not self.gpus:
+            raise ValueError(
+                "kv_offload placement sidecar needs a GPU: LMCache's container shares vLLM's GPUs"
+                " to reach its KV cache, and a target with gpus 0 has none"
             )
         owned = sorted(set(self.env) & KV_OFFLOAD_OWNED_ENV)
         if self.kv_offload is not None and owned:
@@ -682,6 +782,11 @@ class HostTargetSpec(BaseModel):
     @model_validator(mode="after")
     def _kv_offload(self) -> HostTargetSpec:
         checked_kv_offload(self.server, self.kv_offload, self.base_flags)
+        if self.kv_offload is not None and self.kv_offload.placement != "container":
+            raise ValueError(
+                "kv_offload placement sidecar is for Kubernetes targets: on a host the launcher"
+                " runs LMCache as a process beside vLLM"
+            )
         return self
 
 

@@ -210,7 +210,12 @@ describe("KV offload on a managed server", () => {
     ...managedTarget,
     spec: {
       ...managedTarget.spec,
-      kv_offload: { kind: "lmcache", memory_tier_gb: 40, api_key: { name: "lmcache-key", key: "token" } },
+      kv_offload: {
+        kind: "lmcache",
+        placement: "container",
+        memory_tier_gb: 40,
+        api_key: { name: "lmcache-key", key: "token" },
+      },
     },
     deployment: { knobs: {}, args: [], deployed_at: "2026-12-05T09:00:00Z" },
   } as ManagedTarget;
