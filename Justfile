@@ -76,6 +76,17 @@ e2e-local-loadgen:
 # Build all four images (servtuner-api, servtuner-bench, servtuner-frontend, servtuner-mock), all tagged image_tag.
 images: (_bake "bench" "api" "frontend" "mock")
 
+# Give each build a new SERVTUNER_IMAGE_TAG and set it in the chart's image tags: the pull policy is IfNotPresent,
+# so a node that already has a tag keeps running that image.
+# Build the four images and load them into the kind cluster SERVTUNER_KIND_CLUSTER (default kind).
+kind-load: _new-image-tag images
+    for image in bench api frontend mock; do kind load docker-image --name "${SERVTUNER_KIND_CLUSTER:-kind}" "servtuner-$image:{{image_tag}}"; done
+
+# Refuses the default tag before a build that would reuse it.
+[private]
+_new-image-tag:
+    @if [ "{{image_tag}}" = e2e ]; then echo "set SERVTUNER_IMAGE_TAG to a new tag, e.g. dev-$(git rev-parse --short HEAD)" >&2; exit 1; fi
+
 # Smoke-test the built images offline: schemas load, bench runs in both images (needs `just images` first).
 image-test:
     e2e/test-images.sh {{image_tag}} {{image_version}}
