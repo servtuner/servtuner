@@ -31,18 +31,6 @@ const (
 	KVOffloadNoFrontendReason = "the RunSpec names no LMCache frontend (target.kv_offload)"
 )
 
-// kvConnectorOptionKeys are the lmcache.mp.* keys whose values are recorded as
-// connector options: settings only, never where the server is, its auto-start
-// arguments or anything secret.
-var kvConnectorOptionKeys = map[string]bool{
-	"lmcache.mp.mp_transfer_mode": true, "lmcache.mp.isolated_ipc": true, "lmcache.mp.lazy_offload": true,
-	"lmcache.mp.lazy_offload_policy": true, "lmcache.mp.lazy_offload_threshold": true,
-	"lmcache.mp.lazy_offload_select_count": true, "lmcache.mp.lazy_offload_horizon_steps": true,
-	"lmcache.mp.lazy_offload_max_drain_per_step": true, "lmcache.mp.lazy_offload_max_deferral_seconds": true,
-	"lmcache.mp.save_unfull_chunk": true, "lmcache.mp.save_decode_cache": true, "lmcache.mp.eager_prefetch": true,
-	"lmcache.mp.nonblocking_lookup_status": true, "lmcache.mp.mq_timeout": true, "lmcache.mp.heartbeat_interval": true,
-}
-
 // kvTransferConfig is the part of vLLM's KV transfer config servtuner reads,
 // from --kv-transfer-config or /server_info's vllm_config.kv_transfer_config.
 type kvTransferConfig struct {
@@ -108,8 +96,8 @@ func kvOffloadFromConfig(config kvTransferConfig) *spec.KvOffloadInfo {
 		}
 		options := map[string]spec.KnobValue{}
 		for key, value := range config.ExtraConfig {
-			if !kvConnectorOptionKeys[key] {
-				continue
+			if _, setting := lmcacheConnectorSettings[key]; !setting {
+				continue // where the server is, auto-start, or anything secret
 			}
 			switch typed := value.(type) {
 			case string, bool, float64:

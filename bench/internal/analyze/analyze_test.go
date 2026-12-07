@@ -192,14 +192,16 @@ func TestGoldenBundles(t *testing.T) {
 			knobs:  map[string]spec.KnobStatus{"lmcache.l1_size_gb": spec.KnobStatusVerified},
 			advice: []string{"K2", "K3", "K6", "K7"},
 		},
-		// The LMCache knobs the frontend's /config reports are checked like vLLM's.
+		// The LMCache knobs the frontend's /config and the connector's settings
+		// report are checked like vLLM's.
 		"lmcache-knobs": {
 			grade:                  spec.QualityGradeDegraded,
 			runIssues:              []spec.QualityIssueCode{spec.QualityIssueCodeKnobMismatch, spec.QualityIssueCodeKnobUnverified},
 			excludedFromComparison: true,
 			knobs: map[string]spec.KnobStatus{
 				"lmcache.l1_size_gb": spec.KnobStatusMismatch, "lmcache.chunk_size": spec.KnobStatusVerified,
-				"lmcache.mp.eager_prefetch": spec.KnobStatusUnverified,
+				"lmcache.mp.eager_prefetch": spec.KnobStatusVerified, "lmcache.mp.lazy_offload_policy": spec.KnobStatusMismatch,
+				"lmcache.mp.save_decode_cache": spec.KnobStatusUnverified,
 			},
 			sloMax: &sloExpectation{validStage: 1, failedStage: -1},
 		},

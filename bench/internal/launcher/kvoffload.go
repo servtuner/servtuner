@@ -29,6 +29,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 const (
@@ -43,8 +45,6 @@ const (
 	// lmcacheDefaultHTTPHost and lmcacheDefaultHTTPPort are lmcache server's --http-host and --http-port defaults.
 	lmcacheDefaultHTTPHost = "127.0.0.1"
 	lmcacheDefaultHTTPPort = "8080"
-	// gibibyte is LMCache's GB for --l1-size-gb.
-	gibibyte = 1 << 30
 )
 
 // kvOffloadFlags are the LMCache server flags a request may pass, spelled in full, and whether each takes a
@@ -236,9 +236,9 @@ func (l *Launcher) checkTierAgainst(args []string, field, said string) error {
 	if err != nil {
 		return nil
 	}
-	if wanted := gigabytes * gibibyte; wanted > float64(memory) {
+	if wanted := gigabytes * target.LMCacheSizeBytesPerGB; wanted > float64(memory) {
 		return fmt.Errorf("kv_offload: --l1-size-gb %s asks for %.1f GiB, more than the %.1f GiB this host has %s",
-			value, gigabytes, float64(memory)/gibibyte, said)
+			value, gigabytes, float64(memory)/target.LMCacheSizeBytesPerGB, said)
 	}
 	return nil
 }

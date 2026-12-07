@@ -72,9 +72,9 @@ func (l *Launcher) checkKVOffloadDisk(gigabytes float64) error {
 	if err != nil {
 		return nil // nothing to check against: LMCache reports a disk it cannot write itself
 	}
-	if wanted := gigabytes * gibibyte; wanted > float64(total) {
+	if wanted := gigabytes * target.LMCacheSizeBytesPerGB; wanted > float64(total) {
 		return fmt.Errorf("kv_offload: disk_tier_gb %g asks for %.1f GiB, more than the %.1f GiB of the filesystem holding %s",
-			gigabytes, gigabytes, float64(total)/gibibyte, l.kvOffloadDiskDir())
+			gigabytes, gigabytes, float64(total)/target.LMCacheSizeBytesPerGB, l.kvOffloadDiskDir())
 	}
 	return nil
 }
@@ -93,9 +93,9 @@ func (l *Launcher) prepareKVOffloadDisk(gigabytes float64) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("create LMCache's disk tier %s: %w", dir, err)
 	}
-	if _, free, err := l.diskSpace()(dir); err == nil && gigabytes*gibibyte > float64(free) {
+	if _, free, err := l.diskSpace()(dir); err == nil && gigabytes*target.LMCacheSizeBytesPerGB > float64(free) {
 		return "", refused{fmt.Errorf("kv_offload: disk_tier_gb %g asks for %.1f GiB, more than the %.1f GiB free on the filesystem holding %s",
-			gigabytes, gigabytes, float64(free)/gibibyte, dir)}
+			gigabytes, gigabytes, float64(free)/target.LMCacheSizeBytesPerGB, dir)}
 	}
 	return target.LMCacheDiskAdapterArg(dir, gigabytes)
 }
