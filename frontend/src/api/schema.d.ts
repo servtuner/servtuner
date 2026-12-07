@@ -1827,7 +1827,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "infeasible" | "render_bug" | "deploy_defect" | "sharing" | "unknown";
+            kind: "infeasible" | "render_bug" | "deploy_defect" | "sharing" | "transient" | "unknown";
             /** Message */
             message: string;
             /** Rule */

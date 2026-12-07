@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
 from servtuner_api.managed_targets.service import ManagedTargetService
-from servtuner_api.managed_targets.views import BootProbeView, ReadinessView
+from servtuner_api.managed_targets.views import BootFailureView, BootProbeView, ReadinessView
 from servtuner_api.models import Comparison
 from servtuner_api.models.generated.boot_results_schema import TuningBootResult
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
@@ -144,7 +144,9 @@ class ScriptedManaged:
         self.readiness_state = "pending"
         self.readiness_reason = "loading"
         self.boot_result: dict[str, Any] | None = None
+        self.readiness_failure: BootFailureView | None = None
         self.deployed: list[dict[str, Any]] = []
+        self.restarts: list[bool] = []
         self.scaled_down = 0
         self.deploy_error: Exception | None = None
         # What a host's launcher reports for `vllm --version` (None: it cannot say).
@@ -159,14 +161,19 @@ class ScriptedManaged:
     def installed_vllm_version(self, target_id: str) -> str | None:
         return self.vllm_version
 
-    def deploy(self, target_id: str, raw: bytes) -> Any:
+    def deploy(self, target_id: str, raw: bytes, restart: bool = False) -> Any:
         if self.deploy_error is not None:
             raise self.deploy_error
         self.deployed.append(json.loads(raw)["knobs"])
+        self.restarts.append(restart)
         return self.real.get(target_id)
 
     def readiness(self, target_id: str) -> ReadinessView:
-        return ReadinessView(state=self.readiness_state, reason=self.readiness_reason)  # type: ignore[arg-type]
+        return ReadinessView(
+            state=self.readiness_state,  # type: ignore[arg-type]
+            reason=self.readiness_reason,
+            failure=self.readiness_failure,
+        )
 
     def boot_probe(self, target_id: str, raw: bytes) -> BootProbeView:
         assert json.loads(raw) == {"tokens_per_request": 512.0}  # chat-short: 256 in + 256 out
@@ -516,6 +523,48 @@ def test_an_infeasible_run_step_becomes_a_boot_result(service: RunService) -> No
         {"knobs": RUN["knobs"], "outcome": "infeasible", "reason": "no-kv-blocks: no memory"}
     ]
     assert row.step == {"phase": "propose"} and row.status == "running"
+
+
+@pytest.mark.parametrize("proposed", [BOOT, RUN], ids=["boot_probe", "run"])
+def test_a_transient_boot_is_booted_once_more_then_recorded_infeasible(
+    service: RunService, proposed: dict[str, Any]
+) -> None:
+    """A boot another process disturbed (an inflated CUDA graph figure) is no result: the session
+    restarts the same knobs once; failing so again, it is recorded as infeasible."""
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(proposed)))
+    session = engine.create(new_session(service))
+    engine.tick(session.id)  # propose
+    engine.tick(session.id)  # deploy
+    reason = "cuda-graph-memory-inflated: vLLM's memory profile counted another process's"
+    managed.readiness_state, managed.readiness_reason = "failed", reason
+    managed.readiness_failure = BootFailureView(
+        kind="transient", rule="cuda-graph-memory-inflated", message=reason, excerpt=[]
+    )
+    row = engine.tick(session.id)
+    assert row.status == "running" and row.boot_results == []
+    assert managed.deployed == [proposed["knobs"]] * 2 and managed.restarts == [False, True]
+    assert row.step["phase"] == "booting" and row.step["boot_retried"] is True  # type: ignore[index]
+    row = engine.tick(session.id)
+    assert row.boot_results == [
+        {"knobs": proposed["knobs"], "outcome": "infeasible", "reason": reason}
+    ]
+    assert row.step == {"phase": "propose"} and row.status == "running"
+    assert len(managed.deployed) == 2, "one retry only"
+
+
+def test_a_transient_boot_that_boots_on_its_retry_runs(service: RunService) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(RUN)))
+    session = engine.create(new_session(service))
+    engine.tick(session.id)
+    engine.tick(session.id)
+    managed.readiness_state, managed.readiness_reason = "failed", "inflated"
+    managed.readiness_failure = BootFailureView(
+        kind="transient", rule="cuda-graph-memory-inflated", message="inflated", excerpt=[]
+    )
+    engine.tick(session.id)
+    managed.readiness_state, managed.readiness_failure = "ready", None
+    row = engine.tick(session.id)
+    assert row.boot_results == [] and row.step["phase"] == "running"  # type: ignore[index]
 
 
 def test_a_failed_deploy_or_a_stuck_one_fails_the_session(service: RunService) -> None:

@@ -156,12 +156,20 @@ class ManagedTargetService:
                 self._secret_store.delete(managed_credential_name(row.id, slot))
         self._repository.delete_managed_target(target_id)
 
-    def deploy(self, target_id: str, raw: bytes) -> ManagedTargetRow:
-        """Apply the target with these knobs; readiness is polled separately."""
+    def deploy(self, target_id: str, raw: bytes, restart: bool = False) -> ManagedTargetRow:
+        """Apply the target with these knobs; readiness is polled separately. ``restart`` boots
+        it again even when the knobs are those already deployed."""
         row = self.get(target_id)
         body = parse_body(raw, DeployRequest)
         spec = parse_spec(row.spec)
-        args = self._require_deployer(spec).deploy(row.name, row.namespace, spec, body.knobs)
+        deployed_at = self._clock()
+        args = self._require_deployer(spec).deploy(
+            row.name,
+            row.namespace,
+            spec,
+            body.knobs,
+            restarted_at=deployed_at.isoformat() if restart else None,
+        )
         # A host's deploy opens LMCache's frontend when servtuner has its key
         # (render_host_kv_offload).
         frontend_open = (
@@ -173,7 +181,7 @@ class ManagedTargetService:
         deployment = DeploymentView(
             knobs=body.knobs,
             args=args,
-            deployed_at=self._clock(),
+            deployed_at=deployed_at,
             lmcache_frontend_open=frontend_open or None,
         )
         updated = self._repository.update_managed_target(

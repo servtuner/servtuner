@@ -599,6 +599,7 @@
               "render_bug",
               "deploy_defect",
               "sharing",
+              "transient",
               "unknown"
             ],
             "title": "Kind",

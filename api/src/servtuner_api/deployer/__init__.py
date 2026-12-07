@@ -5,6 +5,8 @@ the vLLM ready for load, still starting, or did it fail to boot (and was that th
 configuration's fault or a deploy defect)?
 
 - ``boot``: reading a failed boot from vLLM's log (the configuration's fault, or a defect).
+- ``memory_lines``: vLLM's memory lines: which limit sized its KV cache, and an inflated CUDA
+  graph figure.
 - ``manifests``: the Kubernetes objects a managed target is made of.
 - ``base``: what both deployers share: the cluster and checker protocols, errors, readiness,
   logs and boot probes.

@@ -80,6 +80,11 @@ SCRAPE_JOB_LABEL = "servtuner.dev/scrape-job"
 SCRAPE_JOB = "servtuner-targets"
 
 
+# The pod template's annotation a restart stamps (as kubectl rollout restart does), so a deploy of
+# unchanged knobs still boots a new pod; the poll reads only the pods that carry the current one.
+RESTARTED_AT_ANNOTATION = "servtuner.dev/restarted-at"
+
+
 def labels_of(name: str) -> dict[str, str]:
     """The labels every object of a managed target carries; the selector uses the second."""
     return {MANAGED_BY_LABEL: MANAGED_BY, MANAGED_TARGET_LABEL: name}

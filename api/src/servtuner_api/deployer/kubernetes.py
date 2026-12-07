@@ -41,6 +41,7 @@ from servtuner_api.deployer.manifests import (
     MANAGED_BY,
     MANAGED_BY_LABEL,
     PODMONITOR_KIND,
+    RESTARTED_AT_ANNOTATION,
     Monitor,
     is_owned,
     render_manifests,
@@ -83,9 +84,15 @@ class Deployer(BootProbes):
     render_lmcache: LMCacheRenderer | None = None
 
     def deploy(
-        self, name: str, namespace: str, any_spec: AnySpec, knobs: Mapping[str, Any]
+        self,
+        name: str,
+        namespace: str,
+        any_spec: AnySpec,
+        knobs: Mapping[str, Any],
+        restarted_at: str | None = None,
     ) -> list[str]:
-        """Apply the target with these knobs; returns the container args it rendered."""
+        """Apply the target with these knobs; returns the container args it rendered.
+        ``restarted_at`` stamps the pod template, so even unchanged knobs boot a new pod."""
         spec, knobs = with_offload_choice(kubernetes_spec(any_spec), knobs)
         server_knobs, lmcache_knobs = split_knobs(knobs)
         kv_offload: KvOffloadPod | None = None
@@ -129,6 +136,11 @@ class Deployer(BootProbes):
             self.offline,
             kv_offload,
         )
+        if restarted_at is not None:
+            for manifest in manifests:
+                if manifest["kind"] == "Deployment":
+                    metadata = manifest["spec"]["template"].setdefault("metadata", {})
+                    metadata.setdefault("annotations", {})[RESTARTED_AT_ANNOTATION] = restarted_at
         try:
             self._check_ownership(name, manifests)
             self._check_secrets(name, namespace, spec)
@@ -159,7 +171,13 @@ class Deployer(BootProbes):
         if workload is None:
             return Readiness("failed", "the Deployment does not exist: deploy first")
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
+        # A pod from before a restart may still be listed with its old exit: not this boot's.
+        restarted_at = _annotations((workload.get("spec") or {}).get("template") or {}).get(
+            RESTARTED_AT_ANNOTATION
+        )
         for pod in pods:
+            if _annotations(pod).get(RESTARTED_AT_ANNOTATION) != restarted_at:
+                continue
             outcome = self._boot_outcome(namespace, pod, spec.server)
             if outcome is not None:
                 return outcome
@@ -373,6 +391,10 @@ class Deployer(BootProbes):
         )
         state_name = "infeasible" if failure.kind == "infeasible" else "failed"
         return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)
+
+
+def _annotations(item: Mapping[str, Any]) -> Mapping[str, str]:
+    return (item.get("metadata") or {}).get("annotations") or {}
 
 
 def _container_status(pod: Mapping[str, Any]) -> dict[str, Any] | None:
