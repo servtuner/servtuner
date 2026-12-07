@@ -83,8 +83,22 @@ class ComparisonResource(BaseModel):
 
     @classmethod
     def build(cls, runs: list[RunResource], alignment: Alignment) -> ComparisonResource:
+        """Each run's knobs are as aligned: its declared knobs, and kv_offload when the
+        alignment has it (implied from the RunSpec for a run that does not declare it)."""
         return cls(
-            runs=runs,
+            runs=[
+                run.model_copy(
+                    update={
+                        "knobs": run.knobs
+                        | {
+                            knob.name: value
+                            for knob in alignment.knobs
+                            if (value := knob.values[index]) is not None
+                        }
+                    }
+                )
+                for index, run in enumerate(runs)
+            ],
             knobs=[
                 KnobComparison(name=knob.name, values=knob.values, differs=knob.differs)
                 for knob in alignment.knobs

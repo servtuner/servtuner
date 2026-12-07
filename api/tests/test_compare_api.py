@@ -136,7 +136,25 @@ def test_a_kv_offload_layer_differs_from_none(client: TestClient, engine: Engine
     assert comparison["knobs"] == [
         {"name": "kv_offload", "values": ["lmcache", "none"], "differs": True}
     ]
-    assert comparison["runs"][0]["knobs"] == {}, "the run keeps the knobs it declared"
+    assert [run["knobs"] for run in comparison["runs"]] == [
+        {"kv_offload": "lmcache"},
+        {"kv_offload": "none"},
+    ], "each run's knobs are as aligned"
+
+
+def test_an_experiment_varying_kv_offload_shows_it_on_each_run(
+    client: TestClient, engine: Engine
+) -> None:
+    offloaded = indexed_run(client, engine, analysis_with(50), {"c": 1}, target=LMCACHE_TARGET)
+    plain = indexed_run(client, engine, analysis_with(40), {"c": 1})
+    detail = client.get("/experiments/concurrency").json()
+    assert detail["varied_knobs"] == ["kv_offload"]
+    runs = {run["id"]: run["knobs"] for run in detail["comparison"]["runs"]}
+    assert runs == {
+        offloaded: {"c": 1, "kv_offload": "lmcache"},
+        plain: {"c": 1, "kv_offload": "none"},
+    }
+    assert client.get(f"/runs/{plain}").json()["knobs"] == {"c": 1}, "a run keeps what it declared"
 
 
 def test_the_same_kv_offload_layer_or_none_adds_no_knob(client: TestClient, engine: Engine) -> None:
