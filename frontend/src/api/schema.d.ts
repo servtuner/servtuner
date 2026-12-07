@@ -581,7 +581,8 @@ export interface paths {
         /**
          * Managed Target Logs
          * @description The end of vLLM's log: the newest pod's (a crash-looping one's last exit), or the host
-         *     launcher's. Read-only, so it is allowed while a session tunes the target.
+         *     launcher's; with container lmcache, LMCache's sidecar's. Read-only, so it is allowed while a
+         *     session tunes the target.
          */
         get: operations["managed_target_logs_managed_targets__target_id__logs_get"];
         put?: never;
@@ -1983,6 +1984,8 @@ export interface components {
             deploy_hosts?: string | null;
             /** Deploy Kubernetes */
             deploy_kubernetes?: string | null;
+            /** Lmcache Sidecar */
+            lmcache_sidecar?: string | null;
             /** Pricing */
             pricing?: string | null;
             /** Prometheus */
@@ -4245,6 +4248,13 @@ export interface components {
          */
         LoadProfile: "stages";
         /**
+         * LogContainer
+         * @description Whose log GET /managed-targets/{id}/logs reads: vLLM's (or the host launcher's), or
+         *     LMCache's sidecar's (kv_offload placement sidecar). The pod's container names.
+         * @enum {string}
+         */
+        LogContainer: "vllm" | "lmcache";
+        /**
          * LogView
          * @description GET /managed-targets/{id}/logs: the end of vLLM's log, for a person to read.
          */
@@ -5804,6 +5814,8 @@ export interface components {
             prometheus?: {
                 [key: string]: unknown;
             } | null;
+            /** Sidecar Device Classes */
+            sidecar_device_classes?: string[] | null;
             /** Token Pricing */
             token_pricing?: {
                 [key: string]: unknown;
@@ -9540,6 +9552,7 @@ export interface operations {
         parameters: {
             query?: {
                 tail_lines?: number;
+                container?: components["schemas"]["LogContainer"];
             };
             header?: never;
             path: {

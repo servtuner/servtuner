@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import HostRow, ManagedTargetRow
 from servtuner_api.deployer.boot import FailureKind
+from servtuner_api.deployer.manifests import CONTAINER
+from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.hosts import declared_hardware, infra_pricing
 from servtuner_api.managed_targets.runs import (
     credential_statuses,
@@ -134,6 +137,14 @@ class LauncherCheckView(BaseModel):
     message: str
     vllm_state: str | None = None
     vllm_args: list[str] | None = None
+
+
+class LogContainer(StrEnum):
+    """Whose log GET /managed-targets/{id}/logs reads: vLLM's (or the host launcher's), or
+    LMCache's sidecar's (kv_offload placement sidecar). The pod's container names."""
+
+    vllm = CONTAINER
+    lmcache = SIDECAR_CONTAINER
 
 
 class LogView(BaseModel):

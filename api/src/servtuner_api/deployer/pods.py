@@ -1,0 +1,116 @@
+"""Reading a managed target's pods: their containers' states, scheduling and readiness."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from servtuner_api.deployer.base import Readiness
+from servtuner_api.deployer.boot import SCHEDULING_RULES, BootFailure, match_rules
+from servtuner_api.deployer.manifests import CONTAINER
+from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
+
+# Waiting reasons that never clear by waiting: the deploy itself is wrong.
+DEFECT_WAITING_REASONS = frozenset(
+    {"ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError"}
+)
+
+
+def annotations_of(item: Mapping[str, Any]) -> Mapping[str, str]:
+    return (item.get("metadata") or {}).get("annotations") or {}
+
+
+def container_status(pod: Mapping[str, Any], container: str = CONTAINER) -> dict[str, Any] | None:
+    """A container's status: vLLM's, or LMCache's sidecar (an init container, so its status is
+    among the init containers')."""
+    status = pod.get("status") or {}
+    for item in (status.get("containerStatuses") or []) + (
+        status.get("initContainerStatuses") or []
+    ):
+        if item.get("name") == container:
+            return dict(item)
+    return None
+
+
+def has_sidecar(pod: Mapping[str, Any]) -> bool:
+    return container_status(pod, SIDECAR_CONTAINER) is not None
+
+
+def container_args(pod: Mapping[str, Any]) -> list[str]:
+    for container in pod["spec"]["containers"]:
+        if container["name"] == CONTAINER:
+            return list(container.get("args") or [])
+    return []
+
+
+def is_ready(pod: Mapping[str, Any]) -> bool:
+    if (pod.get("metadata") or {}).get("deletionTimestamp"):
+        return False
+    status = container_status(pod)
+    return bool(status and status.get("ready"))
+
+
+def _unscheduled_messages(pods: list[dict[str, Any]]) -> list[str]:
+    """The scheduler's message for each pod it could not place."""
+    return [
+        str(condition.get("message", ""))
+        for pod in pods
+        for condition in (pod.get("status") or {}).get("conditions") or []
+        if condition.get("type") == "PodScheduled" and condition.get("status") == "False"
+    ]
+
+
+def unschedulable_for_memory(pods: list[dict[str, Any]]) -> str | None:
+    """The scheduler's message when a pod cannot be placed for lack of memory, else None."""
+    return next(
+        (message for message in _unscheduled_messages(pods) if "Insufficient memory" in message),
+        None,
+    )
+
+
+def scheduling_failure(pods: list[dict[str, Any]]) -> BootFailure | None:
+    """What the scheduler's message says about a pod it cannot place (SCHEDULING_RULES), with
+    the message as its evidence."""
+    for message in _unscheduled_messages(pods):
+        if (failure := match_rules(SCHEDULING_RULES, message)) is not None:
+            return failure
+    return None
+
+
+def pending_reason(pods: list[dict[str, Any]]) -> str:
+    for pod in pods:
+        for condition in (pod.get("status") or {}).get("conditions") or []:
+            if condition.get("type") == "PodScheduled" and condition.get("status") == "False":
+                return f"not scheduled: {condition.get('message', condition.get('reason', ''))}"
+    for pod in pods:
+        sidecar = container_status(pod, SIDECAR_CONTAINER)
+        if sidecar is not None and not sidecar.get("started"):
+            # vLLM's container starts only once LMCache's has passed its startup probe.
+            return "waiting for LMCache's container to answer its health check"
+    return "rolling out: the model is loading" if pods else "waiting for a pod"
+
+
+def exit_outcome(status: Mapping[str, Any], *, any_exit: bool) -> Readiness | dict[str, Any] | None:
+    """A container's boot so far: a defect that waiting never clears (a Readiness), the exit to
+    classify (its terminated state), or None while it runs or has not ended badly. ``any_exit``
+    counts an exit code 0 too."""
+    state = status.get("state") or {}
+    waiting = state.get("waiting") or {}
+    if waiting.get("reason") in DEFECT_WAITING_REASONS:
+        prefix = "" if status.get("name") == CONTAINER else f"{status.get('name')}: "
+        return Readiness(
+            "failed", f"{prefix}{waiting['reason']}: {waiting.get('message', '')}".strip()
+        )
+    # Classify only while no newer instance runs, so the log read is the one that exited.
+    # A restarted instance that is running is still loading: the next poll sees how it ends.
+    if "running" in state:
+        return None
+    terminated = state.get("terminated") or (status.get("lastState") or {}).get("terminated")
+    if not terminated or (not any_exit and terminated.get("exitCode", 0) == 0):
+        return None
+    return dict(terminated)
+
+
+def boot_readiness(failure: BootFailure) -> Readiness:
+    state_name = "infeasible" if failure.kind == "infeasible" else "failed"
+    return Readiness(state_name, f"{failure.rule}: {failure.message}", failure=failure)

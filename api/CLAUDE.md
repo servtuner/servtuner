@@ -149,7 +149,10 @@ POST   /specs/validate            dry-run of `servtuner validate`
 GET    /run-defaults              {prometheus?, infra_pricing?, token_pricing?, offline, image_registry?, lmcache_image?}:
                                   the install's Prometheus and price book as RunSpec blocks (New run fills them in; tuning
                                   sessions use them), whether it is offline, the registry its images come from, and this
-                                  release's vLLM with LMCache image (absent on a dev build)
+                                  release's vLLM with LMCache image (absent on a dev build); capabilities.lmcache_sidecar
+                                  says why LMCache cannot run in a sidecar here (deployer/dra.py: a ResourceSlice from the
+                                  NVIDIA DRA driver with a type gpu device, and a DeviceClass that selects it), else
+                                  sidecar_device_classes lists the classes that can
 GET    /price-book                and PUT: the install's price book: source none | static | aws, discount,
                                   node types, per-GPU prices, aws_region; the response carries the infra_pricing block
                                   new runs and Kubernetes managed targets' runs (run_analysis) get; hosts keep their own;
@@ -167,7 +170,8 @@ GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}
                                   spec.kv_offload.placement: container (default: LMCache in vLLM's container) or sidecar
                                   (a native sidecar, Kubernetes only, lmcache_driven only; device_class, sidecar_image;
                                   it shares vLLM's GPUs through a DRA ResourceClaimTemplate <name>-gpu-<hash>);
-                                  a PUT that moves it redeploys a running target first
+                                  a PUT that moves it redeploys a running target first; a sidecar is refused (422) on a
+                                  cluster without those classes, or with a device_class not among them
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU
                                   and stamps deployment.scaled_down_at (a deploy clears it);
@@ -180,8 +184,11 @@ PUT    /managed-targets/{id}/credentials/{launcher_token|api_key|lmcache_api_key
                                   204, write-only; DELETE clears; the resource shows only where each lives
 POST   /managed-targets/{id}/check-launcher  a host target's launcher with its token: ok (and what vLLM runs),
                                   unreachable, refused, no_token or error; read-only
-GET    /managed-targets/{id}/logs?tail_lines=  {source, lines}: the end of vLLM's log (default 200, at most 1000):
-                                  the newest pod's (a crash-looping one's last exit) or the host launcher's
+GET    /managed-targets/{id}/logs?tail_lines=&container=  {source, lines}: the end of vLLM's log (default 200, at
+                                  most 1000): the newest pod's (a crash-looping one's last exit) or the host launcher's;
+                                  container lmcache: LMCache's sidecar's (placement sidecar only). Readiness and the boot
+                                  classifier read the sidecar too: its exit or failed health check, vLLM's failure with its
+                                  log, an unallocatable GPU claim (pending, classified) and, once ready, CUDA IPC failures
 GET    /hosts                     and POST, GET/PUT/DELETE /hosts/{id}: the machines host targets run on:
                                   hardware (typed, or read by the launcher) and a price (given $/h, or owned:
                                   purchase ÷ hours + watts × $/kWh, with its basis); DELETE 409 while a target names it
@@ -312,5 +319,7 @@ POST/DELETE /users/{id}/identities, DELETE /users/{id}/sessions, GET /audit   us
 - RBAC: the API's ServiceAccount can manage Jobs, ConfigMaps and Secrets **only
   in the bench namespace**. With the chart's opt-in `rbac.api.readNodes` it may also
   get and list nodes (cluster-wide), for the fit estimate's GPU labels (`managed_targets/node_gpus.py`).
+  It always reads DRA DeviceClasses and ResourceSlices (cluster-wide, read-only), for the sidecar
+  capability check (`deployer/dra.py`).
 - Tests use a fake Runner and a temporary Postgres (testcontainers). The
   Kubernetes runner is tested against `kind` in CI only.

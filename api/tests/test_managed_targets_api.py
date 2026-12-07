@@ -488,3 +488,72 @@ def test_moving_lmcache_redeploys_a_running_target(
     parked = deploying.put(f"/managed-targets/{target_id}", json=with_offload(placement="sidecar"))
     assert parked.status_code == 200 and deployments(cluster) == applied
     assert parked.json()["spec"]["kv_offload"]["placement"] == "sidecar"
+
+
+# --- LMCache in a sidecar: what the cluster's DRA allows
+
+
+def test_a_sidecar_is_refused_where_the_cluster_cannot_share_its_gpus(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    # The driver's classes are there, but no node publishes a GPU.
+    del cluster.cluster_objects["ResourceSlice"]
+    refused = deploying.post("/managed-targets", json=with_offload(placement="sidecar"))
+    assert refused.status_code == 422
+    (violation,) = refused.json()["detail"]["violations"]
+    assert violation.startswith("spec.kv_offload.placement: no node publishes a whole GPU")
+    defaults = deploying.get("/run-defaults").json()
+    assert defaults["capabilities"]["lmcache_sidecar"] == violation.split(": ", 1)[1]
+    assert "sidecar_device_classes" not in defaults
+    # LMCache in vLLM's container needs no DRA.
+    assert deploying.post("/managed-targets", json=with_offload()).status_code == 201
+
+
+def test_a_sidecar_names_a_class_that_gives_whole_gpus(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    defaults = deploying.get("/run-defaults").json()
+    assert defaults["sidecar_device_classes"] == ["gpu.nvidia.com"]
+    assert "lmcache_sidecar" not in defaults["capabilities"]
+    mig = deploying.post(
+        "/managed-targets", json=with_offload(placement="sidecar", device_class="mig.nvidia.com")
+    )
+    assert mig.status_code == 422
+    assert "the classes that do: gpu.nvidia.com" in mig.json()["detail"]["violations"][0]
+    assert (
+        deploying.post("/managed-targets", json=with_offload(placement="sidecar")).status_code
+        == 201
+    )
+
+
+def test_without_a_deployer_the_sidecar_is_stored_and_unavailable(client: TestClient) -> None:
+    assert (
+        client.post("/managed-targets", json=with_offload(placement="sidecar")).status_code == 201
+    )
+    capability = client.get("/run-defaults").json()["capabilities"]["lmcache_sidecar"]
+    assert capability.startswith("no deployer")
+
+
+def test_the_logs_route_reads_lmcaches_sidecar(deploying: TestClient, cluster: FakeCluster) -> None:
+    cluster.secrets[(MANAGED_NAMESPACE, "lmcache-key")] = {"token": "s3cret"}
+    sidecar = deploying.post("/managed-targets", json=with_offload(placement="sidecar")).json()
+    pod = vllm_pod("qwen-1", "2026-12-07T10:00:00Z", {"waiting": {"reason": "PodInitializing"}})
+    pod["status"]["initContainerStatuses"] = [
+        {"name": "lmcache", "state": {"running": {}}, "started": False}
+    ]
+    cluster.pod_list = [pod]
+    cluster.container_logs[("qwen-1", "lmcache")] = "LMCache INFO: allocating the memory tier\n"
+    logs = f"/managed-targets/{sidecar['id']}/logs"
+    assert deploying.get(logs, params={"container": "lmcache"}).json() == {
+        "source": "pod qwen-1",
+        "lines": ["LMCache INFO: allocating the memory tier"],
+    }
+    assert deploying.get(logs).json() == {"source": "pod qwen-1 (PodInitializing)", "lines": []}
+    assert deploying.get(logs, params={"container": "router"}).status_code == 422
+    # Elsewhere LMCache's lines are vLLM's.
+    other = deploying.post("/managed-targets", json=with_offload() | {"name": "other"}).json()
+    refused = deploying.get(f"/managed-targets/{other['id']}/logs", params={"container": "lmcache"})
+    assert refused.status_code == 422
+    assert (
+        "elsewhere LMCache's lines are in vLLM's log" in refused.json()["detail"]["violations"][0]
+    )

@@ -217,6 +217,10 @@ class Capabilities(BaseModel):
     deploy_hosts: str | None = None
     prometheus: str | None = None
     pricing: str | None = None
+    # LMCache in a sidecar (kv_offload placement sidecar): the cluster's DRA must give its
+    # container vLLM's GPUs (a ResourceSlice from the NVIDIA DRA driver with a whole GPU, and a
+    # DeviceClass that selects it).
+    lmcache_sidecar: str | None = None
 
 
 class RunDefaults(BaseModel):
@@ -242,4 +246,7 @@ class RunDefaults(BaseModel):
     lmcache_image: str | None = None
     # The namespace every Kubernetes managed server runs in; absent when they are off.
     managed_namespace: str | None = None
+    # The DeviceClasses a sidecar's GPU claim can name on this cluster (kv_offload.device_class);
+    # absent when capabilities.lmcache_sidecar says why there are none.
+    sidecar_device_classes: list[str] | None = None
     capabilities: Capabilities = Capabilities()
