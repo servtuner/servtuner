@@ -57,9 +57,10 @@ export function KvOffloadChanges({ comparison }: { comparison: Comparison }) {
         <Text size="xs" c="dimmed">
           Each pair is measured on its runs with the same load steps, the steps most of them used; runs with other
           steps, such as a tuning session&apos;s probe and screening runs, are left out. End-to-end and its parts are
-          means at the highest stage valid in all those runs, the configuration&apos;s minus its baseline&apos;s, with a
-          95% interval when each has two runs or more. The parts add up to the end-to-end change. Negative is faster
-          with LMCache.
+          means at the highest load every one of those runs sustained, a valid stage with its SLOs met, the
+          configuration&apos;s minus its baseline&apos;s, with a 95% interval when each has two runs or more. Past that
+          load, response times grow with the backlog for as long as a stage runs. The parts add up to the end-to-end
+          change. Negative is faster with LMCache.
         </Text>
         <Text size="xs" c="dimmed">
           Paired by request compares requests of the same shape at that stage. Its interval is narrower than the truth
@@ -114,16 +115,18 @@ function ChangeBlock({ comparison, change }: { comparison: Comparison; change: K
   );
 }
 
-// Which runs and stage the change was measured on; the run ids on hover. A comparison from before bench recorded
-// them has none, and says nothing.
+// Which runs and stage the change was measured on, the highest load all its runs sustained; the run ids on hover.
+// Without such a stage there are runs alone. A comparison from before bench recorded them has none, and says nothing.
 function MeasuredOn({ change }: { change: KvOffloadChange }) {
   const { run_ids: runs, baseline_run_ids: baseline, reference_stage_index: stage, offered_rps: offered } = change;
-  if (!runs || !baseline || stage == null || offered == null) return null;
+  if (!runs || !baseline) return null;
+  const on = `${plural(runs.length, "run")} against ${baseline.length} with the same load steps`;
   return (
     <Tooltip label={`Runs ${runs.join(", ")} against ${baseline.join(", ")}.`} multiline w={300}>
       <Text size="xs" c="dimmed">
-        At stage {stage}, {UNITS.rps(offered)} offered, on {plural(runs.length, "run")} against {baseline.length} with
-        the same load steps
+        {stage != null && offered != null
+          ? `At stage ${stage}, ${UNITS.rps(offered)} offered, the highest load every run sustained, on ${on}`
+          : `On ${on}; no load was sustained by every run`}
       </Text>
     </Tooltip>
   );

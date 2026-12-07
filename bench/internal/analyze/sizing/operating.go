@@ -6,6 +6,7 @@ package sizing
 import (
 	"fmt"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -45,21 +46,12 @@ func usableStages(analysis spec.AnalysisResult) []int {
 	var usable []int
 	for i, stage := range analysis.Stages {
 		quality := analysis.Quality.Stages[i]
-		if !quality.IsValid || quality.IsExcluded || !meetsSLOs(stage) {
+		if !quality.IsValid || quality.IsExcluded || !aggregate.MeetsSLOs(stage) {
 			continue
 		}
 		usable = append(usable, i)
 	}
 	return usable
-}
-
-func meetsSLOs(stage spec.StageAggregate) bool {
-	for _, result := range stage.SloResults {
-		if !result.IsMet {
-			return false
-		}
-	}
-	return true
 }
 
 // positionOf finds a stage's position by its index; stages are written in
