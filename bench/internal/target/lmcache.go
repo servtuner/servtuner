@@ -46,6 +46,9 @@ const lmcacheL1SizeKey = "storage_manager.l1_manager_config.memory_config.size_i
 // rewritten when peer-to-peer writes are on), and init_size_in_bytes
 // (--l1-init-size-gb, capped at the tier's size). Left out because another
 // setting can turn it on: rocm_host_event_wait (an environment variable).
+// Fields LMCache's --l1-manager JSON can override (eviction, the L1 TTLs and
+// memory settings) stay: a declared knob the JSON overrode really was not
+// applied, and servtuner never passes --l1-manager.
 var lmcacheConfigKnobs = map[string]string{
 	"mp.chunk_size":                        KnobLMCacheChunkSize,
 	"mp.max_workers":                       "lmcache.max_workers",
@@ -84,18 +87,36 @@ var lmcacheConfigKnobs = map[string]string{
 	"observability.gc_monitor.top_objects":                          "lmcache.gc_monitor_top_objects",
 }
 
+// lmcacheCopiedNotKnobs are /config fields copied into server.config that
+// report no captured knob: mp.transport (a setting servtuner owns, kept to
+// explain the server), and the fields LMCache changes after parsing (see
+// lmcacheConfigKnobs), which the analyzer still reads for what the server runs
+// (use_lazy decides whether there is a shared-memory pool).
+var lmcacheCopiedNotKnobs = []string{
+	"mp.transport",
+	"storage_manager.l1_manager_config.memory_config.use_lazy",
+	"storage_manager.store_policy",
+	"storage_manager.prefetch_policy",
+}
+
 // lmcacheConfigKeys are the /config fields copied into server.config: the
-// fields that report a knob, and mp.transport (a setting servtuner owns, kept
-// to explain the server). Nothing else is copied, since /config also holds
-// paths, hosts, key files and storage adapter settings that can carry
-// credentials.
+// fields that report a knob and lmcacheCopiedNotKnobs. Nothing else is copied,
+// since /config also holds paths, hosts, key files and storage adapter
+// settings that can carry credentials.
 var lmcacheConfigKeys = func() map[string]bool {
-	keys := map[string]bool{"mp.transport": true}
+	keys := map[string]bool{}
+	for _, key := range lmcacheCopiedNotKnobs {
+		keys[key] = true
+	}
 	for key := range lmcacheConfigKnobs {
 		keys[key] = true
 	}
 	return keys
 }()
+
+// CopiesLMCacheConfigKey reports whether the snapshot copies a /config field
+// (by dotted path) into kv_offload.server.config.
+func CopiesLMCacheConfigKey(key string) bool { return lmcacheConfigKeys[key] }
 
 // lmcacheGBDecimals rounds a memory tier's size in GB read back from bytes.
 // LMCache truncates G x 2^30 to whole bytes, so the bytes fall short of the
@@ -197,7 +218,7 @@ func readLMCacheConfig(document any, server *spec.KvOffloadServer) {
 				walk(name, inner)
 			}
 		case string, bool, float64:
-			if lmcacheConfigKeys[prefix] {
+			if CopiesLMCacheConfigKey(prefix) {
 				config[prefix] = typed
 			}
 		}
