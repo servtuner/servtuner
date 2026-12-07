@@ -6960,13 +6960,15 @@ func (j *Pacing) UnmarshalJSON(value []byte) error {
 // request_index at reference_stage_index: requests of the same shape, so the
 // difference leaves out the spread that comes from requests being different. Each
 // index's value on a side is its mean over that side's runs that sent it there and
-// had it succeed. A Student t 95% interval over the pairs, which describes these
-// runs' requests only: requests in one stage share the server's queues, so they
-// are not independent and the interval is narrower than the truth under load, and
-// the variation from one run to the next is not in it (the Welch interval on e2e
-// is the one across runs). Negative is faster with the layer. Unavailable when a
-// run has no request records or does not number its requests, or fewer than two
-// indices pair.
+// had it succeed. The 95% interval is from batch means, because requests in one
+// stage share the server's queues, so neighbouring differences move together: the
+// differences, in request_index order (the schedule's), are cut into 20 contiguous
+// batches as equal as the count allows, and a Student t interval on 19 degrees of
+// freedom over the batch means is set around the mean of all pairs. It describes
+// these runs' requests only: the variation from one run to the next is not in it
+// (the Welch interval on e2e is the one across runs). Negative is faster with the
+// layer. Unavailable when a run has no request records or does not number its
+// requests, or fewer than 40 indices pair (two a batch).
 type PairedDifference struct {
 	// CiHigh corresponds to the JSON schema field "ci_high".
 	CiHigh *float64 `json:"ci_high,omitempty,omitzero"`
