@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCan } from "../../api/auth";
 import { useManagedTargetLogs } from "../../api/hooks";
 import type { LogContainer } from "../../api/types";
+import { LMCACHE_SIDECAR_LABEL } from "../../api/kvOffload";
 import { LogView } from "../../components/LogView";
 import { TAIL_CHOICES } from "../../components/logTail";
 
@@ -54,7 +55,7 @@ function ReadableLogPanel({ targetId, isBooting, serverName, hasSidecar }: LogPa
             onChange={(value) => setContainer(value as LogContainer)}
             data={[
               { value: "vllm", label: serverName },
-              { value: "lmcache", label: "LMCache sidecar" },
+              { value: "lmcache", label: LMCACHE_SIDECAR_LABEL },
             ]}
           />
         )

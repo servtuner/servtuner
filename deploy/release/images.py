@@ -51,8 +51,7 @@ SGLANG = ("docker.io/lmsysorg/sglang:v0.5.23-runtime",)
 # The optional LMCache archive's image, built by the release from vLLM's (the Dockerfile's VLLM_IMAGE).
 LMCACHE_DOCKERFILE = DEPLOY / "images" / "vllm-lmcache" / "Dockerfile"
 LMCACHE_BASE = re.compile(r"^ARG VLLM_IMAGE=(\S+)$", re.MULTILINE)
-# LMCache's own image, the sidecar's (kv_offload placement sidecar): the api's DEFAULT_SIDECAR_IMAGE.
-LMCACHE_SIDECAR = ("docker.io/lmcache/standalone:v0.5.8",)
+# LMCache's own image, the sidecar's (kv_offload placement sidecar): read from the api's DEFAULT_SIDECAR_IMAGE.
 SIDECAR_DEFAULT_SOURCE = DEPLOY.parent / "api" / "src" / "servtuner_api" / "managed_targets" / "spec.py"
 SIDECAR_DEFAULT = re.compile(r'^DEFAULT_SIDECAR_IMAGE = "([^"]+)"$', re.MULTILINE)
 EXTRA: tuple[str, ...] = ()
@@ -178,7 +177,8 @@ def lock(platform: str) -> None:
     sglang = sorted(f"{image}@{digest_of(image, platform)}" for image in SGLANG)
     own = [f"servtuner/servtuner-{name}:{app_version()}" for name in ("api", "bench", "frontend")]
     lmcache = [f"servtuner/servtuner-vllm-lmcache:{app_version()}"]
-    lmcache += sorted(f"{image}@{digest_of(image, platform)}" for image in LMCACHE_SIDECAR)
+    sidecar = normalized(sidecar_default())
+    lmcache.append(f"{sidecar}@{digest_of(sidecar, platform)}")
     LOCK.write_text(
         "# Every image servtuner's releases render, pinned by digest (deploy/release/images.py).\n"
         "# Generated: run `just images-lock` after changing a chart version or a value that names an image.\n"
@@ -214,18 +214,18 @@ def lmcache_base_problem(sections: dict[str, list[str]]) -> str | None:
     return None
 
 
-def sidecar_default_problem(sections: dict[str, list[str]]) -> str | None:
-    """Why the api's default sidecar image is not in [lmcache], or None."""
+def sidecar_default() -> str:
+    """The image the api's deployer runs a sidecar from when the target names none."""
     match = SIDECAR_DEFAULT.search(SIDECAR_DEFAULT_SOURCE.read_text())
-    source = SIDECAR_DEFAULT_SOURCE.relative_to(DEPLOY.parent)
-    if match is None:
-        return f"{source} has no DEFAULT_SIDECAR_IMAGE"
-    locked = {without_digest(image) for image in third_party_lmcache(sections)}
-    if normalized(match.group(1)) not in locked:
-        return (
-            f"{source} DEFAULT_SIDECAR_IMAGE {match.group(1)} is not in {LOCK.name} [lmcache]:"
-            " add it to LMCACHE_SIDECAR"
-        )
+    assert match, f"{SIDECAR_DEFAULT_SOURCE} has no DEFAULT_SIDECAR_IMAGE"
+    return match.group(1)
+
+
+def sidecar_default_problem(sections: dict[str, list[str]]) -> str | None:
+    """Why [lmcache]'s third-party images are not exactly the api's default sidecar image, or None."""
+    locked = [without_digest(image) for image in third_party_lmcache(sections)]
+    if locked != [normalized(sidecar_default())]:
+        return f"{LOCK.name} [lmcache] does not lock the api's DEFAULT_SIDECAR_IMAGE, {sidecar_default()}"
     return None
 
 
@@ -244,7 +244,7 @@ def check() -> int:
         missing.append(str(LMCACHE_DOCKERFILE))
     if problem := sidecar_default_problem(sections):
         print(f"images-check: {problem}")
-        missing.append(str(SIDECAR_DEFAULT_SOURCE))
+        missing.append(str(LOCK))
     for path, text in manifests(sections).items():
         if not path.exists() or path.read_text() != text:
             print(f"images-check: {path.relative_to(DEPLOY)} does not match {LOCK.name}")
