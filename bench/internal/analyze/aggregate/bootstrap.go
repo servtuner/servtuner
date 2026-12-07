@@ -154,17 +154,56 @@ func bootstrapIntervals(seed uint64, sorted []float64, rules []PercentileRule) m
 		}
 	}
 	for i, rule := range rules {
-		draws := resampled[i]
-		sort.Float64s(draws)
 		value := stats.NearestRank(sorted, rule.Fraction)
-		// A percentile bootstrap interval can miss the point estimate, rarely,
-		// on discrete data or after thinning. The reported interval always
-		// contains the value it belongs to (schema/CLAUDE.md self-check).
-		low := min(stats.NearestRank(draws, BootstrapLowerFraction), value)
-		high := max(stats.NearestRank(draws, BootstrapUpperFraction), value)
+		low, high := intervalAround(resampled[i], value)
 		result[rule.Name] = spec.BootstrapInterval{Value: &value, CiLow: &low, CiHigh: &high, Samples: len(sorted)}
 	}
 	return result
+}
+
+// intervalAround returns the 2.5th and 97.5th percentiles of the resampled
+// statistic draws (sorted in place), widened to contain value. A percentile
+// bootstrap interval can miss the point estimate, rarely, on discrete data or
+// after thinning. The reported interval always contains the value it belongs
+// to (schema/CLAUDE.md self-check).
+func intervalAround(draws []float64, value float64) (low, high float64) {
+	sort.Float64s(draws)
+	return min(stats.NearestRank(draws, BootstrapLowerFraction), value), max(stats.NearestRank(draws, BootstrapUpperFraction), value)
+}
+
+// MeanDifference is the mean of with minus the mean of without (seconds), with
+// a bootstrap 95% interval that resamples each group on its own, as the two are
+// independent samples. Each group needs p50's Rule A count: a mean is a central
+// statistic, like the median, and Rule A's floor for one is 100. A smaller
+// group gives the reason and no number. Samples is the smaller group's size.
+// It returns nil when either group is empty.
+func MeanDifference(runID, label string, without, with []float64) *spec.BootstrapDifference {
+	if len(without) == 0 || len(with) == 0 {
+		return nil
+	}
+	smaller := min(len(without), len(with))
+	if needed := RuleFor(spec.PercentileNameP50).MinSamples; smaller < needed {
+		reason := fmt.Sprintf("%d requests in the smaller group, a change needs at least %d in each", smaller, needed)
+		return &spec.BootstrapDifference{Samples: smaller, InsufficientSamplesReason: &reason}
+	}
+	value := Mean(with) - Mean(without)
+	generator := splitMix64{state: seedFor(runID, label)}
+	withPool, withoutPool := thin(stats.SortedCopy(with), BootstrapMaxPoints), thin(stats.SortedCopy(without), BootstrapMaxPoints)
+	draws := make([]float64, BootstrapResamples)
+	for i := range draws {
+		draws[i] = resampledMean(&generator, withPool) - resampledMean(&generator, withoutPool)
+	}
+	low, high := intervalAround(draws, value)
+	return &spec.BootstrapDifference{Value: &value, CiLow: &low, CiHigh: &high, Samples: smaller}
+}
+
+// resampledMean is the mean of one resample of pool, drawn with replacement.
+func resampledMean(generator *splitMix64, pool []float64) float64 {
+	var sum float64
+	for range pool {
+		sum += pool[generator.below(len(pool))]
+	}
+	return sum / float64(len(pool))
 }
 
 // resampleRank returns the sorted index holding the order statistic at the

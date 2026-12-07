@@ -1850,6 +1850,43 @@ export interface components {
             result?: components["schemas"]["TuningBootResult"] | null;
         };
         /**
+         * BootstrapDifference
+         * @description A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check.
+         */
+        BootstrapDifference: components["schemas"]["BootstrapDifference1"] | components["schemas"]["BootstrapDifference2"];
+        /** BootstrapDifference1 */
+        BootstrapDifference1: {
+            /** Ci High */
+            ci_high: number;
+            /** Ci Low */
+            ci_low: number;
+            /** Insufficient Samples Reason */
+            insufficient_samples_reason?: string | null;
+            /**
+             * Samples
+             * @description Requests in the smaller of the two groups, which the minimum applies to.
+             */
+            samples: number;
+            /** Value */
+            value: number;
+        };
+        /** BootstrapDifference2 */
+        BootstrapDifference2: {
+            /** Ci High */
+            ci_high?: number | null;
+            /** Ci Low */
+            ci_low?: number | null;
+            /** Insufficient Samples Reason */
+            insufficient_samples_reason: string;
+            /**
+             * Samples
+             * @description Requests in the smaller of the two groups, which the minimum applies to.
+             */
+            samples: number;
+            /** Value */
+            value?: number | null;
+        };
+        /**
          * BootstrapInterval
          * @description A non-negative statistic with its bootstrap confidence interval, in the unit of the property that holds it. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why (too few samples for the percentile); never both. ci_low <= value <= ci_high is not expressible here and is a servtuner analyze self-check.
          */
@@ -1933,6 +1970,11 @@ export interface components {
             path: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /** CachedShareChange */
+        CachedShareChange: {
+            e2e?: components["schemas"]["BootstrapDifference"] | null;
+            ttft?: components["schemas"]["BootstrapDifference"] | null;
         };
         /** CachedShareLatency */
         CachedShareLatency: {
@@ -6825,6 +6867,7 @@ export interface components {
         StageAggregate: {
             /** Achieved Rps */
             achieved_rps: number;
+            cached_share_change?: components["schemas"]["CachedShareChange"] | null;
             e2e?: components["schemas"]["LatencySummary"] | null;
             /** Errors */
             errors: number;

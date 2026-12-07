@@ -662,6 +662,116 @@
         "title": "BootProbeView",
         "type": "object"
       },
+      "BootstrapDifference": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/BootstrapDifference1"
+          },
+          {
+            "$ref": "#/components/schemas/BootstrapDifference2"
+          }
+        ],
+        "description": "A difference, of either sign, with its bootstrap 95% interval, in seconds: a bootstrapInterval that may be negative. Either value, ci_low and ci_high are all present, or they are all absent and insufficient_samples_reason says why; never both. ci_low <= value <= ci_high is a servtuner analyze self-check.",
+        "title": "BootstrapDifference"
+      },
+      "BootstrapDifference1": {
+        "additionalProperties": false,
+        "properties": {
+          "ci_high": {
+            "title": "Ci High",
+            "type": "number"
+          },
+          "ci_low": {
+            "title": "Ci Low",
+            "type": "number"
+          },
+          "insufficient_samples_reason": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insufficient Samples Reason"
+          },
+          "samples": {
+            "description": "Requests in the smaller of the two groups, which the minimum applies to.",
+            "minimum": 0.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "ci_low",
+          "ci_high",
+          "samples"
+        ],
+        "title": "BootstrapDifference1",
+        "type": "object"
+      },
+      "BootstrapDifference2": {
+        "additionalProperties": false,
+        "properties": {
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "insufficient_samples_reason": {
+            "minLength": 1,
+            "title": "Insufficient Samples Reason",
+            "type": "string"
+          },
+          "samples": {
+            "description": "Requests in the smaller of the two groups, which the minimum applies to.",
+            "minimum": 0.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "samples",
+          "insufficient_samples_reason"
+        ],
+        "title": "BootstrapDifference2",
+        "type": "object"
+      },
       "BootstrapInterval": {
         "anyOf": [
           {
@@ -889,6 +999,33 @@
           "size_bytes"
         ],
         "title": "BundleFileResource",
+        "type": "object"
+      },
+      "CachedShareChange": {
+        "additionalProperties": false,
+        "properties": {
+          "e2e": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootstrapDifference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ttft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootstrapDifference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "CachedShareChange",
         "type": "object"
       },
       "CachedShareLatency": {
@@ -14281,6 +14418,16 @@
             "minimum": 0.0,
             "title": "Achieved Rps",
             "type": "number"
+          },
+          "cached_share_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CachedShareChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "e2e": {
             "anyOf": [

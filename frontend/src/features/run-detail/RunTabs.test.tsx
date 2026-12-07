@@ -507,11 +507,18 @@ describe("run detail tabs", () => {
     serveAnalysed(kvOffloadAnalysis);
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
-    // Stage 0: TTFT 229.5 ms on a miss and 230.4 ms mostly cached (+0.873 ms); end-to-end 2.290 s and 2.308 s.
+    // Stage 0: TTFT 229.5 ms on a miss and 230.4 ms mostly cached; end-to-end 2.290 s and 2.308 s. Its 80 misses
+    // are too few for a change, so bench gives the reason and no number.
     const row = within(table).getByRole("row", { name: /^Stage 0/ });
     expect(within(row).getAllByText("230 ms")).toHaveLength(2);
-    for (const cell of ["+0.873 ms", "2.29 s", "2.31 s", "+17.5 ms"]) {
+    for (const cell of ["2.29 s", "2.31 s"]) {
       expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    expect(within(row).getAllByText("n/a (n=80)")).toHaveLength(2);
+    // Stage 1: bench's change with its interval, around zero as the golden's latency does not depend on caching.
+    const next = within(table).getByRole("row", { name: /^Stage 1/ });
+    for (const cell of ["+0.123 ms", "−3.44 ms to +3.81 ms", "+2.46 ms", "−35.5 ms to +39.7 ms"]) {
+      expect(within(next).getByText(cell)).toBeInTheDocument();
     }
     // The golden has no partly cached group, so no such columns.
     expect(within(table).queryByRole("columnheader", { name: "Partly cached" })).toBeNull();
@@ -519,13 +526,21 @@ describe("run detail tabs", () => {
     // What the columns leave out is on hover.
     await userEvent.hover(within(row).getByText("2.29 s"));
     expect(await screen.findByText("80 requests, 128 prompt tokens (mean), 16 cached")).toBeInTheDocument();
+    await userEvent.hover(within(row).getAllByText("n/a (n=80)")[0]!);
+    expect(
+      await screen.findByText("80 requests in the smaller group, a change needs at least 100 in each"),
+    ).toBeInTheDocument();
   });
 
   it("adds partly cached columns when a stage has the group, and a dash where a stage lacks one", async () => {
     const [first, ...rest] = kvOffloadAnalysis.stages;
     const [miss, most] = first!.latency_by_cached_share!;
     // Stage 0 with partly cached requests and no misses: no change to show without a miss.
-    const partly = { ...first!, latency_by_cached_share: [{ ...miss!, share: "some" as const }, most!] };
+    const partly = {
+      ...first!,
+      latency_by_cached_share: [{ ...miss!, share: "some" as const }, most!],
+      cached_share_change: undefined,
+    };
     serveAnalysed({ ...kvOffloadAnalysis, stages: [partly, ...rest] });
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
@@ -536,21 +551,22 @@ describe("run detail tabs", () => {
     expect(within(row).getByText("2.29 s")).toBeInTheDocument();
   });
 
-  it("signs a faster change with a minus and leaves an equal one plain", async () => {
+  it("shows bench's change signed, with each end of its interval signed", async () => {
     const [first, ...rest] = kvOffloadAnalysis.stages;
-    const [miss, most] = first!.latency_by_cached_share!;
-    // Mostly cached: TTFT 50 ms below the miss, end-to-end exactly the miss's.
-    const faster = {
-      ...most!,
-      ttft: { ...most!.ttft!, mean_seconds: miss!.ttft!.mean_seconds! - 0.05 },
-      e2e: { ...most!.e2e!, mean_seconds: miss!.e2e!.mean_seconds },
+    // Mostly cached: TTFT 50 ms below the miss, end-to-end the same as the miss's.
+    const change = {
+      ttft: { value: -0.05, ci_low: -0.07, ci_high: -0.03, samples: 100 },
+      e2e: { value: 0, ci_low: -0.01, ci_high: 0.01, samples: 100 },
     };
-    serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, latency_by_cached_share: [miss!, faster] }, ...rest] });
+    serveAnalysed({ ...kvOffloadAnalysis, stages: [{ ...first!, cached_share_change: change }, ...rest] });
     renderApp(`/runs/${succeededRun.id}?tab=server`);
     const table = (await screen.findByRole("heading", { name: "Response time by cached share" })).parentElement!;
     const row = within(table).getByRole("row", { name: /^Stage 0/ });
-    expect(within(row).getByText("−50 ms")).toBeInTheDocument();
-    expect(within(row).getByText("0 ms")).toBeInTheDocument();
+    for (const cell of ["−50 ms", "−70 ms to −30 ms", "0 ms", "−10 ms to +10 ms"]) {
+      expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    await userEvent.hover(within(row).getByText("−50 ms"));
+    expect(await screen.findByText("95% interval; the smaller group has 100 requests")).toBeInTheDocument();
   });
 
   it("sets prefill speed against LMCache's load speed in a part of its own", async () => {

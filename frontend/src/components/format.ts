@@ -47,6 +47,23 @@ export function formatSigned(value: number, format: (magnitude: number) => strin
   return plus && value > 0 ? `+${format(value)}` : format(value);
 }
 
+/**
+ * An interval of changes, each end signed, as it may cross zero: "−755 ms to +5.34 ms", with the figures its ends need
+ * to differ ("−373.4 ms to −372.9 ms"); null when it has no width, as the value alone says it all. format writes a
+ * magnitude, unit included, at the significant figures it is given.
+ */
+export function formatSignedRange(
+  low: number,
+  high: number,
+  format: (magnitude: number, digits: number) => string,
+): string | null {
+  if (low === high) return null;
+  const end = (value: number, digits: number) =>
+    formatSigned(value, (magnitude) => format(magnitude, digits), { plus: true });
+  const digits = distinctDigits(low, high, end, 3);
+  return `${end(low, digits)} to ${end(high, digits)}`;
+}
+
 export function formatNumber(value: number | null | undefined, digits = 4): string {
   if (value == null) return "–";
   if (Math.abs(value) >= 10 ** digits) return formatWhole(value);
