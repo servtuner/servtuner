@@ -89,7 +89,7 @@ func LoadRun(ctx context.Context, store storage.BundleStore, records input.Recor
 	if run.PostSnapshot, err = readOptionalDocument[spec.TargetSnapshot](ctx, store, bundle.SnapshotPostJSON, spec.SchemaTargetSnapshot); err != nil {
 		return input.Run{}, err
 	}
-	run.CapturedKnobs, err = capturedKnobs(runSpec, firstSnapshot(run))
+	run.CapturedKnobs, err = target.SnapshotKnobs(runSpec.Target.Type, firstSnapshot(run))
 	if err != nil {
 		return input.Run{}, err
 	}
@@ -108,38 +108,6 @@ func LoadRun(ctx context.Context, store storage.BundleStore, records input.Recor
 		}
 	}
 	return run, nil
-}
-
-// capturedKnobs reads the knobs back out of the snapshot with the target
-// adapter that wrote them (target.KnobsFromWorkload), so the extraction rules
-// live in one place. Knobs that only the live endpoints reveal are not in the
-// snapshot document; the pipeline passes those in input.Run.CapturedKnobs
-// itself.
-func capturedKnobs(runSpec spec.RunSpec, snapshot *spec.TargetSnapshot) (map[string]spec.KnobValue, error) {
-	if snapshot == nil {
-		return nil, nil
-	}
-	adapter, err := target.AdapterFor(runSpec.Target.Type)
-	if err != nil {
-		return nil, err
-	}
-	for _, workload := range snapshot.Workloads {
-		if workload.Role != spec.WorkloadRoleTarget {
-			continue
-		}
-		knobs := adapter.KnobsFromWorkload(workload)
-		if runSpec.Target.Type == spec.TargetTypeVllm && len(knobs) > 0 {
-			// Whether vLLM ran with LMCache: its connector in the args the snapshot captured, so a
-			// declared kv_offload is verified, not merely named.
-			offload := target.KVOffloadOff
-			if info := workload.TargetInfo; info != nil && info.KvOffload != nil && info.KvOffload.Connector != nil {
-				offload = target.KVOffloadOn
-			}
-			knobs[target.KnobKVOffload] = offload
-		}
-		return knobs, nil
-	}
-	return nil, nil
 }
 
 // buildCharts builds the chart-ready files from the run's records, with each

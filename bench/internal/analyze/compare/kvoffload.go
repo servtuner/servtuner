@@ -27,13 +27,13 @@ const (
 	kvOffloadNone = target.KVOffloadOff
 	// The settings LMCache's frontend reports, under the names of the knobs that
 	// set them, so a RunSpec that declares the knob keeps its own value.
-	kvOffloadMemoryTierKnob = "lmcache.l1_size_gb"
-	kvOffloadChunkKnob      = "lmcache.chunk_size"
+	kvOffloadMemoryTierKnob = target.KnobLMCacheL1SizeGB
+	kvOffloadChunkKnob      = target.KnobLMCacheChunkSize
 	// kvOffloadStorageKnob lists the storage tiers' types in cascade order; no
 	// one knob sets them.
 	kvOffloadStorageKnob = "kv_offload.storage_tiers"
-	// gibibyte is LMCache's GB (--l1-size-gb allocates size x 1024^3 bytes).
-	gibibyte = 1 << 30
+	// gibibyte is LMCache's GB in a size (--l1-size-gb allocates size x 2^30 bytes).
+	gibibyte = target.LMCacheSizeBytesPerGB
 	// memoryTierDecimals rounds the tier's size in GB, so the bytes LMCache
 	// allocated read back as the size that was asked for.
 	memoryTierDecimals = 2

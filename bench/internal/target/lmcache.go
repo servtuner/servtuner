@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -16,22 +17,123 @@ import (
 // /version, /config, /config/adapters and /status, as LMCache v0.5.8 serves
 // them. /env is never read: it dumps the process environment, secrets included.
 
-// lmcacheConfigKeys are the /config fields copied into server.config, by dotted
-// path: settings servtuner can explain or tune. Nothing else is copied, since
-// /config also holds paths, hosts, key files and storage adapter settings that
-// can carry credentials.
-var lmcacheConfigKeys = map[string]bool{
-	"mp.chunk_size": true, "mp.max_workers": true, "mp.max_gpu_workers": true, "mp.max_cpu_workers": true,
-	"mp.supported_transfer_mode": true, "mp.engine_type": true, "mp.hash_algorithm": true, "mp.isolated_ipc": true,
-	"mp.transport": true,
-	"storage_manager.l1_manager_config.memory_config.size_in_bytes": true,
-	"storage_manager.l1_manager_config.memory_config.use_lazy":      true,
-	"storage_manager.eviction_config.eviction_policy":               true,
-	"storage_manager.eviction_config.trigger_watermark":             true,
-	"storage_manager.eviction_config.eviction_ratio":                true,
-	"storage_manager.store_policy":                                  true,
-	"storage_manager.prefetch_policy":                               true,
-	"storage_manager.prefetch_inflight_watermark":                   true,
+// LMCacheSizeBytesPerGB is LMCache's GB in a size: `lmcache server
+// --l1-size-gb G` allocates int(G x 2^30) bytes, as do its other *_gb flags.
+// Its throughput histograms count a GB as 1e9 bytes instead
+// (analyze.LMCacheBytesPerGB); the two must not be mixed.
+const LMCacheSizeBytesPerGB = 1 << 30
+
+// lmcacheL1SizeKey is the /config field that holds the memory tier's size in
+// bytes, set by --l1-size-gb.
+const lmcacheL1SizeKey = "storage_manager.l1_manager_config.memory_config.size_in_bytes"
+
+// lmcacheConfigKnobs are the /config fields that report the value of a knob in
+// the LMCache catalog, by dotted path, with the knob each one reports: the one
+// table that turns the snapshot's server.config into captured knobs
+// (LMCacheConfigKnobs). Each field is the value LMCache built from that flag
+// alone (lmcache.v1.multiprocess.config and lmcache.v1.distributed.config at
+// v0.5.8), so a declared knob can be checked against it; the memory tier's size
+// is the one field in another unit (bytes, converted back in
+// lmcacheConfigKnobValue). The worker counts are the effective ones
+// (--max-gpu-workers and --max-cpu-workers default to --max-workers), and
+// use_lazy is off when hugepages or the device rule it out: what the server
+// runs, which is what a declared knob is checked against. Left out because
+// their field is not the flag's value alone: --l1-init-size-gb (capped at the
+// tier's size) and --rocm-host-event-wait (an environment variable turns it on
+// too).
+var lmcacheConfigKnobs = map[string]string{
+	"mp.chunk_size":                        KnobLMCacheChunkSize,
+	"mp.max_workers":                       "lmcache.max_workers",
+	"mp.max_gpu_workers":                   "lmcache.max_gpu_workers",
+	"mp.max_cpu_workers":                   "lmcache.max_cpu_workers",
+	"mp.supported_transfer_mode":           "lmcache.supported_transfer_mode",
+	"mp.engine_type":                       "lmcache.engine_type",
+	"mp.hash_algorithm":                    "lmcache.hash_algorithm",
+	"mp.isolated_ipc":                      "lmcache.isolated_ipc",
+	"mp.separate_object_groups":            "lmcache.separate_object_groups",
+	"mp.enable_segmented_prefix":           "lmcache.enable_segmented_prefix",
+	"mp.enable_dedup_content_fingerprint":  "lmcache.enable_dedup_content_fingerprint",
+	"mp.enable_dedup_content_kv":           "lmcache.enable_dedup_content_kv",
+	"mp.enable_blend_reorder":              "lmcache.enable_blend_reorder",
+	"mp.null_block_id":                     "lmcache.null_block_id",
+	"mp.session_ttl_seconds":               "lmcache.session_ttl_seconds",
+	"mp.kv_event_log_size":                 "lmcache.kv_event_log_size",
+	"mp.worker_reap_timeout_seconds":       "lmcache.worker_reap_timeout_seconds",
+	"mp.worker_registration_grace_seconds": "lmcache.worker_registration_grace_seconds",
+	lmcacheL1SizeKey:                       KnobLMCacheL1SizeGB,
+	"storage_manager.l1_manager_config.memory_config.use_lazy":      "lmcache.l1_use_lazy",
+	"storage_manager.l1_manager_config.memory_config.align_bytes":   "lmcache.l1_align_bytes",
+	"storage_manager.l1_manager_config.memory_config.use_hugepages": "lmcache.l1_use_hugepages",
+	"storage_manager.l1_manager_config.memory_config.mlock":         "lmcache.l1_mlock",
+	"storage_manager.l1_manager_config.write_ttl_seconds":           "lmcache.l1_write_ttl_seconds",
+	"storage_manager.l1_manager_config.read_ttl_seconds":            "lmcache.l1_read_ttl_seconds",
+	"storage_manager.eviction_config.eviction_policy":               "lmcache.eviction_policy",
+	"storage_manager.eviction_config.trigger_watermark":             "lmcache.eviction_trigger_watermark",
+	"storage_manager.eviction_config.eviction_ratio":                "lmcache.eviction_ratio",
+	"storage_manager.store_policy":                                  "lmcache.l2_store_policy",
+	"storage_manager.prefetch_policy":                               "lmcache.l2_prefetch_policy",
+	"storage_manager.prefetch_inflight_watermark":                   "lmcache.l2_prefetch_inflight_watermark",
+	"storage_manager.periodic_notifier_interval_ms":                 "lmcache.periodic_notifier_interval_ms",
+	"observability.metrics_sample_rate":                             "lmcache.metrics_sample_rate",
+	"observability.extra_logging_enabled":                           "lmcache.enable_extra_logging",
+	"observability.extra_logging_interval":                          "lmcache.extra_logging_interval",
+	"observability.gc_monitor.enabled":                              "lmcache.enable_gc_monitor",
+	"observability.gc_monitor.min_pause_ms":                         "lmcache.gc_monitor_min_pause_ms",
+	"observability.gc_monitor.top_objects":                          "lmcache.gc_monitor_top_objects",
+}
+
+// lmcacheConfigKeys are the /config fields copied into server.config: the
+// fields that report a knob, and mp.transport (a setting servtuner owns, kept
+// to explain the server). Nothing else is copied, since /config also holds
+// paths, hosts, key files and storage adapter settings that can carry
+// credentials.
+var lmcacheConfigKeys = func() map[string]bool {
+	keys := map[string]bool{"mp.transport": true}
+	for key := range lmcacheConfigKnobs {
+		keys[key] = true
+	}
+	return keys
+}()
+
+// lmcacheGBDecimals rounds the memory tier's size in GB read back from bytes.
+// LMCache truncates G x 2^30 to whole bytes, so the bytes fall short of the
+// size asked for by under one byte; a millionth of a GB (about 1 KiB) absorbs
+// that and still tells apart any two sizes typed with six decimals or fewer.
+const lmcacheGBDecimals = 6
+
+// LMCacheConfigKnobs are the knobs an LMCache server's /config reported (the
+// snapshot's kv_offload.server.config), under their catalog names and in the
+// knobs' own units; nil when it reported none. A knob /config does not report
+// is absent, so a declared one stays unverified.
+func LMCacheConfigKnobs(config spec.KvOffloadServerConfig) Knobs {
+	var knobs Knobs
+	for key, value := range config {
+		name, isKnob := lmcacheConfigKnobs[key]
+		if !isKnob {
+			continue
+		}
+		if converted, ok := lmcacheConfigKnobValue(key, value); ok {
+			if knobs == nil {
+				knobs = Knobs{}
+			}
+			knobs[name] = converted
+		}
+	}
+	return knobs
+}
+
+// lmcacheConfigKnobValue is a /config value in its knob's unit: the memory
+// tier's bytes in LMCache's GB, every other value as it is.
+func lmcacheConfigKnobValue(key string, value spec.KnobValue) (spec.KnobValue, bool) {
+	if key != lmcacheL1SizeKey {
+		return value, true
+	}
+	bytes, ok := value.(float64)
+	if !ok || bytes <= 0 {
+		return nil, false
+	}
+	scale := math.Pow(10, lmcacheGBDecimals)
+	return math.Round(bytes/LMCacheSizeBytesPerGB*scale) / scale, true
 }
 
 // lmcacheDefaultTier is the tag of LMCache's single memory tier.
