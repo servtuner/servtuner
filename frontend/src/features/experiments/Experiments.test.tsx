@@ -168,8 +168,14 @@ describe("experiments with and without KV offload", () => {
     await userEvent.unhover(within(rowOf(block, "Queue")).getByText("0 ms"));
     await waitForElementToBeRemoved(() => screen.queryByText(repeats));
     // Three figures would round both ends of the tight paired TTFT interval to −373 ms.
-    expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −373.4 ms to −372.6 ms, 100 pairs");
-    expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −359 ms to −351 ms, 100 pairs");
+    expect(rowOf(block, PAIRED[0]!)).toHaveTextContent("−373 ms −373.2 ms to −372.8 ms, 100 pairs");
+    expect(rowOf(block, PAIRED[1]!)).toHaveTextContent("−355 ms −357 ms to −353 ms, 100 pairs");
+    await userEvent.hover(within(rowOf(block, PAIRED[1]!)).getByText("−355 ms", { exact: false }));
+    expect(
+      await screen.findByText(
+        "Mean difference over 100 pairs of requests, 95% interval from 20 batch means in schedule order.",
+      ),
+    ).toBeInTheDocument();
     expect(rowOf(block, "SLO-max rate")).toHaveTextContent("+40 RPS +27.8 RPS to +52.2 RPS");
     await userEvent.hover(within(rowOf(block, "SLO-max rate")).getByText("+40 RPS", { exact: false }));
     expect(await screen.findByText(repeats)).toBeInTheDocument();
