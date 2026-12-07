@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -273,6 +274,53 @@ func TestAVLLMThatCannotStartStopsLMCache(t *testing.T) {
 	}
 	if got := status(t, server); got.KVOffload == nil || got.KVOffload.State != StateStopped {
 		t.Errorf("LMCache after vLLM failed to start: %+v", got.KVOffload)
+	}
+}
+
+// startPair starts vLLM with LMCache beside it and returns their status.
+func startPair(t *testing.T, server *httptest.Server, dir string) Status {
+	t.Helper()
+	host, port := frontend(t, dir, http.StatusOK, false)
+	if response, body := call(t, server, http.MethodPut, "/server", withKVOffload(host, port)); response.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /server: %d %s", response.StatusCode, body)
+	}
+	got := status(t, server)
+	if got.State != StateRunning || got.KVOffload == nil || got.KVOffload.State != StateRunning {
+		t.Fatalf("status %+v, kv_offload %+v", got, got.KVOffload)
+	}
+	return got
+}
+
+// TestAVLLMThatExitsStopsLMCache: a vLLM that exits after it started (in boot
+// or later) takes the LMCache started with it down too, and GET /server shows
+// both down.
+func TestAVLLMThatExitsStopsLMCache(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	started := startPair(t, server, dir)
+	if err := syscall.Kill(-started.PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool {
+		got := status(t, server)
+		return got.State == StateExited && got.KVOffload.State == StateStopped
+	}, "vLLM exited and LMCache stopped")
+	eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "lmcache-running"))
+		return os.IsNotExist(err)
+	}, "the fake LMCache to end")
+}
+
+// TestAnLMCacheThatExitsLeavesVLLMServing: vLLM keeps serving without the
+// offload tier when LMCache exits, so the launcher only reports it.
+func TestAnLMCacheThatExitsLeavesVLLMServing(t *testing.T) {
+	_, server, dir := newKVOffloadLauncher(t, "")
+	started := startPair(t, server, dir)
+	if err := syscall.Kill(-started.KVOffload.PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return status(t, server).KVOffload.State == StateExited }, "LMCache exited")
+	if got := status(t, server); got.State != StateRunning || got.PID != started.PID {
+		t.Errorf("vLLM after LMCache exited: %+v; want the same vLLM running", got)
 	}
 }
 

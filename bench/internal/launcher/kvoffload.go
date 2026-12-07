@@ -3,7 +3,9 @@ package launcher
 // A KV offload layer beside vLLM: PUT /server with a kv_offload starts `lmcache server <args>` first, waits
 // for its frontend to answer /healthcheck (vLLM's connector waits for the server at boot and fails after a
 // timeout), then starts vLLM. One call starts or stops the pair, so they never drift apart: stopping or
-// restarting the server stops both, and a failed vLLM start stops LMCache again.
+// restarting the server stops both, and a vLLM that fails to start or exits, in boot or later, stops
+// LMCache too (stopPartner). An LMCache that exits leaves vLLM serving: vLLM runs on without the offload
+// tier and reconnects when an LMCache answers again.
 //
 // Unlike vLLM's, LMCache's flags are allowlisted (kvOffloadFlags): argparse accepts any unambiguous prefix
 // of a flag, and several LMCache flags take a path to write, a key, or a module to import, so a denylist
@@ -391,6 +393,26 @@ func waitHealthy(ctx context.Context, frontend string, exited <-chan struct{}) e
 			return fmt.Errorf("its frontend at %s did not answer in time", frontend)
 		case <-ticker.C:
 		}
+	}
+}
+
+// stopPartner stops the LMCache started with a vLLM that exited on its own, in boot or later: it holds
+// pinned memory and a CUDA context that only serve that vLLM. It waits for any start or stop in progress
+// (startMu); one that already replaced the pair stopped this LMCache itself, so then nothing is left to do.
+// The reverse does not hold: an LMCache that exits leaves vLLM running, which keeps serving without the
+// offload tier and reconnects when an LMCache answers again, so GET /server only reports it.
+func (l *Launcher) stopPartner(partner *kvOffloadProcessState) {
+	if partner == nil {
+		return
+	}
+	l.startMu.Lock()
+	defer l.startMu.Unlock()
+	l.mu.Lock()
+	current := l.kvOffload == partner
+	l.mu.Unlock()
+	if current {
+		l.stopKVOffloadProcess(partner)
+		l.clearKVOffloadDisk()
 	}
 }
 
