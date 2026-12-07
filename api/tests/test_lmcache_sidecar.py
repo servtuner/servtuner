@@ -1,0 +1,248 @@
+"""LMCache in a sidecar on Kubernetes (kv_offload placement sidecar): the pod's two containers,
+the GPU claim they share, their memory, and switching between placements."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, override
+
+import pytest
+
+from servtuner_api.deployer.base import DeployInputError, ObjectRef, ResourceTypeMissingError
+from servtuner_api.deployer.manifests import labels_of
+from servtuner_api.managed_targets.spec import (
+    DEFAULT_SIDECAR_DEVICE_CLASS,
+    DEFAULT_SIDECAR_IMAGE,
+    ManagedTargetSpec,
+)
+from tests.support.managed import NAME, NAMESPACE, FakeCluster
+from tests.test_deployer import BASE
+from tests.test_deployer_lmcache import KEY, applied, deployer
+
+CLAIM_TEMPLATE = ObjectRef("resource.k8s.io/v1", "ResourceClaimTemplate", NAMESPACE, f"{NAME}-gpu")
+
+
+def spec(**offload: Any) -> ManagedTargetSpec:
+    return ManagedTargetSpec.model_validate(
+        BASE | {"memory": "16Gi", "kv_offload": {"memory_tier_gb": 4, "api_key": KEY, **offload}}
+    )
+
+
+SIDECAR = spec(placement="sidecar")
+
+
+def pod_of(cluster: FakeCluster) -> dict[str, Any]:
+    deployment = cluster.objects[ObjectRef("apps/v1", "Deployment", NAMESPACE, NAME)]
+    return dict(deployment["spec"]["template"]["spec"])
+
+
+def test_lmcache_runs_in_its_own_container_sharing_vllms_gpus(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    args = deployed.deploy(NAME, NAMESPACE, SIDECAR, {"vllm.max_num_seqs": 64})
+    manifests = applied(cluster)
+    pod = manifests["Deployment"]["spec"]["template"]["spec"]
+    (vllm,) = pod["containers"]
+    (lmcache,) = pod["initContainers"]
+
+    # vLLM runs vllm serve alone, connected to the server on the pod's loopback.
+    assert vllm["command"] == ["vllm", "serve"]
+    assert vllm["args"] == args
+    assert '"lmcache.mp.server_urls": "tcp://127.0.0.1:5555"' in args[-1]
+    # LMCache is a native sidecar from its own image: it starts first, vLLM once its frontend
+    # answers, and it restarts on its own.
+    assert lmcache["name"] == "lmcache"
+    assert lmcache["image"] == DEFAULT_SIDECAR_IMAGE
+    assert lmcache["restartPolicy"] == "Always"
+    assert lmcache["command"] == ["lmcache", "server"]
+    assert lmcache["args"] == [
+        "--host=127.0.0.1",
+        "--port=5555",
+        "--http-host=0.0.0.0",
+        "--http-port=8080",
+        "--api-key-file=/etc/servtuner/lmcache/api-key",
+        "--eviction-policy=LRU",
+        "--l1-size-gb=4",
+    ]
+    assert lmcache["startupProbe"] == {
+        "httpGet": {"path": "/healthcheck", "port": "lmcache"},
+        "periodSeconds": 2,
+        "failureThreshold": 300,  # 600 s, as in vLLM's container
+    }
+    assert lmcache["ports"] == [{"name": "lmcache", "containerPort": 8080}]
+    assert all(port["name"] != "lmcache" for port in vllm["ports"])
+
+    # One claim, from a template named after the target, for every GPU vLLM uses; both
+    # containers name it, and neither asks the device plugin.
+    assert pod["resourceClaims"] == [{"name": "gpu", "resourceClaimTemplateName": f"{NAME}-gpu"}]
+    template = manifests["ResourceClaimTemplate"]
+    assert template["metadata"] == {
+        "name": f"{NAME}-gpu",
+        "namespace": NAMESPACE,
+        "labels": labels_of(NAME),
+    }
+    assert template["spec"]["spec"]["devices"]["requests"] == [
+        {
+            "name": "gpu",
+            "exactly": {
+                "deviceClassName": DEFAULT_SIDECAR_DEVICE_CLASS,
+                "allocationMode": "ExactCount",
+                "count": 2,
+            },
+        }
+    ]
+    for container in (vllm, lmcache):
+        assert container["resources"]["claims"] == [{"name": "gpu"}]
+        assert "nvidia.com/gpu" not in container["resources"]["requests"]
+        assert "nvidia.com/gpu" not in container["resources"]["limits"]
+        # One /dev/shm, the pod's memory emptyDir, and one uid: CUDA IPC between them needs both.
+        assert {"name": "shm", "mountPath": "/dev/shm"} in container["volumeMounts"]
+        assert container["securityContext"] == {"runAsUser": 0}
+        assert {"name": "DO_NOT_TRACK", "value": "1"} in container["env"]
+        assert {
+            "name": "lmcache-key",
+            "mountPath": "/etc/servtuner/lmcache",
+            "readOnly": True,
+        } in container["volumeMounts"]
+    # vLLM's connector reads the key the server's --api-key-file does.
+    assert {"name": "LMCACHE_API_KEY_FILE", "value": "/etc/servtuner/lmcache/api-key"} in vllm[
+        "env"
+    ]
+    # LMCache's container needs none of vLLM's Hugging Face settings.
+    assert all(variable["name"] != "HF_TOKEN" for variable in lmcache["env"])
+    # Memory per container: vLLM's own, and the tier with the server's 2 GiB on LMCache's.
+    assert vllm["resources"]["requests"] == {"cpu": "16", "memory": "16Gi"}
+    assert vllm["resources"]["limits"] == {"memory": "16Gi"}
+    assert lmcache["resources"]["requests"] == {"memory": "6Gi"}
+    assert lmcache["resources"]["limits"] == {"memory": "6Gi"}
+
+    # Nothing privileged, nothing of the host's, and no shared process namespace.
+    assert not {"hostIPC", "hostNetwork", "hostPID", "shareProcessNamespace"} & pod.keys()
+    for container in (vllm, lmcache):
+        assert set(container["securityContext"]) == {"runAsUser"}
+
+    # The frontend's Service port and scrape find the sidecar's port by name, as before.
+    assert {"name": "lmcache", "port": 8080, "targetPort": "lmcache"} in manifests["Service"][
+        "spec"
+    ]["ports"]
+    endpoints = manifests["PodMonitor"]["spec"]["podMetricsEndpoints"]
+    assert [endpoint["port"] for endpoint in endpoints] == ["http", "lmcache"]
+    # The claim template is applied before the pod that names it.
+    kinds = [ref.kind for ref in cluster.applied]
+    assert kinds.index("ResourceClaimTemplate") < kinds.index("Deployment")
+
+
+def test_the_sidecars_image_device_class_tier_and_disk_come_from_the_spec(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    chosen = spec(
+        placement="sidecar",
+        sidecar_image="registry.example/lmcache/standalone:v0.6.0",
+        device_class="gpu.example.com",
+        disk_tier_gb=10,
+    )
+    deployed.deploy(NAME, NAMESPACE, chosen, {"lmcache.l1_size_gb": 8})
+    pod = pod_of(cluster)
+    (vllm,) = pod["containers"]
+    (lmcache,) = pod["initContainers"]
+    assert lmcache["image"] == "registry.example/lmcache/standalone:v0.6.0"
+    request = cluster.objects[CLAIM_TEMPLATE]["spec"]["spec"]["devices"]["requests"][0]
+    assert request["exactly"]["deviceClassName"] == "gpu.example.com"
+    # A tier knob sizes LMCache's container only.
+    assert "--l1-size-gb=8" in lmcache["args"]
+    assert lmcache["resources"]["limits"]["memory"] == "10Gi"
+    assert vllm["resources"]["limits"]["memory"] == "16Gi"
+    # The disk tier is the server's: mounted in its container, not vLLM's.
+    disk = {"name": "lmcache-disk", "mountPath": "/var/cache/lmcache"}
+    assert disk in lmcache["volumeMounts"] and disk not in vllm["volumeMounts"]
+
+
+def test_switching_placements_adds_and_removes_the_claim_template(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.deploy(NAME, NAMESPACE, spec(), {})
+    assert CLAIM_TEMPLATE not in cluster.objects
+    assert "initContainers" not in pod_of(cluster)
+    (container,) = pod_of(cluster)["containers"]
+    assert container["resources"]["limits"]["nvidia.com/gpu"] == "2"
+
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    assert CLAIM_TEMPLATE in cluster.objects
+    assert pod_of(cluster)["initContainers"][0]["name"] == "lmcache"
+
+    # Back into vLLM's container: the pod names no claim, and the template goes after it.
+    deployed.deploy(NAME, NAMESPACE, spec(), {})
+    assert CLAIM_TEMPLATE not in cluster.objects
+    assert cluster.deleted == [CLAIM_TEMPLATE]
+    assert not {"initContainers", "resourceClaims"} & pod_of(cluster).keys()
+    (container,) = pod_of(cluster)["containers"]
+    assert container["command"][:2] == ["bash", "-c"]
+    assert "securityContext" not in container
+
+    # Off for one deploy (the kv_offload knob) leaves no claim template either.
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {"kv_offload": "none"})
+    assert CLAIM_TEMPLATE not in cluster.objects
+    assert pod_of(cluster)["containers"][0]["resources"]["limits"]["nvidia.com/gpu"] == "2"
+
+
+def test_a_claim_template_asking_for_other_gpus_is_replaced(tmp_path: Path) -> None:
+    # A template's spec cannot change: the cluster adds its defaults, which do not count as a
+    # change, but another device class or count replaces the template.
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    stored = cluster.objects[CLAIM_TEMPLATE]
+    stored["spec"]["spec"]["devices"]["requests"][0]["exactly"]["adminAccess"] = False
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    assert cluster.deleted == []
+    deployed.deploy(NAME, NAMESPACE, spec(placement="sidecar", device_class="gpu.example.com"), {})
+    assert cluster.deleted == [CLAIM_TEMPLATE]
+    request = cluster.objects[CLAIM_TEMPLATE]["spec"]["spec"]["devices"]["requests"][0]
+    assert request["exactly"]["deviceClassName"] == "gpu.example.com"
+
+
+def test_teardown_removes_the_claim_template_whatever_the_spec_says(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    deployed.teardown(NAME, NAMESPACE, spec())
+    assert CLAIM_TEMPLATE in cluster.deleted
+    assert not any(ref.kind in {"Deployment", "ResourceClaimTemplate"} for ref in cluster.objects)
+
+
+def test_a_claim_template_servtuner_did_not_make_is_left_alone(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    cluster.objects[CLAIM_TEMPLATE] = {"metadata": {"name": f"{NAME}-gpu", "labels": {}}}
+    deployed.deploy(NAME, NAMESPACE, spec(), {})
+    deployed.teardown(NAME, NAMESPACE, spec())
+    assert CLAIM_TEMPLATE in cluster.objects
+
+
+class NoDraCluster(FakeCluster):
+    """A cluster that serves no resource.k8s.io/v1 (before Kubernetes 1.34)."""
+
+    @override
+    def get(self, ref: ObjectRef) -> dict[str, Any] | None:
+        if ref.kind == "ResourceClaimTemplate":
+            raise ResourceTypeMissingError(ref.kind)
+        return super().get(ref)
+
+    @override
+    def apply(self, manifest: dict[str, Any]) -> None:
+        if manifest["kind"] == "ResourceClaimTemplate":
+            raise ResourceTypeMissingError(manifest["kind"])
+        super().apply(manifest)
+
+
+def test_a_cluster_without_dra_refuses_a_sidecar_and_applies_nothing(tmp_path: Path) -> None:
+    cluster = NoDraCluster()
+    deployed, _ = deployer(cluster, tmp_path)
+    with pytest.raises(DeployInputError, match="no ResourceClaimTemplate resource.*1.34"):
+        deployed.deploy(NAME, NAMESPACE, SIDECAR, {})
+    # The ownership check reads the template first; nothing else was applied.
+    assert cluster.applied == []
+    # LMCache in vLLM's container needs no DRA, and teardown skips the kind.
+    deployed.deploy(NAME, NAMESPACE, spec(), {})
+    deployed.teardown(NAME, NAMESPACE, spec())

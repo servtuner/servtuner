@@ -1,15 +1,13 @@
-"""The Deployer on a cluster: render, check ownership and Secrets, apply, poll; and the
-lightkube client it uses."""
+"""The Deployer on a cluster: render, check ownership and Secrets, apply, poll. Its lightkube
+client is deployer.cluster."""
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, override
 
 from servtuner_api.deployer.base import (
-    HTTP_NOT_FOUND,
     AnySpec,
     BootProbes,
     Checker,
@@ -48,7 +46,11 @@ from servtuner_api.deployer.manifests import (
     serving_args,
     tls_secret_name,
 )
-from servtuner_api.kubernetes_decoders import prepare_decoders
+from servtuner_api.deployer.sidecar import (
+    CLAIM_TEMPLATE_KIND,
+    gpu_claim_template_ref,
+    same_claim,
+)
 from servtuner_api.managed_targets.runs import (
     LMCACHE_KEY_FIELD,
     ca_secret_name,
@@ -57,7 +59,6 @@ from servtuner_api.managed_targets.runs import (
 )
 from servtuner_api.managed_targets.spec import (
     MANAGED_TARGET_LABEL,
-    SIDECAR_NOT_YET_SUPPORTED,
     ManagedTargetSpec,
     ObjectStoreModel,
     TlsTransport,
@@ -100,10 +101,10 @@ class Deployer(BootProbes):
         kv_offload: KvOffloadPod | None = None
         connector_args: list[str] = []
         if spec.kv_offload is not None:
-            if spec.kv_offload.placement == "sidecar":
-                raise DeployInputError(
-                    [*sidecar_knob_problems(lmcache_knobs), SIDECAR_NOT_YET_SUPPORTED]
-                )
+            if spec.kv_offload.placement == "sidecar" and (
+                problems := sidecar_knob_problems(lmcache_knobs)
+            ):
+                raise DeployInputError(problems)
             if self.monitor == "scrape-annotations":
                 raise DeployInputError([KV_OFFLOAD_NEEDS_PODMONITOR])
             if self.store is None:
@@ -147,18 +148,43 @@ class Deployer(BootProbes):
                 if manifest["kind"] == "Deployment":
                     metadata = manifest["spec"]["template"].setdefault("metadata", {})
                     metadata.setdefault("annotations", {})[RESTARTED_AT_ANNOTATION] = restarted_at
+        claim_template = gpu_claim_template_ref(name, namespace)
         try:
             self._check_ownership(name, manifests)
             self._check_secrets(name, namespace, spec)
-            # The PodMonitor first: on a cluster without the Prometheus Operator it fails before
-            # anything else is applied.
-            for manifest in sorted(manifests, key=lambda item: item["kind"] != PODMONITOR_KIND):
+            # The kinds a cluster may lack first: without the Prometheus Operator, or without DRA,
+            # the deploy fails before anything else is applied.
+            for manifest in sorted(manifests, key=lambda item: item["kind"] not in OPTIONAL_KINDS):
+                if manifest["kind"] == CLAIM_TEMPLATE_KIND:
+                    self._drop_changed_claim_template(claim_template, manifest)
                 self.cluster.apply(manifest)
         except ResourceTypeMissingError as error:
             if error.kind == PODMONITOR_KIND:
                 raise DeployInputError([NO_PODMONITOR]) from error
+            if error.kind == CLAIM_TEMPLATE_KIND:
+                raise DeployInputError([NO_DRA]) from error
             raise
+        if not any(manifest["kind"] == CLAIM_TEMPLATE_KIND for manifest in manifests):
+            # LMCache moved back into vLLM's container (or off): the new pod names no claim, and
+            # the old pod's claim outlives its template until the pod goes.
+            self._delete_if_owned(claim_template, name)
         return args
+
+    def _drop_changed_claim_template(self, ref: ObjectRef, rendered: dict[str, Any]) -> None:
+        """Delete the target's claim template if it asks for other GPUs than the rendered one: a
+        template's spec cannot change, so a new GPU count or device class replaces it. The
+        running pod keeps the claim it was given."""
+        existing = self.cluster.get(ref)
+        if existing is not None and not same_claim(rendered, existing):
+            self.cluster.delete(ref)
+
+    def _delete_if_owned(self, ref: ObjectRef, name: str) -> None:
+        try:
+            existing = self.cluster.get(ref)
+        except ResourceTypeMissingError:
+            return  # the cluster has no such kind, so servtuner cannot have made one
+        if existing is not None and is_owned(existing, name):
+            self.cluster.delete(ref)
 
     @override
     def poll(
@@ -197,15 +223,16 @@ class Deployer(BootProbes):
         if not rolled_out:
             offloaded = spec.kv_offload is not None and deployed_with_offload(args)
             if offloaded and (unfit := _unschedulable_for_memory(pods)):
-                # The container holds LMCache's memory tier, which the tuning loop moves: a tier
-                # no node can give is a result about that configuration, not a defect.
+                # The pod holds LMCache's memory tier (in either container), which the tuning
+                # loop moves: a tier no node can give is a result about that configuration, not a
+                # defect.
                 return Readiness(
                     "infeasible",
-                    f"no node has the memory for the container with its LMCache tier: {unfit}",
+                    f"no node has the memory for the pod with its LMCache tier: {unfit}",
                     failure=BootFailure(
                         kind="infeasible",
                         rule=LMCACHE_TIER_UNSCHEDULABLE,
-                        message="no node can give the container's memory with LMCache's tier",
+                        message="no node can give the pod's memory with LMCache's tier",
                         excerpt=[unfit],
                     ),
                 )
@@ -252,12 +279,9 @@ class Deployer(BootProbes):
             ref = ObjectRef.of(manifest)
             if ref.kind == "PersistentVolumeClaim" and keep_model_cache:
                 continue
-            try:
-                existing = self.cluster.get(ref)
-            except ResourceTypeMissingError:
-                continue  # the cluster has no such kind, so servtuner cannot have made one
-            if existing is not None and is_owned(existing, name):
-                self.cluster.delete(ref)
+            self._delete_if_owned(ref, name)
+        # Whatever the spec says now: a sidecar's claim template, rendered only with LMCache.
+        self._delete_if_owned(gpu_claim_template_ref(name, namespace), name)
         if self.store is not None and tls_secret_name(name, spec) is not None:
             self.store.delete(ca_secret_name(name))
         if self.store is not None:
@@ -446,106 +470,22 @@ def _pending_reason(pods: list[dict[str, Any]]) -> str:
     return "rolling out: the model is loading" if pods else "waiting for a pod"
 
 
-class LightkubeManagedCluster:
-    """``ManagedCluster`` over lightkube with the pod's in-cluster config.
-
-    Manifests go through ``codecs.from_dict``; cert-manager's Certificate and the
-    Prometheus Operator's PodMonitor are registered as generic resources.
-    """
-
-    def __init__(self, client: Any | None = None) -> None:
-        prepare_decoders()
-        from lightkube import Client
-        from lightkube.generic_resource import create_namespaced_resource
-
-        create_namespaced_resource("cert-manager.io", "v1", "Certificate", "certificates")
-        create_namespaced_resource("monitoring.coreos.com", "v1", "PodMonitor", "podmonitors")
-        self._client = client or Client(field_manager=MANAGED_BY)
-
-    def _resource(self, ref: ObjectRef) -> Any:
-        from lightkube.codecs import resource_registry
-
-        return resource_registry.load(ref.api_version, ref.kind)
-
-    def get(self, ref: ObjectRef) -> dict[str, Any] | None:
-        from lightkube import ApiError
-
-        try:
-            found = self._client.get(self._resource(ref), ref.name, namespace=ref.namespace)
-        except ApiError as error:
-            if error.status.code == HTTP_NOT_FOUND:
-                return None
-            raise
-        except Exception as error:
-            _raise_if_type_missing(error, ref.kind)
-            raise
-        return dict(found.to_dict())
-
-    def apply(self, manifest: dict[str, Any]) -> None:
-        from lightkube import codecs
-
-        try:
-            self._client.apply(codecs.from_dict(manifest), field_manager=MANAGED_BY, force=True)
-        except Exception as error:
-            _raise_if_type_missing(error, manifest["kind"])
-            raise
-
-    def delete(self, ref: ObjectRef) -> None:
-        from lightkube import ApiError
-
-        try:
-            self._client.delete(self._resource(ref), ref.name, namespace=ref.namespace)
-        except ApiError as error:
-            if error.status.code != HTTP_NOT_FOUND:
-                raise
-
-    def scale(self, namespace: str, name: str, replicas: int) -> None:
-        from lightkube.resources.apps_v1 import Deployment
-        from lightkube.types import PatchType
-
-        self._client.patch(
-            Deployment,
-            name,
-            {"spec": {"replicas": replicas}},
-            namespace=namespace,
-            patch_type=PatchType.MERGE,
-        )
-
-    def pods(self, namespace: str, labels: Mapping[str, str]) -> list[dict[str, Any]]:
-        from lightkube.resources.core_v1 import Pod
-
-        # lightkube's selector values are wider than str, and dict is invariant.
-        selector: dict[str, Any] = dict(labels)
-        return [
-            dict(pod.to_dict())
-            for pod in self._client.list(Pod, namespace=namespace, labels=selector)
-        ]
-
-    def log(self, namespace: str, pod: str, container: str, tail_lines: int) -> str:
-        return "".join(
-            self._client.log(
-                pod, namespace=namespace, container=container, tail_lines=tail_lines, newlines=True
-            )
-        )
-
-    def secret_value(self, namespace: str, name: str, key: str) -> str | None:
-        from lightkube import ApiError
-        from lightkube.resources.core_v1 import Secret
-
-        try:
-            secret = self._client.get(Secret, name, namespace=namespace)
-        except ApiError as error:
-            if error.status.code == HTTP_NOT_FOUND:
-                return None
-            raise
-        encoded = (secret.data or {}).get(key)
-        return None if encoded is None else base64.b64decode(encoded).decode()
-
-
 KV_OFFLOAD_NEEDS_PODMONITOR = (
     "kv_offload needs the podmonitor monitor (the Prometheus Operator): LMCache's /metrics needs"
     " its key, which the community chart's servtuner-targets jobs do not send"
 )
+
+
+NO_DRA = (
+    "the cluster has no ResourceClaimTemplate resource (resource.k8s.io/v1, Kubernetes 1.34 or"
+    " later), which kv_offload placement sidecar needs to share vLLM's GPUs with LMCache's"
+    " container: set placement to container, or deploy to a cluster with DRA and the NVIDIA DRA"
+    " driver"
+)
+
+
+# Kinds a cluster may not serve, applied first so a deploy fails before it changes anything.
+OPTIONAL_KINDS = frozenset({PODMONITOR_KIND, CLAIM_TEMPLATE_KIND})
 
 
 NO_PODMONITOR = (
@@ -553,14 +493,3 @@ NO_PODMONITOR = (
     " which tuning.monitor: podmonitor needs: install it (the helmfile's kube-prometheus-stack),"
     " or set tuning.monitor: scrape-annotations for a Prometheus without the Operator"
 )
-
-
-def _raise_if_type_missing(error: Exception, kind: str) -> None:
-    """A 404 that is not a Kubernetes Status object (lightkube then raises the bare httpx error):
-    the path itself is unknown, so the cluster serves no such kind. A Status 404 (an absent object
-    or namespace) is lightkube's ApiError and is left alone."""
-    from lightkube import ApiError
-
-    response = getattr(error, "response", None)
-    if not isinstance(error, ApiError) and getattr(response, "status_code", None) == HTTP_NOT_FOUND:
-        raise ResourceTypeMissingError(kind) from error

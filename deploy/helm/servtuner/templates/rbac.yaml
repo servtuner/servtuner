@@ -151,6 +151,11 @@ rules:
   - apiGroups: [monitoring.coreos.com]
     resources: [podmonitors]
     verbs: [get, list, watch, create, patch, delete]
+  {{- /* LMCache in a sidecar: one DRA claim template per target gives vLLM's and LMCache's
+         containers the same GPUs. */}}
+  - apiGroups: [resource.k8s.io]
+    resources: [resourceclaimtemplates]
+    verbs: [get, list, watch, create, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -17,7 +17,6 @@ from servtuner_api.app import create_app
 from servtuner_api.deployer.base import DeployInputError, ObjectRef
 from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.managed_targets.service import ManagedTargetService
-from servtuner_api.managed_targets.spec import SIDECAR_NOT_YET_SUPPORTED
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -428,6 +427,15 @@ def deployments(cluster: FakeCluster) -> int:
     return sum(ref.kind == "Deployment" for ref in cluster.applied)
 
 
+def claim_templates(cluster: FakeCluster) -> list[str]:
+    return [ref.name for ref in cluster.objects if ref.kind == "ResourceClaimTemplate"]
+
+
+def has_sidecar(cluster: FakeCluster) -> bool:
+    deployment = next(ref for ref in cluster.objects if ref.kind == "Deployment")
+    return "initContainers" in cluster.objects[deployment]["spec"]["template"]["spec"]
+
+
 def test_moving_lmcache_redeploys_a_running_target(
     deploying: TestClient,
     cluster: FakeCluster,
@@ -436,31 +444,38 @@ def test_moving_lmcache_redeploys_a_running_target(
     created = deploying.post("/managed-targets", json=with_offload(placement="sidecar"))
     assert created.status_code == 201, created.text
     target_id = created.json()["id"]
-    # A sidecar target deploys only without LMCache, for now.
-    refused = deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": {}})
-    assert refused.status_code == 422
-    assert refused.json()["detail"]["violations"] == [SIDECAR_NOT_YET_SUPPORTED]
-    first = deploying.post(
-        f"/managed-targets/{target_id}/deploy", json={"knobs": {"kv_offload": "none"}}
-    ).json()["deployment"]
+    knobs = {"lmcache.chunk_size": 128}
+    first = deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": knobs})
+    assert first.status_code == 202, first.text
     assert deployments(cluster) == 1
+    assert has_sidecar(cluster) and claim_templates(cluster) == [created.json()["name"] + "-gpu"]
 
-    # Into vLLM's container: redeployed with the knobs it ran, and the runs say container.
+    # Into vLLM's container: redeployed with the knobs it ran, the claim template gone, and the
+    # runs say container.
     moved = deploying.put(f"/managed-targets/{target_id}", json=with_offload())
     assert moved.status_code == 200, moved.text
     assert deployments(cluster) == 2
-    assert moved.json()["deployment"]["knobs"] == {"kv_offload": "none"}
-    assert moved.json()["deployment"]["deployed_at"] != first["deployed_at"]
-    deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": {}})
+    assert moved.json()["deployment"]["knobs"] == knobs
+    assert moved.json()["deployment"]["deployed_at"] != first.json()["deployment"]["deployed_at"]
+    assert not has_sidecar(cluster) and claim_templates(cluster) == []
     run = deploying.get(f"/managed-targets/{target_id}").json()["run_target"]
     assert run["kv_offload"]["placement"] == "container"
 
-    # Back to a sidecar the deployer cannot render: refused, and nothing changes.
+    # Back to a sidecar with knobs it cannot run: refused, and nothing changes.
+    engine = {"lmcache.mp.mp_transfer_mode": "engine_driven"}
+    assert (
+        deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": engine}).status_code
+        == 202
+    )
     back = deploying.put(f"/managed-targets/{target_id}", json=with_offload(placement="sidecar"))
     assert back.status_code == 422
-    assert back.json()["detail"]["violations"] == [SIDECAR_NOT_YET_SUPPORTED]
+    assert back.json()["detail"]["violations"][0].startswith(
+        "knob lmcache.mp.mp_transfer_mode='engine_driven'"
+    )
     stored = deploying.get(f"/managed-targets/{target_id}").json()
     assert stored["spec"]["kv_offload"]["placement"] == "container"
+    assert not has_sidecar(cluster)
+    deploying.post(f"/managed-targets/{target_id}/deploy", json={"knobs": {}})
 
     # Other changes, and a scaled-down target, store without a deploy.
     applied = deployments(cluster)

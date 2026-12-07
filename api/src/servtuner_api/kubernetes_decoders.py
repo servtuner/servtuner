@@ -17,9 +17,19 @@ from lightkube.models.meta_v1 import Status
 from lightkube.resources.apps_v1 import Deployment
 from lightkube.resources.batch_v1 import Job
 from lightkube.resources.core_v1 import ConfigMap, PersistentVolumeClaim, Pod, Secret, Service
+from lightkube.resources.resource_v1 import ResourceClaimTemplate
 
 # Every typed resource the runner, the deployer and the secret store read, apply or list.
-RESOURCES = (Job, Pod, ConfigMap, Secret, Deployment, Service, PersistentVolumeClaim)
+RESOURCES = (
+    Job,
+    Pod,
+    ConfigMap,
+    Secret,
+    Deployment,
+    Service,
+    PersistentVolumeClaim,
+    ResourceClaimTemplate,
+)
 # Resources servtuner lists: lightkube builds a list model for each on first use.
 LISTED = (Pod,)
 
