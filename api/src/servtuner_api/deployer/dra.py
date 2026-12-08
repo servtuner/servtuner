@@ -57,8 +57,9 @@ class SidecarSharing:
     """What the cluster's DRA offers a sidecar: the DeviceClasses that give it vLLM's whole GPUs
     (``device_classes``), and ``reason``, why there are none (None when there are some).
     ``known_classes`` are every DeviceClass the cluster has, ``unevaluated`` those whose selectors
-    servtuner cannot read; ``dra_missing`` says the cluster serves no DRA at all, ``unread`` that
-    servtuner could not read it (no access, a failing API server)."""
+    servtuner cannot read; ``dra_missing`` says there is no DRA at all (the cluster serves none,
+    or there is no cluster), ``unread`` that servtuner could not read it (no access, a failing API
+    server)."""
 
     device_classes: tuple[str, ...] = ()
     reason: str | None = None
@@ -68,13 +69,32 @@ class SidecarSharing:
     dra_missing: bool = False
     unread: bool = False
 
+    @property
+    def refusal(self) -> str | None:
+        """Why every sidecar is refused: there is no DRA. Only this refuses them all."""
+        return self.reason if self.dra_missing else None
+
+    @property
+    def warning(self) -> str | None:
+        """Why a sidecar may not be allocated now, though it would be saved (``reason`` when it
+        does not refuse)."""
+        return None if self.dra_missing else self.reason
+
+    @property
+    def suggested_classes(self) -> tuple[str, ...] | None:
+        """The classes a sidecar's claim may name: those that give whole GPUs when there are any,
+        else every class the cluster has; None when its DRA is missing or unread."""
+        if self.dra_missing or self.unread:
+            return None
+        return self.device_classes or self.known_classes
+
     def class_check(self, device_class: str) -> tuple[str | None, str | None]:
-        """Saving a sidecar on this class: why it is refused (the cluster has no DRA, or no such
-        class), or a warning (it may not be allocated now), or neither. What can change without
-        servtuner (a GPU pool scaled to zero, a restarting driver, a read that failed) only
-        warns: the deploy says so again if it still holds."""
-        if self.dra_missing:
-            return NO_DRA, None
+        """Saving a sidecar on this class: why it is refused (``refusal``, or no such class), or
+        a warning (it may not be allocated now), or neither. What can change without servtuner
+        (a GPU pool scaled to zero, a restarting driver, a read that failed) only warns: the
+        deploy says so again if it still holds."""
+        if self.refusal is not None:
+            return self.refusal, None
         if self.unread:
             return None, self.reason
         if device_class not in self.known_classes:

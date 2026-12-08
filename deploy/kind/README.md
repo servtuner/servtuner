@@ -50,8 +50,8 @@ A managed vLLM with LMCache in a sidecar shares vLLM's GPUs through one DRA clai
 without a DRA driver. `just kind-dra` (`kind-dra.sh`) installs Kubernetes' example DRA driver
 (`dra-example-driver`, chart pinned in the script) in `dra-example-driver`: it publishes fake GPUs under the
 DeviceClass `gpu.example.com` and prepares their claims through CDI (on in kind's containerd), so the pod
-starts. Nothing reads the devices. servtuner saves a sidecar on that class with a warning, since it is not the
-NVIDIA driver's. `just e2e-lmcache-placement` needs it, with `just kind-prometheus`; kind-up leaves both out.
+starts. Nothing reads the devices. servtuner offers and saves a sidecar on that class with a warning, since it is
+not the NVIDIA driver's. `just e2e-lmcache-placement` needs it, with `just kind-prometheus`; kind-up leaves both out.
 
 ## A CPU vLLM on kind (no GPU)
 

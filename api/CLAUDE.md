@@ -150,9 +150,11 @@ GET    /run-defaults              {prometheus?, infra_pricing?, token_pricing?, 
                                   the install's Prometheus and price book as RunSpec blocks (New run fills them in; tuning
                                   sessions use them), whether it is offline, the registry its images come from, and this
                                   release's vLLM with LMCache image (absent on a dev build); capabilities.lmcache_sidecar
-                                  says why LMCache cannot run in a sidecar here (deployer/dra.py: a ResourceSlice from the
-                                  NVIDIA DRA driver with a type gpu device, and a DeviceClass that selects it), else
-                                  sidecar_device_classes lists the classes that can; sidecar_device_class and sidecar_image
+                                  says why every LMCache sidecar would be refused here (no DRA: SidecarSharing.refusal in
+                                  deployer/dra.py, the rule saving uses), sidecar_warning why one may not be allocated now
+                                  (no ResourceSlice from the NVIDIA DRA driver with a type gpu device, no DeviceClass that
+                                  selects one, an unread DRA), and sidecar_device_classes the classes that select those GPUs,
+                                  else every DeviceClass (absent without DRA or unread); sidecar_device_class and sidecar_image
                                   name what a sidecar runs when kv_offload leaves them unset (the image under image_registry)
 GET    /price-book                and PUT: the install's price book: source none | static | aws, discount,
                                   node types, per-GPU prices, aws_region; the response carries the infra_pricing block

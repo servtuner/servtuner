@@ -73,6 +73,23 @@ describe("LMCache in a sidecar, on the form", () => {
     expect(screen.queryByLabelText(/^GPU device class/)).toBeNull();
   });
 
+  it("offers a sidecar the cluster may not allocate now, with the warning, and suggests its classes", async () => {
+    const user = userEvent.setup();
+    const warning = "no node publishes a whole GPU through the NVIDIA DRA driver";
+    serveDefaults({ sidecar_warning: warning, sidecar_device_classes: ["gpu.example.com"] });
+    await newWithOffload(user);
+    expect(screen.getByRole("radio", { name: "In a sidecar" })).toBeEnabled();
+    expect(screen.getByLabelText("Sidecar warning")).toHaveTextContent(
+      `A sidecar can be saved, but may not be allocated now: ${warning}.`,
+    );
+    expect(screen.queryByLabelText("Why no sidecar")).toBeNull();
+    await user.click(screen.getByText("In a sidecar"));
+    expect(screen.getByRole("radio", { name: "In a sidecar" })).toBeChecked();
+    await user.click(screen.getByRole("combobox", { name: /^GPU device class/ }));
+    expect(await screen.findByRole("option", { name: "gpu.example.com", hidden: true })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "gpu.nvidia.com", hidden: true })).toBeNull();
+  });
+
   it("shows a sidecar's own settings, the cluster's device classes to pick from, and saves them", async () => {
     const user = userEvent.setup();
     let created: ManagedTargetCreate | undefined;
