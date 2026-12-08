@@ -255,8 +255,15 @@ func TestShellWords(t *testing.T) {
 			t.Errorf("shellWords(%q) = %q, want %q", line, got, want)
 		}
 	}
+}
+
+// TestScriptCommand: a command on a script's line is found only at a command
+// position, as a word of its own, and vLLM's commands by any python
+// interpreter's name.
+func TestScriptCommand(t *testing.T) {
 	for script, want := range map[string]bool{
 		"exec lmcache server --a": true, "/opt/bin/lmcache server": true, "mylmcache server --a": false, "lmcache serverless": false,
+		"lmcacheserver --a":              false,
 		"set -e\n  lmcache server --a &": true, "true && nohup lmcache server --a": true, "(lmcache server --a)": true,
 		"./lmcache server --a":                     true,
 		"# start lmcache server first\nvllm serve": false,
@@ -275,6 +282,7 @@ func TestShellWords(t *testing.T) {
 		"pythonista -m vllm.entrypoints.openai.api_server":    false,
 		"python-config -m vllm.entrypoints.openai.api_server": false,
 		"echo python3 -m vllm.entrypoints.openai.api_server":  false,
+		"python3-m vllm.entrypoints.openai.api_server":        false,
 	} {
 		if got := scriptRunsVLLM(script); got != want {
 			t.Errorf("scriptRunsVLLM(%q) = %v, want %v", script, got, want)
