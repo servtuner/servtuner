@@ -80,7 +80,7 @@ describe("LMCache in a sidecar, on the form", () => {
     await newWithOffload(user);
     expect(screen.getByRole("radio", { name: "In a sidecar" })).toBeEnabled();
     expect(screen.getByLabelText("Sidecar warning")).toHaveTextContent(
-      `A sidecar can be saved, but may not be allocated now: ${warning}.`,
+      `A sidecar can be saved, but its GPUs may not be allocated now: ${warning}.`,
     );
     expect(screen.queryByLabelText("Why no sidecar")).toBeNull();
     await user.click(screen.getByText("In a sidecar"));

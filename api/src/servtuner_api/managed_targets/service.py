@@ -453,11 +453,11 @@ class ManagedTargetService:
         """Why this install cannot deploy on Kubernetes, or None when it can."""
         return None if self._deployer is not None else NO_KUBERNETES_DEPLOYER
 
-    def sidecar_sharing(self) -> SidecarSharing:
+    def sidecar_sharing(self) -> SidecarSharing | None:
         """Whether this install's cluster can run LMCache in a sidecar, and with which device
-        classes."""
+        classes; None without a deployer, which has no cluster to ask."""
         if self._deployer is None:
-            return SidecarSharing(reason=NO_KUBERNETES_DEPLOYER, dra_missing=True)
+            return None
         return self._deployer.sidecar_sharing()
 
     @property
