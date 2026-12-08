@@ -18,13 +18,20 @@ const RuleClientErrors = "X2"
 // no max_error_rate SLO: 1%, the bound LiteLLM's L4 and the docs use.
 const defaultErrorRateBound = 0.01
 
+// errorRateBound is the share of failed requests a stage may have before X2 flags it: the run's
+// max_error_rate SLO, else defaultErrorRateBound. analysis.json carries it so the web UI reads the
+// same bound.
+func errorRateBound(run input.Run) float64 {
+	if slos := run.Spec.Slos; slos != nil && slos.MaxErrorRate != nil {
+		return *slos.MaxErrorRate
+	}
+	return defaultErrorRateBound
+}
+
 // adviseClientErrors adds X2 for the stage with the highest client error rate, when that rate is
 // above the run's max_error_rate SLO (or 1%), naming the error classes the client recorded.
 func adviseClientErrors(run input.Run, analysis spec.AnalysisResult, outputs *sizing.Outputs) {
-	bound := defaultErrorRateBound
-	if slos := run.Spec.Slos; slos != nil && slos.MaxErrorRate != nil {
-		bound = *slos.MaxErrorRate
-	}
+	bound := errorRateBound(run)
 	worst, worstRate := -1, 0.0
 	for i, stage := range analysis.Stages {
 		if stage.Requests == 0 {

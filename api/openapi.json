@@ -264,6 +264,20 @@
           "capacity": {
             "$ref": "#/components/schemas/CapacityModel"
           },
+          "error_rate_bound": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of failed requests a stage may have before the analysis treats the failures as the problem (rule X2): the RunSpec's max_error_rate SLO, else 1%.",
+            "title": "Error Rate Bound"
+          },
           "hardware_profile": {
             "anyOf": [
               {

@@ -237,6 +237,10 @@ type AnalysisResult struct {
 	// Capacity corresponds to the JSON schema field "capacity".
 	Capacity CapacityModel `json:"capacity"`
 
+	// The share of failed requests a stage may have before the analysis treats the
+	// failures as the problem (rule X2): the RunSpec's max_error_rate SLO, else 1%.
+	ErrorRateBound *float64 `json:"error_rate_bound,omitempty,omitzero"`
+
 	// The hardware the results are scoped to: the target's profile from the snapshot,
 	// or, for a target outside Kubernetes, one built from the RunSpec's
 	// target.hardware (hardware_source). Absent when neither is known.
@@ -318,6 +322,12 @@ func (j *AnalysisResult) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.AnalyzerVersion)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "analyzer_version", 1)
+	}
+	if plain.ErrorRateBound != nil && 1 < *plain.ErrorRateBound {
+		return fmt.Errorf("field %s: must be <= %v", "error_rate_bound", 1)
+	}
+	if plain.ErrorRateBound != nil && 0 > *plain.ErrorRateBound {
+		return fmt.Errorf("field %s: must be >= %v", "error_rate_bound", 0)
 	}
 	if plain.HardwareProfileId != nil && utf8.RuneCountInString(string(*plain.HardwareProfileId)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "hardware_profile_id", 1)

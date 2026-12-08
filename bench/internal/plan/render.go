@@ -37,7 +37,7 @@ type hpaValues struct {
 // patch never hides that a person changed the plan (Scenario outputs).
 func header(title string, request spec.PlanRequest, result spec.Plan) string {
 	var lines []string
-	lines = append(lines, fmt.Sprintf("# servtuner %s, analyzer %s, for %s RPS at peak.", title, result.AnalyzerVersion, derive.FormatNumber(request.PeakRps)))
+	lines = append(lines, fmt.Sprintf("# servtuner %s, analyzer %s, for %s RPS at peak.", title, result.AnalyzerVersion, derive.FormatRate(request.PeakRps)))
 	for _, override := range request.Overrides {
 		lines = append(lines, fmt.Sprintf("# override: %s %s = %s", override.Kind, override.Node, derive.FormatNumber(override.Value)))
 	}
@@ -87,7 +87,7 @@ func RenderValues(request spec.PlanRequest, result spec.Plan) ([]byte, error) {
 // RenderMarkdown writes plan.md: a summary per tier for people.
 func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 	var out strings.Builder
-	fmt.Fprintf(&out, "# Capacity plan for %s RPS\n\n", derive.FormatNumber(request.PeakRps))
+	fmt.Fprintf(&out, "# Capacity plan for %s RPS\n\n", derive.FormatRate(request.PeakRps))
 	for _, tier := range result.Tiers {
 		fmt.Fprintf(&out, "## %s (%s, run %s)\n\n", tier.Key, tier.TargetType, tier.RunId)
 		if tier.IsBlocked {
@@ -98,10 +98,10 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 		// A model server's tier is one server: no replica counts or autoscaler (Hpa is nil).
 		oneServer := tier.TargetType.IsModelServer()
 		if oneServer {
-			fmt.Fprintf(&out, "| SLO-max of the server | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| SLO-max of the server | %s RPS%s |\n", derive.FormatRate(*tier.RpsPerReplica), interpolatedNote(tier))
 			fmt.Fprintf(&out, "| Load at peak | %.0f%% of the SLO-max, on one server |\n", 100**tier.UtilizationAtPeak)
 		} else {
-			fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatRate(*tier.RpsPerReplica), interpolatedNote(tier))
 			fmt.Fprintf(&out, "| Replicas at peak | %d (%.0f%% of the SLO-max each) |\n", *tier.ReplicasPeak, 100**tier.UtilizationAtPeak)
 		}
 		if tier.ReplicasBaseline != nil {
@@ -117,7 +117,7 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 			fmt.Fprintf(&out, "| Memory at C + B, per %s | %s (%s) |\n", map[bool]string{true: "server", false: "replica"}[oneServer], memoryText(*memory), memory.Basis)
 		}
 		for _, row := range tier.Sensitivity {
-			fmt.Fprintf(&out, "| At %s RPS (×%s) | %d replicas |\n", derive.FormatNumber(row.Rps), derive.FormatNumber(row.TrafficFactor), row.Replicas)
+			fmt.Fprintf(&out, "| At %s RPS (×%s) | %d replicas |\n", derive.FormatRate(row.Rps), derive.FormatNumber(row.TrafficFactor), row.Replicas)
 		}
 		fmt.Fprintf(&out, "\nConfidence: %s. Scope: %s.\n\n", tier.Confidence, strings.Join(tier.Scope, "; "))
 		for _, warning := range tier.Warnings {

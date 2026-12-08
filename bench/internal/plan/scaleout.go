@@ -3,7 +3,6 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -122,14 +121,9 @@ func describeMeasured(measured []measuredModel) string {
 		if one.capacity.isAtLeast {
 			floor = "≥ "
 		}
-		parts = append(parts, fmt.Sprintf("%s%s RPS per replica at %d (run %s)", floor, derive.FormatNumber(roundTo(one.capacity.rps, 3)), one.model.ReadyReplicas, one.model.RunId))
+		parts = append(parts, fmt.Sprintf("%s%s RPS per replica at %d (run %s)", floor, derive.FormatRate(one.capacity.rps), one.model.ReadyReplicas, one.model.RunId))
 	}
 	return strings.Join(parts, "; ")
-}
-
-func roundTo(value float64, digits int) float64 {
-	scale := math.Pow(10, float64(digits))
-	return math.Round(value*scale) / scale
 }
 
 // configurationKey identifies a configuration apart from its replica count.

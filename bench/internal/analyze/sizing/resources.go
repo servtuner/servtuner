@@ -119,7 +119,7 @@ func (c *containerSizing) sizeCPU() {
 	}
 	c.graph.AddDerived(c.node("cpu.request"), "CPU request", "cores", fmt.Sprintf("roundup(%s, %s)", request, derive.FormatNumber(cpuStepCores)))
 	evidence := []spec.RecommendationEvidence{c.evidence(fmt.Sprintf("CPU p95 %s cores, peak %s cores (1-minute average) at %s RPS",
-		derive.FormatNumber(c.use.cpuP95), derive.FormatNumber(c.use.cpuPeak), derive.FormatNumber(c.stageRPS)), "kubernetes/cpu_cores")}
+		derive.FormatNumber(c.use.cpuP95), derive.FormatNumber(c.use.cpuPeak), derive.FormatRate(c.stageRPS)), "kubernetes/cpu_cores")}
 	hasLimit := c.hasCurrent(c.ref.limits, "cpu")
 	setsLimit := c.setsLimit(c.settings.CPULimit, hasLimit)
 
@@ -184,7 +184,7 @@ func (c *containerSizing) sizeMemory() {
 	}
 	c.graph.AddDerived(c.node("memory.request"), "Memory request", "bytes", fmt.Sprintf("roundup(%s, %d)", request, memoryStepMiB))
 	evidence := []spec.RecommendationEvidence{c.evidence(fmt.Sprintf("Working set p95 %s, peak %s at %s RPS",
-		bytesText(c.use.memoryP95), bytesText(c.use.memoryPeak), derive.FormatNumber(c.stageRPS)), "kubernetes/memory_working_set_bytes")}
+		bytesText(c.use.memoryP95), bytesText(c.use.memoryPeak), derive.FormatRate(c.stageRPS)), "kubernetes/memory_working_set_bytes")}
 	c.recommend(ruleMemoryRequest, "resource", "memory.request", "bytes", c.current(c.ref.requests, "memory"), c.node("memory.request"), evidence, nil)
 
 	if !c.setsLimit(c.settings.MemoryLimit, c.hasCurrent(c.ref.limits, "memory")) {

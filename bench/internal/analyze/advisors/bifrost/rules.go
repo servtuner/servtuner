@@ -128,7 +128,7 @@ func budgetOf(stage StageView) spec.RecommendationEvidence {
 	rest = math.Max(0, rest)
 	index := stage.Index
 	return spec.RecommendationEvidence{
-		Text: fmt.Sprintf("Stage %d at %s RPS: E2E %ss = %s + %s %ss (%s)", stage.Index, derive.FormatNumber(stage.RPS),
+		Text: fmt.Sprintf("Stage %d at %s RPS: E2E %ss = %s + %s %ss (%s)", stage.Index, derive.FormatRate(stage.RPS),
 			derive.FormatNumber(stage.ClientE2EMean), parts, restName, derive.FormatNumber(rest), share(rest)),
 		StageIndex: &index, Series: stringPointer("bifrost/upstream_latency_seconds"),
 	}
@@ -204,7 +204,7 @@ func (a *advisor) markDrops(recommendation *spec.Recommendation) {
 		index := stage.Index
 		recommendation.Evidence = append(recommendation.Evidence, spec.RecommendationEvidence{
 			Text: fmt.Sprintf("Urgent: Bifrost dropped %s requests with a full queue in stage %d at %s RPS",
-				derive.FormatNumber(math.Round(stage.Dropped)), stage.Index, derive.FormatNumber(stage.RPS)),
+				derive.FormatNumber(math.Round(stage.Dropped)), stage.Index, derive.FormatRate(stage.RPS)),
 			StageIndex: &index, Series: stringPointer("bifrost/error_requests_total"),
 		})
 		return

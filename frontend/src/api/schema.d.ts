@@ -1739,6 +1739,11 @@ export interface components {
             /** Analyzer Version */
             analyzer_version: string;
             capacity: components["schemas"]["CapacityModel"];
+            /**
+             * Error Rate Bound
+             * @description The share of failed requests a stage may have before the analysis treats the failures as the problem (rule X2): the RunSpec's max_error_rate SLO, else 1%.
+             */
+            error_rate_bound?: number | null;
             /** @description The hardware the results are scoped to: the target's profile from the snapshot, or, for a target outside Kubernetes, one built from the RunSpec's target.hardware (hardware_source). Absent when neither is known. */
             hardware_profile?: components["schemas"]["HardwareProfile"] | null;
             /**
