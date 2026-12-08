@@ -1,6 +1,6 @@
 import { describeKnobs, type KnobText } from "../knobs/knobText";
 import type { Comparison, ObjectiveName } from "../../api/types";
-import { formatNumber, formatSeconds, formatUsd, plural } from "../../components/format";
+import { formatNumber, formatSeconds, formatSecondsRange, formatUsd, plural } from "../../components/format";
 
 // Plain names for the comparison objectives.
 export const OBJECTIVE_LABELS: Record<ObjectiveName, string> = {
@@ -48,6 +48,12 @@ export function formatObjective(objective: ObjectiveName, value: number | null |
   if (objective === "p95_ttft_at_target_rps") return formatSeconds(value);
   if (objective.startsWith("infra_cost_") || objective.startsWith("cost_")) return formatUsd(value);
   return formatNumber(value);
+}
+
+/** An estimate's interval: a time once, after both ends ("401–458 ms"), as on the run page; other objectives per end. */
+export function formatObjectiveRange(objective: ObjectiveName, low: number, high: number): string {
+  if (objective === "p95_ttft_at_target_rps") return formatSecondsRange(low, high);
+  return `${formatObjective(objective, low)}–${formatObjective(objective, high)}`;
 }
 
 /** A configuration's name for charts and tables: its varied knobs' values ("Max sequences 128"). */

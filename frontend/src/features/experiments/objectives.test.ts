@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateHow, type Estimate } from "./objectives";
+import { estimateHow, formatObjectiveRange, type Estimate } from "./objectives";
 
 describe("estimateHow", () => {
   const measured: Estimate = {
@@ -25,5 +25,16 @@ describe("estimateHow", () => {
     expect(estimateHow({ ...measured, samples: 3, is_lower_bound: true })).toBe(
       "mean of 3 runs, Student t 95% interval. A lower bound: some run never failed its SLOs.",
     );
+  });
+});
+
+describe("formatObjectiveRange", () => {
+  it("writes a time interval's unit once, after both ends", () => {
+    expect(formatObjectiveRange("p95_ttft_at_target_rps", 0.401, 0.458)).toBe("401–458 ms");
+    expect(formatObjectiveRange("p95_ttft_at_target_rps", 1.2, 1.5)).toBe("1.2–1.5 s");
+  });
+
+  it("leaves rates per end", () => {
+    expect(formatObjectiveRange("slo_max_rps", 318, 342)).toBe("318–342");
   });
 });

@@ -1,6 +1,6 @@
 import { Text, Tooltip } from "@mantine/core";
 import type { ObjectiveName } from "../../api/types";
-import { estimateHow, formatObjective, type Estimate } from "./objectives";
+import { estimateHow, formatObjective, formatObjectiveRange, type Estimate } from "./objectives";
 
 /**
  * An objective estimate: the value with its 95% interval and how it was
@@ -21,7 +21,7 @@ export function EstimateValue({ objective, estimate }: { objective: ObjectiveNam
         {formatObjective(objective, estimate.value)}{" "}
         <Text span size="xs" c="dimmed">
           {estimate.ci_low != null && estimate.ci_high != null
-            ? `${formatObjective(objective, estimate.ci_low)}–${formatObjective(objective, estimate.ci_high)}`
+            ? formatObjectiveRange(objective, estimate.ci_low, estimate.ci_high)
             : "single run"}
         </Text>
       </span>
