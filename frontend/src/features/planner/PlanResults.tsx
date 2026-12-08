@@ -120,14 +120,17 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
           }`
         : "–",
     ]),
-    [
-      `Per ${unit}`,
-      tier.per_replica
-        ? `${formatCores(tier.per_replica.cpu_request_cores)}, ${formatBytes(tier.per_replica.memory_request_bytes)}${
-            tier.per_replica.gpus ? `, ${tier.per_replica.gpus} ${tier.per_replica.gpus === 1 ? "GPU" : "GPUs"}` : ""
-          }`
-        : "–",
-    ],
+    // Left out when the run sized nothing: a row of "–" says less than no row.
+    ...(tier.per_replica
+      ? [
+          [
+            `Per ${unit}`,
+            `${formatCores(tier.per_replica.cpu_request_cores)}, ${formatBytes(tier.per_replica.memory_request_bytes)}${
+              tier.per_replica.gpus ? `, ${tier.per_replica.gpus} ${tier.per_replica.gpus === 1 ? "GPU" : "GPUs"}` : ""
+            }`,
+          ] as [string, ReactNode],
+        ]
+      : []),
     ...replicaRows([
       "Totals",
       tier.totals ? (

@@ -45,7 +45,7 @@ export function PriceBookSection() {
       <Text c="dimmed" size="sm" maw={720}>
         What runs on Kubernetes cost: node types per hour, or GPUs per GPU-hour, or the AWS Price List. New runs and
         tuning sessions copy these into their spec, so changing them never reprices an earlier run. A host server is
-        priced by its host above.
+        priced by its host, under Hosts.
       </Text>
       {book.isPending && <Loader size="sm" aria-label="Loading prices" />}
       {failed && <QueryError title="Could not load prices" error={book.error} />}

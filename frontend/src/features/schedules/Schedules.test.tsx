@@ -104,7 +104,7 @@ describe("schedules", () => {
     );
     // The spec comes from the run; the name is suggested from it.
     const name = await screen.findByRole("textbox", { name: /Name/ });
-    expect(name).toHaveValue(`regression of ${succeededRun.id}`);
+    expect(name).toHaveValue(`regression of ${succeededRun.name}`);
     expect(screen.queryByRole("textbox", { name: /RunSpec/ })).toBeNull(); // folded: no YAML needed
     // The run to repeat is the baseline unless another is picked; a tolerance in percent.
     expect(screen.getByRole("combobox", { name: /^Baseline run/ })).toHaveValue(

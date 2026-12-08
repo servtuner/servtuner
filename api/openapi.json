@@ -7464,7 +7464,7 @@
         "type": "string"
       },
       "LogContainer": {
-        "description": "Whose log GET /managed-targets/{id}/logs reads: vLLM's (or the host launcher's), or\nLMCache's sidecar's (kv_offload placement sidecar). The pod's container names.",
+        "description": "Whose log GET /managed-targets/{id}/logs reads: the model server's (or the host\nlauncher's), or LMCache's sidecar's (kv_offload placement sidecar). vllm names the model\nserver's container whatever it runs: the value predates SGLang.",
         "enum": [
           "vllm",
           "lmcache"
@@ -18501,6 +18501,21 @@
             "default": false,
             "title": "Must Change Password",
             "type": "boolean"
+          },
+          "password_change_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "reset"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Change Reason"
           },
           "role": {
             "anyOf": [

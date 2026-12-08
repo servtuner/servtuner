@@ -5,19 +5,11 @@ import { idFromLabel, MANAGED_TARGET_RUN_LABEL } from "../../api/labels";
 import { hasNoUsableResult } from "../../api/runStatus";
 import type { AnalysisResult, Recommendations, RunDetail } from "../../api/types";
 import { formatNumber } from "../../components/format";
+import { SLO_NAMES, noSloMaxReason, type SloMax } from "./sloText";
 import { Allowed } from "../auth/Allowed";
 import { recommendationValue } from "./tabs/recommendationValue";
 
 type Recommendation = Recommendations["recommendations"][number];
-type SloMax = NonNullable<AnalysisResult["capacity"]["slo_max"]>;
-
-// How the overview names the SLO that ended the ladder.
-const SLO_NAMES: Record<NonNullable<SloMax["limiting_slo"]>, string> = {
-  ttft_p95: "TTFT p95",
-  e2e_p95: "E2E p95",
-  itl_p95: "ITL p95",
-  max_error_rate: "the error rate",
-};
 
 const ACTIVE = new Set(["pending", "launching", "running", "collecting"]);
 
@@ -25,12 +17,14 @@ const ACTIVE = new Set(["pending", "launching", "running", "collecting"]);
  * The run's answer, first: how much load it held within its SLOs (its SLO-max RPS and the two
  * stages that bracket it), or why there is no answer yet.
  */
-export function Verdict({ run, reason }: { run: RunDetail; reason: string | undefined }) {
+export function Verdict({ run }: { run: RunDetail }) {
   const analysis = useRunDocument("getAnalysis", run.id, run.status);
   const sloMax = analysis.data?.capacity.slo_max;
   return (
     <Paper withBorder p="md" radius="sm">
-      {ACTIVE.has(run.status) ? (
+      {run.status === "awaiting_config" ? (
+        <Text>Not started: it waits for the change it tests, and the answer appears here once it has run.</Text>
+      ) : ACTIVE.has(run.status) ? (
         <Text>Still running{run.phase ? ` (${run.phase})` : ""}: the answer appears here when it finishes.</Text>
       ) : run.status !== "succeeded" ? (
         <Text>
@@ -54,7 +48,9 @@ export function Verdict({ run, reason }: { run: RunDetail; reason: string | unde
         <Text>
           No stage held every SLO, so there is no SLO-max
           {/* A run with no usable result already says why, above the tabs. */}
-          {reason && !hasNoUsableResult(run.status, run.quality_grade) ? `: ${reason}` : "."}
+          {analysis.data && !hasNoUsableResult(run.status, run.quality_grade)
+            ? `: ${noSloMaxReason(analysis.data)}`
+            : "."}
         </Text>
       )}
     </Paper>
@@ -94,6 +90,11 @@ export function TopRecommendation({ run }: { run: RunDetail }) {
 }
 
 function describe(recommendation: Recommendation): string {
+  // Advice with no value to set (a direction to explore) reads as its first sentence of advice, never "–".
+  if (recommendation.recommended == null) {
+    const advice = recommendation.caveats[0] ?? recommendation.evidence[0]?.text;
+    return advice ? `${recommendation.subject.name}: ${String(advice)}` : recommendation.subject.name;
+  }
   const to = recommendationValue(recommendation.recommended, recommendation.unit);
   if (recommendation.current == null) return `${recommendation.subject.name} ${to}`;
   const from = recommendationValue(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null);

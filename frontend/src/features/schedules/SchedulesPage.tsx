@@ -67,7 +67,7 @@ export function SchedulesPage() {
                   </Table.Td>
                   <Table.Td>{describeInterval(schedule.every_hours)}</Table.Td>
                   <Table.Td>
-                    <TimeValue timestamp={schedule.next_run_at} />
+                    {schedule.is_enabled ? <TimeValue timestamp={schedule.next_run_at} /> : <Text c="dimmed">–</Text>}
                   </Table.Td>
                   <Table.Td>
                     <Badge color={schedule.is_enabled ? "teal" : "gray"} variant="light">
@@ -98,7 +98,8 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const navigate = useNavigate();
   const create = useCreateSchedule();
   const gate = useGate("runs.write");
-  const [name, setName] = useState(from ? `regression of ${from}` : "");
+  // undefined until the user types: then the default names the run to repeat, by its name once the runs load.
+  const [typedName, setName] = useState<string | undefined>(undefined);
   const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
   // undefined until the user picks: then the run to repeat is the baseline, but only when it is listed
   // with an SLO-max (a run without one could judge nothing); otherwise the schedule's first run.
@@ -112,6 +113,8 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const runs = useRuns({ status: "succeeded" });
   const fromRun = (runs.data ?? []).find((run) => run.id === from && run.slo_max_rps != null);
   const baselineId = pickedBaseline === undefined ? (fromRun?.id ?? null) : pickedBaseline;
+  const fromName = (runs.data ?? []).find((run) => run.id === from)?.name ?? from;
+  const name = typedName ?? (from ? `regression of ${fromName}` : "");
   const [parseError, setParseError] = useState<string | null>(null);
 
   function submit() {

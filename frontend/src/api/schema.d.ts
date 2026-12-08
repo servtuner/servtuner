@@ -4301,8 +4301,9 @@ export interface components {
         LoadProfile: "stages";
         /**
          * LogContainer
-         * @description Whose log GET /managed-targets/{id}/logs reads: vLLM's (or the host launcher's), or
-         *     LMCache's sidecar's (kv_offload placement sidecar). The pod's container names.
+         * @description Whose log GET /managed-targets/{id}/logs reads: the model server's (or the host
+         *     launcher's), or LMCache's sidecar's (kv_offload placement sidecar). vllm names the model
+         *     server's container whatever it runs: the value predates SGLang.
          * @enum {string}
          */
         LogContainer: "vllm" | "lmcache";
@@ -8337,6 +8338,8 @@ export interface components {
              * @default false
              */
             must_change_password: boolean;
+            /** Password Change Reason */
+            password_change_reason?: ("first" | "reset") | null;
             role: components["schemas"]["Role"] | null;
             /** Username */
             username: string | null;

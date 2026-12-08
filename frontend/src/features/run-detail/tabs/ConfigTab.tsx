@@ -1,6 +1,6 @@
 import { Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { parse } from "yaml";
-import { useRunDocument, useSubmittedSpec } from "../../../api/hooks";
+import { useRunDocument, useSubmittedSpec, useWorkloadPresets } from "../../../api/hooks";
 import type { AnalysisResult, Environment, RunStatus, TargetSnapshot } from "../../../api/types";
 import { formatBytes } from "../../../components/format";
 import type { LMCachePlacement } from "../../../api/kvOffload";
@@ -238,6 +238,12 @@ function WorkloadCard({ workload, placement }: { workload: Workload; placement?:
   const hardware = workload.hardware_profile;
   const info = workload.target_info;
   const role = workload.role === "target" ? "Target" : `Upstream ${workload.upstream_index ?? ""}`;
+  // Only the facts the snapshot has, joined once, so a missing one leaves no stray comma.
+  const facts = [
+    hardware && hardwareText(hardware),
+    info?.version && `version ${info.version}`,
+    info?.models?.length && `serving ${info.models.join(", ")}`,
+  ].filter(Boolean);
   return (
     <Paper withBorder p="md" radius="sm">
       <Stack gap="sm">
@@ -251,13 +257,7 @@ function WorkloadCard({ workload, placement }: { workload: Workload; placement?:
             </Text>
           )}
         </Group>
-        {(hardware || info) && (
-          <Text size="sm">
-            {hardware && hardwareText(hardware)}
-            {info?.version && `, version ${info.version}`}
-            {info?.models && info.models.length > 0 && `, serving ${info.models.join(", ")}`}
-          </Text>
-        )}
+        {facts.length > 0 && <Text size="sm">{facts.join(", ")}</Text>}
         {info?.kv_offload && (
           <KvOffloadCard
             server={info.kv_offload.server}
@@ -331,6 +331,7 @@ interface SubmittedSpec {
   workload?: {
     api?: string;
     streaming?: boolean;
+    preset?: string; // name@version
     dataset?: { input_tokens?: TokenShape; output_tokens?: TokenShape };
     conversation?: { turns?: number };
   };
@@ -357,11 +358,16 @@ function tokens(shape: TokenShape | undefined): string {
  */
 function ModelTested({ specText, snapshot }: { specText: string | null; snapshot: TargetSnapshot | null }) {
   const spec = readSpec(specText);
+  const presets = useWorkloadPresets();
   const model = spec?.target?.model;
   if (!model) return null;
   const served = snapshot?.workloads.find((workload) => workload.role === "target")?.target_info;
   const listed = served?.models ?? [];
   const workload = spec.workload;
+  // A preset run's spec names the preset, not its dataset: read the token counts from the preset.
+  const preset = presets.data?.find((one) => `${one.name}@${one.version}` === workload?.preset);
+  const dataset = workload?.dataset ?? preset?.workload.dataset;
+  const conversation = workload?.conversation ?? preset?.workload.conversation;
   return (
     <Paper withBorder p="md" radius="sm" aria-label="Model tested" bg="var(--mantine-color-indigo-light)">
       <Stack gap={6}>
@@ -396,9 +402,9 @@ function ModelTested({ specText, snapshot }: { specText: string | null; snapshot
         </Text>
         {workload && (
           <Text size="sm" c="dimmed">
-            {workload.api ?? "chat"}, {workload.streaming ? "streaming" : "not streaming"}, input{" "}
-            {tokens(workload.dataset?.input_tokens)} and output {tokens(workload.dataset?.output_tokens)} tokens
-            {workload.conversation?.turns ? `, ${workload.conversation.turns}-turn conversations` : ""}
+            {workload.api ?? preset?.workload.api ?? "chat"}, {workload.streaming ? "streaming" : "not streaming"},
+            input {tokens(dataset?.input_tokens)} and output {tokens(dataset?.output_tokens)} tokens
+            {conversation?.turns ? `, ${conversation.turns}-turn conversations` : ""}
           </Text>
         )}
       </Stack>

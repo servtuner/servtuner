@@ -136,6 +136,13 @@ function OneServer({ table }: { table: CapacityTable }) {
   const price = table.infra_cost?.is_priced && table.infra_cost.usd_per_replica_hour != null ? table.infra_cost : null;
   const gpus = table.gpus_per_replica;
   const resources = table.per_replica;
+  // A 0 request is one the run could not size and the pod did not set: unknown, not free.
+  const requests = [
+    resources?.cpu_request_cores ? formatCores(resources.cpu_request_cores) : null,
+    resources?.memory_request_bytes ? formatBytes(resources.memory_request_bytes) : null,
+  ].filter((part): part is string => part != null);
+  const gpuText = gpus ? `${gpus} ${gpus === 1 ? "GPU" : "GPUs"}` : null;
+  const takes = requests.length > 0 ? `${requests.join(" and ")}${gpuText ? ` with ${gpuText}` : ""}` : gpuText;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="end">
@@ -144,11 +151,14 @@ function OneServer({ table }: { table: CapacityTable }) {
             One server holds {formatNumber(table.rps_per_replica)} RPS within its SLOs
             {headroom > 0 && `, or ${formatNumber(covers)} RPS keeping ${formatNumber(headroom * 100)}% headroom`}.
           </Text>
-          {resources && (
+          {takes ? (
             <Text size="sm" c="dimmed">
-              It takes {formatCores(resources.cpu_request_cores)} and {formatBytes(resources.memory_request_bytes)}
-              {gpus ? ` with ${gpus} ${gpus === 1 ? "GPU" : "GPUs"}` : ""}
+              It takes {takes}
               {price && `, at ${formatUsd(price.usd_per_replica_hour)} per hour`}.
+            </Text>
+          ) : (
+            <Text size="sm" c="dimmed">
+              Its CPU and memory requests are unknown: the run neither sized them nor captured the pod's own.
             </Text>
           )}
         </Stack>

@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import HostRow, ManagedTargetRow
 from servtuner_api.deployer.boot import FailureKind
-from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.hosts import declared_hardware, infra_pricing
 from servtuner_api.managed_targets.fields import DNS_LABEL
@@ -140,10 +139,11 @@ class LauncherCheckView(BaseModel):
 
 
 class LogContainer(StrEnum):
-    """Whose log GET /managed-targets/{id}/logs reads: vLLM's (or the host launcher's), or
-    LMCache's sidecar's (kv_offload placement sidecar). The pod's container names."""
+    """Whose log GET /managed-targets/{id}/logs reads: the model server's (or the host
+    launcher's), or LMCache's sidecar's (kv_offload placement sidecar). vllm names the model
+    server's container whatever it runs: the value predates SGLang."""
 
-    vllm = CONTAINER
+    vllm = "vllm"
     lmcache = SIDECAR_CONTAINER
 
 

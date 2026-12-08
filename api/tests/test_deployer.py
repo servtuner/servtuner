@@ -1028,6 +1028,7 @@ def test_sglang_manifests_run_its_server_with_metrics_on() -> None:
     ]
     serving = container(render_manifests(NAME, NAMESPACE, spec, args))
     assert serving["command"] == ["python3", "-m", "sglang.launch_server"]
+    assert serving["name"] == "sglang"  # named after its server, so recommendations say sglang
     assert serving["args"] == args
     # /health answers 503 while SGLang starts, so the probes work as they do for vLLM.
     assert serving["startupProbe"]["httpGet"]["path"] == "/health"

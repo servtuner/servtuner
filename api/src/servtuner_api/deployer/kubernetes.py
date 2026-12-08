@@ -39,7 +39,6 @@ from servtuner_api.deployer.lmcache import (
     with_offload_choice,
 )
 from servtuner_api.deployer.manifests import (
-    CONTAINER,
     MANAGED_BY,
     MANAGED_BY_LABEL,
     PODMONITOR_KIND,
@@ -62,6 +61,7 @@ from servtuner_api.deployer.pods import (
     is_ready,
     pending_reason,
     scheduling_failure,
+    server_container,
     unschedulable_for_memory,
 )
 from servtuner_api.deployer.sidecar import (
@@ -434,8 +434,9 @@ class Deployer(BootProbes):
         ]
         if len(running) != 1:
             return ""
+        pod = running[0]
         return self.cluster.log(
-            namespace, running[0]["metadata"]["name"], CONTAINER, SIZING_LOG_TAIL_LINES
+            namespace, pod["metadata"]["name"], server_container(pod), SIZING_LOG_TAIL_LINES
         )
 
     @override
@@ -445,9 +446,10 @@ class Deployer(BootProbes):
         namespace: str,
         any_spec: AnySpec,
         tail_lines: int,
-        container: str = CONTAINER,
+        container: str | None = None,
     ) -> VllmLog:
-        """The newest pod's log of vLLM's container, or of LMCache's sidecar (``container``)."""
+        """The newest pod's log of the model server's container, or of LMCache's sidecar
+        (``container``)."""
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
         if not pods:
             return VllmLog(source="no pod: not deployed, or scaled to zero", text="")
@@ -461,7 +463,9 @@ class Deployer(BootProbes):
             # kubelet has no log for a container that never started (pulling, unschedulable).
             waiting = (state.get("waiting") or {}).get("reason") or "not started"
             return VllmLog(source=f"pod {pod_name} ({waiting})", text="")
-        text = self.cluster.log(namespace, pod_name, container, tail_lines)
+        text = self.cluster.log(
+            namespace, pod_name, container or server_container(newest), tail_lines
+        )
         return VllmLog(source=f"pod {pod_name}", text=text)
 
     def _boot_outcome(self, namespace: str, pod: dict[str, Any], server: str) -> Readiness | None:
@@ -488,7 +492,7 @@ class Deployer(BootProbes):
         outcome = exit_outcome(status, any_exit=False)
         if outcome is None or isinstance(outcome, Readiness):
             return outcome
-        log = self.cluster.log(namespace, pod_name, CONTAINER, LOG_TAIL_LINES)
+        log = self.cluster.log(namespace, pod_name, server_container(pod), LOG_TAIL_LINES)
         sidecar_log = (
             self.cluster.log(namespace, pod_name, SIDECAR_CONTAINER, LOG_TAIL_LINES)
             if sidecar is not None

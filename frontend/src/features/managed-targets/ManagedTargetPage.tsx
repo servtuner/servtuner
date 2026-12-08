@@ -125,7 +125,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           <Button
             variant="default"
             disabled={!target.deployment || writeGate.disabled}
-            title={writeGate.title}
+            title={writeGate.title ?? (target.deployment ? undefined : "Not deployed, so nothing to stop")}
             loading={actions.scaleDown.isPending}
             onClick={() => actions.scaleDown.mutate()}
           >
@@ -369,7 +369,9 @@ function DeployForm({
           {target.deployment ? "Redeploy" : "Deploy"}
         </Button>
         <Text size="xs" c="dimmed">
-          A redeploy restarts {serverName} (one replica, Recreate), so a run against it fails.
+          {target.spec.placement === "host"
+            ? `A redeploy has the launcher restart ${serverName}, so a run against it fails.`
+            : `A redeploy restarts ${serverName} (one replica, Recreate), so a run against it fails.`}
         </Text>
       </Group>
       {error && (

@@ -7,7 +7,7 @@ import { DOCS_BASE } from "../../components/PageIntro";
 type KvOffloadServer = components["schemas"]["KvOffloadServer"];
 type KvConnector = components["schemas"]["KvConnector"];
 
-const BYTES_PER_GB = 1e9; // LMCache's GB, as its sizes and the check's message write them
+const BYTES_PER_GB = 2 ** 30; // LMCache's GB is 2^30 bytes, as the form, its sizes and the check's message use it
 
 /** GB as the check writes it: three significant digits, whole GB from 100. */
 function formatGb(bytes: number): string {

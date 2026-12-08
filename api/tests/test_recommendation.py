@@ -362,3 +362,10 @@ def test_the_parallel_spellings_come_from_the_knob_catalog(bench_binary: Path) -
     sglang = parallel_flags(runs, {"server": "sglang"})  # type: ignore[arg-type]
     assert sglang[0][0] == "--tp-size" and "--tensor-parallel-size" in sglang[0]
     assert KnobServer("sglang")
+
+
+def test_one_configuration_never_claims_a_runner_up() -> None:
+    recommendation = answer(KUBE, [])
+    recommendation["evidence"] |= {"configurations": 1, "is_significant": False}
+    text = summary_markdown(recommendation, "01S", "tune")
+    assert "the only configuration that ran" in text and "runner-up" not in text

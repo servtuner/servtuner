@@ -1,4 +1,5 @@
 import { TABLE_MIN_WIDTH } from "../../components/layout";
+import { managedTargetLabel } from "../managed-targets/targetLabel";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
@@ -234,7 +235,7 @@ function ManagedServerRow({ target }: { target: ManagedTarget }) {
 function Sessions() {
   const sessions = useTuningSessions();
   const targets = useManagedTargets();
-  const targetName = new Map((targets.data ?? []).map((target) => [target.id, target.name]));
+  const targetName = targets.data && new Map(targets.data.map((target) => [target.id, target.name]));
   // Active sessions first (there is at most one), then the newest finished ones.
   const shown = [
     ...(sessions.data ?? []).filter(isActive),
@@ -266,13 +267,17 @@ function Sessions() {
       )}
       {showsData(sessions) &&
         shown.map((session) => (
-          <SessionRow key={session.id} session={session} target={targetName.get(session.managed_target_id)} />
+          <SessionRow
+            key={session.id}
+            session={session}
+            target={managedTargetLabel(targetName, session.managed_target_id)}
+          />
         ))}
     </Section>
   );
 }
 
-function SessionRow({ session, target }: { session: TuningSession; target: string | undefined }) {
+function SessionRow({ session, target }: { session: TuningSession; target: string }) {
   const badge = STATUS_BADGE[session.status];
   return (
     <Group justify="space-between" wrap="nowrap">
@@ -282,7 +287,7 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
           {session.experiment}
         </Anchor>
         <Text size="xs" c="dimmed">
-          {target ?? session.managed_target_id} · {session.request.preset} ·{" "}
+          {target} · {session.request.preset} ·{" "}
           {isActive(session)
             ? describeStep(session.step as Parameters<typeof describeStep>[0])
             : `${session.runs_started} runs`}

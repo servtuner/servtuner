@@ -40,7 +40,10 @@ MANAGED_BY_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_BY = "servtuner"
 
 
-CONTAINER = "vllm"
+# The model servers a managed server runs, each in a container named after it (and its patch
+# addresses that name). A Deployment from before named every server's container vllm, so readers
+# find the server's container in the pod (server_container) rather than by name.
+SERVER_CONTAINERS = frozenset({"vllm", "sglang"})
 
 
 # The extended resource a managed server's GPUs are requested as (the NVIDIA device plugin's).
@@ -345,7 +348,7 @@ def render_manifests(
     elif spec.gpus:
         requests[GPU_RESOURCE] = limits[GPU_RESOURCE] = str(spec.gpus)
     container: dict[str, Any] = {
-        "name": CONTAINER,
+        "name": spec.server,
         "image": spec.image,
         "command": (
             kv_offload.command() if kv_offload and sidecar is None else serving_command(spec)

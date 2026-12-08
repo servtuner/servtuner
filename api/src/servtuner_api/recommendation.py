@@ -11,14 +11,10 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from servtuner_api.deployer.manifests import CONTAINER, GPU_RESOURCE
+from servtuner_api.deployer.manifests import GPU_RESOURCE, SERVER_CONTAINERS
 from servtuner_api.managed_targets.fields import cpu_quantity, memory_quantity
 from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 from servtuner_api.tuning.pool import pool_phrase
-
-# The container name the deployment patch addresses; the user renames it to theirs.
-PATCH_CONTAINER = CONTAINER
-
 
 # How the user starts each server: the command before its args.
 SERVER_COMMANDS = {"vllm": "vllm serve", "sglang": "python3 -m sglang.launch_server"}
@@ -162,7 +158,7 @@ def resources_of(
             if (
                 subject["kind"] != "resource"
                 or target["role"] != "target"
-                or target.get("container") != CONTAINER
+                or target.get("container") not in SERVER_CONTAINERS
                 or resource not in SIZED_RESOURCES
                 or isinstance(value, bool)
                 or not isinstance(value, int | float)
@@ -241,7 +237,8 @@ def recommend(
     """
     args = user_args(spec, knob_args)
     resources = resources_of(spec, sized_runs, host_gpus, args, parallel_flags)
-    container: dict[str, Any] = {"name": PATCH_CONTAINER, "args": args}
+    # The container a managed server runs its server in; the user renames it to theirs.
+    container: dict[str, Any] = {"name": server_of(spec), "args": args}
     if patch_resources := _patch_resources(resources):
         container["resources"] = patch_resources
     config_id = str(best["config_id"])
@@ -257,6 +254,10 @@ def recommend(
         )
         if key in best
     }
+    # How many configurations the session ran: with one, there is no runner-up to beat.
+    evidence["configurations"] = len(
+        {entry["config_id"] for entry in history if entry.get("action") == "run"}
+    )
     return {
         "command": SERVER_COMMANDS[server_of(spec)]
         + " "
@@ -332,6 +333,8 @@ def summary_markdown(recommendation: Mapping[str, Any], session_id: str, experim
     measured = recommendation["measured_for"]
     if not recommendation["confirmed"]:
         status = "unconfirmed: the budget ran out before the confirmation repeats"
+    elif evidence.get("configurations") == 1:
+        status = "the only configuration that ran, so nothing was compared"
     elif evidence.get("is_significant") is False:
         status = "repeated, but within noise of the runner-up"
     else:

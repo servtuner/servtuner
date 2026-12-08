@@ -2,7 +2,7 @@
 account. Their access is listed in ``access.ROUTE_ACCESS`` like every other route."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -22,6 +22,8 @@ class UserView(BaseModel):
     role: Role | None
     auth_method: AuthMethod
     must_change_password: bool = False
+    # Why the password must change: an admin chose the first one (never changed since), or reset it.
+    password_change_reason: Literal["first", "reset"] | None = None
     # What the user may do, so the UI hides what the server would refuse (it stays the authority).
     actions: list[Action] = Field(default_factory=list)
 
@@ -87,8 +89,16 @@ def user_view(principal: Principal, user: UserRow | None = None) -> UserView:
         role=principal.role,
         auth_method=principal.auth_method,
         must_change_password=principal.must_change_password,
+        password_change_reason=change_reason(user) if principal.must_change_password else None,
         actions=sorted(principal.actions),
     )
+
+
+def change_reason(user: UserRow | None) -> Literal["first", "reset"] | None:
+    """A created user's password has no change time until they or a reset change it."""
+    if user is None or not user.must_change_password:
+        return None
+    return "first" if user.password_changed_at is None else "reset"
 
 
 def _auth(request: Request) -> AuthService:
@@ -218,5 +228,6 @@ def _session_user(session: NewSession) -> UserView:
         role=Role(user.role),
         auth_method=AuthMethod.SESSION,
         must_change_password=user.must_change_password,
+        password_change_reason=change_reason(user),
         actions=sorted(ROLE_ACTIONS[Role(user.role)]),
     )

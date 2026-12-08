@@ -57,6 +57,7 @@ import {
   withRegistry,
   withLauncherUrl,
   withServer,
+  withGpus,
 } from "./form";
 import { FitEstimateLine } from "./FitEstimateLine";
 import { KvOffloadFields, type SidecarDefaults } from "./KvOffloadFields";
@@ -372,7 +373,7 @@ function FormBody({
           }}
           loading={isPending}
           disabled={!!problem || saveGate.disabled}
-          title={saveGate.title}
+          title={saveGate.title ?? problem}
         >
           {submitLabel}
         </Button>
@@ -425,7 +426,7 @@ function KubernetesFields({
           min={0}
           max={MAX_GPUS}
           value={state.gpus}
-          onChange={(value) => update({ gpus: typeof value === "number" ? value : DEFAULT_GPUS })}
+          onChange={(value) => update(withGpus(state, typeof value === "number" ? value : DEFAULT_GPUS))}
         />
       </SimpleGrid>
     </>

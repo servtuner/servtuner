@@ -280,10 +280,19 @@ def test_a_reset_password_must_be_changed_first(admin_app: AuthApp) -> None:
     client = admin_app.login("reset-me")
     blocked = client.get("/runs")
     assert (blocked.status_code, code_of(blocked)) == (403, "password_change_required")
-    assert client.get("/auth/me").json()["must_change_password"] is True
+    me = client.get("/auth/me").json()
+    assert (me["must_change_password"], me["password_change_reason"]) == (True, "first")
     body = {"current_password": PASSWORD, "new_password": "a brand new passphrase"}
     assert client.post("/auth/password", json=body).status_code == 204
     assert client.get("/runs").status_code == 200
+
+
+def test_a_reset_is_told_apart_from_a_first_password(admin_app: AuthApp) -> None:
+    admin_app.add_user(
+        "reset-me", Role.OPERATOR, must_change_password=True, password_changed_at=admin_app.clock()
+    )
+    me = admin_app.login("reset-me").get("/auth/me").json()
+    assert me["password_change_reason"] == "reset"
 
 
 def test_sessions_can_be_listed_and_revoked(engine: Engine, data_dir: Path, tmp_path: Path) -> None:

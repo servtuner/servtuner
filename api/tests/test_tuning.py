@@ -151,9 +151,14 @@ class ScriptedManaged:
         self.deploy_error: Exception | None = None
         # What a host's launcher reports for `vllm --version` (None: it cannot say).
         self.vllm_version: str | None = "0.34.0"
+        # Why this install cannot deploy (None: it can).
+        self.unavailable: str | None = None
 
     def get(self, target_id: str) -> Any:
         return self.real.get(target_id)
+
+    def deploy_unavailable(self, spec: Any) -> str | None:
+        return self.unavailable
 
     def resource(self, row: Any) -> Any:
         return self.real.resource(row)
@@ -310,6 +315,10 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
     assert row.step == {"phase": "propose"}
     assert row.runs_started == 3
     assert failed in row.history[-1]["run_ids"]
+    # A retry, or a later step on the same configuration, never reuses a run's name.
+    runs = [service.get_run(run_id) for run_id in row.history[-1]["run_ids"]]
+    names = [json.loads(run.spec_raw)["name"] for run in runs if run is not None]
+    assert len(set(names)) == 3, names
 
     row = engine.tick(session.id)
     assert row.status == "done"
@@ -582,6 +591,13 @@ def test_a_failed_deploy_or_a_stuck_one_fails_the_session(service: RunService) -
     assert managed.scaled_down == 1
 
 
+def test_an_install_that_cannot_deploy_refuses_the_session(service: RunService) -> None:
+    engine, managed = tuning(service, ScriptedProposer(DONE))
+    managed.unavailable = "This install can't deploy servers on Kubernetes"
+    with pytest.raises(SessionConflictError, match="can't deploy servers on Kubernetes"):
+        engine.create(new_session(service))
+
+
 def test_repeated_errors_fail_the_session_and_cancel_frees_the_gpu(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT), propose(BOOT)))
     session = engine.create(new_session(service))
@@ -590,7 +606,7 @@ def test_repeated_errors_fail_the_session_and_cancel_frees_the_gpu(service: RunS
     for _ in range(4):
         assert engine.tick(session.id).status == "running"
     row = engine.tick(session.id)
-    assert row.status == "failed" and "5 ticks in a row failed" in row.outcome["reason"]  # type: ignore[index]
+    assert row.status == "failed" and "failed 5 times in a row" in row.outcome["reason"]  # type: ignore[index]
 
     second = engine.create(SessionCreate.model_validate(new_session_body(row.managed_target_id)))
     cancelled = engine.cancel(second.id)

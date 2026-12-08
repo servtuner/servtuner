@@ -35,6 +35,13 @@ function SelectableRuns({ runs }: { runs: RunResource[] }) {
         <Button
           size="xs"
           disabled={!canCompare}
+          title={
+            canCompare
+              ? undefined
+              : selected.length > MAX_COMPARED
+                ? `Compare at most ${MAX_COMPARED} runs`
+                : "Select two or more runs"
+          }
           onClick={() => navigate(`/compare?runs=${selected.map(encodeURIComponent).join(",")}`)}
         >
           Compare {selected.length >= 2 ? `${selected.length} runs` : "runs"}

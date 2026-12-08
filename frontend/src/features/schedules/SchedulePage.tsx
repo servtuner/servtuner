@@ -11,6 +11,7 @@ import { formatNumber, formatPercent } from "../../components/format";
 import { VERDICT_META, describeInterval } from "./verdicts";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { isPermanentError } from "../../api/queryClient";
+import { DocsLink } from "../../components/PageIntro";
 
 export function SchedulePage() {
   const { scheduleId = "" } = useParams();
@@ -20,6 +21,9 @@ export function SchedulePage() {
     return <QueryError title="Could not load the schedule" error={schedule.error} />;
   return (
     <Stack>
+      <Anchor component={Link} to="/schedules" size="sm">
+        All schedules
+      </Anchor>
       {schedule.isRefetchError && (
         <QueryError title="Could not refresh the schedule: showing it as last loaded" error={schedule.error} />
       )}
@@ -39,10 +43,19 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
     <Stack>
       <Group justify="space-between" align="start">
         <Stack gap={4}>
-          <Title order={2}>{schedule.name}</Title>
+          <Group gap="xs" align="baseline">
+            <Title order={2}>{schedule.name}</Title>
+            <DocsLink path="guides/schedules/" />
+          </Group>
           <Text size="sm" c="dimmed">
-            Runs {describeInterval(schedule.every_hours)}; next <TimeValue timestamp={schedule.next_run_at} />. A drop
-            of more than {formatPercent(schedule.regression_tolerance)} in SLO-max RPS against the baseline is a
+            {schedule.is_enabled ? (
+              <>
+                Runs {describeInterval(schedule.every_hours)}; next <TimeValue timestamp={schedule.next_run_at} />.
+              </>
+            ) : (
+              `Paused: it runs ${describeInterval(schedule.every_hours)} once enabled again.`
+            )}{" "}
+            A drop of more than {formatPercent(schedule.regression_tolerance)} in SLO-max RPS against the baseline is a
             regression.
           </Text>
         </Stack>
@@ -59,7 +72,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
             onClick={() => trigger.mutate()}
             loading={trigger.isPending}
             disabled={isBusy || gate.disabled}
-            title={gate.title}
+            title={gate.title ?? (isBusy ? "Its latest run is not judged yet" : undefined)}
           >
             Run now
           </Button>
@@ -76,8 +89,9 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
       </Group>
       {latest?.verdict === "regressed" && (
         <Alert color="red" title="The latest run regressed">
-          Its SLO-max is {formatNumber(latest.slo_max_rps)} RPS, {formatPercent(-(latest.change ?? 0))} below the
-          baseline's {formatNumber(schedule.baseline_slo_max_rps)} RPS. Compare the two runs' Server tabs for the cause.
+          Its SLO-max is {formatNumber(latest.slo_max_rps, 3)} RPS, {formatPercent(-(latest.change ?? 0))} below the
+          baseline's {formatNumber(schedule.baseline_slo_max_rps, 3)} RPS. Compare the two runs' Server tabs for the
+          cause.
         </Alert>
       )}
       {schedule.last_note && (
@@ -95,7 +109,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
             {schedule.runs.length} run(s); {regressions === 0 ? "no regressions" : `${regressions} regressed`}.{" "}
             {schedule.effective_baseline_run_id
               ? schedule.baseline_run_id
-                ? "The baseline was chosen by hand."
+                ? "The baseline is the run it was given."
                 : "The baseline is the first run with an SLO-max."
               : "No run has an SLO-max yet, so there is no baseline."}
           </Text>
@@ -128,7 +142,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
                       <Table.Td>
                         <TimeValue timestamp={run.created_at} />
                       </Table.Td>
-                      <Table.Td>{formatNumber(run.slo_max_rps)}</Table.Td>
+                      <Table.Td>{formatNumber(run.slo_max_rps, 3)}</Table.Td>
                       <Table.Td>
                         {run.change == null ? "–" : `${run.change > 0 ? "+" : ""}${formatPercent(run.change)}`}
                       </Table.Td>
