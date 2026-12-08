@@ -506,11 +506,11 @@ func prefillHeavy(in Input, stages []StageView) *spec.Recommendation {
 	stage, results := failingStage(stages)
 	ttft, hasTTFT := results[spec.SloNameTtftP95]
 	itl, hasITL := results[spec.SloNameItlP95]
-	if stage == nil || !hasTTFT || !hasITL || ttft.IsMet || !itl.IsMet {
+	if stage == nil || !hasTTFT || !hasITL || !broke(ttft) || !itl.IsMet {
 		return nil
 	}
 	return in.recommendation(RulePrefillHeavy, target.KnobVLLMMaxNumBatchedTokens, "tokens", nil, []spec.RecommendationEvidence{
-		stageEvidence(*stage, "TTFT p95 %s s broke its %s s SLO while ITL p95 %s s held its %s s", observed(ttft), derive.FormatNumber(ttft.Threshold), observed(itl), derive.FormatNumber(itl.Threshold)),
+		stageEvidence(*stage, "TTFT p95 %s broke its %s SLO while ITL p95 %s held its %s", observed(ttft), derive.FormatSeconds(ttft.Threshold), observed(itl), derive.FormatSeconds(itl.Threshold)),
 	}, []string{
 		"Prefill-heavy: a larger max_num_batched_tokens (chunked prefill) improves TTFT at the cost of ITL. Sweep it in an experiment.",
 		"First rule out queueing: a TTFT that grows with load at a pinned sequence cap is V1, not prefill.",
@@ -522,11 +522,11 @@ func decodeHeavy(in Input, stages []StageView) *spec.Recommendation {
 	stage, results := failingStage(stages)
 	ttft, hasTTFT := results[spec.SloNameTtftP95]
 	itl, hasITL := results[spec.SloNameItlP95]
-	if stage == nil || !hasTTFT || !hasITL || !ttft.IsMet || itl.IsMet {
+	if stage == nil || !hasTTFT || !hasITL || !ttft.IsMet || !broke(itl) {
 		return nil
 	}
 	return in.recommendation(RuleDecodeHeavy, target.KnobVLLMMaxNumBatchedTokens, "tokens", nil, []spec.RecommendationEvidence{
-		stageEvidence(*stage, "ITL p95 %s s broke its %s s SLO while TTFT p95 %s s held its %s s", observed(itl), derive.FormatNumber(itl.Threshold), observed(ttft), derive.FormatNumber(ttft.Threshold)),
+		stageEvidence(*stage, "ITL p95 %s broke its %s SLO while TTFT p95 %s held its %s", observed(itl), derive.FormatSeconds(itl.Threshold), observed(ttft), derive.FormatSeconds(ttft.Threshold)),
 	}, []string{
 		"Decode interference: lower max_num_batched_tokens, or max_num_seqs, to cut the prefill work mixed into each decode step. Sweep it in an experiment.",
 	})
@@ -536,7 +536,13 @@ func observed(result spec.SloResult) string {
 	if result.Observed == nil {
 		return "n/a"
 	}
-	return derive.FormatNumber(*result.Observed)
+	return derive.FormatSeconds(*result.Observed)
+}
+
+// broke is an SLO that was measured and missed. A percentile with too few
+// samples is not met either, but it says nothing about which side failed.
+func broke(result spec.SloResult) bool {
+	return !result.IsMet && result.Observed != nil
 }
 
 // prefixCacheHits is V6. Without a shared prefix in the workload, a low hit

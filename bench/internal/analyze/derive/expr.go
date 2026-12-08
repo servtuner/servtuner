@@ -231,6 +231,23 @@ func FormatNumber(value float64) string {
 	return strings.TrimSuffix(text, ".")
 }
 
+// FormatSeconds writes a duration in seconds as people read it: milliseconds
+// below one second, seconds above, each with three significant digits
+// ("21.1 ms", "1.25 s").
+func FormatSeconds(seconds float64) string {
+	if math.Abs(seconds) < 1 {
+		return roundSignificant(seconds*1000, 3) + " ms"
+	}
+	return roundSignificant(seconds, 3) + " s"
+}
+
+// roundSignificant rounds to digits significant digits, then writes the
+// result as FormatNumber does (no exponent, no trailing zeros).
+func roundSignificant(value float64, digits int) string {
+	rounded, _ := strconv.ParseFloat(strconv.FormatFloat(value, 'g', digits, 64), 64)
+	return FormatNumber(rounded)
+}
+
 // significantDecimals keeps six significant digits after the leading zeros.
 func significantDecimals(value float64) int {
 	magnitude := math.Floor(math.Log10(math.Abs(value)))

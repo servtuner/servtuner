@@ -122,6 +122,27 @@ func TestCheckTargetPlainPassesWithTheRightKey(t *testing.T) {
 	}
 }
 
+// A router such as Bifrost may list no models yet route the one asked for: the model step warns
+// and the test request decides.
+func TestCheckTargetWarnsWhenTheServerListsNoModels(t *testing.T) {
+	server := tlstest.NewPlainServer(t, fakeOpenAI())
+	secretsDir := t.TempDir()
+	writeSecret(t, secretsDir, "vllm-key", "token", []byte(checkKey))
+	request := checkRequest(t, fmt.Sprintf(`{"target": %s, "generate": true}`, plainTarget(server.URL+"/v1", "routed", true)))
+
+	result := CheckTarget(context.Background(), CheckOptions{SecretsDir: secretsDir}, request)
+
+	if model := checkNamed(t, result, spec.CheckNameModel); model.Status != spec.CheckStepStatusWarning || !strings.Contains(model.Message, "lists no models") {
+		t.Errorf("model: %s %q", model.Status, model.Message)
+	}
+	if generate := checkNamed(t, result, spec.CheckNameGenerate); generate.Status != spec.CheckStepStatusOk {
+		t.Errorf("the test request still runs: %s", statuses(result))
+	}
+	if result.Status == spec.CheckStatusFailed {
+		t.Errorf("a warning does not fail the check: %s", statuses(result))
+	}
+}
+
 func TestCheckTargetSaysWhatIsWrongWithTheKeyOrModel(t *testing.T) {
 	server := tlstest.NewPlainServer(t, fakeOpenAI("tiny", "other"))
 	for _, scenario := range []struct {

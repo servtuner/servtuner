@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.50.0" // 1.50.0: LMCache in a sidecar: its server args give LMCache knobs, its restart during the run is reported as LMCache's cache starting over, and its placement is a varied KV offload knob in a comparison
+const AnalyzerVersion = "1.51.0" // 1.51.0: X2 flags client errors above the max_error_rate SLO (or 1%); V4/V5 need a measured percentile and write durations in ms or s; the capacity table falls back to captured requests; an unsized Kubernetes target is named by its workload namespace
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

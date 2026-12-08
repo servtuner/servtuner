@@ -49,8 +49,11 @@ type capacityPlan struct {
 	targetRPS  *float64
 	ladder     []float64
 	target     *spec.RecommendationTarget
-	// keys of the target workload's sized containers.
-	keys        []string
+	// keys of the target workload's containers sized for both CPU and memory (the HPA formula).
+	keys []string
+	// requests of every target container as the snapshot captured them, the fallback for a
+	// container whose request was not recommended.
+	requests    []capturedRequests
 	runCaveats  []string
 	isLowConf   bool
 	stageIndex  int
@@ -210,13 +213,25 @@ func (p capacityPlan) levels() []float64 {
 	return levels
 }
 
+// capturedRequests is one target container's key and the requests its pod had.
+type capturedRequests struct {
+	key         string
+	cpu, memory float64
+}
+
+// perReplicaRequests sums one replica's requests: each container's recommended request, or the
+// request it already had where nothing was recommended (a resource the run could not size).
 func (p capacityPlan) perReplicaRequests(result *derive.Result) (cpu, memory float64) {
-	for _, key := range p.keys {
-		if value, ok := result.Value(key + ".cpu.request"); ok {
+	for _, container := range p.requests {
+		if value, ok := result.Value(container.key + ".cpu.request"); ok {
 			cpu += value
+		} else {
+			cpu += container.cpu
 		}
-		if value, ok := result.Value(key + ".memory.request"); ok {
+		if value, ok := result.Value(container.key + ".memory.request"); ok {
 			memory += value
+		} else {
+			memory += container.memory
 		}
 	}
 	return snapQuantity(cpu), memory
