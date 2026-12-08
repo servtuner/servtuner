@@ -642,6 +642,22 @@ def exercise_kv_offload_placement(
         deleted.status_code == 204,
         f"managed target not deleted: {deleted.status_code} {deleted.text}",
     )
+
+    # The sidecar's claim template goes with the target; its claim, the pod's own, with the pod.
+    def templates_gone() -> bool:
+        left = kubectl_output(
+            "get",
+            "resourceclaimtemplates",
+            "-n",
+            target_namespace,
+            "-l",
+            f"servtuner.dev/managed-target={KV_OFFLOAD_TARGET_NAME}",
+            "-o",
+            "name",
+        )
+        return left.strip() == ""
+
+    wait_for("the sidecar's claim templates to go", templates_gone)
     return sidecar_run
 
 

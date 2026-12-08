@@ -140,8 +140,8 @@ e2e-tuning-lmcache:
 # LMCache moved on a managed vLLM on kind (needs kube-prometheus-stack and the example DRA driver: `just
 # kind-prometheus`, `just kind-dra`): the mock with LMCache in vLLM's container runs ten requests, a PUT moves
 # LMCache to a sidecar whose GPU claim the example driver allocates, ten requests again, and the experiment's
-# comparison varies kv_offload.placement with both values. Not in CI: the e2e-kind jobs run neither
-# kube-prometheus-stack nor a DRA driver, as e2e-tuning-lmcache's session is not.
+# comparison varies kv_offload.placement with both values. Not in CI, like e2e-tuning-lmcache: the e2e-kind
+# jobs run neither kube-prometheus-stack nor a DRA driver.
 e2e-lmcache-placement:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server vllm-lmcache --lmcache-placement --image-tag {{image_tag}}
 

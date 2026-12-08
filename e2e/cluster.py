@@ -1744,7 +1744,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--forward-header",
         action="store_true",
-        help="forward-header auth behind ingress-nginx and a stub auth service " "(tls-off)",
+        help="forward-header auth behind ingress-nginx and a stub auth service (tls-off)",
     )
     parser.add_argument(
         "--gateway",
