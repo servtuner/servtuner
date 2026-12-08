@@ -23,8 +23,9 @@ func newCompareCommand(streams streams) *cobra.Command {
 			"repeats of one configuration. Every objective is estimated per configuration, with a Student t " +
 			"interval across repeats or a bootstrap over the pooled request records, and a configuration wins " +
 			"only when its interval clears the runner-up's (with single samples, by more than twice the 5% " +
-			"noise floor). Runs that measured different workloads, ladders or SLOs are not comparable and " +
-			"nothing wins. The bundles must have been analysed. --objective defaults to slo_rps_per_gpu for " +
+			"noise floor). Runs that measured different workloads or SLOs are not comparable and nothing " +
+			"wins. Runs that differ only in their ladders are compared on the ladder most of them share, and " +
+			"the rest are listed as excluded. The bundles must have been analysed. --objective defaults to slo_rps_per_gpu for " +
 			"vllm, slo_rps_per_core for routers and slo_max_rps otherwise. Writes comparison.json to --out, " +
 			"or to standard output. Exits 0 on success, 2 for a bad argument or an invalid document, and 1 " +
 			"when the comparison cannot be computed.",

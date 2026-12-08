@@ -329,7 +329,7 @@ func (t *tierPlan) checks(evaluated *derive.Result, utilization float64, tier *s
 		add(spec.PlanCheckStatusViolatesMeasured, fmt.Sprintf("%s replicas pinned, below the %s the measurements call for.", derive.FormatNumber(node.Value), derive.FormatNumber(*node.Derivable)))
 	}
 	if t.capacity.isAtLeast {
-		add(spec.PlanCheckStatusWarning, fmt.Sprintf("No measured stage failed the SLO: %s RPS per replica is a floor, so this plan may hold more replicas than needed. A heavier stage would show the real limit.", derive.FormatNumber(t.capacity.rps)))
+		add(spec.PlanCheckStatusWarning, fmt.Sprintf("No measured stage failed the SLO: %s RPS per replica is a floor, so this plan may hold more replicas than needed. A heavier stage would show the real limit.", derive.FormatRate(t.capacity.rps)))
 	}
 	if t.model.Identity.QualityGrade == spec.QualityGradeDegraded {
 		add(spec.PlanCheckStatusWarning, "The run it comes from is graded degraded: some of its measurements are less certain, so check the quality issues on the run's page.")
@@ -351,7 +351,7 @@ func (t *tierPlan) oneServerCheck(evaluated *derive.Result, utilization float64,
 	holds := t.capacity.rps * (1 - headroom)
 	add(spec.PlanCheckStatusBlocked, fmt.Sprintf(
 		"%s RPS takes %s of these servers: one holds %s RPS keeping %.0f%% headroom, and servtuner sizes a model server as one server. Tune it to hold more, or plan the extra servers yourself.",
-		derive.FormatNumber(peak), derive.FormatNumber(needed), derive.FormatNumber(math.Round(holds*100)/100), 100*headroom))
+		derive.FormatRate(peak), derive.FormatNumber(needed), derive.FormatRate(holds), 100*headroom))
 	tier.IsBlocked = true
 	reason := "one server does not hold the peak, and servtuner sizes a model server as one server"
 	tier.BlockedReason = &reason

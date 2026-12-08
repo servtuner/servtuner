@@ -98,10 +98,10 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 		// A model server's tier is one server: no replica counts or autoscaler (Hpa is nil).
 		oneServer := tier.TargetType.IsModelServer()
 		if oneServer {
-			fmt.Fprintf(&out, "| SLO-max of the server | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| SLO-max of the server | %s RPS%s |\n", derive.FormatRate(*tier.RpsPerReplica), interpolatedNote(tier))
 			fmt.Fprintf(&out, "| Load at peak | %.0f%% of the SLO-max, on one server |\n", 100**tier.UtilizationAtPeak)
 		} else {
-			fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatNumber(*tier.RpsPerReplica), interpolatedNote(tier))
+			fmt.Fprintf(&out, "| SLO-max per replica | %s RPS%s |\n", derive.FormatRate(*tier.RpsPerReplica), interpolatedNote(tier))
 			fmt.Fprintf(&out, "| Replicas at peak | %d (%.0f%% of the SLO-max each) |\n", *tier.ReplicasPeak, 100**tier.UtilizationAtPeak)
 		}
 		if tier.ReplicasBaseline != nil {

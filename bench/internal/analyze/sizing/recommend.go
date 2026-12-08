@@ -221,7 +221,7 @@ func confidenceOf(isLow bool) spec.RecommendationConfidence {
 func patchHeader(in Input, point spec.OperatingPoint) string {
 	at := "no operating point: nothing is sized"
 	if point.Mode != spec.OperatingPointModeUnavailable {
-		at = fmt.Sprintf("operating point %s, stage %d at %s RPS", point.Mode, *point.StageIndex, derive.FormatNumber(*point.Rps))
+		at = fmt.Sprintf("operating point %s, stage %d at %s RPS", point.Mode, *point.StageIndex, derive.FormatRate(*point.Rps))
 	}
 	return fmt.Sprintf("# servtuner resources patch: run %s, analyzer %s, %s.\n"+
 		"# Requests and limits are per replica and hold at any traffic level; replicas and the HPA max\n"+
@@ -284,7 +284,7 @@ func operatingPointCaveats(analysis spec.AnalysisResult, point spec.OperatingPoi
 	if point.Mode != spec.OperatingPointModeSloMax || sloMax == nil || sloMax.FailedStageIndex != nil {
 		return nil
 	}
-	return []string{fmt.Sprintf("No stage failed the SLOs, so %s RPS is the highest load tested, not the replica's limit: these sizes fit that load. Extend the ladder until a stage fails to size for full capacity.", derive.FormatNumber(*point.Rps))}
+	return []string{fmt.Sprintf("No stage failed the SLOs, so %s RPS is the highest load tested, not the replica's limit: these sizes fit that load. Extend the ladder until a stage fails to size for full capacity.", derive.FormatRate(*point.Rps))}
 }
 
 func policyOf(resolved spec.Analysis) spec.SizingPolicy {

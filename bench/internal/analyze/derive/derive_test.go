@@ -203,6 +203,19 @@ func TestFormatSeconds(t *testing.T) {
 	}
 }
 
+// TestFormatRate: a rate in a sentence keeps the web UI's four significant
+// digits, while FormatNumber, for formulas, keeps six.
+func TestFormatRate(t *testing.T) {
+	for value, want := range map[float64]string{11.3918: "11.39", 9.78333: "9.783", 3.98333: "3.983", 9.11: "9.11", 120: "120", 1234.56: "1235", 0.0123456: "0.01235"} {
+		if got := FormatRate(value); got != want {
+			t.Errorf("FormatRate(%v) = %q, want %q", value, got, want)
+		}
+	}
+	if got := FormatNumber(11.3918); got != "11.3918" {
+		t.Errorf("FormatNumber(11.3918) = %q, formulas keep six digits", got)
+	}
+}
+
 // workedExample is the Bifrost concurrency sizing example.
 func workedExample() *Graph {
 	g := NewGraph()

@@ -96,7 +96,7 @@ func (a *advisor) kvBound() {
 	}
 	a.adviseKnob(RuleKVBound, target.KnobSGLangMemFractionStatic, a.in.Knobs.MemFractionStatic, directive, stage,
 		fmt.Sprintf("The KV pool reached %.0f%% with %s requests waiting in stage %d at %s RPS",
-			100*stage.TokenUsagePeak, derive.FormatNumber(stage.QueuePeak), stage.Index, derive.FormatNumber(stage.RPS)),
+			100*stage.TokenUsagePeak, derive.FormatNumber(stage.QueuePeak), stage.Index, derive.FormatRate(stage.RPS)),
 		"sglang/token_usage",
 		[]string{"A higher --mem-fraction-static leaves less memory for CUDA graphs and activations: if the server then fails to start, lower --cuda-graph-max-bs-decode."})
 }
@@ -112,7 +112,7 @@ func (a *advisor) retraction() {
 		"Lower --max-running-requests, or give the KV pool more memory (--mem-fraction-static): SGLang retracted running requests to make room.",
 		&operating,
 		fmt.Sprintf("%s requests were retracted at the operating point (stage %d, %s RPS)",
-			derive.FormatNumber(operating.Retracted), operating.Index, derive.FormatNumber(operating.RPS)),
+			derive.FormatNumber(operating.Retracted), operating.Index, derive.FormatRate(operating.RPS)),
 		"sglang/num_retracted_requests_total",
 		[]string{"A raised --schedule-conservativeness also makes SGLang admit fewer new requests while memory is tight."})
 }
@@ -138,7 +138,7 @@ func (a *advisor) runningCap() {
 		fmt.Sprintf("Raise --max-running-requests above %s: requests wait for a running slot while the KV pool has room.", derive.FormatNumber(limit)),
 		stage,
 		fmt.Sprintf("Stage %d at %s RPS: %s running (the cap), %s waiting, KV pool at %.0f%%",
-			stage.Index, derive.FormatNumber(stage.RPS), derive.FormatNumber(stage.RunningPeak), derive.FormatNumber(stage.QueuePeak), 100*stage.TokenUsagePeak),
+			stage.Index, derive.FormatRate(stage.RPS), derive.FormatNumber(stage.RunningPeak), derive.FormatNumber(stage.QueuePeak), 100*stage.TokenUsagePeak),
 		"sglang/num_running_reqs", nil)
 	unit := "requests"
 	recommendation.Recommended, recommendation.Unit = recommended, &unit
