@@ -44,15 +44,18 @@ export function estimateHow(estimate: Estimate): string {
   return how;
 }
 
+// The objectives measured in seconds, written as times.
+const isTimeObjective = (objective: ObjectiveName) => objective === "p95_ttft_at_target_rps";
+
 export function formatObjective(objective: ObjectiveName, value: number | null | undefined): string {
-  if (objective === "p95_ttft_at_target_rps") return formatSeconds(value);
+  if (isTimeObjective(objective)) return formatSeconds(value);
   if (objective.startsWith("infra_cost_") || objective.startsWith("cost_")) return formatUsd(value);
   return formatNumber(value);
 }
 
 /** An estimate's interval: a time once, after both ends ("401–458 ms"), as on the run page; other objectives per end. */
 export function formatObjectiveRange(objective: ObjectiveName, low: number, high: number): string {
-  if (objective === "p95_ttft_at_target_rps") return formatSecondsRange(low, high);
+  if (isTimeObjective(objective)) return formatSecondsRange(low, high);
   return `${formatObjective(objective, low)}–${formatObjective(objective, high)}`;
 }
 
