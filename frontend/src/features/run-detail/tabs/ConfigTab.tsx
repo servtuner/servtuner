@@ -17,7 +17,8 @@ export function ConfigTab({ runId, status }: { runId: string; status: RunStatus 
   const environment = useRunDocument("getEnvironment", runId, status);
   const snapshot = useRunDocument("getSnapshot", runId, status);
   const spec = useSubmittedSpec(runId);
-  // Where LMCache ran, as the RunSpec states it (servtuner writes it for the Kubernetes servers it deploys).
+  // Where LMCache ran, as the RunSpec states it (servtuner writes it for the Kubernetes servers it deploys):
+  // the KV offload card's fallback when the snapshot did not find it.
   const placement = readSpec(spec.data ?? null)?.target?.kv_offload?.placement;
   return (
     <Stack gap="xl">
@@ -262,7 +263,7 @@ function WorkloadCard({ workload, placement }: { workload: Workload; placement?:
             server={info.kv_offload.server}
             connector={info.kv_offload.connector}
             absentReason={info.kv_offload.server_absent_reason}
-            placement={placement}
+            placement={info.kv_offload.placement ?? placement}
           />
         )}
         {workload.pods.slice(0, 1).flatMap((pod) =>
