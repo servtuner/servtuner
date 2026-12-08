@@ -5356,7 +5356,7 @@
           "auth": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/servtuner_api__managed_targets__spec__SecretKeyRef"
+                "$ref": "#/components/schemas/servtuner_api__managed_targets__fields__SecretKeyRef"
               },
               {
                 "type": "null"
@@ -5410,7 +5410,7 @@
           "launcher_token": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/servtuner_api__managed_targets__spec__SecretKeyRef"
+                "$ref": "#/components/schemas/servtuner_api__managed_targets__fields__SecretKeyRef"
               },
               {
                 "type": "null"
@@ -6945,7 +6945,7 @@
           "api_key": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/servtuner_api__managed_targets__spec__SecretKeyRef"
+                "$ref": "#/components/schemas/servtuner_api__managed_targets__fields__SecretKeyRef"
               },
               {
                 "type": "null"
@@ -8354,7 +8354,7 @@
           "hf_token": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/servtuner_api__managed_targets__spec__SecretKeyRef"
+                "$ref": "#/components/schemas/servtuner_api__managed_targets__fields__SecretKeyRef"
               },
               {
                 "type": "null"
@@ -18854,7 +18854,7 @@
         "title": "WorkloadSelector",
         "type": "object"
       },
-      "servtuner_api__managed_targets__spec__SecretKeyRef": {
+      "servtuner_api__managed_targets__fields__SecretKeyRef": {
         "additionalProperties": false,
         "description": "A key of a Secret in the managed namespace, by name only (root rule 4).",
         "properties": {

@@ -94,10 +94,6 @@ HOST_CREDENTIAL_ON_UPDATE = (
 class SecretKeyRef(BaseModel):
     """A key of a Secret in the managed namespace, by name only (root rule 4)."""
 
-    # The OpenAPI document names it by module, beside the run spec's SecretKeyRef, and the
-    # frontend's types use that name: it keeps the module that first defined it.
-    __module__ = "servtuner_api.managed_targets.spec"
-
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=DNS_LABEL)
