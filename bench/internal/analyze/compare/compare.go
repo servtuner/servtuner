@@ -24,9 +24,7 @@
 //   - Different workloads, target types, arrival processes, ladders or SLOs
 //     make the runs not comparable: they are still ranked, for inspection,
 //     but nothing wins and nothing is recommended. So does a cold start beside
-//     a primed run of a workload that reuses KV cache. An experiment whose
-//     runs differ only in their ladders compares the runs on the ladder most
-//     of them share and excludes the rest (CompareExperiment).
+//     a primed run of a workload that reuses KV cache.
 //   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
 //     reported settings beside it where they differ, never a reason runs are
 //     not comparable. Its changes pair the runs on the ladder most of the
@@ -108,15 +106,12 @@ func Compare(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (
 
 // CompareExperiment is Compare for an experiment's runs: KV offload is a
 // compared dimension too (kvOffloadKnobs), so a run with LMCache and one
-// without are two configurations though they declared the same knobs. And
-// when the runs differ only in their ladders, as a tuning session's probe and
-// full-ladder runs do, it compares the runs on the ladder most of them share
-// and lists the rest as excluded, as the session itself compares them.
+// without are two configurations though they declared the same knobs.
 func CompareExperiment(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (spec.Comparison, error) {
 	return compareRuns(runs, objective, analyzerVersion, true)
 }
 
-func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion string, experiment bool) (spec.Comparison, error) {
+func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion string, kvOffloadDimension bool) (spec.Comparison, error) {
 	if len(runs) == 0 {
 		return spec.Comparison{}, fmt.Errorf("no runs to compare")
 	}
@@ -147,7 +142,7 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		included = append(included, run)
 	}
 	var kvOffload map[string]spec.RunSpecKnobs
-	if experiment {
+	if kvOffloadDimension {
 		var unknown []Run
 		kvOffload, unknown = kvOffloadKnobs(included)
 		for _, run := range unknown {
@@ -163,17 +158,6 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	result.Experiment = sharedExperiment(sorted)
 	var sameApartFromLadder bool
 	result.Comparability, sameApartFromLadder = comparability(sorted, included)
-	if experiment && sameApartFromLadder && !result.Comparability.IsComparable {
-		shared := largestLadder(included)
-		for _, run := range included {
-			if !slices.ContainsFunc(shared, func(s Run) bool { return s.ID == run.ID }) {
-				result.ExcludedRuns = append(result.ExcludedRuns, spec.ExcludedRun{RunId: run.ID, Reason: fmt.Sprintf(
-					"it offered different load from the %d runs compared, which share one ladder: stages cannot be compared by index", len(shared))})
-			}
-		}
-		included = shared
-		result.Comparability, _ = comparability(sorted, included)
-	}
 	if len(included) == 0 {
 		result.Comparability.IsComparable = false
 		return result, nil
@@ -572,43 +556,6 @@ func distinct(runs []Run, value func(Run) string, describe ...func(Run) string) 
 // laddersMatch reports whether every run has the same ladder as the first.
 func laddersMatch(runs []Run) bool {
 	return !slices.ContainsFunc(runs[1:], func(run Run) bool { return !sameLadder(runs[0], run) })
-}
-
-// ladders groups runs by their ladder (sameLadder), each ladder in the order
-// its first run appears.
-func ladders(runs []Run) [][]Run {
-	var groups [][]Run
-	for _, run := range runs {
-		i := slices.IndexFunc(groups, func(group []Run) bool { return sameLadder(group[0], run) })
-		if i < 0 {
-			groups = append(groups, []Run{run})
-			continue
-		}
-		groups[i] = append(groups[i], run)
-	}
-	return groups
-}
-
-// latestID is the greatest run id among runs: run ids are ULIDs, so the run
-// made last.
-func latestID(runs []Run) string {
-	latest := ""
-	for _, run := range runs {
-		latest = max(latest, run.ID)
-	}
-	return latest
-}
-
-// largestLadder is the runs on the ladder the most runs share, ties going to
-// the ladder run latest, as sharedLadder breaks them.
-func largestLadder(runs []Run) []Run {
-	var best []Run
-	for _, group := range ladders(runs) {
-		if len(group) > len(best) || len(group) == len(best) && latestID(group) > latestID(best) {
-			best = group
-		}
-	}
-	return best
 }
 
 // sameLadder reports whether two runs have the same stages offering the same

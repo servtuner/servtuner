@@ -790,17 +790,15 @@ func TestKVOffloadChangesAreReadAtASustainedStage(t *testing.T) {
 	}
 }
 
-// TestKVOffloadChangesPairTheSharedLadder: an experiment whose runs differ
-// only in their ladders compares the runs on the ladder most of them share,
-// ties going to the ladder run latest, and excludes the rest; the change pairs
-// the compared runs at that ladder's reference stage. With no ladder on both
-// sides there is no change.
+// TestKVOffloadChangesPairTheSharedLadder: runs on different ladders are not
+// comparable, but the change pairs the runs that share one, the ladder most
+// of them share, ties going to the ladder run latest, at its own reference
+// stage; with no ladder on both sides there is no change.
 func TestKVOffloadChangesPairTheSharedLadder(t *testing.T) {
 	short, long := []float64{10, 20}, []float64{10, 20, 40}
 	for name, testCase := range map[string]struct {
 		input              []Run
 		runs, baselineRuns []string
-		excluded           []string
 		reference          int
 		offered            float64
 	}{
@@ -810,33 +808,22 @@ func TestKVOffloadChangesPairTheSharedLadder(t *testing.T) {
 				withE2E(onLadder(plainRun("A2", 100), long...), 1), withE2E(onLadder(plainRun("A3", 100), long...), 1),
 				withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), long...), 0.5),
 			},
-			runs: []string{"B2"}, baselineRuns: []string{"A2", "A3"}, excluded: []string{"A1", "B1"}, reference: 2, offered: 40,
+			runs: []string{"B2"}, baselineRuns: []string{"A2", "A3"}, reference: 2, offered: 40,
 		},
 		"a tie goes to the later ladder": {
 			input: []Run{
 				withE2E(onLadder(plainRun("A1", 100), long...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), long...), 0.5),
 				withE2E(onLadder(plainRun("A2", 100), short...), 1), withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), short...), 0.5),
 			},
-			runs: []string{"B2"}, baselineRuns: []string{"A2"}, excluded: []string{"A1", "B1"}, reference: 1, offered: 20,
+			runs: []string{"B2"}, baselineRuns: []string{"A2"}, reference: 1, offered: 20,
 		},
 		"no shared ladder": {
-			input:    []Run{withE2E(onLadder(plainRun("A1", 100), short...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), long...), 0.5)},
-			excluded: []string{"A1"},
+			input: []Run{withE2E(onLadder(plainRun("A1", 100), short...), 1), withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), long...), 0.5)},
 		},
 	} {
 		result := mustExperiment(t, testCase.input, "")
-		if !result.Comparability.IsComparable || hasIssue(result.Comparability, spec.ComparisonIssueCodeLadderDiffers) {
-			t.Errorf("%s: comparability %+v, want comparable on the shared ladder", name, result.Comparability)
-		}
-		var excluded []string
-		for _, run := range result.ExcludedRuns {
-			excluded = append(excluded, run.RunId)
-			if !strings.Contains(run.Reason, "offered different load") {
-				t.Errorf("%s: %s excluded for %q, want its ladder", name, run.RunId, run.Reason)
-			}
-		}
-		if !slices.Equal(excluded, testCase.excluded) {
-			t.Errorf("%s: excluded %v, want %v", name, excluded, testCase.excluded)
+		if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeLadderDiffers) {
+			t.Errorf("%s: comparability %+v, want ladder_differs", name, result.Comparability)
 		}
 		if testCase.runs == nil {
 			if result.KvOffloadChanges != nil || result.WorkloadReusesKvCache != nil {
@@ -844,7 +831,7 @@ func TestKVOffloadChangesPairTheSharedLadder(t *testing.T) {
 			}
 			continue
 		}
-		change := changeOf(t, result, "B2")
+		change := changeOf(t, result, "B1")
 		if !slices.Equal(change.RunIds, testCase.runs) || !slices.Equal(change.BaselineRunIds, testCase.baselineRuns) ||
 			change.ReferenceStageIndex == nil || *change.ReferenceStageIndex != testCase.reference || change.OfferedRps == nil || *change.OfferedRps != testCase.offered {
 			t.Errorf("%s: runs %v against %v at stage %v (%v RPS), want %v against %v at stage %d (%v RPS)", name,

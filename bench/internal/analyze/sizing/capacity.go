@@ -182,7 +182,7 @@ func (p capacityPlan) table(result *derive.Result, analyzerVersion string) (spec
 		}
 		value, err := derive.Eval(expr, env)
 		if err != nil {
-			return spec.CapacityTable{}, fmt.Errorf("replicas at %s RPS: %w", derive.FormatNumber(rps), err)
+			return spec.CapacityTable{}, fmt.Errorf("replicas at %s RPS: %w", derive.FormatRate(rps), err)
 		}
 		replicas := int(value)
 		row := spec.CapacityRow{

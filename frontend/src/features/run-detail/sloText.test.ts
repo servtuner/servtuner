@@ -49,6 +49,19 @@ describe("noSloMaxReason", () => {
       );
     });
 
+    it("does not repeat the failures a missed error rate SLO already names", () => {
+      const analysis = withErrors(60, 0.01);
+      analysis.stages[0]!.slo_results!.unshift({
+        slo: "max_error_rate",
+        threshold: 0.01,
+        observed: 0.5,
+        is_met: false,
+      });
+      expect(noSloMaxReason(analysis)).toBe(
+        "stage 0: the error rate was 50%, over its 1% SLO, TTFT p95 had too few successful samples to measure",
+      );
+    });
+
     it("reads as before when the failures are within the bound", () => {
       expect(noSloMaxReason(withErrors(1, 0.01))).toBe("stage 0: TTFT p95 had too few samples to measure");
     });

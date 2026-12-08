@@ -39,7 +39,9 @@ export function noSloMaxReason(analysis: AnalysisResult): string {
     const missed = (stage.slo_results ?? [])
       .filter((result) => !result.is_met)
       .map((result) => missedSlo(result, failed));
-    if (failed) missed.unshift(`${formatPercent(errorRate)} of requests failed`);
+    // A missed max_error_rate SLO already names the failures (the bound is that SLO).
+    const named = (stage.slo_results ?? []).some((result) => result.slo === "max_error_rate" && !result.is_met);
+    if (failed && !named) missed.unshift(`${formatPercent(errorRate)} of requests failed`);
     return missed.length > 0
       ? `stage ${stage.stage_index}: ${missed.join(", ")}`
       : `stage ${stage.stage_index} met them`;

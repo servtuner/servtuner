@@ -589,35 +589,3 @@ func TestAFloorIsLeftOutBesideMeasuredRuns(t *testing.T) {
 		t.Errorf("only a floor: %+v, want a lower bound from it", estimate)
 	}
 }
-
-// TestExperimentComparesASessionsSharedLadder: a tuning session's experiment
-// holds a probe run on a short ladder beside full-ladder repeats of two
-// configurations. The experiment compares the full-ladder runs and excludes
-// the probe; Compare, the tuning loop's own, still calls the set not comparable.
-func TestExperimentComparesASessionsSharedLadder(t *testing.T) {
-	probe, full := []float64{5, 10}, []float64{5, 10, 20, 40}
-	configured := func(id string, sloMax float64, seqs int, ladder []float64) Run {
-		f := serverFixture(id, spec.TargetTypeVllm, sloMax)
-		f.knobs = spec.RunSpecKnobs{"vllm.max_num_seqs": float64(seqs)}
-		return onLadder(f.run(), ladder...)
-	}
-	input := []Run{
-		configured("A0", 100, 128, probe),
-		configured("A1", 100, 128, full), configured("A2", 102, 128, full),
-		configured("B1", 140, 256, full), configured("B2", 142, 256, full),
-	}
-	result := mustExperiment(t, input, spec.ObjectiveNameSloMaxRps)
-	if !result.Comparability.IsComparable || len(result.Configurations) != 2 {
-		t.Fatalf("comparability %+v with %d configurations, want two comparable", result.Comparability, len(result.Configurations))
-	}
-	if len(result.ExcludedRuns) != 1 || result.ExcludedRuns[0].RunId != "A0" ||
-		!strings.Contains(result.ExcludedRuns[0].Reason, "the 4 runs compared, which share one ladder") {
-		t.Errorf("excluded %+v, want the probe run A0 with its ladder", result.ExcludedRuns)
-	}
-	if len(result.Rankings) == 0 || result.Rankings[0].Order[0].ConfigurationId != configurationOf(t, result, "B1").Id {
-		t.Errorf("rankings %+v, want B's configuration first", result.Rankings)
-	}
-	if loop := mustCompare(t, input, spec.ObjectiveNameSloMaxRps); loop.Comparability.IsComparable || len(loop.ExcludedRuns) != 0 {
-		t.Errorf("Compare: comparability %+v, excluded %+v, want ladder_differs and no exclusion", loop.Comparability, loop.ExcludedRuns)
-	}
-}

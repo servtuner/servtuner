@@ -334,25 +334,45 @@ func kvOffloadChanges(configurations []configuration) ([]spec.KvOffloadChange, e
 // ids are ULIDs, so the one with the greatest id); nil when no ladder has runs
 // on both sides.
 func sharedLadder(with, without []Run) (withRuns, withoutRuns []Run) {
-	isWith := func(run Run) bool { return slices.ContainsFunc(with, func(w Run) bool { return w.ID == run.ID }) }
-	var best []Run
-	for _, group := range ladders(append(slices.Clone(with), without...)) {
-		withCount := len(slices.DeleteFunc(slices.Clone(group), func(run Run) bool { return !isWith(run) }))
-		if withCount == 0 || withCount == len(group) {
+	type ladder struct {
+		first         Run // the stages the others match
+		with, without []Run
+		latest        string // the greatest run id on it
+	}
+	var ladders []*ladder
+	place := func(run Run) *ladder {
+		for _, l := range ladders {
+			if sameLadder(l.first, run) {
+				l.latest = max(l.latest, run.ID)
+				return l
+			}
+		}
+		l := &ladder{first: run, latest: run.ID}
+		ladders = append(ladders, l)
+		return l
+	}
+	for _, run := range with {
+		l := place(run)
+		l.with = append(l.with, run)
+	}
+	for _, run := range without {
+		l := place(run)
+		l.without = append(l.without, run)
+	}
+	var best *ladder
+	size := func(l *ladder) int { return len(l.with) + len(l.without) }
+	for _, l := range ladders {
+		if len(l.with) == 0 || len(l.without) == 0 {
 			continue
 		}
-		if len(group) > len(best) || len(group) == len(best) && latestID(group) > latestID(best) {
-			best = group
+		if best == nil || size(l) > size(best) || size(l) == size(best) && l.latest > best.latest {
+			best = l
 		}
 	}
-	for _, run := range best {
-		if isWith(run) {
-			withRuns = append(withRuns, run)
-		} else {
-			withoutRuns = append(withoutRuns, run)
-		}
+	if best == nil {
+		return nil, nil
 	}
-	return withRuns, withoutRuns
+	return best.with, best.without
 }
 
 // indexMeans is each request index's mean of one latency over the runs of a

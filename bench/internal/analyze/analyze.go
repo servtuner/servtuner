@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.52.0" // 1.52.0: RPS in sentences keeps four significant digits; analysis.json carries the error rate bound X2 uses; an experiment whose runs differ only in their ladders compares the runs on the ladder most of them share
+const AnalyzerVersion = "1.52.0" // 1.52.0: RPS in sentences keeps four significant digits; analysis.json carries the error rate bound X2 uses
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as
