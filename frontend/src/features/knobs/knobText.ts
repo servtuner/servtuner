@@ -1,6 +1,11 @@
 import { useMemo } from "react";
 import { useKnobsByName } from "../../api/hooks";
-import { KV_OFFLOAD_KNOB, KV_OFFLOAD_PLACEMENT_KNOB, KV_OFFLOAD_STORAGE_KNOB } from "../../api/kvOffload";
+import {
+  KV_OFFLOAD_KNOB,
+  KV_OFFLOAD_PLACEMENT_KNOB,
+  KV_OFFLOAD_STORAGE_KNOB,
+  LMCACHE_PLACEMENT_LABEL,
+} from "../../api/kvOffload";
 import type { KnobDescription } from "../../api/types";
 import { displayValue, type KnobValue } from "./knobValues";
 
@@ -12,16 +17,22 @@ export type KnobText = {
   value: (name: string, value: unknown) => string;
 };
 
+// Values that read better as words than as their spelling: LMCache's placement, "In a sidecar" for sidecar.
+const VALUE_LABELS = new Map<string, Map<string, string>>([
+  [KV_OFFLOAD_PLACEMENT_KNOB.name, new Map(Object.entries(LMCACHE_PLACEMENT_LABEL))],
+]);
+
 export function knobTextOf(catalog: Map<string, KnobDescription>): KnobText {
   return {
     label: (name) => catalog.get(name)?.label ?? name,
     flag: (name) => catalog.get(name)?.flag || name,
     value: (name, value) =>
-      value === undefined
+      VALUE_LABELS.get(name)?.get(String(value)) ??
+      (value === undefined
         ? "unset"
         : typeof value === "object" && value !== null
           ? JSON.stringify(value)
-          : displayValue({ name, value: value as KnobValue | null }, catalog.get(name)),
+          : displayValue({ name, value: value as KnobValue | null }, catalog.get(name))),
   };
 }
 
