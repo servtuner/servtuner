@@ -117,6 +117,19 @@ func TestV4AndV5SplitTTFTFromITL(t *testing.T) {
 	}
 }
 
+func TestV4NeedsAMeasuredTTFT(t *testing.T) {
+	unmeasured := spec.SloResult{Slo: spec.SloNameTtftP95, Threshold: 0.5, IsMet: false} // too few samples for a p95
+	stage := StageView{Index: 0, SLOs: []spec.SloResult{unmeasured, met(spec.SloNameItlP95, true, 0.0210995)}}
+	if got := byRule(Advise(input(stage)), RulePrefillHeavy); got != nil {
+		t.Errorf("an n/a TTFT p95 did not break its SLO: %+v", got)
+	}
+	stage.SLOs[0] = met(spec.SloNameTtftP95, false, 0.62)
+	got := byRule(Advise(input(stage)), RulePrefillHeavy)
+	if want := "TTFT p95 620 ms broke its 500 ms SLO while ITL p95 21.1 ms held its 500 ms"; got == nil || got.Evidence[0].Text != want {
+		t.Errorf("evidence: %+v, want %q", got, want)
+	}
+}
+
 func TestV6OnALowPrefixHitRate(t *testing.T) {
 	low := StageView{Index: 0, HasPrefix: true, PrefixHits: 50, PrefixQueries: 10000}
 	if byRule(Advise(input(low)), RulePrefixCacheHit) == nil {

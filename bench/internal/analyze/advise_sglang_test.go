@@ -101,3 +101,16 @@ func TestSGLangAdviceOffClusterNamesANamespace(t *testing.T) {
 		t.Errorf("namespace = %q, want the one target.metrics labels it with", got)
 	}
 }
+
+// A Kubernetes target that nothing was sized for (no stage valid and met the SLOs) is named by
+// its RunSpec namespace, never "external".
+func TestServerAdviceNamesTheWorkloadNamespaceWhenNothingWasSized(t *testing.T) {
+	run, analysis, stages, outputs := sglangRun(spec.TargetTypeSglang)
+	run.Spec.Target.Workload = &spec.WorkloadSelector{Namespace: "inference", Selector: map[string]string{"app": "sglang"}}
+	if err := adviseSGLang(run, analysis, stages, outputs); err != nil {
+		t.Fatal(err)
+	}
+	if got := outputs.Recommendations.Recommendations[0].Target.Namespace; got != "inference" {
+		t.Errorf("namespace = %q, want the workload's", got)
+	}
+}

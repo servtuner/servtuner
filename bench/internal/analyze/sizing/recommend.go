@@ -155,6 +155,7 @@ func sizeContainers(in Input, settings Settings, point spec.OperatingPoint, grap
 			workload.Container = nil
 			plan.target = &workload
 		}
+		plan.requests = append(plan.requests, capturedRequests{key: container.key, cpu: quantityOr(container.requests, "cpu"), memory: quantityOr(container.requests, "memory")})
 		if use.hasCPU && use.hasMemory {
 			plan.keys = append(plan.keys, container.key)
 		}

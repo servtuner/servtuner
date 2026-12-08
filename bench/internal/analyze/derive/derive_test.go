@@ -195,6 +195,14 @@ func TestFormatNumber(t *testing.T) {
 	}
 }
 
+func TestFormatSeconds(t *testing.T) {
+	for value, want := range map[float64]string{0.0210995: "21.1 ms", 0.5: "500 ms", 1.2549: "1.25 s", 30: "30 s", 0.0001234: "0.123 ms"} {
+		if got := FormatSeconds(value); got != want {
+			t.Errorf("FormatSeconds(%v) = %q, want %q", value, got, want)
+		}
+	}
+}
+
 // workedExample is the Bifrost concurrency sizing example.
 func workedExample() *Graph {
 	g := NewGraph()

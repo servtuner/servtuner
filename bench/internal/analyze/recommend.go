@@ -56,6 +56,7 @@ func Recommend(run input.Run, analysis spec.AnalysisResult) (Outputs, error) {
 	if err := adviseSGLang(run, analysis, stages, &outputs); err != nil {
 		return Outputs{}, err
 	}
+	adviseClientErrors(run, analysis, &outputs)
 	if err := checkBursts(run, analysis, stages, &outputs); err != nil {
 		return Outputs{}, err
 	}

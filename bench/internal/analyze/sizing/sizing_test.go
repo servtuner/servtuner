@@ -122,11 +122,19 @@ func (f *fixture) input(t *testing.T) Input {
 		AnalyzerVersion: "test", RunSpec: runSpec, Analysis: analysis, Stages: f.stages(), Interval: 15 * time.Second,
 		Pre: snapshot(0, nil), Post: post,
 		Matrix: input.MapMatrix{
-			cpuCores:      f.series(f.cpu),
+			cpuCores:      f.cpuSeries(),
 			workingSet:    f.series(f.memory),
 			throttleRatio: f.series(func(int, time.Duration) float64 { return throttle }),
 		},
 	}
+}
+
+// cpuSeries is the CPU usage, or none when the fixture has no cpu function (CPU not collected).
+func (f *fixture) cpuSeries() []input.Series {
+	if f.cpu == nil {
+		return nil
+	}
+	return f.series(f.cpu)
 }
 
 func recommend(t *testing.T, f *fixture) spec.Recommendations {
@@ -580,6 +588,15 @@ func TestBytesTextKeepsSmallRatesReadable(t *testing.T) {
 
 // The capacity table names the input it lacks: a host run has an SLO-max but no replica count, and
 // saying "no SLO-max" there contradicted its own analysis.
+func TestTheCapacityTableFallsBackToTheCapturedRequests(t *testing.T) {
+	f := newFixture()
+	f.cpu = nil // no CPU series: memory is sized, CPU is not
+	table := recommendAll(t, f).Capacity
+	if table.PerReplica == nil || table.PerReplica.CpuRequestCores != 0.25 || table.PerReplica.MemoryRequestBytes == 0 {
+		t.Fatalf("per replica = %+v, want the pod's 250m CPU request and the recommended memory", table.PerReplica)
+	}
+}
+
 func TestTheCapacityTableSaysWhyItHasNoRows(t *testing.T) {
 	for _, c := range []struct {
 		plan capacityPlan

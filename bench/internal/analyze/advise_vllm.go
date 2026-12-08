@@ -160,9 +160,10 @@ func hasKVConnector(snapshots ...*spec.TargetSnapshot) bool {
 	return false
 }
 
-// serverTarget is the target workload as sizing found it or, for a server
-// outside Kubernetes (no snapshot, so nothing was sized), the target role in the
-// namespace target.metrics labels it with: the recommendations schema needs one.
+// serverTarget is the target workload as sizing found it; when nothing was sized,
+// the target role in its RunSpec namespace (target.workload, or for a server
+// outside Kubernetes the one target.metrics labels it with): the
+// recommendations schema needs one.
 // The vLLM, SGLang and LiteLLM advisors all name their target with it.
 func serverTarget(run input.Run, usage []sizing.ContainerUsage) spec.RecommendationTarget {
 	for _, container := range usage {
@@ -173,7 +174,9 @@ func serverTarget(run input.Run, usage []sizing.ContainerUsage) spec.Recommendat
 		}
 	}
 	namespace := offClusterNamespace
-	if metrics := run.Spec.Target.Metrics; metrics != nil {
+	if workload := run.Spec.Target.Workload; workload != nil {
+		namespace = workload.Namespace // a Kubernetes target that nothing was sized for
+	} else if metrics := run.Spec.Target.Metrics; metrics != nil {
 		namespace = metrics.Namespace // the identity its series carry
 	}
 	return spec.RecommendationTarget{Role: spec.WorkloadRoleTarget, TargetType: run.Spec.Target.Type, Namespace: namespace}

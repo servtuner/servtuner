@@ -349,7 +349,8 @@ func (c *checker) model() {
 	case slices.Contains(c.served, c.target.Model):
 		c.record(spec.CheckNameModel, spec.CheckStepStatusOk, time.Time{}, "Model %s is served.", c.target.Model)
 	case len(c.served) == 0:
-		c.record(spec.CheckNameModel, spec.CheckStepStatusFailed, time.Time{}, "The server listed no models, so %s is not served.", c.target.Model)
+		// Routers such as Bifrost may list nothing yet route the model: unknown, not refused.
+		c.record(spec.CheckNameModel, spec.CheckStepStatusWarning, time.Time{}, "The server lists no models, as some routers do, so whether it serves %s is unknown; one test request settles it.", c.target.Model)
 	default:
 		listed := c.served
 		suffix := ""
