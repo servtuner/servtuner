@@ -198,6 +198,33 @@ def test_a_sidecar_that_never_gets_healthy_says_why(
     assert readiness.failure is not None and readiness.failure.rule == rule
 
 
+@pytest.mark.parametrize("deleting", [True, False])
+def test_an_old_pods_sidecar_exiting_while_deleted_is_not_this_boots(
+    tmp_path: Path, deleting: bool
+) -> None:
+    """A spec change (LMCache moving into the sidecar, a knob, an image) rolls out a new pod; the
+    old pod's sidecar, which counts any exit, may stop on SIGTERM while that pod terminates."""
+    deployed, cluster, args = deployed_sidecar(tmp_path)
+    stopped = {"terminated": {"exitCode": 0, "reason": "Completed"}}
+    old = sidecar_pod("qwen-1", {"state": stopped, "started": False}, {"running": {}})
+    if deleting:
+        old["metadata"]["deletionTimestamp"] = "2026-12-08T10:00:00Z"
+    new = sidecar_pod("qwen-2", {"state": {"running": {}}, "started": True}, {"running": {}})
+    cluster.pod_list = [old, new]
+    assert poll(deployed, args).state == ("pending" if deleting else "failed")
+    if deleting:
+        rolled_out(cluster, args)
+        new = sidecar_pod(
+            "qwen-2",
+            {"state": {"running": {}}, "started": True},
+            {"running": {}},
+            ready=True,
+            args=args,
+        )
+        cluster.pod_list = [old, new]
+        assert poll(deployed, args).state == "ready"
+
+
 def test_a_sidecar_image_that_cannot_be_pulled_says_whose(tmp_path: Path) -> None:
     deployed, cluster, args = deployed_sidecar(tmp_path)
     waiting = {"waiting": {"reason": "ImagePullBackOff", "message": "not found"}}

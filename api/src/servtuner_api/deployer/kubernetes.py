@@ -234,12 +234,14 @@ class Deployer(BootProbes):
         if workload is None:
             return Readiness("failed", "the Deployment does not exist: deploy first")
         pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
-        # A pod from before a restart may still be listed with its old exit: not this boot's.
+        # A pod from before a restart may still be listed with its old exit, and an old pod a
+        # rollout is deleting may exit on SIGTERM: neither exit is this boot's.
         restarted_at = annotations_of((workload.get("spec") or {}).get("template") or {}).get(
             RESTARTED_AT_ANNOTATION
         )
         for pod in pods:
-            if annotations_of(pod).get(RESTARTED_AT_ANNOTATION) != restarted_at:
+            deleting = (pod.get("metadata") or {}).get("deletionTimestamp") is not None
+            if deleting or annotations_of(pod).get(RESTARTED_AT_ANNOTATION) != restarted_at:
                 continue
             outcome = self._boot_outcome(namespace, pod, spec.server)
             if outcome is not None:
