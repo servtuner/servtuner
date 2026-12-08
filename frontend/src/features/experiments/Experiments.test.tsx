@@ -346,4 +346,38 @@ describe("experiments with and without KV offload", () => {
     expect(within(table).getByRole("row", { name: /kv-lmcache/ })).toHaveTextContent("KV offload lmcache");
     expect(within(table).getByRole("row", { name: /kv-none/ })).toHaveTextContent("KV offload none");
   });
+
+  it("names each run's LMCache placement in the runs table when the experiment varies it", async () => {
+    const detail = detailWith(null);
+    const run = (id: string, placement: string) => ({
+      ...succeededRun,
+      id,
+      name: `lmcache-${placement}`,
+      experiment: NAME,
+      knobs: { "kv_offload.placement": placement },
+    });
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/experiments/:name`, () =>
+        HttpResponse.json<ExperimentDetail>({
+          ...detail,
+          run_count: 2,
+          varied_knobs: ["kv_offload.placement"],
+          comparison: {
+            ...detail.comparison,
+            runs: [run("01JPLACEMENTCONTAINER00000", "container"), run("01JPLACEMENTSIDECAR0000000", "sidecar")],
+            knobs: [{ name: "kv_offload.placement", values: ["container", "sidecar"], differs: true }],
+          },
+        }),
+      ),
+    );
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText(/varying LMCache placement/)).toBeInTheDocument();
+    const table = screen.getByRole("heading", { name: "Runs" }).parentElement!;
+    expect(within(table).getByRole("row", { name: /lmcache-container/ })).toHaveTextContent(
+      "LMCache placement In vLLM's container",
+    );
+    expect(within(table).getByRole("row", { name: /lmcache-sidecar/ })).toHaveTextContent(
+      "LMCache placement In a sidecar",
+    );
+  });
 });

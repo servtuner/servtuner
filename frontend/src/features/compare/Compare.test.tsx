@@ -106,6 +106,15 @@ describe("compare", () => {
     expect(within(diff).queryByText(/declare the same knobs/)).toBeNull();
   });
 
+  it("names LMCache's placement in words when it differs", async () => {
+    serve(comparison({ knobs: [{ name: "kv_offload.placement", values: ["container", "sidecar"], differs: true }] }));
+    renderApp(`/compare?runs=${A.id},${B.id}`);
+    const diff = (await screen.findByRole("heading", { name: "What differs" })).parentElement!;
+    expect(within(diff).getByRole("row", { name: /LMCache placement/ })).toHaveTextContent(
+      "LMCache placementIn vLLM's containerIn a sidecar",
+    );
+  });
+
   it("shows each run's priced cost, and a dash for an unpriced one (never $0)", async () => {
     serve(
       comparison({
