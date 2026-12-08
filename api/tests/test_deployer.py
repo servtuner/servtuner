@@ -764,6 +764,28 @@ def test_a_restart_boots_a_new_pod_and_reads_only_its_exit(tmp_path: Path) -> No
     assert deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args)).state == "infeasible"
 
 
+@pytest.mark.parametrize("deleting", [True, False])
+def test_an_old_pod_being_deleted_in_a_rollout_is_not_this_boots_exit(
+    tmp_path: Path, deleting: bool
+) -> None:
+    """A spec change rolls out a new pod without a restart stamp; the old pod, while it
+    terminates, may exit on SIGTERM. That exit is not the new boot's failure."""
+    cluster = FakeCluster()
+    deployed = deployer(cluster, tmp_path)
+    args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
+    old = pod("qwen-1", {"terminated": {"exitCode": 143, "reason": "Error"}})
+    if deleting:
+        old["metadata"]["deletionTimestamp"] = "2026-12-08T10:00:00Z"
+    cluster.pod_list = [old, pod("qwen-2", {"running": {}})]
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+    assert readiness.state == ("pending" if deleting else "failed")
+    if deleting:
+        rolled_out(cluster, args)
+        cluster.pod_list.append(old)
+        readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+        assert readiness.state == "ready"
+
+
 def test_a_restarted_instance_that_runs_is_still_pending(tmp_path: Path) -> None:
     cluster = FakeCluster()
     deployed = deployer(cluster, tmp_path)
