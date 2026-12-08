@@ -211,8 +211,11 @@ def test_an_old_pods_sidecar_exiting_while_deleted_is_not_this_boots(
         old["metadata"]["deletionTimestamp"] = "2026-12-08T10:00:00Z"
     new = sidecar_pod("qwen-2", {"state": {"running": {}}, "started": True}, {"running": {}})
     cluster.pod_list = [old, new]
-    assert poll(deployed, args).state == ("pending" if deleting else "failed")
+    readiness = poll(deployed, args)
+    assert readiness.state == ("pending" if deleting else "failed")
     if deleting:
+        # Not the old pod's sidecar, which never answers again: the new pod is loading.
+        assert readiness.reason == "rolling out: the model is loading"
         rolled_out(cluster, args)
         new = sidecar_pod(
             "qwen-2",
