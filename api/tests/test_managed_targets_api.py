@@ -93,7 +93,10 @@ def test_create_defaults_to_plain_http_and_derives_the_run_target(client: TestCl
         "tls": {"enabled": False},
         "upstreams": [],
     }
-    assert target["run_labels"] == {"servtuner.managed-target": target["id"].lower()}
+    assert target["run_labels"] == {
+        "servtuner.managed-target": target["id"].lower(),
+        "servtuner.managed-target-name": "qwen",
+    }
     assert client.get(f"/managed-targets/{target['id']}").json() == target
     assert [listed["name"] for listed in client.get("/managed-targets").json()] == ["qwen"]
 
@@ -200,7 +203,10 @@ def render_or_refuse(knobs: Mapping[str, Any], server: str = "vllm") -> list[str
 
 @pytest.fixture
 def cluster() -> FakeCluster:
-    return FakeCluster()
+    cluster = FakeCluster()
+    # LMCache's key, as an operator creates it before saving a server with KV offload.
+    cluster.secrets[(MANAGED_NAMESPACE, "lmcache-key")] = {"token": "lmcache-test-key"}
+    return cluster
 
 
 @pytest.fixture
@@ -497,6 +503,18 @@ def test_moving_lmcache_redeploys_a_running_target(
 
 
 # --- LMCache in a sidecar: what the cluster's DRA allows
+
+
+def test_a_key_secret_without_its_key_is_saved_with_a_warning(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    cluster.secrets[(MANAGED_NAMESPACE, "lmcache-key")] = {"api-key": "lmcache-test-key"}
+    saved = deploying.post("/managed-targets", json=with_offload())
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["warnings"] == [
+        f"spec.kv_offload.api_key: Secret {MANAGED_NAMESPACE}/lmcache-key has no key token yet:"
+        " Deploy fails until it does"
+    ]
 
 
 def test_a_sidecar_without_published_gpus_is_saved_with_a_warning(

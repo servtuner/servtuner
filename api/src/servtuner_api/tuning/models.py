@@ -71,6 +71,8 @@ class SessionResource(BaseModel):
 
     id: str
     managed_target_id: str
+    # The server's name when the session was created, kept after it is deleted.
+    managed_target_name: str | None = None
     status: Status
     experiment: str
     request: SessionCreate
@@ -89,6 +91,7 @@ class SessionResource(BaseModel):
         return cls(
             id=row.id,
             managed_target_id=row.managed_target_id,
+            managed_target_name=row.managed_target_name,
             status=row.status,  # type: ignore[arg-type]
             experiment=row.experiment,
             request=SessionCreate.model_validate(row.request),

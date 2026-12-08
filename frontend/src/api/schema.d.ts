@@ -6847,6 +6847,8 @@ export interface components {
             id: string;
             /** Managed Target Id */
             managed_target_id: string;
+            /** Managed Target Name */
+            managed_target_name?: string | null;
             /** Outcome */
             outcome?: {
                 [key: string]: unknown;

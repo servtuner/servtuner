@@ -21,6 +21,7 @@ def build_run_spec(
     request: SessionCreate,
     experiment: str,
     run_target: Mapping[str, Any],
+    target_name: str,
     proposed: Mapping[str, Any],
     sequence: int,
     prometheus: Mapping[str, Any] | None,
@@ -38,7 +39,7 @@ def build_run_spec(
         "experiment": experiment,
         "labels": {
             **proposed.get("labels", {}),
-            **run_labels(request.managed_target_id),
+            **run_labels(request.managed_target_id, target_name),
             SESSION_LABEL: session_id.lower(),
         },
         "knobs": dict(proposed["knobs"]),

@@ -212,7 +212,7 @@ class ManagedTargetResource(BaseModel):
             ),
             run_analysis=None if pricing is None else {"infra_pricing": pricing},
             session_objectives=session_objectives(spec, hardware, pricing is not None),
-            run_labels=run_labels(row.id),
+            run_labels=run_labels(row.id, row.name),
             credentials=credential_statuses(row.id, spec),
             deployment=(
                 None if row.deployment is None else DeploymentView.model_validate(row.deployment)

@@ -6,7 +6,12 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { useRun, useRunDocument, useRunEvents } from "../../api/hooks";
 import { ManagedTargetLink } from "../managed-targets/ManagedTargetLink";
-import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
+import {
+  idFromLabel,
+  MANAGED_TARGET_NAME_LABEL,
+  MANAGED_TARGET_RUN_LABEL,
+  TUNING_SESSION_LABEL,
+} from "../../api/labels";
 import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
 import { QueryError, QueryFailure } from "../../components/QueryError";
@@ -353,7 +358,7 @@ function MadeBy({ labels }: { labels: Record<string, string> }) {
     <>
       {targetId && (
         <Field label="Managed server">
-          <ManagedTargetLink targetId={targetId} />
+          <ManagedTargetLink targetId={targetId} keptName={labels[MANAGED_TARGET_NAME_LABEL]} />
         </Field>
       )}
       {sessionId && (

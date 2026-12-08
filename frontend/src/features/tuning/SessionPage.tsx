@@ -92,7 +92,7 @@ function SessionView({ session }: { session: TuningSession }) {
         </Group>
       </Group>
       <Text size="sm">
-        Tunes <ManagedTargetLink targetId={session.managed_target_id} />.{" "}
+        Tunes <ManagedTargetLink targetId={session.managed_target_id} keptName={session.managed_target_name} />.{" "}
         {isActive(session)
           ? describeStep(session.step as Parameters<typeof describeStep>[0])
           : STATUS_BADGE[session.status].label}
