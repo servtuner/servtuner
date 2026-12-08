@@ -137,6 +137,14 @@ e2e-tuning-sglang:
 e2e-tuning-lmcache:
     PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server vllm-lmcache --image-tag {{image_tag}}
 
+# LMCache moved on a managed vLLM on kind (needs kube-prometheus-stack and the example DRA driver: `just
+# kind-prometheus`, `just kind-dra`): the mock with LMCache in vLLM's container runs ten requests, a PUT moves
+# LMCache to a sidecar whose GPU claim the example driver allocates, ten requests again, and the experiment's
+# comparison varies kv_offload.placement with both values. Not in CI: the e2e-kind jobs run neither
+# kube-prometheus-stack nor a DRA driver, as e2e-tuning-lmcache's session is not.
+e2e-lmcache-placement:
+    PYTHONPATH=api uv run --project api python e2e/cluster.py tls-off --runner kubernetes --tuning --tuning-server vllm-lmcache --lmcache-placement --image-tag {{image_tag}}
+
 # The managed vLLM from the UI on kind (Playwright, needs node and Chrome): add the mock as a
 # managed vLLM, deploy, read its log, redeploy, benchmark, tune and delete it. About 30 minutes.
 # Needs `just kind-up` and `just kind-prometheus` first (its PodMonitors need the Prometheus Operator).
@@ -181,6 +189,11 @@ kind-up:
 # PodMonitors; the CI jobs don't. SERVTUNER_KIND_CLUSTER names the cluster, as for kind-up.
 kind-prometheus:
     deploy/kind/kind-prometheus.sh
+
+# Kubernetes' example DRA driver on that cluster (deploy/kind/README.md, "DRA"): fake GPUs whose claims start on
+# kind, for e2e-lmcache-placement's sidecar. SERVTUNER_KIND_CLUSTER names the cluster, as for kind-up.
+kind-dra:
+    deploy/kind/kind-dra.sh
 
 # The images are defined once, in docker-bake.hcl; these build them for this machine and load them into docker.
 # Refuses the default tag before a build that would reuse it. Give each build a new SERVTUNER_IMAGE_TAG: the pull

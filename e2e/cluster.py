@@ -13,6 +13,10 @@ seen to have been a Job that completed.
 With ``--lmcache`` (tls-off, alone) the mock runs as vLLM with LMCache beside it, scraped through a
 PodMonitor by kube-prometheus-stack, and one short real-load run must show the snapshot's KV
 offload section, prompt tokens by source with some loaded through LMCache, and the advisor's K8.
+With ``--lmcache-placement`` (and ``--tuning --tuning-server vllm-lmcache``) the managed mock runs
+ten requests with LMCache in vLLM's container, moves LMCache to a sidecar whose GPU claim the
+example DRA driver allocates (``just kind-dra``), runs again, and the experiment's comparison must
+vary ``kv_offload.placement`` with both values.
 The local counterpart (no cluster) is ``e2e/local.py``; the run exercise is shared in ``common.py``.
 
 Safety, because the cluster may be shared:
@@ -74,6 +78,8 @@ from forward_header import (
     write_chart_values,
 )
 from tuning import (
+    PLACEMENT_DEVICE_CLASS,
+    exercise_kv_offload_placement,
     exercise_managed_ui,
     exercise_tuning,
     exercise_tuning_host,
@@ -228,6 +234,9 @@ class Deployment:
     sglang: bool = False
     # vLLM with LMCache: the mock as both, one short real-load run against it (--lmcache, tls-off).
     lmcache: bool = False
+    # With --tuning-server vllm-lmcache: instead of a session, move LMCache from vLLM's container
+    # to a sidecar, run each, and compare (--lmcache-placement; needs `just kind-dra`).
+    lmcache_placement: bool = False
     # Cleanup that did not fully work; reported loudly at the end and fails the run.
     problems: list[str] = field(default_factory=list)
 
@@ -236,7 +245,9 @@ class Deployment:
         suffix = ("-load" if self.load else "") + ("-jobs" if self.runs_jobs else "")
         suffix += "-tuning" if self.tuning else ""
         suffix += "-sgl" if self.tuning and self.tuning_server == "sglang" else ""
-        suffix += "-lmc" if self.tuning and self.tuning_server == "vllm-lmcache" else ""
+        if self.tuning and self.tuning_server == "vllm-lmcache":
+            # -plc in place of -lmc: the namespace stays within CHART_NAME_LENGTH.
+            suffix += "-plc" if self.lmcache_placement else "-lmc"
         suffix += "-ui" if self.ui else ""
         suffix += "-tuning-host" if self.tuning_host else ""
         suffix += "-fwd" if self.forward_header else ""
@@ -370,6 +381,30 @@ def require_prometheus_operator(deployment: Deployment) -> None:
             f"`just kind-prometheus`"
         )
     print("ok   the Prometheus Operator's PodMonitor CRD is installed")
+
+
+def require_dra_device_class(deployment: Deployment) -> None:
+    """--lmcache-placement: the sidecar's GPU claim names the example DRA driver's class."""
+    if not deployment.lmcache_placement:
+        return
+    found = run_command(
+        [
+            "kubectl",
+            "--context",
+            deployment.context,
+            "get",
+            "deviceclass",
+            PLACEMENT_DEVICE_CLASS,
+        ],
+        capture=True,
+        check_exit=False,
+    )
+    if found.returncode != 0:
+        raise E2EError(
+            f"the cluster has no DeviceClass {PLACEMENT_DEVICE_CLASS} (the example DRA driver):"
+            " --lmcache-placement's sidecar claims a GPU through it: run `just kind-dra`"
+        )
+    print(f"ok   DeviceClass {PLACEMENT_DEVICE_CLASS} is installed")
 
 
 def require_cluster_issuer(deployment: Deployment) -> None:
@@ -1377,6 +1412,7 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
     require_context(deployment)
     require_cluster_issuer(deployment)
     require_prometheus_operator(deployment)
+    require_dra_device_class(deployment)
     if deployment.load:
         require_load_targets(deployment)
 
@@ -1500,7 +1536,19 @@ def run_e2e(deployment: Deployment, stack: ExitStack) -> None:
                         vllm_key_secret=VLLM_KEY_SECRET,
                     )
                 elif deployment.tuning:
-                    if deployment.tuning_server == "vllm-lmcache":
+                    if deployment.lmcache_placement:
+                        step(
+                            6,
+                            "the mock as a managed vLLM with LMCache: run in vLLM's container,"
+                            " move to a sidecar, run, compare",
+                        )
+                        run_id = exercise_kv_offload_placement(
+                            api,
+                            image=deployment.tuning_image,
+                            target_namespace=deployment.target_namespace,
+                            kubectl_output=partial(kubectl_stdout, deployment),
+                        )
+                    elif deployment.tuning_server == "vllm-lmcache":
                         step(
                             6,
                             "tune the mock as a managed vLLM with LMCache: primed runs, an"
@@ -1714,6 +1762,12 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         help="vLLM with LMCache: the mock as both, one short run reading LMCache (tls-off)",
     )
     parser.add_argument(
+        "--lmcache-placement",
+        action="store_true",
+        help="with --tuning --tuning-server vllm-lmcache: instead of a session, run LMCache in"
+        " vLLM's container, move it to a sidecar, run again and compare (needs `just kind-dra`)",
+    )
+    parser.add_argument(
         "--keep",
         action="store_true",
         help="skip cleanup (helm release and namespace) for debugging",
@@ -1741,6 +1795,7 @@ def main(argv: list[str]) -> int:
         gateway=arguments.gateway,
         sglang=arguments.sglang,
         lmcache=arguments.lmcache,
+        lmcache_placement=arguments.lmcache_placement,
     )
     missing = [
         name for name in HOST_ENV_VARS if deployment.tuning_host and not os.environ.get(name)
@@ -1790,6 +1845,15 @@ def main(argv: list[str]) -> int:
         # --sglang would install the same mock release another way.
         print(
             "e2e-cluster: --lmcache needs tls-off and the subprocess runner, alone",
+            file=sys.stderr,
+        )
+        return 2
+    if deployment.lmcache_placement and (
+        not deployment.tuning or deployment.tuning_server != "vllm-lmcache" or deployment.ui
+    ):
+        print(
+            "e2e-cluster: --lmcache-placement needs --tuning --tuning-server vllm-lmcache,"
+            " without --ui",
             file=sys.stderr,
         )
         return 2
