@@ -57,9 +57,8 @@ class SidecarSharing:
     """What the cluster's DRA offers a sidecar: the DeviceClasses that give it vLLM's whole GPUs
     (``device_classes``), and ``reason``, why there are none (None when there are some).
     ``known_classes`` are every DeviceClass the cluster has, ``unevaluated`` those whose selectors
-    servtuner cannot read; ``dra_missing`` says there is no DRA at all (the cluster serves none,
-    or there is no cluster), ``unread`` that servtuner could not read it (no access, a failing API
-    server)."""
+    servtuner cannot read; ``dra_missing`` says the cluster serves no DRA at all, ``unread`` that
+    servtuner could not read it (no access, a failing API server)."""
 
     device_classes: tuple[str, ...] = ()
     reason: str | None = None

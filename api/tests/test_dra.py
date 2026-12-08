@@ -74,7 +74,9 @@ def test_only_a_missing_dra_or_class_refuses_a_save() -> None:
         ),
     ],
 )
-def test_the_capability_refuses_exactly_what_a_save_refuses(sharing: SidecarSharing) -> None:
+def test_a_save_refuses_what_the_capability_refuses_and_unknown_classes(
+    sharing: SidecarSharing,
+) -> None:
     # A class the cluster has is refused only when every sidecar is (the form's capability), and
     # otherwise warned of exactly when the form warns.
     for name in sharing.suggested_classes or ("gpu.nvidia.com",):
@@ -84,6 +86,12 @@ def test_the_capability_refuses_exactly_what_a_save_refuses(sharing: SidecarShar
             assert warning is None
         elif name not in sharing.device_classes:
             assert warning is not None
+    # A class the cluster lacks is refused too, unless DRA could not be read (then it warns).
+    refusal, warning = sharing.class_check("absent.example.com")
+    if sharing.unread:
+        assert (refusal, warning) == (None, sharing.warning)
+    else:
+        assert refusal is not None and warning is None
 
 
 def test_suggested_classes_are_the_gpu_classes_else_every_class() -> None:

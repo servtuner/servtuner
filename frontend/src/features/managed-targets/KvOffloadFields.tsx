@@ -215,7 +215,7 @@ function PlacementChoice({
       )}
       {!unavailable && warning && (
         <Text size="xs" c="orange" aria-label="Sidecar warning">
-          A sidecar can be saved, but may not be allocated now: {warning}.
+          A sidecar can be saved, but its GPUs may not be allocated now: {warning}.
         </Text>
       )}
     </Stack>
