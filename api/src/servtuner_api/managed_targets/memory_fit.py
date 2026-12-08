@@ -20,6 +20,7 @@ from servtuner_api.deployer.lmcache import (
     kv_offload_container_bytes,
     kv_offload_server_bytes,
 )
+from servtuner_api.managed_targets.fields import Toleration, quantity_value
 from servtuner_api.managed_targets.node_gpus import (
     GIB,
     NodeLister,
@@ -27,7 +28,6 @@ from servtuner_api.managed_targets.node_gpus import (
     format_gib,
     memory_on_nodes,
 )
-from servtuner_api.managed_targets.spec import Toleration, quantity_value
 
 Verdict = Literal["fits", "may_not_fit", "does_not_fit"]
 

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from servtuner_api.managed_targets.estimate import EstimateRequest, estimate_fit
+from servtuner_api.managed_targets.fields import Toleration
 from servtuner_api.managed_targets.node_gpus import (
     GIB,
     MIB,
@@ -15,7 +16,6 @@ from servtuner_api.managed_targets.node_gpus import (
     gpu_memory_on_nodes,
     product_memory,
 )
-from servtuner_api.managed_targets.spec import Toleration
 from servtuner_api.specs import SpecValidator
 from tests.test_estimate import SIZE, Hosts, Sizer
 

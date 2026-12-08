@@ -13,6 +13,7 @@ from servtuner_api.deployer.boot import FailureKind
 from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.hosts import declared_hardware, infra_pricing
+from servtuner_api.managed_targets.fields import DNS_LABEL
 from servtuner_api.managed_targets.runs import (
     credential_statuses,
     deployed_run_target,
@@ -20,7 +21,6 @@ from servtuner_api.managed_targets.runs import (
     session_objectives,
 )
 from servtuner_api.managed_targets.spec import (
-    DNS_LABEL,
     MAX_DESCRIPTION,
     AnyTargetSpec,
     HostTargetSpec,

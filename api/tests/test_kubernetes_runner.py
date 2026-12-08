@@ -29,7 +29,7 @@ from lightkube.resources.core_v1 import ConfigMap, Pod, Secret
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig, job_name, workloads_in
 from servtuner_api.kubernetes_runner.jobs import JobBuilder
 from servtuner_api.kubernetes_runner.runner import KubernetesJobRunner, LaunchError
-from servtuner_api.managed_targets.spec import Toleration
+from servtuner_api.managed_targets.fields import Toleration
 from servtuner_api.runner import LaunchRequest, RunHandle, RunnerState
 from servtuner_api.secret_store import secret_names_in
 from servtuner_api.settings.models import (

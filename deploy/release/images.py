@@ -52,7 +52,7 @@ SGLANG = ("docker.io/lmsysorg/sglang:v0.5.23-runtime",)
 LMCACHE_DOCKERFILE = DEPLOY / "images" / "vllm-lmcache" / "Dockerfile"
 LMCACHE_BASE = re.compile(r"^ARG VLLM_IMAGE=(\S+)$", re.MULTILINE)
 # LMCache's own image, the sidecar's (kv_offload placement sidecar): read from the api's DEFAULT_SIDECAR_IMAGE.
-SIDECAR_DEFAULT_SOURCE = DEPLOY.parent / "api" / "src" / "servtuner_api" / "managed_targets" / "spec.py"
+SIDECAR_DEFAULT_SOURCE = DEPLOY.parent / "api" / "src" / "servtuner_api" / "managed_targets" / "kv_offload.py"
 SIDECAR_DEFAULT = re.compile(r'^DEFAULT_SIDECAR_IMAGE = "([^"]+)"$', re.MULTILINE)
 EXTRA: tuple[str, ...] = ()
 

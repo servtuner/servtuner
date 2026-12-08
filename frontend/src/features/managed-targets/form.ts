@@ -141,7 +141,7 @@ export function withLMCachePlacement(state: FormState, lmcachePlacement: LMCache
 }
 
 /** Whether saving moves a running server's LMCache between vLLM's container and a sidecar, which the api
- * does at once (managed_targets/spec.py placement_moved): it redeploys, and the pod restarts. */
+ * does at once (managed_targets/kv_offload.py placement_moved): it redeploys, and the pod restarts. */
 export function movesRunningLMCache(state: FormState, existing: ManagedTarget | undefined): boolean {
   if (!existing?.deployment || existing.deployment.scaled_down_at) return false;
   const stored = existing.spec.placement === "kubernetes" ? existing.spec.kv_offload : undefined;
@@ -178,10 +178,10 @@ export const HOST_METRICS_NAMESPACE = "servtuner-external";
 
 // A starting memory tier, in GB: the LMCache search space's default (schema/search-spaces/lmcache-offload.v1.yaml).
 export const DEFAULT_MEMORY_TIER_GB = 16;
-// The largest memory tier the api accepts, in GB (managed_targets/spec.py MAX_KV_OFFLOAD_GB): a typo guard.
+// The largest memory tier the api accepts, in GB (managed_targets/kv_offload.py MAX_KV_OFFLOAD_GB): a typo guard.
 const MAX_MEMORY_TIER_GB = 4096;
 // The ports a launcher's LMCache listens on unless told otherwise, its request port and its frontend
-// (managed_targets/spec.py LMCACHE_PORT and LMCACHE_HTTP_PORT).
+// (managed_targets/kv_offload.py LMCACHE_PORT and LMCACHE_HTTP_PORT).
 export const LMCACHE_DEFAULT_PORTS = { port: 5555, http: 8080 };
 const MAX_PORT = 65535; // the highest TCP port
 

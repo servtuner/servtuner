@@ -19,11 +19,11 @@ from servtuner_api.deployer.base import (
 from servtuner_api.deployer.cluster import LightkubeManagedCluster
 from servtuner_api.deployer.manifests import labels_of
 from servtuner_api.deployer.sidecar import gpu_claim_template_name
-from servtuner_api.managed_targets.spec import (
+from servtuner_api.managed_targets.kv_offload import (
     DEFAULT_SIDECAR_DEVICE_CLASS,
     DEFAULT_SIDECAR_IMAGE,
-    ManagedTargetSpec,
 )
+from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from tests.support.managed import NAME, NAMESPACE, FakeCluster
 from tests.test_deployer import BASE, RaisingClient, bare_404
 from tests.test_deployer_lmcache import KEY, applied, deployer

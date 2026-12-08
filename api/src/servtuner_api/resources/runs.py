@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import RunEventRow, RunRow
 from servtuner_api.indexing import QualityGrade
-from servtuner_api.managed_targets.spec import DEFAULT_SIDECAR_DEVICE_CLASS
+from servtuner_api.managed_targets.kv_offload import DEFAULT_SIDECAR_DEVICE_CLASS
 from servtuner_api.models import Event, Summary
 from servtuner_api.records.base import RunStatus
 

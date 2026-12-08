@@ -13,6 +13,13 @@ from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.redact import redact_secrets
 from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.ids import new_ulid
+from servtuner_api.managed_targets.fields import SecretKeyRef
+from servtuner_api.managed_targets.kv_offload import (
+    DEFAULT_SIDECAR_DEVICE_CLASS,
+    deployed_with_offload,
+    lmcache_port_clash,
+    placement_moved,
+)
 from servtuner_api.managed_targets.node_gpus import NodeLister
 from servtuner_api.managed_targets.runs import (
     HOST_CREDENTIAL_FIELDS,
@@ -23,16 +30,7 @@ from servtuner_api.managed_targets.runs import (
     with_host_credential,
     with_kept_credentials,
 )
-from servtuner_api.managed_targets.spec import (
-    DEFAULT_SIDECAR_DEVICE_CLASS,
-    HostTargetSpec,
-    ManagedTargetSpec,
-    SecretKeyRef,
-    deployed_with_offload,
-    lmcache_port_clash,
-    parse_spec,
-    placement_moved,
-)
+from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec, parse_spec
 from servtuner_api.managed_targets.views import (
     BootProbeRequest,
     BootProbeView,

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
-from servtuner_api.managed_targets.spec import Toleration
+from servtuner_api.managed_targets.fields import Toleration
 
 # Where the chart mounts Secrets for the subprocess runner (subprocess.secrets),
 # which is bench's default secrets directory.

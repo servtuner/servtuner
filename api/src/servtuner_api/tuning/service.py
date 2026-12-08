@@ -12,7 +12,8 @@ from servtuner_api.database import TuningSessionRow
 from servtuner_api.deployer.boot import LMCACHE_TIER_RULES
 from servtuner_api.deployer.lmcache import MEMORY_TIER_KNOB
 from servtuner_api.ids import new_ulid
-from servtuner_api.managed_targets.spec import kv_offload_session_problem, parse_spec
+from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem
+from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.records.base import (
     FINAL_STATUSES,
     REWATCH_LIMIT,

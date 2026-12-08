@@ -10,15 +10,13 @@ import pytest
 from pydantic import ValidationError
 
 from servtuner_api.deployer.base import DeployInputError
-from servtuner_api.managed_targets.runs import run_target
-from servtuner_api.managed_targets.spec import (
-    HostTargetSpec,
-    ManagedTargetSpec,
+from servtuner_api.managed_targets.kv_offload import (
     kv_offload_session_problem,
-    parse_spec,
     placement_moved,
     sidecar_knob_problems,
 )
+from servtuner_api.managed_targets.runs import run_target
+from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec, parse_spec
 from tests.support.managed import NAME, NAMESPACE, FakeCluster
 from tests.test_deployer import BASE
 from tests.test_deployer_lmcache import KEY, deployer

@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from servtuner_api.deployer.lmcache import released_image
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
-from servtuner_api.managed_targets.spec import default_sidecar_image
+from servtuner_api.managed_targets.kv_offload import default_sidecar_image
 from servtuner_api.models import KnobCatalog, Plan, SearchSpaceTemplate, WorkloadPreset
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
