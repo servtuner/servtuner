@@ -41,10 +41,14 @@ type kvTransferConfig struct {
 }
 
 // KVOffloadFromArgs reads a vLLM's --kv-transfer-config (as `--flag value` or
-// `--flag=value`) into target_info.kv_offload, or nil when it has none or it is
-// not JSON. The server part is the snapshot's to add (the LMCache adapter).
+// `--flag=value`, among the args or on a line of a script among them,
+// scriptFlagValue) into target_info.kv_offload, or nil when it has none or it
+// is not JSON. The server part is the snapshot's to add (the LMCache adapter).
 func KVOffloadFromArgs(args []string) *spec.KvOffloadInfo {
 	raw, found := flagValue(args, []string{kvTransferConfigFlag})
+	for index := 0; !found && index < len(args); index++ {
+		raw, found = scriptFlagValue(args[index], kvTransferConfigFlag)
+	}
 	if !found {
 		return nil
 	}
