@@ -31,12 +31,9 @@ from servtuner_api.deployer.lmcache import (
     with_offload_choice,
 )
 from servtuner_api.deployer.redact import redact_args
+from servtuner_api.managed_targets.kv_offload import deployed_with_offload, lmcache_port_clash
 from servtuner_api.managed_targets.runs import deployed_run_target
-from servtuner_api.managed_targets.spec import (
-    HostTargetSpec,
-    deployed_with_offload,
-    lmcache_port_clash,
-)
+from servtuner_api.managed_targets.spec import HostTargetSpec
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 

@@ -68,20 +68,15 @@ from servtuner_api.deployer.sidecar import (
     CLAIM_TEMPLATE_KIND,
     SIDECAR_CONTAINER,
 )
+from servtuner_api.managed_targets.fields import ObjectStoreModel
+from servtuner_api.managed_targets.kv_offload import deployed_with_offload, sidecar_knob_problems
 from servtuner_api.managed_targets.runs import (
     LMCACHE_KEY_FIELD,
     ca_secret_name,
     deployed_run_target,
     lmcache_key_secret_name,
 )
-from servtuner_api.managed_targets.spec import (
-    MANAGED_TARGET_LABEL,
-    ManagedTargetSpec,
-    ObjectStoreModel,
-    TlsTransport,
-    deployed_with_offload,
-    sidecar_knob_problems,
-)
+from servtuner_api.managed_targets.spec import MANAGED_TARGET_LABEL, ManagedTargetSpec, TlsTransport
 from servtuner_api.secret_store import SecretStore
 
 

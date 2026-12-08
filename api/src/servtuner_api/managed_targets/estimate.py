@@ -26,6 +26,18 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from servtuner_api.hosts import HostResource
+from servtuner_api.managed_targets.fields import (
+    QUANTITY,
+    HubModel,
+    MirrorModel,
+    ModelSource,
+    ObjectStoreModel,
+    PvcModel,
+    SecretKeyRef,
+    Toleration,
+    quantity_value,
+)
+from servtuner_api.managed_targets.kv_offload import MAX_KV_OFFLOAD_GB, KvOffloadPlacement
 from servtuner_api.managed_targets.memory_fit import (
     MemoryFit,
     MemoryRequest,
@@ -41,20 +53,7 @@ from servtuner_api.managed_targets.node_gpus import (
     format_gib,
     gpu_memory_on_nodes,
 )
-from servtuner_api.managed_targets.spec import (
-    MAX_GPUS,
-    MAX_KV_OFFLOAD_GB,
-    QUANTITY,
-    HubModel,
-    KvOffloadPlacement,
-    MirrorModel,
-    ModelSource,
-    ObjectStoreModel,
-    PvcModel,
-    SecretKeyRef,
-    Toleration,
-    quantity_value,
-)
+from servtuner_api.managed_targets.spec import MAX_GPUS
 from servtuner_api.models.generated.model_size_result_schema import ModelSizeResult
 from servtuner_api.targets.common import CheckUnavailableError
 

@@ -21,16 +21,16 @@ from servtuner_api.deployer.sidecar import (
     gpu_claim_template_name,
     sidecar_container,
 )
-from servtuner_api.managed_targets.spec import (
+from servtuner_api.managed_targets.fields import MirrorModel, ObjectStoreModel, PvcModel
+from servtuner_api.managed_targets.kv_offload import (
     LMCACHE_HTTP_PORT,
     LMCACHE_KEY_FILE_ENV,
     LMCACHE_NO_TRACKING_ENV,
+)
+from servtuner_api.managed_targets.spec import (
     MANAGED_TARGET_LABEL,
     SERVING_PORT,
     ManagedTargetSpec,
-    MirrorModel,
-    ObjectStoreModel,
-    PvcModel,
     TlsTransport,
 )
 

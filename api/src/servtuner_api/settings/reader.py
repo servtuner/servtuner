@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from servtuner_api.datadir import resolve_data_dir
-from servtuner_api.managed_targets.spec import Toleration
+from servtuner_api.managed_targets.fields import Toleration
 from servtuner_api.settings.env import (
     DEFAULT_CLIENT_CA_NAME,
     ENV_API_COMPONENT_LABEL,

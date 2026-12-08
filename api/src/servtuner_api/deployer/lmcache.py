@@ -16,7 +16,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from servtuner_api.deployer.base import DeployInputError, LMCacheDisk, LMCacheRenderer
-from servtuner_api.managed_targets.spec import (
+from servtuner_api.managed_targets.fields import (
+    SecretKeyRef,
+    memory_quantity,
+    quantity_value,
+    under_registry,
+)
+from servtuner_api.managed_targets.kv_offload import (
     DEFAULT_SIDECAR_DEVICE_CLASS,
     KV_OFFLOAD_KNOB,
     KV_OFFLOAD_OFF,
@@ -24,15 +30,10 @@ from servtuner_api.managed_targets.spec import (
     LMCACHE_HTTP_PORT,
     LMCACHE_KNOB_PREFIX,
     LMCACHE_PORT,
-    HostTargetSpec,
     KvOffloadSpec,
-    ManagedTargetSpec,
-    SecretKeyRef,
     default_sidecar_image,
-    memory_quantity,
-    quantity_value,
-    under_registry,
 )
+from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 from servtuner_api.version import DEV_VERSION
 
 # LMCache's request port is bound to the pod's loopback: only vLLM, in the same container or in

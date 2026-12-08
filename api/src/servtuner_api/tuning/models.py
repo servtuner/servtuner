@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import TuningSessionRow
-from servtuner_api.managed_targets.spec import DNS_LABEL
+from servtuner_api.managed_targets.fields import DNS_LABEL
 from servtuner_api.models.generated.common_schema import Duration
 from servtuner_api.models.generated.runspec_schema import WorkloadPool
 from servtuner_api.tuning.proposer import PRESET_REFERENCE

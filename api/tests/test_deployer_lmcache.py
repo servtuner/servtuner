@@ -18,8 +18,9 @@ from servtuner_api.deployer import lmcache
 from servtuner_api.deployer.base import DeployInputError
 from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.deployer.lmcache import ENTRYPOINT_NAME, HEALTH_CHECK, KvOffloadPod
+from servtuner_api.managed_targets.fields import SecretKeyRef
 from servtuner_api.managed_targets.runs import lmcache_key_secret_name, run_target
-from servtuner_api.managed_targets.spec import ManagedTargetSpec, SecretKeyRef
+from servtuner_api.managed_targets.spec import ManagedTargetSpec
 from servtuner_api.secret_store import FileSecretStore
 from tests.support.deployments import deployment
 from tests.support.managed import (

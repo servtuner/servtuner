@@ -9,16 +9,15 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
+from servtuner_api.managed_targets.fields import SecretKeyRef
+from servtuner_api.managed_targets.kv_offload import LMCACHE_HTTP_PORT, deployed_with_offload
 from servtuner_api.managed_targets.spec import (
-    LMCACHE_HTTP_PORT,
     MANAGED_TARGET_LABEL,
     MANAGED_TARGET_RUN_LABEL,
     SERVING_PORT,
     HostTargetSpec,
     ManagedTargetSpec,
-    SecretKeyRef,
     TlsTransport,
-    deployed_with_offload,
 )
 from servtuner_api.resources.targets import CredentialStatus
 from servtuner_api.targets.common import Slot

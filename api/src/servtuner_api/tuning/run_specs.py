@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from servtuner_api.managed_targets.kv_offload import KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF
 from servtuner_api.managed_targets.runs import run_labels
-from servtuner_api.managed_targets.spec import KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF
 from servtuner_api.tuning.models import SESSION_LABEL, SessionCreate
 
 

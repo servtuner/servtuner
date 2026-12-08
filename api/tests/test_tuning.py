@@ -750,7 +750,8 @@ def test_kv_offload_and_lmcache_knobs_go_together(service: RunService) -> None:
 
 
 def test_lmcache_knobs_in_base_count_and_a_malformed_space_is_not_a_crash() -> None:
-    from servtuner_api.managed_targets.spec import ManagedTargetSpec, kv_offload_session_problem
+    from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem
+    from servtuner_api.managed_targets.spec import ManagedTargetSpec
 
     plain = ManagedTargetSpec.model_validate(TARGET["spec"])
     in_base = {**SPACE, "base": {"lmcache.chunk_size": 128}}
@@ -765,12 +766,12 @@ def test_lmcache_knobs_in_base_count_and_a_malformed_space_is_not_a_crash() -> N
 
 
 def test_a_host_target_with_kv_offload_is_tuned_only_with_lmcaches_key() -> None:
-    from servtuner_api.managed_targets.spec import (
+    from servtuner_api.managed_targets.fields import SecretKeyRef
+    from servtuner_api.managed_targets.kv_offload import (
         KV_OFFLOAD_NOT_TUNED_ON_HOST,
-        HostTargetSpec,
-        SecretKeyRef,
         kv_offload_session_problem,
     )
+    from servtuner_api.managed_targets.spec import HostTargetSpec
 
     host = HostTargetSpec.model_validate(
         {

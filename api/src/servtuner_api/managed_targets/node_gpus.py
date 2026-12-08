@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from servtuner_api.deployer.manifests import GPU_RESOURCE
-from servtuner_api.managed_targets.spec import QUANTITY, Toleration, quantity_value
+from servtuner_api.managed_targets.fields import QUANTITY, Toleration, quantity_value
 from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 
 MIB = 1024**2

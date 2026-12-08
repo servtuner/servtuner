@@ -12,12 +12,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from servtuner_api.deployer.manifests import CONTAINER, GPU_RESOURCE
-from servtuner_api.managed_targets.spec import (
-    HostTargetSpec,
-    ManagedTargetSpec,
-    cpu_quantity,
-    memory_quantity,
-)
+from servtuner_api.managed_targets.fields import cpu_quantity, memory_quantity
+from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
 from servtuner_api.tuning.pool import pool_phrase
 
 # The container name the deployment patch addresses; the user renames it to theirs.

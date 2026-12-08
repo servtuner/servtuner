@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from servtuner_api.database import RunMetricRow, RunRow
 from servtuner_api.indexing import RUN_STAGE, VALUE
-from servtuner_api.managed_targets.spec import KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF
+from servtuner_api.managed_targets.kv_offload import KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF
 from servtuner_api.resources.runs import spec_string
 
 KnobValue = str | int | float | bool
