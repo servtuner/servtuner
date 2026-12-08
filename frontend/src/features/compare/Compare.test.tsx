@@ -107,12 +107,21 @@ describe("compare", () => {
   });
 
   it("names LMCache's placement in words when it differs", async () => {
-    serve(comparison({ knobs: [{ name: "kv_offload.placement", values: ["container", "sidecar"], differs: true }] }));
+    serve(
+      comparison({
+        knobs: [
+          { name: "kv_offload.placement", values: ["container", "sidecar"], differs: true },
+          // Another knob with the same values keeps their spelling: the words are the placement's own.
+          { name: "bifrost.mode", values: ["container", "sidecar"], differs: true },
+        ],
+      }),
+    );
     renderApp(`/compare?runs=${A.id},${B.id}`);
     const diff = (await screen.findByRole("heading", { name: "What differs" })).parentElement!;
     expect(within(diff).getByRole("row", { name: /LMCache placement/ })).toHaveTextContent(
       "LMCache placementIn vLLM's containerIn a sidecar",
     );
+    expect(within(diff).getByRole("row", { name: /bifrost\.mode/ })).toHaveTextContent("bifrost.modecontainersidecar");
   });
 
   it("shows each run's priced cost, and a dash for an unpriced one (never $0)", async () => {
