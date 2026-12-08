@@ -35,7 +35,7 @@ function engineText(engine: NonNullable<KvOffloadServer["engines"]>[number]): st
 /**
  * What a KV offload layer's frontend reported (LMCache's /version, /status and /config), with
  * the connector vLLM names when a run's arguments give it, or why the frontend was not read; and
- * where it ran beside vLLM, when that was stated (servtuner's Kubernetes servers).
+ * where it ran beside vLLM, when the snapshot found it or the RunSpec stated it.
  */
 export function KvOffloadCard({
   server,

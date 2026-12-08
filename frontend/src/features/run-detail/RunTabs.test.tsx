@@ -323,14 +323,17 @@ describe("run detail tabs", () => {
     expect(within(card).queryByRole("row", { name: /Placement/ })).toBeNull(); // the RunSpec states none
   });
 
-  it("says where LMCache ran, as the RunSpec states it", async () => {
+  /** Serves a run whose snapshot found LMCache in `found` and whose RunSpec states `stated`; renders its Config tab. */
+  async function placementRow(found: string | undefined, stated: string | undefined) {
     serveAnalysed();
     const [first, ...rest] = snapshot.workloads;
+    const kvOffload = { type: "lmcache", ...(found && { placement: found }) };
+    const statedPlacement = stated ? `, placement: ${stated}` : "";
     server.use(
       http.get(`${RUN}/snapshot`, () =>
         HttpResponse.json({
           ...snapshot,
-          workloads: [{ ...first, target_info: { ...first!.target_info, kv_offload: { type: "lmcache" } } }, ...rest],
+          workloads: [{ ...first, target_info: { ...first!.target_info, kv_offload: kvOffload } }, ...rest],
         }),
       ),
       http.get(`${RUN}/files/spec.yaml`, () =>
@@ -338,16 +341,28 @@ describe("run detail tabs", () => {
           [
             "target:",
             "  type: vllm",
-            "  endpoint: http://qwen.servtuner-managed.svc:8000/v1",
+            "  endpoint: http://qwen.example.svc:8000/v1",
             "  model: example/model-8b",
-            "  kv_offload: {type: lmcache, endpoint: 'http://qwen.servtuner-managed.svc:8080', placement: sidecar}",
+            `  kv_offload: {type: lmcache, endpoint: 'http://qwen.example.svc:8080'${statedPlacement}}`,
           ].join("\n"),
         ),
       ),
     );
     renderApp(`/runs/${succeededRun.id}?tab=config`);
     const card = await screen.findByLabelText("KV offload");
-    expect(await within(card).findByRole("row", { name: "Placement In a sidecar" })).toBeInTheDocument();
+    return within(card).findByRole("row", { name: /^Placement / });
+  }
+
+  it("says where LMCache ran, as the snapshot found it, on a target servtuner does not manage", async () => {
+    expect(await placementRow("sidecar", undefined)).toHaveTextContent("In a sidecar");
+  });
+
+  it("says where LMCache ran, as the RunSpec states it, when the snapshot did not find it", async () => {
+    expect(await placementRow(undefined, "sidecar")).toHaveTextContent("In a sidecar");
+  });
+
+  it("takes the snapshot's placement over the RunSpec's", async () => {
+    expect(await placementRow("container", "sidecar")).toHaveTextContent("In vLLM's container");
   });
 
   it("shows how each hop was secured", async () => {
