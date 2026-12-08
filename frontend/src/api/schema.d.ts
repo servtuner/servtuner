@@ -3525,7 +3525,7 @@ export interface components {
          */
         HostTargetSpec: {
             /** @description On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it. */
-            auth?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            auth?: components["schemas"]["servtuner_api__managed_targets__fields__SecretKeyRef"] | null;
             /** Base Flags */
             base_flags?: string[];
             /** Endpoint */
@@ -3538,7 +3538,7 @@ export interface components {
             host_id?: string | null;
             kv_offload?: components["schemas"]["KvOffloadSpec"] | null;
             /** @description On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it. */
-            launcher_token?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            launcher_token?: components["schemas"]["servtuner_api__managed_targets__fields__SecretKeyRef"] | null;
             /** Launcher Url */
             launcher_url: string;
             metrics: components["schemas"]["TargetMetricsRef"];
@@ -4130,7 +4130,7 @@ export interface components {
          */
         KvOffloadSpec: {
             /** @description On a host target, a credential: on PUT, leaving it out keeps the stored one; null removes it. */
-            api_key?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            api_key?: components["schemas"]["servtuner_api__managed_targets__fields__SecretKeyRef"] | null;
             /** Device Class */
             device_class?: string | null;
             /** Disk Tier Gb */
@@ -4703,7 +4703,7 @@ export interface components {
             };
             /** Gpus */
             gpus: number;
-            hf_token?: components["schemas"]["servtuner_api__managed_targets__spec__SecretKeyRef"] | null;
+            hf_token?: components["schemas"]["servtuner_api__managed_targets__fields__SecretKeyRef"] | null;
             /** Image */
             image: string;
             kv_offload?: components["schemas"]["KvOffloadSpec"] | null;
@@ -8481,7 +8481,7 @@ export interface components {
          * SecretKeyRef
          * @description A key of a Secret in the managed namespace, by name only (root rule 4).
          */
-        servtuner_api__managed_targets__spec__SecretKeyRef: {
+        servtuner_api__managed_targets__fields__SecretKeyRef: {
             /** Key */
             key: string;
             /** Name */
