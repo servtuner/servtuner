@@ -13,6 +13,7 @@ from servtuner_api.managed_targets.fields import SecretKeyRef
 from servtuner_api.managed_targets.kv_offload import LMCACHE_HTTP_PORT, deployed_with_offload
 from servtuner_api.managed_targets.spec import (
     MANAGED_TARGET_LABEL,
+    MANAGED_TARGET_NAME_LABEL,
     MANAGED_TARGET_RUN_LABEL,
     SERVING_PORT,
     HostTargetSpec,
@@ -298,6 +299,7 @@ def credential_statuses(
     return statuses
 
 
-def run_labels(target_id: str) -> dict[str, str]:
-    """The labels every run of a managed target carries."""
-    return {MANAGED_TARGET_RUN_LABEL: target_id.lower()}
+def run_labels(target_id: str, name: str) -> dict[str, str]:
+    """The labels every run of a managed target carries: its id, and its name for after it is
+    deleted."""
+    return {MANAGED_TARGET_RUN_LABEL: target_id.lower(), MANAGED_TARGET_NAME_LABEL: name}

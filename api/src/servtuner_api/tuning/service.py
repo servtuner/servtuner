@@ -106,6 +106,7 @@ class TuningService:
         row = TuningSessionRow(
             id=session_id,
             managed_target_id=target.id,
+            managed_target_name=target.name,
             status="running",
             request=body.model_dump(mode="json"),
             experiment=body.experiment or f"tune-{target.name}-{session_id[-6:].lower()}",
@@ -312,6 +313,7 @@ class TuningService:
             request,
             row.experiment,
             run_target,
+            target.name,
             proposed,
             row.runs_started,
             self._prometheus,

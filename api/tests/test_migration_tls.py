@@ -6,12 +6,11 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import Engine, text
 from testcontainers.community.postgres import PostgresContainer
 
-from servtuner_api.database import MIGRATIONS_DIR, create_database_engine
+from servtuner_api.database import create_database_engine
+from tests.support.migrations import migrate
 
 DATABASE = "tls_migration"
 NOW = "2026-11-27T00:00:00+00:00"
@@ -37,14 +36,6 @@ SPEC_V1 = {
     "name": "nightly",
     "target": {"type": "vllm", "endpoint": "http://v.example.svc/v1", "tls": {"mode": "platform"}},
 }
-
-
-def migrate(engine: Engine, revision: str, *, down: bool = False) -> None:
-    config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS_DIR))
-    with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        (command.downgrade if down else command.upgrade)(config, revision)
 
 
 @pytest.fixture

@@ -49,6 +49,8 @@ MANAGED_TARGET_LABEL = "servtuner.dev/managed-target"
 # The run label naming the managed target a run measured (its id, lower case like the session
 # label): New run's Benchmark and tuning sessions set it, and the target's page lists by it.
 MANAGED_TARGET_RUN_LABEL = "servtuner.managed-target"
+# Its name beside the id, so a run still names its server after the server is deleted.
+MANAGED_TARGET_NAME_LABEL = "servtuner.managed-target-name"
 
 
 MAX_DESCRIPTION = 500

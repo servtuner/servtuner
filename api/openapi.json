@@ -14283,6 +14283,17 @@
             "title": "Managed Target Id",
             "type": "string"
           },
+          "managed_target_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed Target Name"
+          },
           "outcome": {
             "anyOf": [
               {

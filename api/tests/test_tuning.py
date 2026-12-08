@@ -270,6 +270,7 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
     engine, managed = tuning(service, proposer)
     session = engine.create(new_session(service))
     assert session.status == "running" and session.experiment.startswith("tune-qwen-")
+    assert session.managed_target_name == "qwen"  # kept, so the session names it once it is deleted
 
     assert engine.tick(session.id).step["phase"] == "deploy"  # type: ignore[index]
     assert engine.tick(session.id).step["phase"] == "booting"  # type: ignore[index]

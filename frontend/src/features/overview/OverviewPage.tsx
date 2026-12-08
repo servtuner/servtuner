@@ -270,7 +270,7 @@ function Sessions() {
           <SessionRow
             key={session.id}
             session={session}
-            target={managedTargetLabel(targetName, session.managed_target_id)}
+            target={managedTargetLabel(targetName, session.managed_target_id, session.managed_target_name)}
           />
         ))}
     </Section>

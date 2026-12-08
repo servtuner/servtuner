@@ -72,7 +72,9 @@ export function TuningPage() {
                       {session.experiment}
                     </Anchor>
                   </Table.Td>
-                  <Table.Td>{managedTargetLabel(targetName, session.managed_target_id)}</Table.Td>
+                  <Table.Td>
+                    {managedTargetLabel(targetName, session.managed_target_id, session.managed_target_name)}
+                  </Table.Td>
                   <Table.Td>
                     <PresetName preset={session.request.preset} />
                   </Table.Td>

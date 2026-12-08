@@ -235,6 +235,8 @@ class TuningSessionRow(Base):
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     managed_target_id: Mapped[str] = mapped_column(String(26))
+    # The server's name when the session was created: it outlives the server (None: unknown).
+    managed_target_name: Mapped[str | None] = mapped_column(String(63), nullable=True)
     status: Mapped[str] = mapped_column(String(32))
     request: Mapped[dict[str, Any]] = mapped_column(JSONB)
     experiment: Mapped[str] = mapped_column(String(63))

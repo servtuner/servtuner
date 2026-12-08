@@ -119,7 +119,7 @@ class ManagedTargetService:
         """Store a new target; ``warnings``, when given, receives what may still stop its deploy
         (a sidecar's GPUs the cluster does not publish now)."""
         body = self._checked(raw, current_id=None)
-        found = self._sidecar_warnings(body.spec, None)
+        found = self._sidecar_warnings(body.spec, None) + self._key_secret_warnings(body.spec, None)
         if warnings is not None:
             warnings += found
         now = self._clock()
@@ -148,7 +148,9 @@ class ManagedTargetService:
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
         stored = parse_spec(row.spec)
-        found = self._sidecar_warnings(body.spec, stored)
+        found = self._sidecar_warnings(body.spec, stored) + self._key_secret_warnings(
+            body.spec, stored
+        )
         if warnings is not None:
             warnings += found
         spec = with_kept_credentials(stored, body.spec)
@@ -515,6 +517,28 @@ class ManagedTargetService:
             raise TargetInputError([f"spec.kv_offload: {clash}"])
         check_target_shape(run_target(body.name, body.namespace, body.spec))
         return body
+
+    def _key_secret_warnings(
+        self,
+        spec: ManagedTargetSpec | HostTargetSpec,
+        stored: ManagedTargetSpec | HostTargetSpec | None,
+    ) -> list[str]:
+        """LMCache's key Secret checked on save, not first at Deploy: a warning, since the Secret
+        may be created after the server is saved. Only a new or changed reference is checked, so
+        an unrelated edit never depends on the cluster."""
+        offload = spec.kv_offload if isinstance(spec, ManagedTargetSpec) else None
+        key = offload.api_key if offload is not None else None
+        before = stored.kv_offload if isinstance(stored, ManagedTargetSpec) else None
+        if key is None or self._deployer is None or self._namespace is None:
+            return []
+        if before is not None and before.api_key == key:
+            return []
+        if self._deployer.cluster.secret_value(self._namespace, key.name, key.key) is not None:
+            return []
+        return [
+            f"spec.kv_offload.api_key: Secret {self._namespace}/{key.name} has no key {key.key}"
+            " yet: Deploy fails until it does"
+        ]
 
     def _sidecar_warnings(
         self,
