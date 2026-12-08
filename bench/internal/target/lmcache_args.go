@@ -22,6 +22,10 @@ const (
 	// vllmExecutable and vllmServeCommand start vLLM's server.
 	vllmExecutable   = "vllm"
 	vllmServeCommand = "serve"
+	// pythonModuleFlag and vllmAPIServerModule start vLLM's OpenAI API server
+	// from Python (python3 -m vllm.entrypoints.openai.api_server).
+	pythonModuleFlag    = "-m"
+	vllmAPIServerModule = "vllm.entrypoints.openai.api_server"
 )
 
 // lmcacheServerProcess is what the snapshot records of a container that runs
@@ -57,8 +61,16 @@ func lmcacheServerArgs(commandLine []string) ([]string, bool) {
 	return nil, false
 }
 
+// vllmScriptCommands start vLLM's server on a script's line: its CLI, or its
+// OpenAI API server's module run by Python.
+var vllmScriptCommands = []string{
+	vllmExecutable + " " + vllmServeCommand, "python -m " + vllmAPIServerModule, "python3 -m " + vllmAPIServerModule,
+}
+
 // runsVLLM reports whether a command line runs vLLM's server: it holds vLLM's
-// --kv-transfer-config, or `vllm serve` as words or on a script's line.
+// --kv-transfer-config (as a word, or on a line of a script), `vllm serve` or
+// `-m vllm.entrypoints.openai.api_server` as words, or one of
+// vllmScriptCommands on a script's line.
 func runsVLLM(commandLine []string) bool {
 	if _, found := flagValue(commandLine, []string{kvTransferConfigFlag}); found {
 		return true
@@ -66,8 +78,20 @@ func runsVLLM(commandLine []string) bool {
 	if _, found := commandIndex(commandLine, vllmExecutable, vllmServeCommand); found {
 		return true
 	}
+	if _, found := commandIndex(commandLine, pythonModuleFlag, vllmAPIServerModule); found {
+		return true
+	}
 	return slices.ContainsFunc(commandLine, func(argument string) bool {
-		_, found := scriptCommand(argument, vllmExecutable+" "+vllmServeCommand)
+		_, found := scriptFlagValue(argument, kvTransferConfigFlag)
+		return found || scriptRunsVLLM(argument)
+	})
+}
+
+// scriptRunsVLLM reports whether one of vllmScriptCommands is at a command
+// position of a script.
+func scriptRunsVLLM(script string) bool {
+	return slices.ContainsFunc(vllmScriptCommands, func(command string) bool {
+		_, found := scriptCommand(script, command)
 		return found
 	})
 }
@@ -88,10 +112,7 @@ func commandIndex(commandLine []string, executable, subcommand string) (int, boo
 // words of another command (echo "... lmcache server ..."), never match. The
 // command may be named by its path (/opt/bin/lmcache server).
 func scriptCommand(script, command string) (string, bool) {
-	for _, line := range strings.Split(script, "\n") {
-		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
-			continue
-		}
+	for _, line := range scriptLines(script) {
 		for offset := 0; ; {
 			index := strings.Index(line[offset:], command)
 			if index < 0 {
@@ -109,6 +130,35 @@ func scriptCommand(script, command string) (string, bool) {
 			}
 			if atCommandPosition(line[:wordStart]) {
 				return line[end:], true
+			}
+		}
+	}
+	return "", false
+}
+
+// scriptLines are a script's lines that are not comments.
+func scriptLines(script string) []string {
+	return slices.DeleteFunc(strings.Split(script, "\n"), func(line string) bool {
+		return strings.HasPrefix(strings.TrimLeft(line, " \t"), "#")
+	})
+}
+
+// scriptFlagValue is a flag's value on a line of a script, as `--flag value`
+// or `--flag=value` (shell quoting removed), whatever command the line runs.
+func scriptFlagValue(script, flag string) (string, bool) {
+	for _, line := range scriptLines(script) {
+		for offset := 0; ; {
+			index := strings.Index(line[offset:], flag)
+			if index < 0 {
+				break
+			}
+			start := offset + index
+			offset = start + len(flag)
+			if start > 0 && !strings.ContainsRune(" \t", rune(line[start-1])) {
+				continue
+			}
+			if value, found := flagValue(shellWords(line[start:]), []string{flag}); found {
+				return value, true
 			}
 		}
 	}

@@ -157,6 +157,59 @@ func TestAScriptThatOnlyMentionsLMCacheDoesNotRunIt(t *testing.T) {
 	}
 }
 
+// TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer: a script that starts
+// LMCache's server and then vLLM by Python's module, by a launcher this reader
+// does not know (its connector on the line says it is vLLM), or by the module
+// as words, runs vLLM: LMCache shares vLLM's container, so beside a proxy with
+// args the connector is read (kv_offload on, not none) and vLLM's knobs stay.
+func TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer(t *testing.T) {
+	adapter, err := AdapterFor(spec.TargetTypeVllm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector := "--kv-transfer-config '" + strings.TrimPrefix(testLMCacheConnector, kvTransferConfigFlag+"=") + "'"
+	vllmArgs := []string{"model", "--max-num-seqs=64"}
+	proxy := corev1.Container{Name: "proxy", Image: "proxy:test", Args: []string{"--listen=:9100"}}
+	for name, vllm := range map[string]corev1.Container{
+		"python module on a script line": {Command: []string{"sh", "-c"}, Args: append([]string{
+			"lmcache server --l1-size-gb=4 &\nexec python3 -m vllm.entrypoints.openai.api_server \"$@\" " + connector, "vllm"}, vllmArgs...)},
+		"connector on an unknown launcher's line": {Command: []string{"sh", "-c"}, Args: append([]string{
+			"lmcache server --l1-size-gb=4 & uv run vllm serve \"$@\" " + connector, "vllm"}, vllmArgs...)},
+		"python module as words": {Command: []string{"sh", "-c", "lmcache server --l1-size-gb=4 & exec \"$@\"", "vllm"},
+			Args: append([]string{"python3", "-m", "vllm.entrypoints.openai.api_server", testLMCacheConnector}, vllmArgs...)},
+	} {
+		vllm.Name, vllm.Image = "vllm", "vllm/vllm-openai:test"
+		result := Capture(context.Background(), Request{
+			Phase: spec.SnapshotPhasePre, Kube: fake.NewSimpleClientset(lmcachePod([]corev1.Container{vllm, proxy}, nil, nil, nil)),
+			Target: TargetRef{Adapter: adapter, Selector: &lmcacheSelector},
+		})
+		validSnapshot(t, result.Snapshot)
+		workload := result.Snapshot.Workloads[0]
+		if server := workload.Pods[0].Containers[0].LmcacheServer; server == nil || server.Placement != spec.KvOffloadPlacementContainer {
+			t.Errorf("%s: LMCache server %+v, want placement container", name, server)
+		}
+		knobs, err := SnapshotKnobs(spec.TargetTypeVllm, &result.Snapshot)
+		if err != nil || knobs[KnobKVOffload] != KVOffloadOn || knobs[KnobVLLMMaxNumSeqs] != 64.0 || knobs[KnobLMCacheL1SizeGB] != 4.0 {
+			t.Errorf("%s: knobs %v (%v), want kv_offload on, 64 sequences and a 4 GB tier", name, knobs, err)
+		}
+	}
+}
+
+// TestASidecarsArgsAreNotVLLMs: vLLM's knobs come from vLLM's container only.
+// No LMCache flag is a vLLM knob's, so the sidecar carries a vLLM flag here to
+// show its args are skipped, not merely unrecognised.
+func TestASidecarsArgsAreNotVLLMs(t *testing.T) {
+	workload := spec.Workload_2{Pods: []spec.Pod{{Containers: []spec.Container{
+		{Name: "vllm", Args: []string{"model", "--max-num-seqs=64"}},
+		{Name: "lmcache", Args: []string{"server", "--max-num-seqs=8"}, LmcacheServer: &spec.LmcacheServerProcess{
+			Args: []string{"--max-num-seqs=8"}, Placement: spec.KvOffloadPlacementSidecar,
+		}},
+	}}}}
+	if knobs := podKnobs(workload, vllmKnobsFromArgs); knobs[KnobVLLMMaxNumSeqs] != 64.0 {
+		t.Errorf("max_num_seqs %v, want vLLM's 64", knobs[KnobVLLMMaxNumSeqs])
+	}
+}
+
 // TestAPodWithoutLMCacheHasNoPlacement: a plain vLLM, or pods that disagree,
 // record no placement.
 func TestAPodWithoutLMCacheHasNoPlacement(t *testing.T) {
