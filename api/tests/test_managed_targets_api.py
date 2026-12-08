@@ -24,6 +24,7 @@ from servtuner_api.deployer.kubernetes import Deployer
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.secret_store import FileSecretStore
 from tests.conftest import build_service
+from tests.support.dra import gpu, resource_slice
 from tests.support.fake_runner import FakeRunner
 from tests.support.managed import (
     NAME,
@@ -509,9 +510,11 @@ def test_a_sidecar_without_published_gpus_is_saved_with_a_warning(
     (warning,) = saved.json()["warnings"]
     assert warning.startswith("spec.kv_offload.placement: no node publishes a whole GPU")
     assert "warnings" not in deploying.get(f"/managed-targets/{saved.json()['id']}").json()
+    # The form offers it too, with the same warning, and suggests every class the cluster has.
     defaults = deploying.get("/run-defaults").json()
-    assert defaults["capabilities"]["lmcache_sidecar"] == warning.split(": ", 1)[1]
-    assert "sidecar_device_classes" not in defaults
+    assert "lmcache_sidecar" not in defaults["capabilities"]
+    assert defaults["sidecar_warning"] == warning.split(": ", 1)[1]
+    assert defaults["sidecar_device_classes"] == ["gpu.nvidia.com", "mig.nvidia.com"]
     # LMCache in vLLM's container needs no DRA, and warns of nothing.
     plain = deploying.post("/managed-targets", json=with_offload() | {"name": "plain"})
     assert plain.status_code == 201 and "warnings" not in plain.json()
@@ -523,6 +526,7 @@ def test_a_sidecar_is_refused_without_dra_or_its_device_class(
     defaults = deploying.get("/run-defaults").json()
     assert defaults["sidecar_device_classes"] == ["gpu.nvidia.com"]
     assert "lmcache_sidecar" not in defaults["capabilities"]
+    assert "sidecar_warning" not in defaults
     # What a sidecar runs when kv_offload leaves them unset, for the form to say.
     assert defaults["sidecar_device_class"] == "gpu.nvidia.com"
     assert defaults["sidecar_image"] == "lmcache/standalone:v0.5.8"
@@ -549,7 +553,32 @@ def test_a_sidecar_is_refused_without_dra_or_its_device_class(
         "/managed-targets", json=with_offload(placement="sidecar") | {"name": "other"}
     )
     assert refused.status_code == 422
-    assert "serves no DRA resources" in refused.json()["detail"]["violations"][0]
+    (violation,) = refused.json()["detail"]["violations"]
+    assert "serves no DRA resources" in violation
+    # The form refuses it for the same reason, and suggests no class.
+    defaults = deploying.get("/run-defaults").json()
+    assert defaults["capabilities"]["lmcache_sidecar"] == violation.split(": ", 1)[1]
+    assert "sidecar_device_classes" not in defaults and "sidecar_warning" not in defaults
+
+
+def test_a_sidecar_on_another_drivers_dra_is_offered_and_saved_with_a_warning(
+    deploying: TestClient, cluster: FakeCluster
+) -> None:
+    # DRA with only another vendor's driver (kind's example driver): no whole NVIDIA GPU, so the
+    # sidecar may not be allocated, but it is not refused, and the driver's class is suggested.
+    cluster.cluster_objects = {
+        "DeviceClass": [{"metadata": {"name": "gpu.example.com"}, "spec": {}}],
+        "ResourceSlice": [resource_slice([gpu(0)], driver="gpu.example.com")],
+    }
+    defaults = deploying.get("/run-defaults").json()
+    assert "lmcache_sidecar" not in defaults["capabilities"]
+    assert defaults["sidecar_device_classes"] == ["gpu.example.com"]
+    assert defaults["sidecar_warning"].startswith("no node publishes a whole GPU")
+    saved = deploying.post(
+        "/managed-targets", json=with_offload(placement="sidecar", device_class="gpu.example.com")
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["warnings"] == [f"spec.kv_offload.placement: {defaults['sidecar_warning']}"]
 
 
 def test_an_unrelated_edit_of_a_sidecar_never_asks_the_cluster(
@@ -581,8 +610,9 @@ def test_without_a_deployer_the_sidecar_is_stored_and_unavailable(client: TestCl
     assert (
         client.post("/managed-targets", json=with_offload(placement="sidecar")).status_code == 201
     )
-    capability = client.get("/run-defaults").json()["capabilities"]["lmcache_sidecar"]
-    assert capability.startswith("no deployer")
+    defaults = client.get("/run-defaults").json()
+    assert defaults["capabilities"]["lmcache_sidecar"].startswith("no deployer")
+    assert "sidecar_device_classes" not in defaults and "sidecar_warning" not in defaults
 
 
 def test_the_logs_route_reads_lmcaches_sidecar(deploying: TestClient, cluster: FakeCluster) -> None:

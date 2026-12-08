@@ -218,9 +218,9 @@ class Capabilities(BaseModel):
     deploy_hosts: str | None = None
     prometheus: str | None = None
     pricing: str | None = None
-    # LMCache in a sidecar (kv_offload placement sidecar): the cluster's DRA must give its
-    # container vLLM's GPUs (a ResourceSlice from the NVIDIA DRA driver with a whole GPU, and a
-    # DeviceClass that selects it).
+    # LMCache in a sidecar (kv_offload placement sidecar): the cluster must serve DRA, so its
+    # container can share vLLM's GPUs through a claim. Set only when every sidecar would be
+    # refused; what may only keep one from being allocated now is RunDefaults.sidecar_warning.
     lmcache_sidecar: str | None = None
 
 
@@ -247,9 +247,14 @@ class RunDefaults(BaseModel):
     lmcache_image: str | None = None
     # The namespace every Kubernetes managed server runs in; absent when they are off.
     managed_namespace: str | None = None
-    # The DeviceClasses a sidecar's GPU claim can name on this cluster (kv_offload.device_class);
-    # absent when capabilities.lmcache_sidecar says why there are none.
+    # The DeviceClasses a sidecar's GPU claim can name on this cluster (kv_offload.device_class):
+    # those that select the NVIDIA DRA driver's whole GPUs when there are any, else every class it
+    # has; absent when its DRA is missing (capabilities.lmcache_sidecar) or could not be read.
     sidecar_device_classes: list[str] | None = None
+    # Why a sidecar may not be allocated now, though one would be saved (with this warning): no
+    # whole GPU from the NVIDIA DRA driver published, no class that selects one, or a DRA read that
+    # failed. Absent when the classes above give whole GPUs, or when a sidecar is refused.
+    sidecar_warning: str | None = None
     # What a sidecar runs when kv_offload leaves them unset: its claim's device class and LMCache's
     # image (under image_registry, as the deployer names it).
     sidecar_device_class: str = DEFAULT_SIDECAR_DEVICE_CLASS

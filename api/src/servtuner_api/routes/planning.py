@@ -138,14 +138,17 @@ def run_defaults(service: Service) -> RunDefaults:
         image_registry=service.image_registry,
         lmcache_image=released_image(build_info().version, service.image_registry),
         managed_namespace=service.managed_targets.managed_namespace,
-        sidecar_device_classes=list(sharing.device_classes) if sharing.reason is None else None,
+        sidecar_device_classes=(
+            None if sharing.suggested_classes is None else list(sharing.suggested_classes)
+        ),
+        sidecar_warning=sharing.warning,
         sidecar_image=default_sidecar_image(service.image_registry),
         capabilities=Capabilities(
             deploy_kubernetes=service.managed_targets.kubernetes_deploy_unavailable,
             deploy_hosts=service.managed_targets.host_deploy_unavailable,
             prometheus=None if service.default_prometheus else NO_PROMETHEUS,
             pricing=None if service.price_book.infra_pricing() else NO_PRICES,
-            lmcache_sidecar=sharing.reason,
+            lmcache_sidecar=sharing.refusal,
         ),
     )
 

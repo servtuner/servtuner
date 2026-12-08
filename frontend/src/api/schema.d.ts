@@ -5877,6 +5877,8 @@ export interface components {
             sidecar_device_classes?: string[] | null;
             /** Sidecar Image */
             sidecar_image: string;
+            /** Sidecar Warning */
+            sidecar_warning?: string | null;
             /** Token Pricing */
             token_pricing?: {
                 [key: string]: unknown;

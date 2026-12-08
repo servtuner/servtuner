@@ -25,6 +25,8 @@ import type { Field } from "./ManagedTargetForm";
 export type SidecarDefaults = {
   /** Why this cluster cannot run one (capabilities.lmcache_sidecar), or null. */
   unavailable?: string | null;
+  /** Why one may not be allocated now, though it can be saved (sidecar_warning), or null. */
+  warning?: string | null;
   /** The DeviceClasses its GPU claim can name, suggested as one is typed; empty or absent: unknown. */
   deviceClasses?: string[] | null;
   /** What it runs when the target leaves them unset. */
@@ -74,6 +76,7 @@ export function KvOffloadFields({
           state={state}
           setPlacement={(placement) => update(withLMCachePlacement(state, placement))}
           unavailable={sidecar.unavailable}
+          warning={sidecar.warning}
           stored={existing?.spec.placement === "kubernetes" ? existing.spec.kv_offload?.placement : undefined}
         />
       )}
@@ -170,16 +173,19 @@ const PLACEMENT_HINT: Record<LMCachePlacement, string> = {
     "A container of its own in vLLM's pod, from LMCache's image, sharing vLLM's GPUs through a DRA claim: LMCache's restarts and memory are its own.",
 };
 
-/** In vLLM's container or a sidecar; a sidecar needs the cluster's DRA, so without it the choice says why not. */
+/** In vLLM's container or a sidecar; a sidecar needs the cluster's DRA, so without it the choice says why not.
+ * What may only keep a sidecar from being allocated now is said beside it, and it stays choosable. */
 function PlacementChoice({
   state,
   setPlacement,
   unavailable,
+  warning,
   stored,
 }: {
   state: FormState;
   setPlacement: (placement: LMCachePlacement) => void;
   unavailable?: string | null;
+  warning?: string | null;
   /** Where the saved target's LMCache runs, if it has one. */
   stored?: LMCachePlacement | null;
 }) {
@@ -205,6 +211,11 @@ function PlacementChoice({
       {unavailable && (
         <Text size="xs" c="dimmed" aria-label="Why no sidecar">
           A sidecar is not available on this cluster: {unavailable}.
+        </Text>
+      )}
+      {!unavailable && warning && (
+        <Text size="xs" c="orange" aria-label="Sidecar warning">
+          A sidecar can be saved, but may not be allocated now: {warning}.
         </Text>
       )}
     </Stack>

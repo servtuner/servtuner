@@ -457,7 +457,7 @@ class ManagedTargetService:
         """Whether this install's cluster can run LMCache in a sidecar, and with which device
         classes."""
         if self._deployer is None:
-            return SidecarSharing(reason=NO_KUBERNETES_DEPLOYER)
+            return SidecarSharing(reason=NO_KUBERNETES_DEPLOYER, dra_missing=True)
         return self._deployer.sidecar_sharing()
 
     @property

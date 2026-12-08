@@ -60,6 +60,43 @@ def test_only_a_missing_dra_or_class_refuses_a_save() -> None:
     assert unread.class_check("gpu.nvidia.com") == (None, NO_DRA_ACCESS)
 
 
+@pytest.mark.parametrize(
+    "sharing",
+    [
+        SidecarSharing(reason=NO_DRA, dra_missing=True),
+        SidecarSharing(reason=NO_DRA_ACCESS, unread=True),
+        sidecar_sharing([GPU_CLASS, MIG_CLASS], [GPU_SLICE]),
+        sidecar_sharing([GPU_CLASS, MIG_CLASS], []),
+        sidecar_sharing([MIG_CLASS], [GPU_SLICE]),
+        sidecar_sharing(
+            [device_class("gpu.example.com", "gpu")],
+            [resource_slice([gpu(0)], driver="gpu.example.com")],
+        ),
+    ],
+)
+def test_the_capability_refuses_exactly_what_a_save_refuses(sharing: SidecarSharing) -> None:
+    # A class the cluster has is refused only when every sidecar is (the form's capability), and
+    # otherwise warned of exactly when the form warns.
+    for name in sharing.suggested_classes or ("gpu.nvidia.com",):
+        refusal, warning = sharing.class_check(name)
+        assert refusal == sharing.refusal
+        if sharing.warning is None:
+            assert warning is None
+        elif name not in sharing.device_classes:
+            assert warning is not None
+
+
+def test_suggested_classes_are_the_gpu_classes_else_every_class() -> None:
+    assert sidecar_sharing([GPU_CLASS, MIG_CLASS], [GPU_SLICE]).suggested_classes == (
+        "gpu.nvidia.com",
+    )
+    no_gpus = sidecar_sharing([GPU_CLASS, MIG_CLASS], [])
+    assert no_gpus.suggested_classes == ("gpu.nvidia.com", "mig.nvidia.com")
+    assert (no_gpus.refusal, no_gpus.warning) == (None, NO_DRIVER_GPUS)
+    assert SidecarSharing(reason=NO_DRA, dra_missing=True).suggested_classes is None
+    assert SidecarSharing(reason=NO_DRA_ACCESS, unread=True).suggested_classes is None
+
+
 def test_classes_without_a_published_gpu_are_not_enough() -> None:
     # The driver's chart installs its classes even where its kubelet plugin never starts.
     assert sidecar_sharing([GPU_CLASS, MIG_CLASS], []).reason == NO_DRIVER_GPUS

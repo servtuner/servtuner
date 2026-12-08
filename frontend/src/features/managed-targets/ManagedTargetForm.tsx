@@ -144,6 +144,7 @@ export function ManagedTargetForm(props: FormProps) {
       managedNamespace={defaults.data?.managed_namespace}
       sidecar={{
         unavailable: defaults.data?.capabilities?.lmcache_sidecar,
+        warning: defaults.data?.sidecar_warning,
         deviceClasses: defaults.data?.sidecar_device_classes,
         deviceClass: defaults.data?.sidecar_device_class,
         image: defaults.data?.sidecar_image,
