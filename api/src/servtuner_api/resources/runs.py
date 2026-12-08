@@ -219,8 +219,9 @@ class Capabilities(BaseModel):
     prometheus: str | None = None
     pricing: str | None = None
     # LMCache in a sidecar (kv_offload placement sidecar): the cluster must serve DRA, so its
-    # container can share vLLM's GPUs through a claim. Set only when every sidecar would be
-    # refused; what may only keep one from being allocated now is RunDefaults.sidecar_warning.
+    # container can share vLLM's GPUs through a claim. Set when no sidecar can be deployed here
+    # (no deployer, or no DRA); what may only keep one from being allocated now is
+    # RunDefaults.sidecar_warning.
     lmcache_sidecar: str | None = None
 
 
