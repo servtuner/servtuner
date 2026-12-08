@@ -223,6 +223,25 @@ func TestSingleSamplesNeedTwiceTheNoiseFloor(t *testing.T) {
 	}
 }
 
+func TestNotComparableIssuesNameWhatDiffersForPeople(t *testing.T) {
+	preset := spec.PresetReference("chat-short@1")
+	strict, loose := spec.Duration("500ms"), spec.Duration("1s")
+	run := Run{ID: "A", Spec: spec.RunSpec{Slos: &spec.Slos{TtftP95: &strict}}}
+	run.Spec.Workload.Preset = &preset
+	if got := workloadLabel(run); got != "chat-short@1" {
+		t.Errorf("workload label = %q", got)
+	}
+	if got := slosLabel(run); got != "TTFT p95 500ms" {
+		t.Errorf("SLOs label = %q", got)
+	}
+	other := run
+	other.ID, other.Spec.Slos = "B", &spec.Slos{TtftP95: &loose}
+	result, _ := comparability([]Run{run, other}, []Run{run, other})
+	if !hasIssue(result, spec.ComparisonIssueCodeSlosDiffer) || !strings.Contains(result.Issues[0].Message, "TTFT p95 500ms (A); TTFT p95 1s (B)") {
+		t.Errorf("issues: %+v", result.Issues)
+	}
+}
+
 func TestDifferentWorkloadsAreNotComparable(t *testing.T) {
 	input := runs(fixture{id: "A", knobs: knobs(100), sloMax: 100}, fixture{id: "B", knobs: knobs(400), sloMax: 300, workload: "sha256:other"})
 	result := mustCompare(t, input, spec.ObjectiveNameSloMaxRps)

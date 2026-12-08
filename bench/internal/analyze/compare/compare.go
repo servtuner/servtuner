@@ -42,6 +42,7 @@ import (
 	"unicode"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
+	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -340,8 +341,8 @@ func comparability(all, included []Run) (result spec.Comparability, sameApartFro
 	if len(included) == 0 {
 		return result, true
 	}
-	breaking := func(code spec.ComparisonIssueCode, what string, value func(Run) string) {
-		if values := distinct(included, value); len(values) > 1 {
+	breaking := func(code spec.ComparisonIssueCode, what string, value func(Run) string, describe ...func(Run) string) {
+		if values := distinct(included, value, describe...); len(values) > 1 {
 			result.IsComparable = false
 			result.Issues = append(result.Issues, issue(code, "%s differ between runs: %s", what, strings.Join(values, "; ")))
 		}
@@ -359,9 +360,9 @@ func comparability(all, included []Run) (result spec.Comparability, sameApartFro
 	} else {
 		breaking(spec.ComparisonIssueCodeTargetTypeDiffers, "target types", func(run Run) string { return string(run.Spec.Target.Type) })
 	}
-	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workload hashes", workloadHash)
+	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workloads", workloadHash, workloadLabel)
 	breaking(spec.ComparisonIssueCodeArrivalDiffers, "arrival processes", func(run Run) string { return string(run.Spec.Load.Pacing) })
-	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) })
+	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) }, slosLabel)
 	if slices.ContainsFunc(included, reusesKVCache) {
 		// A cold start measures a cache filling; a primed run, a full one. Set
 		// side by side, the gap would read as the configuration's.
@@ -422,6 +423,50 @@ func workloadHash(run Run) string {
 		return ""
 	}
 	return run.Model.Identity.WorkloadHash
+}
+
+// workloadHashDigits is how much of a workload hash tells two workloads apart in a sentence.
+const workloadHashDigits = 8
+
+// workloadLabel names a run's workload for people: its preset, with a short hash
+// that tells apart two workloads of one preset (a different pool size).
+func workloadLabel(run Run) string {
+	hash := workloadHash(run)
+	if len(hash) > workloadHashDigits {
+		hash = hash[:workloadHashDigits]
+	}
+	name := "a custom workload"
+	if preset := run.Spec.Workload.Preset; preset != nil {
+		name = string(*preset)
+	}
+	if hash == "" {
+		return name
+	}
+	return fmt.Sprintf("%s, workload %s", name, hash)
+}
+
+// slosLabel writes a run's SLOs as the run page names them: "TTFT p95 500ms, E2E p95 5s".
+func slosLabel(run Run) string {
+	slos := run.Spec.Slos
+	if slos == nil {
+		return "none"
+	}
+	var parts []string
+	for _, slo := range []struct {
+		name  string
+		value *spec.Duration
+	}{{"TTFT p95", slos.TtftP95}, {"E2E p95", slos.E2EP95}, {"ITL p95", slos.ItlP95}} {
+		if slo.value != nil {
+			parts = append(parts, fmt.Sprintf("%s %s", slo.name, *slo.value))
+		}
+	}
+	if slos.MaxErrorRate != nil {
+		parts = append(parts, fmt.Sprintf("error rate %s%%", derive.FormatNumber(100**slos.MaxErrorRate)))
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // unknownHardware is a run without a hardware profile.
@@ -485,8 +530,9 @@ func canonical(value any) string {
 }
 
 // distinct returns the different values of value over runs, each with the
-// first run id that has it, in run order.
-func distinct(runs []Run, value func(Run) string) []string {
+// first run id that has it, in run order. A describe function words a value
+// for people (a preset name, not a hash); the values still decide what differs.
+func distinct(runs []Run, value func(Run) string, describe ...func(Run) string) []string {
 	seen := map[string]bool{}
 	var values []string
 	for _, run := range runs {
@@ -496,6 +542,9 @@ func distinct(runs []Run, value func(Run) string) []string {
 		}
 		seen[v] = true
 		label := v
+		if len(describe) > 0 {
+			label = describe[0](run)
+		}
 		if label == "" {
 			label = "(none)"
 		}
