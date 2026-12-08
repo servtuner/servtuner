@@ -776,9 +776,11 @@ def test_an_old_pod_being_deleted_in_a_rollout_is_not_this_boots_exit(
     old = pod("qwen-1", {"terminated": {"exitCode": 143, "reason": "Error"}})
     if deleting:
         old["metadata"]["deletionTimestamp"] = "2026-12-08T10:00:00Z"
-    cluster.pod_list = [old, pod("qwen-2", {"running": {}})]
-    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
-    assert readiness.state == ("pending" if deleting else "failed")
+    # Recreate: only the old pod is listed while it goes; then a rolling update's new pod too.
+    for listed in ([old], [old, pod("qwen-2", {"running": {}})]):
+        cluster.pod_list = listed
+        readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+        assert readiness.state == ("pending" if deleting else "failed")
     if deleting:
         rolled_out(cluster, args)
         cluster.pod_list.append(old)

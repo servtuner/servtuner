@@ -43,8 +43,13 @@ def container_args(pod: Mapping[str, Any]) -> list[str]:
     return []
 
 
+def is_deleting(pod: Mapping[str, Any]) -> bool:
+    """Whether the pod is terminating: an old pod a rollout replaces, for one."""
+    return bool((pod.get("metadata") or {}).get("deletionTimestamp"))
+
+
 def is_ready(pod: Mapping[str, Any]) -> bool:
-    if (pod.get("metadata") or {}).get("deletionTimestamp"):
+    if is_deleting(pod):
         return False
     status = container_status(pod)
     return bool(status and status.get("ready"))
