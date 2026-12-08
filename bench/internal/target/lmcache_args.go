@@ -54,7 +54,7 @@ func lmcacheServerArgs(commandLine []string) ([]string, bool) {
 		return slices.Clone(commandLine[index+2:]), true
 	}
 	for _, argument := range commandLine {
-		if rest, found := scriptCommand(argument, lmcacheExecutable+" "+lmcacheServerCommand); found {
+		if rest, found := scriptCommand(argument, named(lmcacheExecutable), lmcacheServerCommand); found {
 			return shellWords(rest), true
 		}
 	}
@@ -63,8 +63,28 @@ func lmcacheServerArgs(commandLine []string) ([]string, bool) {
 
 // vllmScriptCommands start vLLM's server on a script's line: its CLI, or its
 // OpenAI API server's module run by Python.
-var vllmScriptCommands = []string{
-	vllmExecutable + " " + vllmServeCommand, "python -m " + vllmAPIServerModule, "python3 -m " + vllmAPIServerModule,
+var vllmScriptCommands = []scriptCommandName{
+	{named(vllmExecutable), vllmServeCommand},
+	{isPython, pythonModuleFlag + " " + vllmAPIServerModule},
+}
+
+// scriptCommandName names a command on a script's line: an executable and its
+// subcommand, as scriptCommand finds them.
+type scriptCommandName struct {
+	executable func(string) bool
+	subcommand string
+}
+
+// named matches an executable by its name.
+func named(name string) func(string) bool {
+	return func(executable string) bool { return executable == name }
+}
+
+// isPython reports whether an executable is a Python interpreter: python,
+// python3 or a versioned one (python3.12), not pythonista or python-config.
+func isPython(executable string) bool {
+	version, found := strings.CutPrefix(executable, "python")
+	return found && strings.Trim(version, "0123456789.") == ""
 }
 
 // runsVLLM reports whether a command line runs vLLM's server: it holds vLLM's
@@ -90,8 +110,8 @@ func runsVLLM(commandLine []string) bool {
 // scriptRunsVLLM reports whether one of vllmScriptCommands is at a command
 // position of a script.
 func scriptRunsVLLM(script string) bool {
-	return slices.ContainsFunc(vllmScriptCommands, func(command string) bool {
-		_, found := scriptCommand(script, command)
+	return slices.ContainsFunc(vllmScriptCommands, func(command scriptCommandName) bool {
+		_, found := scriptCommand(script, command.executable, command.subcommand)
 		return found
 	})
 }
@@ -107,28 +127,30 @@ func commandIndex(commandLine []string, executable, subcommand string) (int, boo
 	return 0, false
 }
 
-// scriptCommand finds a command at a command position of a script (shell
-// commandStarters) and returns the rest of its line. A comment line, or the
-// words of another command (echo "... lmcache server ..."), never match. The
-// command may be named by its path (/opt/bin/lmcache server).
-func scriptCommand(script, command string) (string, bool) {
+// scriptCommand finds an executable followed by its subcommand at a command
+// position of a script (see atCommandPosition) and returns the rest of its
+// line. A comment line, or the words of another command (echo "... lmcache
+// server ..."), never match. The executable is matched by its base name, so a
+// path matches too (/opt/bin/lmcache server).
+func scriptCommand(script string, executable func(string) bool, subcommand string) (string, bool) {
 	for _, line := range scriptLines(script) {
 		for offset := 0; ; {
-			index := strings.Index(line[offset:], command)
+			index := strings.Index(line[offset:], subcommand)
 			if index < 0 {
 				break
 			}
-			start, end := offset+index, offset+index+len(command)
+			start, end := offset+index, offset+index+len(subcommand)
 			offset = end
 			if end < len(line) && !strings.ContainsRune(" \t", rune(line[end])) {
-				continue
+				continue // lmcache serverless
 			}
-			// The word the command starts: back over a path to it.
-			wordStart := strings.LastIndexAny(line[:start], " \t;&|(") + 1
-			if wordStart < start && line[start-1] != '/' {
-				continue // mylmcache server
+			before := strings.TrimRight(line[:start], " \t")
+			if len(before) == start {
+				continue // the subcommand ends a longer word
 			}
-			if atCommandPosition(line[:wordStart]) {
+			// The word before the subcommand is the executable.
+			wordStart := strings.LastIndexAny(before, " \t;&|(") + 1
+			if executable(path.Base(before[wordStart:])) && atCommandPosition(before[:wordStart]) {
 				return line[end:], true
 			}
 		}

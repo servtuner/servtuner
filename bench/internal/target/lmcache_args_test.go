@@ -158,10 +158,12 @@ func TestAScriptThatOnlyMentionsLMCacheDoesNotRunIt(t *testing.T) {
 }
 
 // TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer: a script that starts
-// LMCache's server and then vLLM by Python's module, by a launcher this reader
-// does not know (its connector on the line says it is vLLM), or by the module
-// as words, runs vLLM: LMCache shares vLLM's container, so beside a proxy with
-// args the connector is read (kv_offload on, not none) and vLLM's knobs stay.
+// LMCache's server and then vLLM by Python's module (any python, versioned or
+// not), by a launcher this reader does not know (its connector on the line says
+// it is vLLM), or by the module as words, runs vLLM: LMCache shares vLLM's
+// container and vLLM's knobs stay. Beside a proxy with args, the connector is
+// read where there is one (kv_offload on), and kv_offload is none without it,
+// so the cases without it rest on the module check alone.
 func TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer(t *testing.T) {
 	adapter, err := AdapterFor(spec.TargetTypeVllm)
 	if err != nil {
@@ -170,14 +172,20 @@ func TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer(t *testing.T) {
 	connector := "--kv-transfer-config '" + strings.TrimPrefix(testLMCacheConnector, kvTransferConfigFlag+"=") + "'"
 	vllmArgs := []string{"model", "--max-num-seqs=64"}
 	proxy := corev1.Container{Name: "proxy", Image: "proxy:test", Args: []string{"--listen=:9100"}}
-	for name, vllm := range map[string]corev1.Container{
-		"python module on a script line": {Command: []string{"sh", "-c"}, Args: append([]string{
-			"lmcache server --l1-size-gb=4 &\nexec python3 -m vllm.entrypoints.openai.api_server \"$@\" " + connector, "vllm"}, vllmArgs...)},
-		"connector on an unknown launcher's line": {Command: []string{"sh", "-c"}, Args: append([]string{
-			"lmcache server --l1-size-gb=4 & uv run vllm serve \"$@\" " + connector, "vllm"}, vllmArgs...)},
-		"python module as words": {Command: []string{"sh", "-c", "lmcache server --l1-size-gb=4 & exec \"$@\"", "vllm"},
-			Args: append([]string{"python3", "-m", "vllm.entrypoints.openai.api_server", testLMCacheConnector}, vllmArgs...)},
+	for name, test := range map[string]struct {
+		vllm    corev1.Container
+		offload string
+	}{
+		"python module on a script line": {corev1.Container{Command: []string{"sh", "-c"}, Args: append([]string{
+			"lmcache server --l1-size-gb=4 &\nexec python3 -m vllm.entrypoints.openai.api_server \"$@\" " + connector, "vllm"}, vllmArgs...)}, KVOffloadOn},
+		"connector on an unknown launcher's line": {corev1.Container{Command: []string{"sh", "-c"}, Args: append([]string{
+			"lmcache server --l1-size-gb=4 & uv run vllm serve \"$@\" " + connector, "vllm"}, vllmArgs...)}, KVOffloadOn},
+		"versioned python on a script line": {corev1.Container{Command: []string{"sh", "-c"}, Args: append([]string{
+			"lmcache server --l1-size-gb=4 &\nexec /usr/bin/python3.12 -m vllm.entrypoints.openai.api_server \"$@\"", "vllm"}, vllmArgs...)}, KVOffloadOff},
+		"python module as words": {corev1.Container{Command: []string{"sh", "-c", "lmcache server --l1-size-gb=4 & exec \"$@\"", "vllm"},
+			Args: append([]string{"python3", "-m", "vllm.entrypoints.openai.api_server"}, vllmArgs...)}, KVOffloadOff},
 	} {
+		vllm := test.vllm
 		vllm.Name, vllm.Image = "vllm", "vllm/vllm-openai:test"
 		result := Capture(context.Background(), Request{
 			Phase: spec.SnapshotPhasePre, Kube: fake.NewSimpleClientset(lmcachePod([]corev1.Container{vllm, proxy}, nil, nil, nil)),
@@ -189,8 +197,8 @@ func TestAScriptThatRunsVLLMKeepsLMCacheInItsContainer(t *testing.T) {
 			t.Errorf("%s: LMCache server %+v, want placement container", name, server)
 		}
 		knobs, err := SnapshotKnobs(spec.TargetTypeVllm, &result.Snapshot)
-		if err != nil || knobs[KnobKVOffload] != KVOffloadOn || knobs[KnobVLLMMaxNumSeqs] != 64.0 || knobs[KnobLMCacheL1SizeGB] != 4.0 {
-			t.Errorf("%s: knobs %v (%v), want kv_offload on, 64 sequences and a 4 GB tier", name, knobs, err)
+		if err != nil || knobs[KnobKVOffload] != test.offload || knobs[KnobVLLMMaxNumSeqs] != 64.0 || knobs[KnobLMCacheL1SizeGB] != 4.0 {
+			t.Errorf("%s: knobs %v (%v), want kv_offload %s, 64 sequences and a 4 GB tier", name, knobs, err, test.offload)
 		}
 	}
 }
@@ -257,8 +265,19 @@ func TestShellWords(t *testing.T) {
 		"echo lmcache server --a":                  false,
 		"echo exec lmcache server":                 false,
 	} {
-		if _, found := scriptCommand(script, "lmcache server"); found != want {
+		if _, found := scriptCommand(script, named("lmcache"), "server"); found != want {
 			t.Errorf("scriptCommand(%q) = %v, want %v", script, found, want)
+		}
+	}
+	for script, want := range map[string]bool{
+		"python -m vllm.entrypoints.openai.api_server": true, "exec python3.12 -m vllm.entrypoints.openai.api_server": true,
+		"/usr/bin/python3 -m vllm.entrypoints.openai.api_server": true, "vllm serve model": true,
+		"pythonista -m vllm.entrypoints.openai.api_server":    false,
+		"python-config -m vllm.entrypoints.openai.api_server": false,
+		"echo python3 -m vllm.entrypoints.openai.api_server":  false,
+	} {
+		if got := scriptRunsVLLM(script); got != want {
+			t.Errorf("scriptRunsVLLM(%q) = %v, want %v", script, got, want)
 		}
 	}
 }
