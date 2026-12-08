@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from common import REPOSITORY
+from common import REPOSITORY, TERMINAL_STATES, polled_json, wait_for
 
 TARGET_NAME = "vllm-mock"
 # The mock as vLLM: 2 ms per token, so chat-short's 256 output tokens take about 0.6 s and
@@ -317,16 +317,15 @@ KV_OFFLOAD_SESSION_TIMEOUT_SECONDS = 100 * 60
 KV_OFFLOAD_WIDE_MARGIN = 1.3
 
 
-def exercise_tuning_kv_offload(
+def create_kv_offload_target(
     api: httpx2.Client,
     *,
     image: str,
     target_namespace: str,
     kubectl_output: Callable[..., str],
-) -> str:
-    """A session on the mock as a managed vLLM with kv_offload: the pair deploys in one container,
-    runs are primed, K2 raises the memory tier, and the answer is ranked against the same server
-    without LMCache; returns a run id of the session."""
+) -> dict[str, Any]:
+    """The mock as a managed vLLM with LMCache in vLLM's container, and the throwaway key of
+    LMCache's frontend; returns the created target."""
     kubectl_output(
         "create",
         "secret",
@@ -362,7 +361,22 @@ def exercise_tuning_kv_offload(
         created.status_code == 201,
         f"managed target not created: {created.status_code} {created.text}",
     )
-    target = created.json()
+    return created.json()
+
+
+def exercise_tuning_kv_offload(
+    api: httpx2.Client,
+    *,
+    image: str,
+    target_namespace: str,
+    kubectl_output: Callable[..., str],
+) -> str:
+    """A session on the mock as a managed vLLM with kv_offload: the pair deploys in one container,
+    runs are primed, K2 raises the memory tier, and the answer is ranked against the same server
+    without LMCache; returns a run id of the session."""
+    target = create_kv_offload_target(
+        api, image=image, target_namespace=target_namespace, kubectl_output=kubectl_output
+    )
     started = api.post(
         "/tuning-sessions",
         json={
@@ -477,6 +491,158 @@ def exercise_tuning_kv_offload(
         f"managed target not deleted: {deleted.status_code} {deleted.text}",
     )
     return succeeded[-1]
+
+
+# --- LMCache moved between vLLM's container and a sidecar (--lmcache-placement)
+
+# The experiment both placements' runs join, which servtuner compare lines up.
+PLACEMENT_EXPERIMENT = "e2e-lmcache-placement"
+# kind's DRA: the example driver's fake GPUs (`just kind-dra`), whose class the sidecar's claim
+# names. Nothing reads the device: the mock never touches a GPU.
+PLACEMENT_DEVICE_CLASS = "gpu.example.com"
+# A sidecar shares vLLM's GPUs through its claim, so the target needs one (the api refuses gpus 0);
+# in vLLM's container a GPU would be the device plugin's, which kind lacks, so that side has none.
+PLACEMENT_SIDECAR_GPUS = 1
+# A boot pulls nothing (the images are loaded) and the mock boots in seconds: wide margin.
+PLACEMENT_READY_TIMEOUT_SECONDS = 10 * 60
+# Ten requests in one stage, no warmup: the check is that each placement serves and is named, not
+# how fast. A happy path, not a load test.
+PLACEMENT_LOAD = {"stages": [{"rate": 1, "duration": "10s"}], "warmup": "0s"}
+# The run's stage, collection and analysis, with wide margin.
+PLACEMENT_RUN_TIMEOUT_SECONDS = 10 * 60
+
+
+def wait_until_ready(api: httpx2.Client, target_id: str, placement: str) -> None:
+    """Poll the target's readiness until its deploy has rolled out and answers, or failed."""
+
+    def settled() -> dict[str, Any] | None:
+        readiness = polled_json(api.get(f"/managed-targets/{target_id}/readiness"))
+        return readiness if readiness and readiness["state"] != "pending" else None
+
+    readiness = wait_for(
+        f"the target with LMCache {placement} to be ready", settled, PLACEMENT_READY_TIMEOUT_SECONDS
+    )
+    check(
+        readiness["state"] == "ready",
+        f"the target with LMCache {placement} did not boot: {readiness}",
+    )
+
+
+def run_placement(api: httpx2.Client, target_id: str, placement: str) -> str:
+    """A tiny run against the target as deployed now, in PLACEMENT_EXPERIMENT; returns its id."""
+    target = api.get(f"/managed-targets/{target_id}/run-target").json()
+    check(
+        (target.get("kv_offload") or {}).get("placement") == placement,
+        f"the run target does not name LMCache {placement}: {target.get('kv_offload')}",
+    )
+    created = api.post(
+        "/runs",
+        json={
+            "apiVersion": "servtuner.dev/v2",
+            "kind": "RunSpec",
+            "name": f"lmcache-{placement}",
+            "experiment": PLACEMENT_EXPERIMENT,
+            "target": target,
+            "engine": {"type": "loadgen"},
+            "workload": {
+                "streaming": True,
+                "dataset": {
+                    "type": "synthetic",
+                    "input_tokens": {"mean": 128},
+                    "output_tokens": {"mean": 8},
+                },
+            },
+            "load": PLACEMENT_LOAD,
+        },
+    )
+    check(created.status_code == 201, f"run not created: {created.status_code} {created.text}")
+    run_id: str = created.json()["id"]
+
+    def finished() -> dict[str, Any] | None:
+        run = polled_json(api.get(f"/runs/{run_id}"))
+        return run if run and run["status"] in TERMINAL_STATES else None
+
+    run = wait_for(f"run {run_id} to finish", finished, PLACEMENT_RUN_TIMEOUT_SECONDS)
+    check(run["status"] == "succeeded", f"run {run_id} with LMCache {placement}: {run['status']}")
+    print(f"     LMCache {placement}: run {run_id} succeeded", flush=True)
+    return run_id
+
+
+def exercise_kv_offload_placement(
+    api: httpx2.Client,
+    *,
+    image: str,
+    target_namespace: str,
+    kubectl_output: Callable[..., str],
+) -> str:
+    """The mock as a managed vLLM with LMCache in vLLM's container runs once; moved to a sidecar
+    (one PUT, which redeploys it) it runs again; the experiment's comparison names the placement
+    as the knob that varies, with both values. Returns the sidecar's run id."""
+    target = create_kv_offload_target(
+        api, image=image, target_namespace=target_namespace, kubectl_output=kubectl_output
+    )
+    deployed = api.post(f"/managed-targets/{target['id']}/deploy", json={})
+    check(deployed.status_code == 202, f"not deployed: {deployed.status_code} {deployed.text}")
+    wait_until_ready(api, target["id"], "container")
+    container_run = run_placement(api, target["id"], "container")
+
+    spec = dict(target["spec"])
+    spec["gpus"] = PLACEMENT_SIDECAR_GPUS
+    spec["kv_offload"] = {
+        **spec["kv_offload"],
+        "placement": "sidecar",
+        "device_class": PLACEMENT_DEVICE_CLASS,
+        # The kind image runs as `lmcache server` too (lmcache_server.go).
+        "sidecar_image": image,
+    }
+    moved = api.put(
+        f"/managed-targets/{target['id']}",
+        json={"name": target["name"], "namespace": target["namespace"], "spec": spec},
+    )
+    check(moved.status_code == 200, f"not moved to a sidecar: {moved.status_code} {moved.text}")
+    # The example driver is not NVIDIA's, so the api may warn that the class gives no whole GPU.
+    print(f"     moved to a sidecar; warnings: {moved.json().get('warnings', [])}", flush=True)
+    wait_until_ready(api, target["id"], "sidecar")
+    containers = kubectl_output(
+        "get",
+        "pods",
+        "-n",
+        target_namespace,
+        "-l",
+        f"servtuner.dev/managed-target={KV_OFFLOAD_TARGET_NAME}",
+        "--field-selector=status.phase=Running",
+        "-o",
+        "jsonpath={.items[*].spec.initContainers[*].name}",
+    )
+    check("lmcache" in containers.split(), f"no running pod has LMCache's sidecar: {containers!r}")
+    sidecar_run = run_placement(api, target["id"], "sidecar")
+
+    analyzed = api.post(f"/experiments/{PLACEMENT_EXPERIMENT}/analyze", json={})
+    check(analyzed.status_code == 201, f"not analysed: {analyzed.status_code} {analyzed.text}")
+    comparison = analyzed.json()["comparison"]
+    check(
+        "kv_offload.placement" in comparison.get("varied_knobs", []),
+        f"the comparison does not vary kv_offload.placement: {comparison.get('varied_knobs')}",
+    )
+    placements = sorted(
+        str(configuration["knobs"].get("kv_offload.placement"))
+        for configuration in comparison.get("configurations", [])
+    )
+    check(
+        placements == ["container", "sidecar"],
+        f"the comparison's placements are {placements}, not container and sidecar",
+    )
+    print(
+        f"     compared {container_run} (container) and {sidecar_run} (sidecar): varied"
+        f" {comparison['varied_knobs']}",
+        flush=True,
+    )
+    deleted = api.delete(f"/managed-targets/{target['id']}")
+    check(
+        deleted.status_code == 204,
+        f"managed target not deleted: {deleted.status_code} {deleted.text}",
+    )
+    return sidecar_run
 
 
 # --- the deploy path from the UI (--ui): frontend/e2e/managed.pw.ts drives the browser

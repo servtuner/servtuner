@@ -44,6 +44,15 @@ monitors and the managed-target deployer's PodMonitors need the Operator. servtu
   `monitoring`. The `servtuner-cadvisor` job (`deploy/prometheus/servtuner-cadvisor.values.yaml`) verifies the kubelet
   against it; the Operator mounts it through `prometheusSpec.configMaps`. Rerun it if the node is recreated; the current CA expires a year after the node was created.
 
+## DRA
+
+A managed vLLM with LMCache in a sidecar shares vLLM's GPUs through one DRA claim, which kind cannot give
+without a DRA driver. `just kind-dra` (`kind-dra.sh`) installs Kubernetes' example DRA driver
+(`dra-example-driver`, chart pinned in the script) in `dra-example-driver`: it publishes fake GPUs under the
+DeviceClass `gpu.example.com` and prepares their claims through CDI (on in kind's containerd), so the pod
+starts. Nothing reads the devices. servtuner saves a sidecar on that class with a warning, since it is not the
+NVIDIA driver's. `just e2e-lmcache-placement` needs it, with `just kind-prometheus`; kind-up leaves both out.
+
 ## A CPU vLLM on kind (no GPU)
 
 kind has no GPU, but a managed vLLM can still be deployed, benchmarked and
