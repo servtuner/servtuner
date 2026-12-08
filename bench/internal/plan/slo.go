@@ -98,7 +98,7 @@ func sloMaxPerReplica(model spec.RunCapacityModel, thresholds []threshold) (capa
 		}
 		if passing == nil {
 			return capacity{}, fmt.Errorf("the SLO is stricter than the lightest measured stage (%s RPS per replica fails it): measure a lighter stage to plan for it",
-				derive.FormatNumber(stage.RpsPerReplica))
+				derive.FormatRate(stage.RpsPerReplica))
 		}
 		return interpolate(*passing, stage, thresholds), nil
 	}

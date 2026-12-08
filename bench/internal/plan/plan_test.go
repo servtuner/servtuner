@@ -219,6 +219,15 @@ func TestAPeakBeyondOneModelServerIsBlocked(t *testing.T) {
 	}
 }
 
+// The blocked check is a sentence: its rates keep the web UI's four digits, not a formula's six.
+func TestTheBlockedCheckRoundsItsRates(t *testing.T) {
+	// 400.12345 / (150 × 0.8) → 4 servers; the peak reads 400.1.
+	plan := makePlan(t, `{"peak_rps": 400.12345, "slos": {"ttft_p95": "5s"}}`, modelServer())
+	if !hasCheck(plan.Checks, spec.PlanCheckStatusBlocked, "400.1 RPS takes 4 of these servers: one holds 120 RPS") {
+		t.Errorf("checks = %+v", plan.Checks)
+	}
+}
+
 // A router keeps its replicas: the one-server rule is a model server's.
 func TestARouterIsStillPlannedInReplicas(t *testing.T) {
 	tier := makePlan(t, `{"peak_rps": 400, "slos": {"ttft_p95": "5s"}}`).Tiers[0]

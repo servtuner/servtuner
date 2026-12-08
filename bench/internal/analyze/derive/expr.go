@@ -241,6 +241,16 @@ func FormatSeconds(seconds float64) string {
 	return roundSignificant(seconds, 3) + " s"
 }
 
+// rateDigits is how many significant digits a request rate keeps in a
+// sentence: four, as the web UI shows numbers ("11.39 RPS").
+const rateDigits = 4
+
+// FormatRate writes a request rate for a sentence, rounded to the digits the
+// web UI shows ("11.39"). Rendered formulas keep FormatNumber's precision.
+func FormatRate(rps float64) string {
+	return roundSignificant(rps, rateDigits)
+}
+
 // roundSignificant rounds to digits significant digits, then writes the
 // result as FormatNumber does (no exponent, no trailing zeros).
 func roundSignificant(value float64, digits int) string {

@@ -59,12 +59,12 @@ func checkBursts(run input.Run, analysis spec.AnalysisResult, stages []input.Sta
 		index := stage.Index
 		rate := analysis.Stages[stage.Index].OfferedRps
 		text := fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight per replica, within C + B = %s",
-			stage.Index, derive.FormatNumber(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
+			stage.Index, derive.FormatRate(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
 		if perReplica > capacity {
 			urgent := true
 			recommendation.IsUrgent = &urgent
 			text = fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight per replica, above C + B = %s: with these settings requests would be dropped; raise B, or set analysis.burst_factor to the burst's ratio",
-				stage.Index, derive.FormatNumber(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
+				stage.Index, derive.FormatRate(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
 		}
 		recommendation.Evidence = append(recommendation.Evidence, spec.RecommendationEvidence{Text: text, StageIndex: &index})
 	}

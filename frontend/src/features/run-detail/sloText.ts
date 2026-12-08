@@ -14,9 +14,9 @@ export const SLO_NAMES: Record<NonNullable<SloMax["limiting_slo"]>, string> = {
 type SloResult = NonNullable<AnalysisResult["stages"][number]["slo_results"]>[number];
 
 /** An SLO result as people read it: "TTFT p95 620 ms, over its 500 ms SLO". */
-function missedSlo(result: SloResult): string {
+function missedSlo(result: SloResult, failed: boolean): string {
   const name = SLO_NAMES[result.slo];
-  if (result.observed == null) return `${name} had too few samples to measure`;
+  if (result.observed == null) return `${name} had too few ${failed ? "successful " : ""}samples to measure`;
   const format = result.slo === "max_error_rate" ? formatPercent : formatSeconds;
   return `${name} was ${format(result.observed)}, over its ${format(result.threshold)} SLO`;
 }
@@ -33,7 +33,16 @@ export function noSloMaxReason(analysis: AnalysisResult): string {
       const issue = stageQuality.issues?.[0]?.message;
       return `stage ${stage.stage_index} is not valid${issue ? ` (${issue})` : ""}`;
     }
-    const missed = (stage.slo_results ?? []).filter((result) => !result.is_met).map(missedSlo);
+    // Failed requests are not counted, so a stage with too many reads as too few samples: name the failures first.
+    const errorRate = stage.requests > 0 ? stage.errors / stage.requests : 0;
+    const failed = analysis.error_rate_bound != null && errorRate > analysis.error_rate_bound;
+    const missedResults = (stage.slo_results ?? []).filter((result) => !result.is_met);
+    // A missed max_error_rate SLO is the bound itself, so it names the failures: it leads instead of a second mention.
+    const errorSlo = failed ? missedResults.find((result) => result.slo === "max_error_rate") : undefined;
+    const missed = [...(errorSlo ? [errorSlo] : []), ...missedResults.filter((result) => result !== errorSlo)].map(
+      (result) => missedSlo(result, failed),
+    );
+    if (failed && !errorSlo) missed.unshift(`${formatPercent(errorRate)} of requests failed`);
     return missed.length > 0
       ? `stage ${stage.stage_index}: ${missed.join(", ")}`
       : `stage ${stage.stage_index} met them`;

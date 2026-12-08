@@ -481,6 +481,14 @@ class AnalysisResult(BaseModel):
     ] = None
     quality: RunQuality
     stages: list[StageAggregate]
+    error_rate_bound: Annotated[
+        float | None,
+        Field(
+            description="The share of failed requests a stage may have before the analysis treats the failures as the problem (rule X2): the RunSpec's max_error_rate SLO, else 1%.",
+            ge=0.0,
+            le=1.0,
+        ),
+    ] = None
     prompt_token_sources: Annotated[
         PromptTokenSources | None,
         Field(

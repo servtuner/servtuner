@@ -80,7 +80,7 @@ func (p capacityPlan) add(graph *derive.Graph) []spec.Recommendation {
 	if p.targetRPS != nil {
 		graph.AddParameter(nodeTargetRPS, "Target traffic", "requests/s", *p.targetRPS, &derive.Bounds{Min: &zero}, "RunSpec analysis.target_rps")
 		graph.AddDerived(nodeReplicas, "Replicas at the target traffic", "replicas", strings.ReplaceAll(replicasFormula, "target_rps", nodeTargetRPS))
-		evidence := []string{fmt.Sprintf("One replica met the SLOs at %s RPS", derive.FormatNumber(p.perReplica.RpsPerReplica))}
+		evidence := []string{fmt.Sprintf("One replica met the SLOs at %s RPS", derive.FormatRate(p.perReplica.RpsPerReplica))}
 		recommend(ruleReplicas, "replicas", "replicas", "replicas", nodeReplicas, evidence, nil)
 		recommend(ruleHPAMaximum, "hpa", "max_replicas", "replicas", nodeReplicas, evidence,
 			[]string{"The replicas the target traffic needs; raise it once the real peak is known."})
@@ -182,7 +182,7 @@ func (p capacityPlan) table(result *derive.Result, analyzerVersion string) (spec
 		}
 		value, err := derive.Eval(expr, env)
 		if err != nil {
-			return spec.CapacityTable{}, fmt.Errorf("replicas at %s RPS: %w", derive.FormatNumber(rps), err)
+			return spec.CapacityTable{}, fmt.Errorf("replicas at %s RPS: %w", derive.FormatRate(rps), err)
 		}
 		replicas := int(value)
 		row := spec.CapacityRow{
