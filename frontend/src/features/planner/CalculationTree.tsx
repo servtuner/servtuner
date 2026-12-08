@@ -4,6 +4,7 @@ import { formatNumber } from "../../components/format";
 import { QueueTerms } from "../../components/QueueTerms";
 import { mentionsQueueTerms } from "../../components/queueTermDefinitions";
 import { UnitValue } from "../../components/UnitValue";
+import { boundsHint } from "./boundsHint";
 
 type DerivationNode = Plan["derivation"]["nodes"][number];
 type Override = NonNullable<PlanRequest["overrides"]>[number];
@@ -112,7 +113,7 @@ function NodeRow({
         {node.default != null && node.kind === "parameter" && (
           <Text size="xs" c="dimmed">
             default {formatNumber(node.default)}
-            {node.bounds && ` (${formatNumber(node.bounds.min)} to ${formatNumber(node.bounds.max)})`}
+            {node.bounds && boundsHint(node.bounds)}
           </Text>
         )}
       </Table.Td>

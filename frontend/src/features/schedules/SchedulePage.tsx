@@ -102,7 +102,11 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
       {trigger.isError && <QueryError title="Could not start a run" error={trigger.error} />}
       {update.isError && <QueryError title="Could not change the schedule" error={update.error} />}
       {schedule.runs.length === 0 ? (
-        <Text c="dimmed">No runs yet: the first is due at the next run time, or start one with Run now.</Text>
+        <Text c="dimmed">
+          {schedule.is_enabled
+            ? "No runs yet: the first is due at the next run time, or start one with Run now."
+            : "No runs yet. It is paused: enable it to run on its schedule, or start one with Run now."}
+        </Text>
       ) : (
         <>
           <Text size="sm">

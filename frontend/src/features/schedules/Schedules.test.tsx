@@ -207,4 +207,14 @@ describe("schedules", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Use as baseline" }));
     expect(updates).toEqual([{ baseline_run_id: LATEST }]);
   });
+
+  it.each([
+    [true, "No runs yet: the first is due at the next run time, or start one with Run now."],
+    [false, "No runs yet. It is paused: enable it to run on its schedule, or start one with Run now."],
+  ])("with no runs, says a run is due only while enabled (enabled %s)", async (isEnabled, sentence) => {
+    const empty: ScheduleDetail = { ...detail, is_enabled: isEnabled, last_run_id: null, runs: [] };
+    server.use(http.get(`${API}/schedules/${ID}`, () => HttpResponse.json(empty)));
+    renderApp(`/schedules/${ID}`);
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
 });
