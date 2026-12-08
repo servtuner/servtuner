@@ -40,7 +40,8 @@ const DEFAULT_REQUEST: PlanRequest = {
 /**
  * The capacity planner and the scenario workbench are one page. Every number comes from servtuner plan through
  * POST /scenarios/evaluate; the page does no plan math. ?runs= picks the runs; their SLOs come from ?slos=
- * (ttft_p95:500ms,…) or else from the first run's own, so a run's Plan capacity link shows a plan at once.
+ * (ttft_p95:500ms,…) or else from the first run's own, and the peak from its SLO-max, so a run's Plan capacity
+ * link shows a plan at once.
  */
 export function PlannerPage() {
   const { scenarioId } = useParams();
@@ -48,11 +49,12 @@ export function PlannerPage() {
   const saved = useScenario(scenarioId);
   const fromRuns = (searchParams.get("runs") ?? "").split(",").filter(Boolean);
   const slosParam = searchParams.get("slos");
-  // The first run's SLOs, when the link names runs but not SLOs.
-  const runSlosFrom = !scenarioId && slosParam === null ? fromRuns[0] : undefined;
-  const runAnalysis = useRunAnalysis(runSlosFrom);
+  // The first run's analysis, for its SLO-max as the peak (so the plan holds at once) and, when the
+  // link names no SLOs, its SLOs.
+  const runFrom = !scenarioId ? fromRuns[0] : undefined;
+  const runAnalysis = useRunAnalysis(runFrom);
   if (scenarioId && saved.isPending) return <Loader size="sm" aria-label="Loading the scenario" />;
-  if (runSlosFrom && runAnalysis.isPending) return <Loader size="sm" aria-label="Reading the run's SLOs" />;
+  if (runFrom && runAnalysis.isPending) return <Loader size="sm" aria-label="Reading the run's SLOs" />;
   if ((scenarioId && saved.isLoadingError) || (saved.isError && isPermanentError(saved.error))) {
     return (
       <Alert color="red" title="No such scenario">
@@ -66,7 +68,11 @@ export function PlannerPage() {
   const linkedSlos =
     slosParam !== null ? slosFromQuery(slosParam) : runAnalysis.data && slosFromAnalysis(runAnalysis.data);
   const slos = linkedSlos && Object.keys(linkedSlos).length > 0 ? linkedSlos : DEFAULT_REQUEST.slos;
-  const initial: PlanCreate = saved.data?.scenario ?? { request: { ...DEFAULT_REQUEST, slos }, run_ids: fromRuns };
+  const peak = runAnalysis.data?.capacity.slo_max?.rps ?? DEFAULT_REQUEST.peak_rps;
+  const initial: PlanCreate = saved.data?.scenario ?? {
+    request: { ...DEFAULT_REQUEST, peak_rps: peak, slos },
+    run_ids: fromRuns,
+  };
   return (
     <Workbench
       // A new link (a starting run) starts a new plan.
@@ -247,7 +253,7 @@ function SaveScenario({ scenario, defaultName }: { scenario: PlanCreate; default
         <TextInput label="Note" value={note} onChange={(e) => setNote(e.currentTarget.value)} style={{ flex: 1 }} />
         <Button
           disabled={gate.disabled || !name.trim()}
-          title={gate.title}
+          title={gate.title ?? (name.trim() ? undefined : "Name it first")}
           loading={save.isPending}
           onClick={() =>
             save.mutate(

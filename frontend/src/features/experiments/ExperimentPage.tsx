@@ -126,7 +126,8 @@ function AnalysisView({ analysis }: { analysis: ExperimentAnalysis }) {
       <KvOffloadChanges comparison={comparison} />
       <ParetoChart comparison={comparison} />
       <OtherRankings comparison={comparison} />
-      <Text size="xs" c="dimmed">
+      {/* A div: PresetName renders block content, which a <p> may not hold. */}
+      <Text size="xs" c="dimmed" component="div">
         Compared <TimeValue timestamp={analysis.created_at} /> over {analysis.run_ids.length} runs, analyzer{" "}
         {comparison.analyzer_version}.
         {preset && (

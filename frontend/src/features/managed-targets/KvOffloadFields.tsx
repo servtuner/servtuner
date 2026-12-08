@@ -149,7 +149,7 @@ export function KvOffloadFields({
           ) : (
             <TextInput
               label="LMCache key Secret"
-              description="A Secret in the managed namespace holding LMCache's key: its frontend listens on the pod's network"
+              description="A Secret in the managed namespace holding LMCache's key under the key token: its frontend listens on the pod's network"
               placeholder="e.g. lmcache-key"
               spellCheck={false}
               {...field("lmcacheKeySecret")}

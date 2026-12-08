@@ -78,8 +78,11 @@ class TuningService:
 
     def create(self, body: SessionCreate) -> TuningSessionRow:
         target = self._managed.get(body.managed_target_id)
+        spec = parse_spec(target.spec)
         # Said now, not after the session's ticks fail.
-        if problem := kv_offload_session_problem(parse_spec(target.spec), body.space):
+        if problem := self._managed.deploy_unavailable(spec):
+            raise SessionConflictError(problem)
+        if problem := kv_offload_session_problem(spec, body.space):
             raise SessionConflictError(problem)
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
@@ -191,7 +194,9 @@ class TuningService:
             errors = int(step.get("errors", 0)) + 1
             if errors >= MAX_TICK_ERRORS:
                 return self._finish(
-                    row, "failed", {"reason": f"{errors} ticks in a row failed: {error}"}
+                    row,
+                    "failed",
+                    {"reason": f"The session failed {errors} times in a row: {error}"},
                 )
             return self._save(row, step={**step, "errors": errors})
 
@@ -308,7 +313,7 @@ class TuningService:
             row.experiment,
             run_target,
             proposed,
-            int(step["repeat"]),
+            row.runs_started,
             self._prometheus,
             resource.run_analysis,
         )

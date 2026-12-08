@@ -10,8 +10,9 @@ Naming:
   values such as SLO-max RPS.
 - Plain numbers use the stat ``value``; flags are 1.0 or 0.0.
 - Latency metrics are ``<name>_seconds`` with the stats ``p50`` … ``p99``,
-  ``<p>_ci_low``/``<p>_ci_high`` for their bootstrap bounds, ``mean`` and
-  ``max``. A percentile with too few samples has no rows.
+  ``<p>_ci_low``/``<p>_ci_high`` for their bootstrap bounds, ``<p>_samples``
+  for the samples behind them, ``mean`` and ``max``. A percentile with too few
+  samples has only its ``<p>_samples`` row, so Compare can say n/a (n=…).
 """
 
 from collections.abc import Iterator, Mapping
@@ -105,6 +106,8 @@ def _latency_rows(stage: str, metric: str, summary: Mapping[str, Any]) -> Iterat
             yield MetricRow(stage, metric, stat, float(summary[f"{stat}_seconds"]))
     for percentile in PERCENTILES:
         interval = summary[f"{percentile}_seconds"]
+        if "samples" in interval:
+            yield MetricRow(stage, metric, f"{percentile}_samples", float(interval["samples"]))
         if "value" not in interval:
             continue
         yield MetricRow(stage, metric, percentile, float(interval["value"]))

@@ -234,8 +234,10 @@ def test_run_defaults_say_what_this_install_cannot_do(engine: Engine, data_dir: 
     """A plain install has no deployer, so the UI can say so before anyone clicks Deploy."""
     with TestClient(create_app(lambda: build_service(engine, FakeRunner(), data_dir))) as client:
         capabilities = client.get("/run-defaults").json()["capabilities"]
-    assert capabilities["deploy_kubernetes"].startswith("no deployer")
-    assert capabilities["deploy_hosts"].startswith("no host deployer")
+    assert capabilities["deploy_kubernetes"].startswith(
+        "This install can't deploy servers on Kubernetes"
+    )
+    assert capabilities["deploy_hosts"].startswith("This install can't deploy servers on hosts")
     assert capabilities["pricing"].startswith("no prices")
 
 

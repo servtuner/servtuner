@@ -185,6 +185,19 @@ const MAX_MEMORY_TIER_GB = 4096;
 export const LMCACHE_DEFAULT_PORTS = { port: 5555, http: 8080 };
 const MAX_PORT = 65535; // the highest TCP port
 
+// What a server is sized at by default: a GPU vLLM's host share and model cache, or a small
+// CPU-only server's (with no GPU the model is small, and 8 CPUs and 64Gi rarely fit a node).
+const GPU_SIZES = { cpu: "8", memory: "64Gi", cache: "200Gi" };
+const CPU_SIZES = { cpu: "2", memory: "8Gi", cache: "20Gi" };
+
+/** state with gpus, and the default sizes swapped to fit it while the user has not changed them. */
+export function withGpus(state: FormState, gpus: number): FormState {
+  const [from, to] = gpus === 0 ? [GPU_SIZES, CPU_SIZES] : [CPU_SIZES, GPU_SIZES];
+  const { cpu, memory, cache } = state.fields;
+  const isDefault = cpu === from.cpu && memory === from.memory && cache === from.cache;
+  return { ...state, gpus, fields: isDefault ? { ...state.fields, ...to } : state.fields };
+}
+
 const BLANK: FormFields = {
   name: "",
   description: "",
@@ -194,9 +207,7 @@ const BLANK: FormFields = {
   baseFlags: "",
   env: "",
   image: VLLM_GPU_IMAGE,
-  cpu: "8",
-  memory: "64Gi",
-  cache: "200Gi",
+  ...GPU_SIZES,
   modelSource: "hub",
   mirrorEndpoint: "",
   modelClaim: "",

@@ -7,7 +7,6 @@ from typing import Any
 
 from servtuner_api.deployer.base import Readiness
 from servtuner_api.deployer.boot import SCHEDULING_RULES, BootFailure, match_rules
-from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 
 # Waiting reasons that never clear by waiting: the deploy itself is wrong.
@@ -20,9 +19,21 @@ def annotations_of(item: Mapping[str, Any]) -> Mapping[str, str]:
     return (item.get("metadata") or {}).get("annotations") or {}
 
 
-def container_status(pod: Mapping[str, Any], container: str = CONTAINER) -> dict[str, Any] | None:
-    """A container's status: vLLM's, or LMCache's sidecar (an init container, so its status is
-    among the init containers')."""
+def server_container(pod: Mapping[str, Any]) -> str:
+    """The name of the pod's model server container: its only regular container (LMCache's
+    sidecar is an init container). vllm or sglang, or vllm for any server deployed before
+    containers were named after their server."""
+    # A pod read back may carry only its statuses; the regular ones are the server's.
+    containers = (pod.get("spec") or {}).get("containers") or (pod.get("status") or {}).get(
+        "containerStatuses"
+    )
+    return str(containers[0]["name"]) if containers else "vllm"  # the name before SGLang
+
+
+def container_status(pod: Mapping[str, Any], container: str | None = None) -> dict[str, Any] | None:
+    """A container's status: the model server's (None), or LMCache's sidecar (an init container,
+    so its status is among the init containers')."""
+    container = container or server_container(pod)
     status = pod.get("status") or {}
     for item in (status.get("containerStatuses") or []) + (
         status.get("initContainerStatuses") or []
@@ -37,10 +48,8 @@ def has_sidecar(pod: Mapping[str, Any]) -> bool:
 
 
 def container_args(pod: Mapping[str, Any]) -> list[str]:
-    for container in pod["spec"]["containers"]:
-        if container["name"] == CONTAINER:
-            return list(container.get("args") or [])
-    return []
+    containers = (pod.get("spec") or {}).get("containers") or []
+    return list(containers[0].get("args") or []) if containers else []
 
 
 def is_deleting(pod: Mapping[str, Any]) -> bool:
@@ -86,7 +95,9 @@ def pending_reason(pods: list[dict[str, Any]]) -> str:
     for pod in pods:
         for condition in (pod.get("status") or {}).get("conditions") or []:
             if condition.get("type") == "PodScheduled" and condition.get("status") == "False":
-                return f"not scheduled: {condition.get('message', condition.get('reason', ''))}"
+                # The scheduler ends its message with a period; the UI adds its own.
+                reason = condition.get("message", condition.get("reason", ""))
+                return f"not scheduled: {reason.rstrip('.')}"
     for pod in pods:
         sidecar = container_status(pod, SIDECAR_CONTAINER)
         if sidecar is not None and not sidecar.get("started"):
@@ -102,7 +113,7 @@ def exit_outcome(status: Mapping[str, Any], *, any_exit: bool) -> Readiness | di
     state = status.get("state") or {}
     waiting = state.get("waiting") or {}
     if waiting.get("reason") in DEFECT_WAITING_REASONS:
-        prefix = "" if status.get("name") == CONTAINER else f"{status.get('name')}: "
+        prefix = f"{status.get('name')}: " if status.get("name") == SIDECAR_CONTAINER else ""
         return Readiness(
             "failed", f"{prefix}{waiting['reason']}: {waiting.get('message', '')}".strip()
         )

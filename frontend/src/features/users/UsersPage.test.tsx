@@ -268,6 +268,6 @@ describe("the audit log", () => {
     expect(within(created).getByText("role: viewer")).toBeInTheDocument();
     const login = screen.getByText("login").closest("tr") as HTMLElement;
     expect(within(login).getByText("CN=Someone,O=Example")).toBeInTheDocument();
-    expect(within(login).getByText('fields: a, b; limits: {"tries":5}')).toBeInTheDocument();
+    expect(within(login).getByText('changed a, b; limits: {"tries":5}')).toBeInTheDocument();
   });
 });

@@ -160,7 +160,7 @@ function RecommendationCard({
           </Group>
         </Group>
         <Group gap="xs" align="baseline" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {recommendation.current != null && (
+          {recommendation.current != null && recommendation.recommended != null && (
             <>
               <Text size="lg" c="dimmed" td="line-through">
                 {recommendationValue(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null)}
@@ -170,9 +170,12 @@ function RecommendationCard({
               </Text>
             </>
           )}
-          <Text size="xl" fw={700}>
-            {recommendationValue(recommendation.recommended, recommendation.unit)}
-          </Text>
+          {/* Advice with no value to set says what to do in its caveats below, not with a "–". */}
+          {recommendation.recommended != null && (
+            <Text size="xl" fw={700}>
+              {recommendationValue(recommendation.recommended, recommendation.unit)}
+            </Text>
+          )}
           {(recommendation.min != null || recommendation.max != null) && (
             <Text size="xs" c="dimmed">
               range {recommendationValue(recommendation.min, recommendation.unit)} to{" "}

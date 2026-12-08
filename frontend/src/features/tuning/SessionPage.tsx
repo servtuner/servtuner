@@ -1,7 +1,8 @@
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
+import { ManagedTargetLink } from "../managed-targets/ManagedTargetLink";
 import { Link, useParams } from "react-router";
 import { useGate } from "../../api/auth";
-import { useManagedTarget, useTuningSession, useTuningSessionActions } from "../../api/hooks";
+import { useTuningSession, useTuningSessionActions } from "../../api/hooks";
 import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
@@ -91,7 +92,7 @@ function SessionView({ session }: { session: TuningSession }) {
         </Group>
       </Group>
       <Text size="sm">
-        Tunes <TargetLink targetId={session.managed_target_id} />.{" "}
+        Tunes <ManagedTargetLink targetId={session.managed_target_id} />.{" "}
         {isActive(session)
           ? describeStep(session.step as Parameters<typeof describeStep>[0])
           : STATUS_BADGE[session.status].label}
@@ -200,14 +201,6 @@ function resultOf(entry: HistoryEntry): string {
 }
 
 /** The managed server a session tunes, by name, linked to its page (its id while it loads). */
-function TargetLink({ targetId }: { targetId: string }) {
-  const target = useManagedTarget(targetId);
-  return (
-    <Anchor component={Link} to={`/managed-targets/${targetId}`}>
-      {target.data?.name ?? targetId}
-    </Anchor>
-  );
-}
 
 type ParetoConfiguration = {
   knobs: Record<string, unknown>;

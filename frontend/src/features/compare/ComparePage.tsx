@@ -251,16 +251,28 @@ function StageTable({ comparison, cells, stage }: { comparison: RunComparison; c
     const point = values(metric, "p95");
     const lows = values(metric, "p95_ci_low");
     const highs = values(metric, "p95_ci_high");
+    const samples = values(metric, "p95_samples");
     const best = separatedLowest(lows, highs);
     return (
       <Table.Tr>
         <Table.Td>{label}</Table.Td>
         {point.map((value, index) => (
           <Table.Td key={index} fw={index === best ? 700 : undefined} c={index === best ? "teal.8" : undefined}>
-            {value == null ? "–" : formatSeconds(value)}{" "}
-            <Text span size="xs" c="dimmed">
-              {formatSecondsRange(lows[index], highs[index])}
-            </Text>
+            {value != null ? (
+              <>
+                {formatSeconds(value)}{" "}
+                <Text span size="xs" c="dimmed">
+                  {formatSecondsRange(lows[index], highs[index])}
+                </Text>
+              </>
+            ) : samples[index] != null ? (
+              // Too few samples for a p95, as the run page says it.
+              <Text span c="dimmed">
+                n/a (n={samples[index]})
+              </Text>
+            ) : (
+              "–"
+            )}
           </Table.Td>
         ))}
       </Table.Tr>

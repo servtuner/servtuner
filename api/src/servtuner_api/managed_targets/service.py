@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 from servtuner_api.database import ManagedTargetRow
 from servtuner_api.deployer.dra import SidecarSharing
 from servtuner_api.deployer.lmcache import split_knobs, with_offload_choice
-from servtuner_api.deployer.manifests import CONTAINER
 from servtuner_api.deployer.redact import redact_secrets
 from servtuner_api.deployer.sidecar import SIDECAR_CONTAINER
 from servtuner_api.ids import new_ulid
@@ -70,12 +69,12 @@ class DeployerUnavailableError(RuntimeError):
 # Why a deploy cannot happen on this install: the deploy routes' refusal, and what /run-defaults
 # tells the UI before anyone clicks.
 NO_KUBERNETES_DEPLOYER = (
-    "no deployer: managed targets are deployed by the api running in Kubernetes "
-    "(the kubernetes runner) with the servtuner binary (SERVTUNER_BENCH_BINARY)"
+    "This install can't deploy servers on Kubernetes: its api runs outside Kubernetes. "
+    "An operator installs servtuner with its Helm chart to deploy them"
 )
 NO_HOST_DEPLOYER = (
-    "no host deployer: it needs the servtuner binary (SERVTUNER_BENCH_BINARY) "
-    "and a secret store (launcher token)"
+    "This install can't deploy servers on hosts: its api has no servtuner binary or no "
+    "secret store for launcher tokens. An operator sets both up"
 )
 
 
@@ -267,7 +266,7 @@ class ManagedTargetService:
             deployment = {**row.deployment, "scaled_down_at": self._clock().isoformat()}
             self._repository.update_managed_target(target_id, deployment=deployment)
 
-    def logs(self, target_id: str, tail_lines: int, container: str = CONTAINER) -> LogView:
+    def logs(self, target_id: str, tail_lines: int, container: str | None = None) -> LogView:
         """The newest vLLM instance's last lines (a crash-looping pod's last exit included), or
         those of LMCache's sidecar (``container``), its secrets redacted: SGLang logs its API key
         at startup."""
@@ -469,6 +468,12 @@ class ManagedTargetService:
         if self._host_deployer is None:
             raise DeployerUnavailableError(NO_HOST_DEPLOYER)
         return self._host_deployer
+
+    def deploy_unavailable(self, spec: ManagedTargetSpec | HostTargetSpec) -> str | None:
+        """Why this install cannot deploy a target placed as spec is, or None when it can."""
+        if isinstance(spec, HostTargetSpec):
+            return self.host_deploy_unavailable
+        return self.kubernetes_deploy_unavailable
 
     def _require_deployer(
         self, spec: ManagedTargetSpec | HostTargetSpec

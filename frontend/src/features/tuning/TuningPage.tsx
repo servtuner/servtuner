@@ -1,4 +1,5 @@
 import { TABLE_MIN_WIDTH } from "../../components/layout";
+import { managedTargetLabel } from "../managed-targets/targetLabel";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
@@ -15,7 +16,7 @@ import { Allowed } from "../auth/Allowed";
 export function TuningPage() {
   const sessions = useTuningSessions();
   const targets = useManagedTargets();
-  const targetName = new Map((targets.data ?? []).map((target) => [target.id, target.name]));
+  const targetName = targets.data && new Map(targets.data.map((target) => [target.id, target.name]));
   return (
     <Stack gap="lg">
       <Group justify="space-between">
@@ -71,7 +72,7 @@ export function TuningPage() {
                       {session.experiment}
                     </Anchor>
                   </Table.Td>
-                  <Table.Td>{targetName.get(session.managed_target_id) ?? session.managed_target_id}</Table.Td>
+                  <Table.Td>{managedTargetLabel(targetName, session.managed_target_id)}</Table.Td>
                   <Table.Td>
                     <PresetName preset={session.request.preset} />
                   </Table.Td>

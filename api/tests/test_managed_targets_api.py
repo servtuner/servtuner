@@ -613,7 +613,9 @@ def test_without_a_deployer_the_sidecar_is_stored_and_unavailable(client: TestCl
     # The capability means a sidecar cannot be deployed now: without a deployer nothing can, so
     # the form disables it with that reason, though the save stores one.
     defaults = client.get("/run-defaults").json()
-    assert defaults["capabilities"]["lmcache_sidecar"].startswith("no deployer")
+    assert defaults["capabilities"]["lmcache_sidecar"].startswith(
+        "This install can't deploy servers on Kubernetes"
+    )
     assert "sidecar_device_classes" not in defaults and "sidecar_warning" not in defaults
 
 

@@ -356,10 +356,18 @@ function actorOf(event: AuditEvent, nameOf: Map<string, string>): ReactNode {
   return "-";
 }
 
-/** An event's details as "key: value" pairs, lists joined: "role: viewer", "fields: disabled_at". */
+// A user's fields as the audit log's "changed …" names them: the ones a column name says badly.
+const FIELD_PHRASES: Record<string, string> = { disabled_at: "disabled or enabled", password_hash: "password" };
+
+/** An event's details as "key: value" pairs, lists joined ("role: viewer"); changed fields as words
+ * ("changed disabled or enabled", never "fields: disabled_at"). */
 function detailOf(detail: AuditEvent["detail"]): string {
   return Object.entries(detail ?? {})
-    .map(([key, value]) => `${key.replaceAll("_", " ")}: ${detailValue(value)}`)
+    .map(([key, value]) =>
+      key === "fields" && Array.isArray(value)
+        ? `changed ${value.map((field: unknown) => FIELD_PHRASES[String(field)] ?? String(field).replaceAll("_", " ")).join(", ")}`
+        : `${key.replaceAll("_", " ")}: ${detailValue(value)}`,
+    )
     .join("; ");
 }
 

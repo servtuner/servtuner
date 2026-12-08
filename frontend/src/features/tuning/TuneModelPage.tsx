@@ -42,6 +42,7 @@ import {
   type FormState,
   type ModelServer,
   type Placement,
+  withGpus,
 } from "../managed-targets/form";
 import { FitEstimateLine } from "../managed-targets/FitEstimateLine";
 import { presetReference } from "../new-run/presets";
@@ -222,7 +223,7 @@ function TuneModelForm({
             min={0}
             max={MAX_GPUS}
             value={state.gpus}
-            onChange={(value) => setState((current) => ({ ...current, gpus: Number(value) || 0 }))}
+            onChange={(value) => setState((current) => withGpus(current, Number(value) || 0))}
             error={refused.gpus}
             disabled={added !== null}
             w={160}

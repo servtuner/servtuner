@@ -10,6 +10,7 @@ import {
   memoryTierOf,
   movesRunningLMCache,
   parseKeyValues,
+  withGpus,
   parseTolerations,
   pastedCredentials,
   withKvOffload,
@@ -509,5 +510,15 @@ describe("a host target's derived fields", () => {
     expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8000/v1" })).toBe(true);
     expect(isSuggestedEndpoint({ ...fields, endpoint: "http://a:8080/v1" })).toBe(false);
     expect(isSuggestedEndpoint({ ...fields, endpoint: "" })).toBe(false);
+  });
+});
+
+describe("withGpus", () => {
+  it("sizes a 0-GPU server for a small node, and back, while the sizes are the defaults", () => {
+    const cpuOnly = withGpus(initialState(), 0);
+    expect(cpuOnly.fields).toMatchObject({ cpu: "2", memory: "8Gi", cache: "20Gi" });
+    expect(withGpus(cpuOnly, 1).fields).toMatchObject({ cpu: "8", memory: "64Gi", cache: "200Gi" });
+    const edited = { ...cpuOnly, fields: { ...cpuOnly.fields, memory: "16Gi" } };
+    expect(withGpus(edited, 1).fields.memory).toBe("16Gi");
   });
 });

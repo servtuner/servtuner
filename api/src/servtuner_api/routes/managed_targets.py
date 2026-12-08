@@ -240,7 +240,10 @@ async def managed_target_logs(
     session tunes the target."""
     with target_errors(), deploy_errors():
         return await run_in_threadpool(
-            service.managed_targets.logs, target_id, tail_lines, container.value
+            service.managed_targets.logs,
+            target_id,
+            tail_lines,
+            None if container is LogContainer.vllm else container.value,
         )
 
 

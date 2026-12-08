@@ -20,6 +20,7 @@ import {
   useCreateTuningSession,
   useTargetKnobs,
   useManagedTargets,
+  useRunDefaults,
   useSearchSpaces,
   useWorkloadPresets,
 } from "../../api/hooks";
@@ -98,6 +99,10 @@ export function NewSessionPage() {
       setSlos(slosOf(chosen));
     }
   };
+  // The api refuses a session it cannot deploy for; say so before Start (the reason by placement).
+  const capabilities = useRunDefaults().data?.capabilities;
+  const cannotDeploy =
+    (target?.spec.placement === "host" ? capabilities?.deploy_hosts : capabilities?.deploy_kubernetes) ?? null;
   const missing = [
     !targetId && "choose a managed server",
     !preset && "choose a workload preset",
@@ -324,16 +329,22 @@ export function NewSessionPage() {
       <Group>
         <Button
           onClick={submit}
-          disabled={missing.length > 0 || gate.disabled}
-          title={gate.title}
+          disabled={missing.length > 0 || cannotDeploy !== null || gate.disabled}
+          title={gate.title ?? cannotDeploy ?? undefined}
           loading={create.isPending}
         >
           Start session
         </Button>
-        {missing.length > 0 && (
+        {cannotDeploy !== null ? (
           <Text size="sm" c="dimmed">
-            To start, {missing.join(" and ")}.
+            {cannotDeploy}.
           </Text>
+        ) : (
+          missing.length > 0 && (
+            <Text size="sm" c="dimmed">
+              To start, {missing.join(" and ")}.
+            </Text>
+          )
         )}
       </Group>
     </Stack>

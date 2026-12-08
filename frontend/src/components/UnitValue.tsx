@@ -7,7 +7,8 @@ import { formatNumber, scaleBytes } from "./format";
  * Other units pass through.
  */
 export function UnitValue({ value, unit }: { value: number | null | undefined; unit?: string | null }) {
-  const shown = unit === "bytes" && value != null ? scaleBytes(value) : { value: formatNumber(value), unit };
+  const shown =
+    unit === "bytes" && value != null ? scaleBytes(value) : { value: formatNumber(value), unit: counted(value, unit) };
   return (
     <Text size="sm">
       {shown.value}
@@ -19,4 +20,11 @@ export function UnitValue({ value, unit }: { value: number | null | undefined; u
       )}
     </Text>
   );
+}
+
+// Units that count things, as bench names them in the plural: one of them reads singular ("1 server").
+const COUNTED_UNITS = new Set(["servers", "replicas", "requests", "tokens", "GPUs"]);
+
+function counted(value: number | null | undefined, unit: string | null | undefined): string | null | undefined {
+  return value === 1 && unit && COUNTED_UNITS.has(unit) ? unit.slice(0, -1) : unit;
 }

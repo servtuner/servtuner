@@ -22,7 +22,11 @@ const lmcacheServer = {
   transfer_mode: "lmcache_driven",
   chunk_size_tokens: 256,
   eviction_policy: "LRU",
-  memory_tier: { backend: "dram", capacity_bytes: 40e9, used_bytes: 4.8e9 },
+  memory_tier: {
+    backend: "dram",
+    capacity_bytes: 40 * 2 ** 30,
+    used_bytes: 4.8 * 2 ** 30 /* LMCache GB: 2^30 bytes */,
+  },
   storage_tiers: ["local_disk"],
   engines: [{ model: "tiny", kv_bytes_per_token: 36864, world_size: 2, gpu_blocks: 1200, tokens_per_block: 16 }],
 };

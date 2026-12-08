@@ -67,7 +67,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   if (data.user.must_change_password)
     return (
-      <AuthScreen title="Choose a new password" intro="Your password was reset; choose your own before going on.">
+      <AuthScreen
+        title="Choose a new password"
+        intro={
+          data.user.password_change_reason === "first"
+            ? "An admin chose your first password; choose your own before going on."
+            : "Your password was reset; choose your own before going on."
+        }
+      >
         <ChangePasswordForm />
       </AuthScreen>
     );

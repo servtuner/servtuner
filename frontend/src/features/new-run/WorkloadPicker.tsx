@@ -125,6 +125,7 @@ export function WorkloadPicker({
             <Button
               variant="default"
               disabled={!hint}
+              title={hint ? undefined : "Pick a GPU class first"}
               onClick={() => hint && edit([[["load", "stages"], startingLadder(hint.start_rps)]])}
             >
               Use starting ladder

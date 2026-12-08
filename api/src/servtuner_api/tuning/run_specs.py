@@ -22,17 +22,19 @@ def build_run_spec(
     experiment: str,
     run_target: Mapping[str, Any],
     proposed: Mapping[str, Any],
-    repeat: int,
+    sequence: int,
     prometheus: Mapping[str, Any] | None,
     analysis: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The RunSpec of one repeat of a proposed run: the session's workload, SLOs and target,
-    the proposal's knobs and ladder, and the labels servtuner propose classifies runs by."""
+    the proposal's knobs and ladder, and the labels servtuner propose classifies runs by.
+    sequence is the session's count of runs started so far, so no two of its runs share a
+    name (a repeat index restarts at each step that runs the same configuration)."""
     config_id = str(proposed["config_id"])
     spec: dict[str, Any] = {
         "apiVersion": "servtuner.dev/v2",
         "kind": "RunSpec",
-        "name": f"tune-{session_id[-6:].lower()}-{config_id}-{repeat}",
+        "name": f"tune-{session_id[-6:].lower()}-{config_id}-{sequence}",
         "experiment": experiment,
         "labels": {
             **proposed.get("labels", {}),

@@ -4,7 +4,8 @@ import { Accordion, Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from
 import { lazy, Suspense } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
-import { useManagedTarget, useRun, useRunDocument, useRunEvents } from "../../api/hooks";
+import { useRun, useRunDocument, useRunEvents } from "../../api/hooks";
+import { ManagedTargetLink } from "../managed-targets/ManagedTargetLink";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL, TUNING_SESSION_LABEL } from "../../api/labels";
 import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
 import type { RunDetail } from "../../api/types";
@@ -255,7 +256,7 @@ export function RunOverviewPage() {
           ))}
         </Tabs.List>
         <Tabs.Panel value="overview">
-          <Overview run={run.data} events={events} reason={reason} />
+          <Overview run={run.data} events={events} />
         </Tabs.Panel>
         <Tabs.Panel value="latency">
           <Suspense fallback={<Loader size="sm" aria-label="Loading charts" />}>
@@ -318,19 +319,11 @@ export function RunOverviewPage() {
 }
 
 /** The answer first (verdict, top recommendation, what next), then the stages, then the record. */
-function Overview({
-  run,
-  events,
-  reason,
-}: {
-  run: RunDetail;
-  events: ReturnType<typeof useRunEvents>;
-  reason: string | undefined;
-}) {
+function Overview({ run, events }: { run: RunDetail; events: ReturnType<typeof useRunEvents> }) {
   const analysis = useRunDocument("getAnalysis", run.id, run.status);
   return (
     <Stack>
-      <Verdict run={run} reason={reason} />
+      <Verdict run={run} />
       <TopRecommendation run={run} />
       <NextActions run={run} />
       {run.summary && (
@@ -371,14 +364,5 @@ function MadeBy({ labels }: { labels: Record<string, string> }) {
         </Field>
       )}
     </>
-  );
-}
-
-function ManagedTargetLink({ targetId }: { targetId: string }) {
-  const target = useManagedTarget(targetId);
-  return (
-    <Anchor component={Link} to={`/managed-targets/${targetId}`}>
-      {target.data?.name ?? (target.isError ? `${targetId} (deleted)` : targetId)}
-    </Anchor>
   );
 }

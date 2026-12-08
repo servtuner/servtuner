@@ -1,6 +1,7 @@
 import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { useNavigate } from "react-router";
-import { useManagedTargetActions } from "../../api/hooks";
+import { ApiError } from "../../api/client";
+import { useManagedTarget, useManagedTargetActions } from "../../api/hooks";
 import { formatBytes, formatNumber } from "../../components/format";
 import type { ObjectiveName, VllmKnobs } from "../../api/types";
 import { useGate } from "../../api/auth";
@@ -23,6 +24,8 @@ export type Recommendation = {
   evidence: {
     confidence?: string;
     is_significant?: boolean;
+    /** How many configurations the session ran: with one, there is no runner-up. */
+    configurations?: number;
     objective_value?: number;
     slo_max_rps?: number;
     run_ids?: string[];
@@ -297,6 +300,8 @@ function badgeOf(recommendation: Recommendation): {
   color: string;
 } {
   if (!recommendation.confirmed) return { label: "Unconfirmed: the budget ran out first", color: "yellow" };
+  if (recommendation.evidence.configurations === 1)
+    return { label: "The only configuration that ran: nothing to compare it with", color: "yellow" };
   if (recommendation.evidence.is_significant === false)
     return {
       label: "Repeated, no significant winner: the best mean, within noise of the runner-up",
@@ -312,14 +317,17 @@ function badgeOf(recommendation: Recommendation): {
 function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: VllmKnobs }) {
   const deployGate = useGate("targets.write");
   const { deploy } = useManagedTargetActions(targetId);
+  const target = useManagedTarget(targetId);
   const navigate = useNavigate();
+  const isDeleted = target.error instanceof ApiError && target.error.status === 404;
   return (
     <Stack gap={4}>
       <Group>
         <Button
           size="xs"
           loading={deploy.isPending}
-          {...deployGate}
+          disabled={deployGate.disabled || isDeleted}
+          title={deployGate.title ?? (isDeleted ? "Its managed server was deleted" : undefined)}
           onClick={() => deploy.mutate(knobs, { onSuccess: () => navigate(`/managed-targets/${targetId}`) })}
         >
           Deploy this configuration

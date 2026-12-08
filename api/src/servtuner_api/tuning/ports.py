@@ -18,6 +18,7 @@ from servtuner_api.records.base import RunFilters
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 
 if TYPE_CHECKING:  # managed_targets imports from tuning
+    from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec
     from servtuner_api.managed_targets.views import BootProbeView, ReadinessView
 
 
@@ -25,6 +26,8 @@ class ManagedOps(Protocol):
     """What a session needs of the managed targets (managed_targets.ManagedTargetService)."""
 
     def get(self, target_id: str) -> ManagedTargetRow: ...
+
+    def deploy_unavailable(self, spec: ManagedTargetSpec | HostTargetSpec) -> str | None: ...
 
     def deploy(self, target_id: str, raw: bytes, restart: bool = False) -> ManagedTargetRow: ...
 
