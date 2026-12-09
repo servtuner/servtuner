@@ -208,6 +208,24 @@ describe("schedules", () => {
     expect(updates).toEqual([{ baseline_run_id: LATEST }]);
   });
 
+  it("flags a run that measured nothing, as a target that stopped answering would", async () => {
+    const outage = {
+      run_id: "01JRUN0000000000000000000D",
+      status: "succeeded",
+      created_at: "2026-11-23T02:00:00Z",
+      slo_max_rps: null,
+      verdict: "unusable",
+      change: null,
+    } as const;
+    server.use(
+      http.get(`${API}/schedules/${ID}`, () => HttpResponse.json({ ...detail, runs: [...detail.runs, outage] })),
+    );
+    renderApp(`/schedules/${ID}`);
+    expect(await screen.findByText("The latest run measured nothing")).toBeInTheDocument();
+    expect(within(screen.getByText(outage.run_id).closest("tr")!).getByText("No usable result")).toBeInTheDocument();
+    expect(screen.getByText(/^4 runs; 1 regressed, 1 no usable result\./)).toBeInTheDocument();
+  });
+
   it.each([
     [true, "No runs yet: the first is due at the next run time, or start one with Run now."],
     [false, "No runs yet. It is paused: enable it to run on its schedule, or start one with Run now."],

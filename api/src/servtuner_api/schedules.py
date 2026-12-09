@@ -27,6 +27,7 @@ MAX_EVERY_SECONDS = 30 * 24 * 3600  # thirty days
 class Verdict(StrEnum):
     PENDING = "pending"  # not finished yet
     FAILED = "failed"  # failed or cancelled: no measurement
+    UNUSABLE = "unusable"  # succeeded, but measured nothing usable: the target down, say
     UNMEASURED = "unmeasured"  # no SLO-max, or excluded from comparison
     BASELINE = "baseline"
     NO_BASELINE = "no_baseline"
@@ -81,6 +82,8 @@ def verdict(
         return Verdict.PENDING, None
     if status != "succeeded":
         return Verdict.FAILED, None
+    if measurement.quality_grade == "unusable":
+        return Verdict.UNUSABLE, None
     if not measurement.is_usable or measurement.slo_max_rps is None:
         return Verdict.UNMEASURED, None
     if is_baseline:
