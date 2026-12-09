@@ -109,6 +109,25 @@ describe("run detail tabs", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(goldenAnalysis.stages.length + 1);
   });
 
+  it("lists a stage's errors by class, with the server's message", async () => {
+    const stages = degradedAnalysis.stages.map((stage, index) =>
+      index === 0
+        ? {
+            ...stage,
+            errors: 12,
+            errors_by_class: [
+              { error_class: "stream_error", count: 11, sample: "The model is repeating the same chunk" },
+              { error_class: "timeout", count: 1 },
+            ],
+          }
+        : stage,
+    );
+    serveAnalysed({ ...degradedAnalysis, stages });
+    renderApp(`/runs/${succeededRun.id}?tab=throughput`);
+    expect(await screen.findByText('stream_error 11: "The model is repeating the same chunk"')).toBeInTheDocument();
+    expect(screen.getByText("timeout 1")).toBeInTheDocument();
+  });
+
   it("explains a run that has not been analysed yet", async () => {
     serveNotAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=latency`);

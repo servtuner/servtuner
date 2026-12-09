@@ -206,11 +206,13 @@ function StageThroughput({ analysis }: { analysis: AnalysisResult }) {
                       ({formatPercent(stage.errors / stage.requests)})
                     </Text>
                   )}
-                  {(stage.errors_by_class ?? []).length > 0 && (
-                    <Text size="xs" c="dimmed">
-                      {(stage.errors_by_class ?? []).map((entry) => `${entry.error_class} ${entry.count}`).join(", ")}
+                  {/* One line per class, with the server's message for it when it sent one. */}
+                  {(stage.errors_by_class ?? []).map((entry) => (
+                    <Text key={entry.error_class} size="xs" c="dimmed">
+                      {entry.error_class} {entry.count}
+                      {entry.sample && `: "${entry.sample}"`}
                     </Text>
-                  )}
+                  ))}
                 </Table.Td>
                 <Table.Td>{formatSeconds(stage.send_lag_p99_seconds)}</Table.Td>
                 <Table.Td>{formatNumber(stage.output_tokens_per_second)}</Table.Td>
