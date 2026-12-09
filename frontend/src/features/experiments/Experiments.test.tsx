@@ -120,7 +120,7 @@ describe("experiments", () => {
     server.use(http.get(`${TEST_API_BASE_URL}/experiments/:name`, () => HttpResponse.json<ExperimentDetail>(detail)));
     renderApp(`/experiments/${NAME}`);
     expect(await screen.findByText("This comparison is out of date")).toBeInTheDocument();
-    expect(screen.getByText(/^1 run finished after it/)).toBeInTheDocument();
+    expect(screen.getByText(/^1 run finished after it: .* to include it\.$/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Objective" })).toHaveValue(
       OBJECTIVE_LABELS[winnerComparison.objective],
     );
