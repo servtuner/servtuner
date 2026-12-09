@@ -437,7 +437,7 @@
           "minLength": 1
         },
         "accelerator": {
-          "description": "GPU model, or none when the workload has no accelerator.",
+          "description": "GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.",
           "type": "string",
           "minLength": 1
         },

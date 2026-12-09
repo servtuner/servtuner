@@ -3258,7 +3258,7 @@ export interface components {
         HardwareProfile1: {
             /**
              * Accelerator
-             * @description GPU model, or none when the workload has no accelerator.
+             * @description GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.
              */
             accelerator: string;
             /** Cpu Cores */
@@ -3289,7 +3289,7 @@ export interface components {
         HardwareProfile2: {
             /**
              * Accelerator
-             * @description GPU model, or none when the workload has no accelerator.
+             * @description GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.
              */
             accelerator: string;
             /** Cpu Cores */

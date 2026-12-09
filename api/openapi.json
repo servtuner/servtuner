@@ -4582,7 +4582,7 @@
         "additionalProperties": false,
         "properties": {
           "accelerator": {
-            "description": "GPU model, or none when the workload has no accelerator.",
+            "description": "GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.",
             "minLength": 1,
             "title": "Accelerator",
             "type": "string"
@@ -4700,7 +4700,7 @@
         "additionalProperties": false,
         "properties": {
           "accelerator": {
-            "description": "GPU model, or none when the workload has no accelerator.",
+            "description": "GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.",
             "minLength": 1,
             "title": "Accelerator",
             "type": "string"
