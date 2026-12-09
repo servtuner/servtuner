@@ -1,6 +1,9 @@
 import { KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF } from "../../api/kvOffload";
 import type { TuningSession, WorkloadPreset } from "../../api/types";
 
+/** The session pages' name for the api layer's rule. */
+export { isActiveSession as isActive } from "../../api/hooks";
+
 type Status = TuningSession["status"];
 
 /** How each session status reads. A Record, so a new status cannot go unlabelled. */
