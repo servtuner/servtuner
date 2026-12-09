@@ -19,8 +19,10 @@ const ROLE_ACTIONS: Record<"viewer" | "operator" | "admin", Action[]> = {
   ],
 };
 
-/** Serve /auth/status as a local account of this role, so the UI gates its controls as for that user. */
-/** Signed in with role; by password unless `how` says otherwise (a proxy, or both methods on). */
+/**
+ * Serve /auth/status as a user of this role, so the UI gates its controls as for that user: signed
+ * in by password unless `how` says otherwise (a proxy, or both methods on).
+ */
 export function signedInAs(
   role: keyof typeof ROLE_ACTIONS,
   how: { methods?: AuthStatus["methods"]; authMethod?: "session" | "forward_header" } = {},
