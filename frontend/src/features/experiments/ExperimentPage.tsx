@@ -280,7 +280,7 @@ function ParetoChart({ comparison }: { comparison: Comparison }) {
       <Title order={4}>Throughput against latency</Title>
       <Chart
         option={option}
-        label={`${OBJECTIVE_LABELS[comparison.objective]} against p95 time to first token, one point per configuration`}
+        label={`${OBJECTIVE_LABELS[comparison.objective]} against p95 time to first token, one point per ranked configuration`}
         height={300}
       />
       <Text size="xs" c="dimmed">

@@ -857,3 +857,28 @@ func TestOnlyTheLadderMayDiffer(t *testing.T) {
 		t.Errorf("comparability %+v, changes %+v, want workload_differs and no change", result.Comparability, result.KvOffloadChanges)
 	}
 }
+
+// TestASessionsKVOffloadChangeKeepsAnUnconfirmedBaseline: a session confirmed
+// only its LMCache configuration; the baseline without offload was screened.
+// The change still pairs the two configurations' screening runs, as the
+// configurations' ids in the comparison name them.
+func TestASessionsKVOffloadChangeKeepsAnUnconfirmedBaseline(t *testing.T) {
+	screen, full := []float64{10, 20}, []float64{10, 20, 40}
+	labelled := func(run Run, kind spec.ProposalLadderKind) Run {
+		run.Spec.Labels = spec.RunSpecLabels{LabelLadder: string(kind)}
+		return run
+	}
+	result := mustExperiment(t, []Run{
+		labelled(withE2E(onLadder(plainRun("A1", 100), screen...), 1), spec.ProposalLadderKindScreen),
+		labelled(withE2E(onLadder(lmcacheRun("B1", 140, 20, 256), screen...), 0.5), spec.ProposalLadderKindScreen),
+		labelled(withE2E(onLadder(lmcacheRun("B2", 140, 20, 256), full...), 0.5), spec.ProposalLadderKindFull),
+		labelled(withE2E(onLadder(lmcacheRun("B3", 140, 20, 256), full...), 0.5), spec.ProposalLadderKindFull),
+	}, "")
+	change := changeOf(t, result, "B2")
+	if !slices.Equal(change.RunIds, []string{"B1"}) || !slices.Equal(change.BaselineRunIds, []string{"A1"}) {
+		t.Errorf("change on %v against %v, want the screening runs B1 against A1", change.RunIds, change.BaselineRunIds)
+	}
+	if configurationOf(t, result, "A1").UnrankedReason == nil {
+		t.Error("the screened baseline is listed but not ranked")
+	}
+}

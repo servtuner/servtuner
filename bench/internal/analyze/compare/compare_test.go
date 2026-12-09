@@ -633,7 +633,7 @@ func TestASessionsExperimentRanksItsConfirmedConfigurations(t *testing.T) {
 		t.Errorf("confirmed runs %v and %v, want only the full-ladder ones", confirmed.RunIds, other.RunIds)
 	}
 	if len(result.ExcludedRuns) != 1 || result.ExcludedRuns[0].RunId != "R01" ||
-		result.ExcludedRuns[0].Reason != "a probe-ladder run of a configuration the session confirmed on its full ladder, where it is compared" {
+		result.ExcludedRuns[0].Reason != "a probe-ladder run of a configuration the session ranks on its full-ladder runs" {
 		t.Errorf("excluded %+v, want the confirmed configuration's probe run", result.ExcludedRuns)
 	}
 	if len(result.Rankings) == 0 || len(result.Rankings[0].Order) != 2 || result.Rankings[0].Order[0].ConfigurationId != confirmed.Id {
@@ -667,5 +667,38 @@ func TestASessionsExperimentStillNeedsTheSameWorkload(t *testing.T) {
 	result := mustExperiment(t, input, spec.ObjectiveNameSloMaxRps)
 	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeWorkloadDiffers) || len(result.ExcludedRuns) != 0 {
 		t.Errorf("comparability %+v, excluded %+v, want workload_differs and nothing excluded", result.Comparability, result.ExcludedRuns)
+	}
+}
+
+// TestASessionsFullLadderStragglerIsLeftOut: a full-ladder run that stopped a
+// stage early does not send the experiment back to not comparable; it is left
+// out, with its reason, and the others are ranked.
+func TestASessionsFullLadderStragglerIsLeftOut(t *testing.T) {
+	input := append(sessionRuns(), sessionRun("R25", 101, 128, spec.ProposalLadderKindFull, 5, 10, 20))
+	result := mustExperiment(t, input, spec.ObjectiveNameSloMaxRps)
+	if !result.Comparability.IsComparable {
+		t.Fatalf("comparability %+v, want comparable on the full ladder most runs share", result.Comparability)
+	}
+	if !slices.ContainsFunc(result.ExcludedRuns, func(run spec.ExcludedRun) bool {
+		return run.RunId == "R25" && strings.HasPrefix(run.Reason, "a full-ladder run whose load steps differ")
+	}) {
+		t.Errorf("excluded %+v, want R25 with its load steps", result.ExcludedRuns)
+	}
+}
+
+// TestASessionsUnlabelledRunsSayWhat: a run without the ladder label, as a
+// hand-made one would be, is named for what it is.
+func TestASessionsUnlabelledRunsSayWhat(t *testing.T) {
+	confirmed := sessionRun("R30", 100, 128, spec.ProposalLadderKindFull, 5, 10)
+	other := sessionRun("R31", 90, 512, spec.ProposalLadderKindFull, 5, 10)
+	confirmed.Spec.Labels, other.Spec.Labels = nil, nil
+	result := mustExperiment(t, append(sessionRuns(), confirmed, other), spec.ObjectiveNameSloMaxRps)
+	if !slices.ContainsFunc(result.ExcludedRuns, func(run spec.ExcludedRun) bool {
+		return run.RunId == "R30" && run.Reason == "a run outside the session's full ladder of a configuration the session ranks on its full-ladder runs"
+	}) {
+		t.Errorf("excluded %+v, want R30 as a run outside the full ladder", result.ExcludedRuns)
+	}
+	if reason := configurationOf(t, result, "R31").UnrankedReason; reason == nil || *reason != unrankedReason {
+		t.Errorf("R31's configuration unranked for %v, want %q", reason, unrankedReason)
 	}
 }
