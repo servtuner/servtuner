@@ -39,6 +39,7 @@ import type {
   RunStatus,
   TargetSnapshot,
 } from "./types";
+import { isActive } from "../features/tuning/session";
 
 export const ApiClientContext = createContext<ApiClient | null>(null);
 
@@ -744,24 +745,19 @@ export function useTuningSessions() {
   return useQuery({
     queryKey: ["tuning-sessions"],
     queryFn: () => client.listTuningSessions(),
-    refetchInterval: (query) => (query.state.data?.some(isActiveSession) ? ACTIVE_SESSION_POLL_MS : false),
+    refetchInterval: (query) => (query.state.data?.some(isActive) ? ACTIVE_SESSION_POLL_MS : false),
   });
 }
 
 /** Sessions that are still active advance every few seconds, so their page polls. */
 export const ACTIVE_SESSION_POLL_MS = 5000;
-/** A session still running or waiting for approval: it holds its managed server. */
-export function isActiveSession(session: Pick<TuningSession, "status">): boolean {
-  return session.status === "running" || session.status === "awaiting_approval";
-}
 
 export function useTuningSession(id: string) {
   const client = useApiClient();
   return useQuery({
     queryKey: ["tuning-session", id],
     queryFn: () => client.getTuningSession(id),
-    refetchInterval: (query) =>
-      query.state.data && isActiveSession(query.state.data) ? ACTIVE_SESSION_POLL_MS : false,
+    refetchInterval: (query) => (query.state.data && isActive(query.state.data) ? ACTIVE_SESSION_POLL_MS : false),
   });
 }
 

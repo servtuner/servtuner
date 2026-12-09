@@ -1,9 +1,6 @@
 import { KV_OFFLOAD_KNOB, KV_OFFLOAD_OFF } from "../../api/kvOffload";
 import type { TuningSession, WorkloadPreset } from "../../api/types";
 
-/** The session pages' name for the api layer's rule. */
-export { isActiveSession as isActive } from "../../api/hooks";
-
 type Status = TuningSession["status"];
 
 /** How each session status reads. A Record, so a new status cannot go unlabelled. */
@@ -19,6 +16,10 @@ export const STATUS_BADGE: Record<Status, { label: string; color: string }> = {
 export const ADD_HOST_FOR_TUNING = "/managed-targets/new?placement=host&next=tuning";
 /** Why New session waits: a session tunes a managed server, so there must be one. */
 export const NO_SERVER_TO_TUNE = "Add a managed server first";
+
+export function isActive(session: Pick<TuningSession, "status">): boolean {
+  return session.status === "running" || session.status === "awaiting_approval";
+}
 
 type Step = {
   phase?: string;

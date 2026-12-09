@@ -1,12 +1,11 @@
 import { useGate } from "../../api/auth";
 import type { Action } from "../../api/types";
-import { isActiveSession, useTuningSessions } from "../../api/hooks";
+import { useTuningSessions } from "../../api/hooks";
+import { isActive } from "../tuning/session";
 
 /** The tuning session using the managed server now, if any: the api refuses a change while it runs. */
 export function useHoldingSession(targetId: string) {
-  return useTuningSessions().data?.find(
-    (session) => isActiveSession(session) && session.managed_target_id === targetId,
-  );
+  return useTuningSessions().data?.find((session) => isActive(session) && session.managed_target_id === targetId);
 }
 
 /**

@@ -3,21 +3,14 @@ import { managedTargetLabel } from "../managed-targets/targetLabel";
 import { showsData } from "../../api/queryClient";
 import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { Link } from "react-router";
-import {
-  isActiveSession,
-  useRunDefaults,
-  useManagedTargets,
-  useRuns,
-  useTargets,
-  useTuningSessions,
-} from "../../api/hooks";
+import { useRunDefaults, useManagedTargets, useRuns, useTargets, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget, RunResource, TuningSession } from "../../api/types";
 import { formatNumber } from "../../components/format";
 import { QueryFailure } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { deploymentState, placementLine } from "../managed-targets/summary";
-import { ADD_HOST_FOR_TUNING, NO_SERVER_TO_TUNE, describeStep, STATUS_BADGE } from "../tuning/session";
+import { ADD_HOST_FOR_TUNING, NO_SERVER_TO_TUNE, describeStep, isActive, STATUS_BADGE } from "../tuning/session";
 import { Allowed } from "../auth/Allowed";
 import { GatedLink } from "../../components/GatedLink";
 import { PageIntro } from "../../components/PageIntro";
@@ -245,8 +238,8 @@ function Sessions() {
   const targetName = targets.data && new Map(targets.data.map((target) => [target.id, target.name]));
   // Active sessions first (there is at most one), then the newest finished ones.
   const shown = [
-    ...(sessions.data ?? []).filter(isActiveSession),
-    ...(sessions.data ?? []).filter((session) => !isActiveSession(session)),
+    ...(sessions.data ?? []).filter(isActive),
+    ...(sessions.data ?? []).filter((session) => !isActive(session)),
   ].slice(0, RECENT_SESSIONS);
   return (
     <Section
@@ -295,7 +288,7 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
         </Anchor>
         <Text size="xs" c="dimmed">
           {target} · {session.request.preset} ·{" "}
-          {isActiveSession(session)
+          {isActive(session)
             ? describeStep(session.step as Parameters<typeof describeStep>[0])
             : `${session.runs_started} runs`}
         </Text>
