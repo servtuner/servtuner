@@ -738,13 +738,20 @@ export function useManagedTargetActions(id: string) {
   };
 }
 
+/** Polls while a session is active, so a page waiting on one (a held managed server) sees it end. */
 export function useTuningSessions() {
   const client = useApiClient();
-  return useQuery({ queryKey: ["tuning-sessions"], queryFn: () => client.listTuningSessions() });
+  return useQuery({
+    queryKey: ["tuning-sessions"],
+    queryFn: () => client.listTuningSessions(),
+    refetchInterval: (query) => (query.state.data?.some(isPolledSession) ? ACTIVE_SESSION_POLL_MS : false),
+  });
 }
 
 /** Sessions that are still active advance every few seconds, so their page polls. */
 export const ACTIVE_SESSION_POLL_MS = 5000;
+const isPolledSession = (session: Pick<TuningSession, "status">) =>
+  session.status === "running" || session.status === "awaiting_approval";
 
 export function useTuningSession(id: string) {
   const client = useApiClient();
@@ -752,9 +759,7 @@ export function useTuningSession(id: string) {
     queryKey: ["tuning-session", id],
     queryFn: () => client.getTuningSession(id),
     refetchInterval: (query) =>
-      query.state.data && ["running", "awaiting_approval"].includes(query.state.data.status)
-        ? ACTIVE_SESSION_POLL_MS
-        : false,
+      query.state.data && isPolledSession(query.state.data) ? ACTIVE_SESSION_POLL_MS : false,
   });
 }
 

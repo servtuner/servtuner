@@ -68,9 +68,15 @@ class DeployerUnavailableError(RuntimeError):
 
 # Why a deploy cannot happen on this install: the deploy routes' refusal, and what /run-defaults
 # tells the UI before anyone clicks.
-NO_KUBERNETES_DEPLOYER = (
-    "This install can't deploy servers on Kubernetes: its api runs outside Kubernetes. "
-    "An operator installs servtuner with its Helm chart to deploy them"
+NO_KUBERNETES_DEPLOYER = "This install can't deploy servers on Kubernetes: {why}"
+# Why, by the setting that is missing (server.build_deployer).
+NOT_KUBERNETES_RUNNER = (
+    "it runs bench with the subprocess runner, or outside Kubernetes. An operator installs "
+    "servtuner with its Helm chart and runner: kubernetes to deploy them"
+)
+NO_BENCH_BINARY = "its api has no servtuner binary to render the server's flags"
+NO_MANAGED_NAMESPACE = (
+    "it has no namespace for managed servers (the chart's managedServers.namespace)"
 )
 NO_HOST_DEPLOYER = (
     "This install can't deploy servers on hosts: its api has no servtuner binary or no "
@@ -91,10 +97,15 @@ class ManagedTargetService:
         host_deployer: LauncherDeployer | None = None,
         secret_store: SecretStore | None = None,
         node_lister: NodeLister | None = None,
+        no_deployer_reason: str | None = None,
     ) -> None:
         self._repository = repository
         self._namespace = managed_namespace
         self._deployer = deployer
+        # Why deployer is None: which setting is missing, for the refusal and the UI.
+        self._no_deployer = NO_KUBERNETES_DEPLOYER.format(
+            why=no_deployer_reason or NOT_KUBERNETES_RUNNER
+        )
         self._host_deployer = host_deployer
         self._secret_store = secret_store
         self._clock = clock
@@ -287,7 +298,7 @@ class ManagedTargetService:
                     ]
                 )
             if self._deployer is None:
-                raise DeployerUnavailableError(NO_KUBERNETES_DEPLOYER)
+                raise DeployerUnavailableError(self._no_deployer)
             log = self._deployer.recent_log(
                 row.name, row.namespace, spec, tail_lines, SIDECAR_CONTAINER
             )
@@ -452,7 +463,7 @@ class ManagedTargetService:
     @property
     def kubernetes_deploy_unavailable(self) -> str | None:
         """Why this install cannot deploy on Kubernetes, or None when it can."""
-        return None if self._deployer is not None else NO_KUBERNETES_DEPLOYER
+        return None if self._deployer is not None else self._no_deployer
 
     def sidecar_sharing(self) -> SidecarSharing | None:
         """Whether this install's cluster can run LMCache in a sidecar, and with which device
@@ -483,7 +494,7 @@ class ManagedTargetService:
         if isinstance(spec, HostTargetSpec):
             return self._require_host_deployer()
         if self._deployer is None:
-            raise DeployerUnavailableError(NO_KUBERNETES_DEPLOYER)
+            raise DeployerUnavailableError(self._no_deployer)
         return self._deployer
 
     def _placed(self, body: ManagedTargetCreate) -> ManagedTargetCreate:

@@ -610,6 +610,7 @@ describe("tuning", () => {
     let approved = false;
     server.use(
       http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(approved ? done : session)),
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([target])),
       http.post(`${API}/tuning-sessions/:id/approve`, () => {
         approved = true;
         return HttpResponse.json(done);

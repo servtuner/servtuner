@@ -328,6 +328,33 @@ describe("managed target page", () => {
     expect(await screen.findByText(/cancel it first/)).toBeInTheDocument();
   });
 
+  it("waits on its controls while a tuning session uses the server, linking the session", async () => {
+    serveTarget(deployed);
+    server.use(
+      http.get(`${API}/tuning-sessions`, () =>
+        HttpResponse.json([
+          {
+            id: "01JSESSION0000000000000000A",
+            managed_target_id: deployed.id,
+            status: "running",
+            experiment: "tune-qwen",
+          },
+        ]),
+      ),
+    );
+    renderApp(PAGE);
+    expect(await screen.findByText("A tuning session is using this server")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "tune-qwen" })).toHaveAttribute(
+      "href",
+      "/tuning/01JSESSION0000000000000000A",
+    );
+    for (const name of ["Redeploy", "Benchmark", "Scale to zero"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Tuning session tune-qwen is using it: wait for it, or cancel it");
+    }
+  });
+
   it("scales to zero, and deletes after confirming", async () => {
     const user = userEvent.setup();
     const state = serveTarget(deployed);
@@ -794,6 +821,17 @@ describe("what this install can do", () => {
     expect(await screen.findByText("This install can't deploy managed servers")).toBeInTheDocument();
     expect(screen.getByText(/For the operator: no deployer/)).toBeInTheDocument();
     for (const name of ["Benchmark", "Tune", "Deploy"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+  });
+
+  it("opens Add a managed server on a host when it can't deploy on Kubernetes, and says why there", async () => {
+    server.use(http.get(`${API}/run-defaults`, () => HttpResponse.json({ capabilities: cannot })));
+    renderApp("/managed-targets/new");
+    expect(await screen.findByText(/through the launcher on that host/)).toBeInTheDocument();
+    expect(screen.queryByText(/You can still save it/)).toBeNull();
+    await userEvent.click(screen.getByText("Kubernetes"));
+    expect(
+      screen.getByText(/^no deployer: the api needs the kubernetes runner\. You can still save it/),
+    ).toBeInTheDocument();
   });
 
   it("waits for a deployment before Benchmark, but lets a session deploy its own", async () => {

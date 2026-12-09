@@ -31,6 +31,10 @@ export const defaultHandlers = [
   http.get(`${TEST_API_BASE_URL}/targets`, () => HttpResponse.json([])),
   // Experiment inputs suggest existing experiments; none unless a test says so.
   http.get(`${TEST_API_BASE_URL}/experiments`, () => HttpResponse.json([])),
+  // No tuning session unless a test says so.
+  http.get(`${TEST_API_BASE_URL}/tuning-sessions`, () => HttpResponse.json([])),
+  // The managed servers: the fixture's one unless a test says otherwise.
+  http.get(`${TEST_API_BASE_URL}/managed-targets`, () => HttpResponse.json<ManagedTarget[]>([managedTarget])),
   http.get(`${TEST_API_BASE_URL}/managed-targets/:id`, ({ params }) =>
     params.id === managedTarget.id
       ? HttpResponse.json<ManagedTarget>(managedTarget)

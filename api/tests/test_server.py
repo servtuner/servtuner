@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from testcontainers.community.postgres import PostgresContainer
 
-from servtuner_api.server import build_app
+from servtuner_api.managed_targets.service import NOT_KUBERNETES_RUNNER
+from servtuner_api.server import build_app, build_deployer
 from servtuner_api.settings.models import Settings
 from tests.support.environment import plain_env
 from tests.support.specs import run_spec_bytes
@@ -53,3 +54,10 @@ def test_a_run_ends_with_the_process_exit_status(
             lambda: client.get(f"/runs/{run_id}").json()["status"] == final_status,
             f"run to be {final_status}",
         )
+
+
+def test_no_kubernetes_deployer_names_the_subprocess_runner(tmp_path: Path) -> None:
+    """In Kubernetes with the subprocess runner the api cannot deploy: the reason says the
+    runner, not that the api runs outside Kubernetes."""
+    settings = Settings.from_env(plain_env(tmp_path, SERVTUNER_RUNNER="subprocess"))
+    assert build_deployer(settings, None, None) == NOT_KUBERNETES_RUNNER  # type: ignore[arg-type]
