@@ -58,6 +58,14 @@ export function ManagedTargetPage() {
   return <ManagedTargetView target={target.data} />;
 }
 
+/** Why Benchmark waits: the server is not answering yet, cannot, or its readiness could not be read. */
+function notReadyReason(readiness: ManagedTargetReadiness | undefined, error: Error | null): string | null {
+  if (readiness?.state === "ready") return null;
+  if (readiness?.state === "pending") return `Not ready yet: ${readiness.reason}`;
+  if (readiness) return `Not ready: ${readiness.reason}`;
+  return error ? `Couldn't check whether it is ready: ${error.message}` : "Checking whether it is ready";
+}
+
 function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const serverName = serverLabel(target.spec.server ?? "vllm");
   const actions = useManagedTargetActions(target.id);
@@ -75,9 +83,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
     ? "This install can't deploy it"
     : !isUp
       ? "Deploy it first"
-      : readiness.data?.state === "ready"
-        ? null
-        : `Not ready yet: ${readiness.data?.reason ?? "checking the deployment"}`;
+      : notReadyReason(readiness.data, readiness.error);
   const runsGate = useServerGate("runs.write", target.id);
   const tuningGate = useServerGate("tuning.write", target.id);
   const writeGate = useServerGate("targets.write", target.id);

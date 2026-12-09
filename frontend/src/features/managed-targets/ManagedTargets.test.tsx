@@ -352,6 +352,29 @@ describe("managed target page", () => {
     await waitFor(() => expect(benchmark).toHaveAttribute("title", "Not ready yet: vLLM is starting"));
   });
 
+  it("says why Benchmark waits on a server that cannot boot", async () => {
+    serveTarget(deployed); // infeasible
+    renderApp(PAGE);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Benchmark" })).toHaveAttribute(
+        "title",
+        "Not ready: vLLM could not boot with these flags",
+      ),
+    );
+  });
+
+  it("says why Benchmark waits when its readiness could not be read", async () => {
+    serveTarget(deployed);
+    server.use(
+      http.get(`${ROUTE}/readiness`, () => HttpResponse.json({ detail: "launcher unreachable" }, { status: 502 })),
+    );
+    renderApp(PAGE);
+    const benchmark = await screen.findByRole("button", { name: "Benchmark" });
+    await waitFor(() =>
+      expect(benchmark).toHaveAttribute("title", "Couldn't check whether it is ready: Launcher unreachable."),
+    );
+  });
+
   it("waits on its controls while a tuning session uses the server, linking the session", async () => {
     serveTarget(deployed);
     server.use(
