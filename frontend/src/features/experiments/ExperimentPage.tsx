@@ -1,5 +1,19 @@
 import { TABLE_MIN_WIDTH } from "../../components/layout";
-import { Alert, Anchor, Badge, Button, Group, Loader, Paper, Select, Stack, Table, Text, Title } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  List,
+  Loader,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  Text,
+  Title,
+} from "@mantine/core";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useGate } from "../../api/auth";
@@ -10,7 +24,7 @@ import type { Comparison, ExperimentAnalysis, ExperimentDetail, ObjectiveName } 
 import { Chart } from "../../charts/Chart";
 import type { ChartPalette } from "../../charts/palette";
 import { useChartPalette, type ChartOption } from "../../charts/useChart";
-import { formatSeconds } from "../../components/format";
+import { formatSeconds, plural } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
@@ -58,8 +72,9 @@ export function ExperimentPage() {
             {detail.varied_knobs.length > 0 && `, varying ${detail.varied_knobs.map(text.label).join(" and ")}`}
           </Text>
         </div>
-        <AnalyzeControls name={detail.name} />
+        <AnalyzeControls name={detail.name} shown={detail.latest_analysis?.comparison.objective} />
       </Group>
+      {detail.latest_analysis && <StaleNotice detail={detail} analysis={detail.latest_analysis} />}
       {detail.latest_analysis ? (
         <AnalysisView analysis={detail.latest_analysis} />
       ) : (
@@ -78,8 +93,24 @@ export function ExperimentPage() {
   );
 }
 
-function AnalyzeControls({ name }: { name: string }) {
-  const [objective, setObjective] = useState(DEFAULT_OBJECTIVE);
+/**
+ * Runs a comparison now would take (succeeded and indexed, as the api's analyze does) that the one
+ * shown left out: they finished or joined after it.
+ */
+function StaleNotice({ detail, analysis }: { detail: ExperimentDetail; analysis: ExperimentAnalysis }) {
+  const leftOut = new Set([...analysis.run_ids, ...detail.comparison.unindexed_run_ids]);
+  const joined = detail.comparison.runs.filter((run) => run.status === "succeeded" && !leftOut.has(run.id)).length;
+  if (joined === 0) return null;
+  return (
+    <Alert variant="light" color="yellow" title="This comparison is out of date">
+      {plural(joined, "run")} finished after it: compare configurations again to include them.
+    </Alert>
+  );
+}
+
+/** The objective picker starts at the objective of the comparison shown, so the two agree. */
+function AnalyzeControls({ name, shown }: { name: string; shown: ObjectiveName | undefined }) {
+  const [objective, setObjective] = useState<string>(shown ?? DEFAULT_OBJECTIVE);
   const analyze = useAnalyzeExperiment(name);
   const gate = useGate("runs.write");
   return (
@@ -172,10 +203,25 @@ function Verdict({ comparison }: { comparison: Comparison }) {
       </Paper>
     );
   }
+  // Why the objective is missing, once per distinct reason, here rather than only on hover in the table.
+  const reasons = [
+    ...new Set(
+      comparison.configurations.flatMap((configuration) => {
+        const estimate = estimateOf(configuration, comparison.objective);
+        return estimate && estimate.value == null && estimate.unavailable_reason ? [estimate.unavailable_reason] : [];
+      }),
+    ),
+  ];
   return (
     <Alert variant="light" color="gray" title={`No configuration wins on ${objective}`}>
-      {primary?.reason ??
-        `${objective} could not be computed for every configuration, so nothing was ranked on it. The configurations table says why.`}
+      {primary?.reason ?? `${objective} could not be computed for every configuration, so nothing was ranked on it.`}
+      {!primary && reasons.length > 0 && (
+        <List size="sm" mt={4}>
+          {reasons.map((reason) => (
+            <List.Item key={reason}>{reason}</List.Item>
+          ))}
+        </List>
+      )}
     </Alert>
   );
 }
