@@ -17,10 +17,6 @@ export const ADD_HOST_FOR_TUNING = "/managed-targets/new?placement=host&next=tun
 /** Why New session waits: a session tunes a managed server, so there must be one. */
 export const NO_SERVER_TO_TUNE = "Add a managed server first";
 
-export function isActive(session: Pick<TuningSession, "status">): boolean {
-  return session.status === "running" || session.status === "awaiting_approval";
-}
-
 type Step = {
   phase?: string;
   proposed?: { action?: string; config_id?: string };

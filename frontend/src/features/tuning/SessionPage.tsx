@@ -2,13 +2,13 @@ import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Table, Text, Title 
 import { ManagedTargetLink } from "../managed-targets/ManagedTargetLink";
 import { Link, useParams } from "react-router";
 import { useGate } from "../../api/auth";
-import { useTuningSession, useTuningSessionActions } from "../../api/hooks";
+import { isActiveSession, useTuningSession, useTuningSessionActions } from "../../api/hooks";
 import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
-import { STATUS_BADGE, describeStep, isActive, isWithoutOffload } from "./session";
+import { STATUS_BADGE, describeStep, isWithoutOffload } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
@@ -78,7 +78,7 @@ function SessionView({ session }: { session: TuningSession }) {
               Run this step
             </Button>
           )}
-          {isActive(session) && (
+          {isActiveSession(session) && (
             <ConfirmButton
               label="Cancel session"
               title={`Cancel ${session.experiment}?`}
@@ -93,7 +93,7 @@ function SessionView({ session }: { session: TuningSession }) {
       </Group>
       <Text size="sm">
         Tunes <ManagedTargetLink targetId={session.managed_target_id} keptName={session.managed_target_name} />.{" "}
-        {isActive(session)
+        {isActiveSession(session)
           ? describeStep(session.step as Parameters<typeof describeStep>[0])
           : STATUS_BADGE[session.status].label}
         . {session.runs_started} of {session.request.budget.max_runs} runs used. Started{" "}
@@ -103,7 +103,7 @@ function SessionView({ session }: { session: TuningSession }) {
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
             Its experiment
           </Anchor>
-        ) : isActive(session) ? (
+        ) : isActiveSession(session) ? (
           "Its experiment appears with the first run."
         ) : (
           "No run started, so it has no experiment."
@@ -115,7 +115,7 @@ function SessionView({ session }: { session: TuningSession }) {
           experiment={session.experiment}
           progress={outcome.progress}
           // The api refuses a deploy while the session holds the target (backlog U1).
-          deployTo={isActive(session) ? undefined : session.managed_target_id}
+          deployTo={isActiveSession(session) ? undefined : session.managed_target_id}
         />
       )}
       {(outcome.pareto || outcome.pareto_error) && (
@@ -138,7 +138,7 @@ function SessionView({ session }: { session: TuningSession }) {
       <Title order={4}>Steps</Title>
       {history.length === 0 ? (
         <Text size="sm" c="dimmed">
-          {!isActive(session) && session.runs_started > 0 ? (
+          {!isActiveSession(session) && session.runs_started > 0 ? (
             <>
               No step finished. The run it started is in{" "}
               <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>

@@ -1,7 +1,6 @@
 import { MultiSelect } from "@mantine/core";
-import { useTuningSessions } from "../../api/hooks";
+import { isActiveSession, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
-import { isActive } from "./session";
 
 /**
  * Earlier sessions whose boots and runs seed this one: finished, on the same target,
@@ -21,7 +20,8 @@ export function ReuseSessions({
 }) {
   const sessions = useTuningSessions();
   const eligible = (sessions.data ?? []).filter(
-    (session) => session.managed_target_id === target.id && session.request.preset === preset && !isActive(session),
+    (session) =>
+      session.managed_target_id === target.id && session.request.preset === preset && !isActiveSession(session),
   );
   if (eligible.length === 0) return null;
   return (
