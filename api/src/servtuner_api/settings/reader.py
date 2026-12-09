@@ -37,6 +37,7 @@ from servtuner_api.settings.env import (
     ENV_BENCH_START_TIMEOUT_SECONDS,
     ENV_BENCH_TARGET_ANTI_AFFINITY,
     ENV_BENCH_TOLERATIONS,
+    ENV_BUNDLED_MOCK,
     ENV_CA_BUNDLE_FILE,
     ENV_DATA_CLAIM,
     ENV_DATA_FS_GROUP,
@@ -159,6 +160,7 @@ class SettingsReader:
         tuning_monitor = self._tuning_monitor()
         auth = self._read_auth()
         offline = self._boolean(ENV_OFFLINE, default=False)
+        bundled_mock = self._boolean(ENV_BUNDLED_MOCK, default=False)
         if self._problems:
             raise ConfigError(self._problems)
         return Settings(
@@ -180,6 +182,7 @@ class SettingsReader:
             auth=auth,
             image_registry=self._env.get(ENV_IMAGE_REGISTRY, "").strip().rstrip("/") or None,
             offline=offline,
+            bundled_mock=bundled_mock,
         )
 
     def _read_auth(self) -> AuthSettings:

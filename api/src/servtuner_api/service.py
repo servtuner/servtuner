@@ -118,10 +118,12 @@ class RunService:
         tuning_poll_seconds: float = DEFAULT_TUNING_POLL_SECONDS,
         offline: bool = False,
         image_registry: str | None = None,
+        bundled_mock: bool = False,
     ) -> None:
-        # Air-gapped installs, for GET /run-defaults.
+        # Air-gapped installs, and whether the mock is installed, for GET /run-defaults.
         self.offline = offline
         self.image_registry = image_registry
+        self.bundled_mock = bundled_mock
         self._scheduler_poll_seconds = scheduler_poll_seconds
         self.default_prometheus = default_prometheus
         self._validator = validator or SpecValidator(None)

@@ -11565,6 +11565,11 @@
         "additionalProperties": false,
         "description": "GET /run-defaults: what this install fills into a new RunSpec, so New run names it.",
         "properties": {
+          "bundled_mock": {
+            "default": false,
+            "title": "Bundled Mock",
+            "type": "boolean"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities",
             "default": {}

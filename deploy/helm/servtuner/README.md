@@ -102,6 +102,7 @@ releases (`deploy/helmfile.yaml`). The whole procedure is in `INSTALL.md`.
 | `SERVTUNER_BENCH_IMAGE` | bench image for Jobs | image reference | api (runner) |
 | `SERVTUNER_IMAGE_REGISTRY` | `global.imageRegistry` without a trailing slash, or empty; offered as the registry of managed server images | host[:port][/path] | api |
 | `SERVTUNER_OFFLINE` | `offline`: no public datasheet fallback, AWS pricing refused; passed to bench Jobs | `true` / `false` | api, bench |
+| `SERVTUNER_BUNDLED_MOCK` | `examples.bundledMock`: the mock of `deploy/mocks` is installed, so New run offers a run against it | `true` / `false` | api |
 | `SERVTUNER_BENCH_CPU`, `_MEMORY` | the bench pod's requests, equal to its limits (Guaranteed QoS); `bench.resources` | Kubernetes quantities; default `2`, `2Gi` | api (runner) |
 | `SERVTUNER_BENCH_TARGET_ANTI_AFFINITY` | keep the bench pod off the nodes of the workloads under test (`target.workload` and every upstream's); `bench.targetAntiAffinity` | `required` (default), `preferred` (single-node clusters) | api (runner) |
 | `SERVTUNER_BENCH_JOB_TTL_SECONDS` | `ttlSecondsAfterFinished` of bench Jobs; the spec ConfigMap and token Secret are owned by the Job and go with it | seconds; default `3600` | api (runner) |

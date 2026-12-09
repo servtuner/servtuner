@@ -14,3 +14,7 @@ rbac:
     # The snapshot reads the targets' workloads; with the subprocess runner bench is the api's
     # ServiceAccount, which the chart then binds to these read-only Roles.
     targetNamespaces: [servtuner-mock, servtuner-bifrost]
+
+# --load needs the mock installed, so New run may offer its example.
+examples:
+  bundledMock: true

@@ -139,6 +139,7 @@ def run_defaults(service: Service) -> RunDefaults:
         token_pricing=service.price_book.token_pricing(),
         offline=service.offline,
         image_registry=service.image_registry,
+        bundled_mock=service.bundled_mock,
         lmcache_image=released_image(build_info().version, service.image_registry),
         managed_namespace=service.managed_targets.managed_namespace,
         sidecar_device_classes=None if classes is None else list(classes),
