@@ -15,6 +15,7 @@ import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
+import { OBJECTIVE_LABELS } from "./objectives";
 
 const NAME = "bifrost-concurrency";
 
@@ -37,7 +38,15 @@ function detailWith(analysis: ExperimentAnalysis | null): ExperimentDetail {
     latest_run_at: "2026-11-21T09:30:00Z",
     varied_knobs: ["bifrost.concurrency"],
     comparison: {
-      runs: [{ ...succeededRun, experiment: NAME, knobs: { "bifrost.concurrency": 400 } }],
+      // The run the analysis compared, when there is one, so the comparison is current.
+      runs: [
+        {
+          ...succeededRun,
+          id: analysis?.run_ids[0] ?? succeededRun.id,
+          experiment: NAME,
+          knobs: { "bifrost.concurrency": 400 },
+        },
+      ],
       knobs: [],
       metrics: [],
       unindexed_run_ids: [],
@@ -97,6 +106,40 @@ describe("experiments", () => {
     expect(await screen.findByText("No configuration wins on SLO-max RPS")).toBeInTheDocument();
     expect(screen.getByText("These runs are not comparable")).toBeInTheDocument();
     expect(screen.getAllByText("single run").length).toBeGreaterThan(0);
+  });
+
+  it("says a comparison leaves out runs that finished after it, and shows the objective it used", async () => {
+    const analysis = analysisOf(winnerComparison);
+    // One finished after the comparison though it started before it; the others cannot be compared.
+    const finished = { ...succeededRun, id: "01JFINISHED000000000000000", created_at: "2026-11-21T09:45:00Z" };
+    const running = { ...succeededRun, id: "01JRUNNING0000000000000000", status: "running" as const };
+    const unindexed = { ...succeededRun, id: "01JUNINDEXED00000000000000" };
+    const detail = detailWith(analysis);
+    detail.comparison.runs = [...detail.comparison.runs, finished, running, unindexed];
+    detail.comparison.unindexed_run_ids = [unindexed.id];
+    server.use(http.get(`${TEST_API_BASE_URL}/experiments/:name`, () => HttpResponse.json<ExperimentDetail>(detail)));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText("This comparison is out of date")).toBeInTheDocument();
+    expect(screen.getByText(/^1 run finished after it/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Objective" })).toHaveValue(
+      OBJECTIVE_LABELS[winnerComparison.objective],
+    );
+  });
+
+  it("lists why the objective is unavailable when nothing could be ranked on it", async () => {
+    const comparison = structuredClone(winnerComparison);
+    comparison.recommendation = null;
+    comparison.rankings = comparison.rankings.filter((ranking) => ranking.objective !== comparison.objective);
+    for (const configuration of comparison.configurations)
+      for (const entry of configuration.objectives)
+        if (entry.objective === comparison.objective)
+          entry.estimate = { ...entry.estimate, value: null, unavailable_reason: "no stage met the SLOs" };
+    serveExperiment(analysisOf(comparison));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText(/could not be computed for every configuration/)).toBeInTheDocument();
+    // Once, though every configuration gives it.
+    const items = screen.getAllByRole("listitem").filter((item) => item.textContent === "no stage met the SLOs");
+    expect(items).toHaveLength(1);
   });
 
   it("compares on the chosen objective and shows bench's refusal", async () => {
