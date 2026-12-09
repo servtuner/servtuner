@@ -20,7 +20,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
 import { useGate } from "../../api/auth";
-import { useCreateSchedule, useRuns, useSchedules, useSubmittedSpec } from "../../api/hooks";
+import { useCreateSchedule, useRuns, useSchedules, useCloneSpec } from "../../api/hooks";
 import { QueryError, QueryFailure } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
@@ -37,7 +37,7 @@ export function SchedulesPage() {
   const [searchParams] = useSearchParams();
   const from = searchParams.get("from");
   const schedules = useSchedules();
-  const clone = useSubmittedSpec(from);
+  const clone = useCloneSpec(from);
   return (
     <Stack>
       <Title order={2}>Schedules</Title>

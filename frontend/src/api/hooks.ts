@@ -3,6 +3,7 @@ import { createContext, useContext, useMemo } from "react";
 import { ApiError, type ApiClient } from "./client";
 import { pollIntervalFor } from "./runStatus";
 import { KV_OFFLOAD_KNOB } from "./kvOffload";
+import { withoutSessionProvenance } from "./labels";
 import type {
   HostCredentialSlot,
   LogContainer,
@@ -351,12 +352,21 @@ export function useCreateRun() {
   });
 }
 
+const submittedSpecQuery = (client: ApiClient, runId: string | null) => ({
+  queryKey: ["run", runId, "spec.yaml"],
+  queryFn: () => client.getSubmittedSpec(runId ?? ""),
+  enabled: runId !== null,
+});
+
 export function useSubmittedSpec(runId: string | null) {
-  const client = useApiClient();
+  return useQuery(submittedSpecQuery(useApiClient(), runId));
+}
+
+/** A run's spec to clone or schedule: the submitted spec without a tuning session's provenance. */
+export function useCloneSpec(runId: string | null) {
   return useQuery({
-    queryKey: ["run", runId, "spec.yaml"],
-    queryFn: () => client.getSubmittedSpec(runId ?? ""),
-    enabled: runId !== null,
+    ...submittedSpecQuery(useApiClient(), runId),
+    select: (spec: string | null) => spec && withoutSessionProvenance(spec),
   });
 }
 
