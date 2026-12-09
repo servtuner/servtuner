@@ -89,7 +89,8 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
 
   await test.step("benchmark it", async () => {
     // Benchmark is a link only once the redeployed pod answers; the redeploy's own "Ready" wait
-    // can still see the old pod's badge, before the deploy request returns.
+    // can still see the old pod's badge, before the deploy request returns. The previous step's
+    // Container args check is what proves it returned (and forgot the old Ready): keep it first.
     const benchmark = page.getByRole("link", { name: "Benchmark" });
     await expect(benchmark).toBeVisible({ timeout: BOOT_MS });
     await benchmark.click();
