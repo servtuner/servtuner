@@ -10328,8 +10328,9 @@ type RequestRecord struct {
 	Error *string `json:"error,omitempty,omitzero"`
 
 	// The server's own message for a failed request (an error object in the stream,
-	// or a JSON error body), credentials redacted and at most 300 characters; absent
-	// when the server sent none.
+	// or a JSON error body), with credentials redacted (best effort) and at most 300
+	// characters. Written by servtuner's own load generator only; absent when the
+	// server sent none, and in older bundles.
 	ErrorDetail *string `json:"error_detail,omitempty,omitzero"`
 
 	// Time to the first visible content token. Later than ttft_seconds when the model

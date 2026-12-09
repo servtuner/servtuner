@@ -5,20 +5,13 @@ import (
 	"testing"
 )
 
-func TestErrorDetailKeepsTheMessageAndRedactsKeys(t *testing.T) {
-	for _, c := range []struct{ message, want string }{
-		{"The model is repeating the same chunk", "The model is repeating the same chunk"},
-		{"Incorrect API key provided: sk-proj-****abcd. Check it.", "Incorrect API key provided: [redacted] Check it."},
-		{"Authorization: Bearer abc.def rejected", "Authorization: [redacted] rejected"},
-		{"token 0123456789abcdefABCDEF0123 expired", "token [redacted] expired"},
-		{"model deepseek-r1-distill-qwen-32b-instruct-awq not found", "model deepseek-r1-distill-qwen-32b-instruct-awq not found"},
-		{"key the-target-token\nis wrong", "key [redacted] is wrong"},
-	} {
-		if got := errorDetail(c.message, "the-target-token"); got != c.want {
-			t.Errorf("errorDetail(%q) = %q, want %q", c.message, got, c.want)
-		}
+// The redaction rules are target.RedactText's, tested there; this checks the token, the
+// whitespace and the cap.
+func TestSafeDetailRedactsTheTokenAndBoundsTheMessage(t *testing.T) {
+	if got := safeDetail("key the-target-token\nis wrong", "the-target-token"); got != "key [REDACTED] is wrong" {
+		t.Errorf("safeDetail = %q", got)
 	}
-	if got := []rune(errorDetail(strings.Repeat("word ", 100), "")); len(got) != maxErrorDetailRunes {
+	if got := []rune(safeDetail(strings.Repeat("word ", 100), "")); len(got) != maxErrorDetailRunes {
 		t.Errorf("a long message keeps %d runes, want %d", len(got), maxErrorDetailRunes)
 	}
 }

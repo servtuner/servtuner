@@ -136,7 +136,7 @@ func TestErrorClasses(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":{"message":"Invalid key secret-token for model llama"}}`))
-		}), false, "", "http_401", 401, "Invalid key [redacted] for model llama"},
+		}), false, "", "http_401", 401, "Invalid key [REDACTED] for model llama"},
 		{"stream error object", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(`data: {"error":{"message":"boom","type":"server_error","code":"500"}}` + "\n\n"))
