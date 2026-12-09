@@ -1813,11 +1813,16 @@ def main(argv: list[str]) -> int:
         )
         return 2
     if deployment.forward_header and (
-        deployment.mode is not Security.TLS_OFF or deployment.tuning or deployment.tuning_host
+        deployment.mode is not Security.TLS_OFF
+        or deployment.load
+        or deployment.tuning
+        or deployment.tuning_host
     ):
         # The NetworkPolicy probe speaks plain HTTP to the api; tuning runs need no auth variant.
+        # Its one run is the short null-engine check, so --load's real runs would outlast its wait.
         print(
-            "e2e-cluster: --forward-header needs tls-off, without --tuning",
+            "e2e-cluster: --forward-header needs tls-off, "
+            "without --load (or --calibrate, which loads) or --tuning",
             file=sys.stderr,
         )
         return 2
