@@ -2750,6 +2750,11 @@ export interface components {
             count: number;
             /** Error Class */
             error_class: string;
+            /**
+             * Sample
+             * @description One server message of this class, from the stage's first request that carried one (the request record's error_detail).
+             */
+            sample?: string | null;
         };
         /**
          * EstimateRequest

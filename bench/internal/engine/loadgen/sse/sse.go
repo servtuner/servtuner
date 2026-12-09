@@ -391,7 +391,7 @@ func (p *parser) recordChunk(payload []byte) error {
 		return fmt.Errorf("decode stream chunk %q: %w", truncateForError(payload), err)
 	}
 	if len(decoded.Error) > 0 && string(decoded.Error) != "null" {
-		p.result.Error = decodeStreamError(decoded.Error)
+		p.result.Error = DecodeError(decoded.Error)
 	}
 	if decoded.Usage != nil {
 		p.result.Usage = decoded.Usage
@@ -457,9 +457,9 @@ func hasToolCalls(raw json.RawMessage) bool {
 	return len(trimmed) > 0 && string(trimmed) != "null" && string(trimmed) != "[]"
 }
 
-// decodeStreamError reads the error member, which is an object for OpenAI and
-// vLLM and a bare string for some gateways.
-func decodeStreamError(raw json.RawMessage) *StreamError {
+// DecodeError reads an error member, in a stream or a JSON error body: an
+// object for OpenAI and vLLM and a bare string for some gateways.
+func DecodeError(raw json.RawMessage) *StreamError {
 	var object struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`

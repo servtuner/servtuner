@@ -160,15 +160,15 @@ func row(ttft, e2e float64, status int64) engine.RequestRow {
 }
 
 func TestAggregateStageCountsErrorsByClassAndAchievedRate(t *testing.T) {
-	class := "timeout"
-	rows := []engine.RequestRow{row(0.1, 1, 200), row(0.1, 1, 200), row(0.1, 1, 503), {Status: 0, Error: &class}, {Status: 200, Error: &class}}
+	class, first, second := "timeout", "upstream timed out", "later message"
+	rows := []engine.RequestRow{row(0.1, 1, 200), row(0.1, 1, 200), row(0.1, 1, 503), {Status: 0, Error: &class}, {Status: 200, Error: &class, ErrorDetail: &first}, {Status: 0, Error: &class, ErrorDetail: &second}}
 	stage := input.Stage{Index: 3, OfferedRPS: 1, Start: testStart, End: testStart.Add(10 * time.Second)}
 	result := AggregateStage(StageInput{RunID: "run", Stage: stage, Rows: rows})
 	got := result.Aggregate
-	if got.StageIndex != 3 || got.Requests != 5 || got.Errors != 3 || got.AchievedRps != 0.5 {
+	if got.StageIndex != 3 || got.Requests != 6 || got.Errors != 4 || got.AchievedRps != 0.6 {
 		t.Errorf("aggregate = %+v", got)
 	}
-	want := map[string]int{"http_503": 1, "timeout": 2}
+	want := map[string]int{"http_503": 1, "timeout": 3}
 	if len(got.ErrorsByClass) != 2 {
 		t.Fatalf("errors by class = %+v", got.ErrorsByClass)
 	}
@@ -179,6 +179,10 @@ func TestAggregateStageCountsErrorsByClassAndAchievedRate(t *testing.T) {
 	}
 	if got.ErrorsByClass[0].ErrorClass > got.ErrorsByClass[1].ErrorClass {
 		t.Error("error classes must be sorted")
+	}
+	// Each class carries the first message the server sent for it, and none where it sent none.
+	if sample := got.ErrorsByClass[1].Sample; sample == nil || *sample != first || got.ErrorsByClass[0].Sample != nil {
+		t.Errorf("samples = %+v", got.ErrorsByClass)
 	}
 	if got.E2E.P50Seconds.Samples != 2 {
 		t.Errorf("latency statistics must use successful requests only, got %d samples", got.E2E.P50Seconds.Samples)

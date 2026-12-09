@@ -10,12 +10,13 @@ import (
 )
 
 // A LiteLLM run whose requests nearly all failed, with no LiteLLM series to read: the client's own
-// counts still raise X2, with the error classes.
+// counts still raise X2, with the error classes and the message the server sent.
 func TestClientErrorsRaiseAFindingWithoutServerMetrics(t *testing.T) {
 	run := input.Run{Spec: spec.RunSpec{Target: spec.Target{Type: spec.TargetTypeLitellm}}}
+	repeating := "The model is repeating the same chunk"
 	analysis := spec.AnalysisResult{Stages: []spec.StageAggregate{
 		{StageIndex: 0, Requests: 580, Errors: 571, ErrorsByClass: []spec.ErrorClassCount{{ErrorClass: "timeout", Count: 1}, {ErrorClass: "stream_error", Count: 570}}},
-		{StageIndex: 1, Requests: 580, Errors: 576, ErrorsByClass: []spec.ErrorClassCount{{ErrorClass: "stream_error", Count: 576}}},
+		{StageIndex: 1, Requests: 580, Errors: 576, ErrorsByClass: []spec.ErrorClassCount{{ErrorClass: "stream_error", Count: 576, Sample: &repeating}}},
 	}}
 	var outputs sizing.Outputs
 	adviseClientErrors(run, analysis, &outputs)
@@ -23,7 +24,7 @@ func TestClientErrorsRaiseAFindingWithoutServerMetrics(t *testing.T) {
 	if len(got) != 1 || got[0].Rule != RuleClientErrors || *got[0].Evidence[0].StageIndex != 1 {
 		t.Fatalf("one X2 at the worst stage: %+v", got)
 	}
-	if text := got[0].Evidence[0].Text; text != "576 of 580 requests failed (99.3%, above the 1% bound): stream_error 576" {
+	if text := got[0].Evidence[0].Text; text != "576 of 580 requests failed (99.3%, above the 1% bound): stream_error 576 (\"The model is repeating the same chunk\")" {
 		t.Errorf("evidence = %q", text)
 	}
 	if got[0].Target.Namespace == "" {
