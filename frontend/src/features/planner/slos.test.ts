@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { secondsAsDuration, slosFromQuery } from "./slos";
+import { peakFromSloMax, secondsAsDuration, slosFromQuery } from "./slos";
 
 describe("a plan's SLOs from a link", () => {
   it("writes seconds as a duration the planner reads", () => {
@@ -16,5 +16,13 @@ describe("a plan's SLOs from a link", () => {
       max_error_rate: 0.05,
     });
     expect(slosFromQuery("max_error_rate:lots,itl_p95:")).toEqual({});
+  });
+});
+
+describe("a plan's peak from a run", () => {
+  it("is what one server holds with 20% headroom, rounded down to three digits", () => {
+    expect(peakFromSloMax(21.966666666666665)).toBe(17.5); // 17.57: rounding up would need two servers
+    expect(peakFromSloMax(100)).toBe(80);
+    expect(peakFromSloMax(1234.5)).toBe(987);
   });
 });
