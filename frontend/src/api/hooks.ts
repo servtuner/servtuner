@@ -626,6 +626,16 @@ export function useManagedTargets() {
   return useQuery({ queryKey: ["managed-targets"], queryFn: () => client.listManagedTargets() });
 }
 
+/**
+ * One managed server read from the list every page shares, not fetched by id: a deleted one is
+ * known by its absence, so it costs no request that fails. ``isDeleted`` waits for the list.
+ */
+export function useListedManagedTarget(id: string) {
+  const targets = useManagedTargets();
+  const target = targets.data?.find((candidate) => candidate.id === id);
+  return { target, isDeleted: targets.data !== undefined && target === undefined };
+}
+
 export type ManagedTargetSave = {
   body: ManagedTargetCreate;
   // Pasted host credentials, sent after the target is saved (write-only, never in the body).

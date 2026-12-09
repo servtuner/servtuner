@@ -866,6 +866,23 @@ describe("tuning", () => {
     expect(deployed).toEqual({ knobs: { "vllm.tensor_parallel_size": 2 } });
   });
 
+  it("knows its deleted server from the list, with no request for it", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(done)),
+      http.get(`${API}/managed-targets`, () => HttpResponse.json([])),
+      http.get(`${API}/managed-targets/:id`, ({ params }) => {
+        asked.push(String(params.id));
+        return HttpResponse.json({ detail: "not found" }, { status: 404 });
+      }),
+    );
+    renderApp(`/tuning/${done.id}`);
+    const deploy = await screen.findByRole("button", { name: "Deploy this configuration" });
+    await waitFor(() => expect(deploy).toBeDisabled());
+    expect(deploy).toHaveAttribute("title", "Its managed server was deleted");
+    expect(asked).toEqual([]);
+  });
+
   it("offers no deploy while the session still holds the target", async () => {
     const running: TuningSession = { ...done, status: "running", step: { phase: "propose" } };
     server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json(running)));

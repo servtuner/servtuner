@@ -1,7 +1,6 @@
 import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { useNavigate } from "react-router";
-import { ApiError } from "../../api/client";
-import { useManagedTarget, useManagedTargetActions } from "../../api/hooks";
+import { useListedManagedTarget, useManagedTargetActions } from "../../api/hooks";
 import { formatBytes, formatNumber } from "../../components/format";
 import type { ObjectiveName, VllmKnobs } from "../../api/types";
 import { useGate } from "../../api/auth";
@@ -317,9 +316,8 @@ function badgeOf(recommendation: Recommendation): {
 function DeployRecommendation({ targetId, knobs }: { targetId: string; knobs: VllmKnobs }) {
   const deployGate = useGate("targets.write");
   const { deploy } = useManagedTargetActions(targetId);
-  const target = useManagedTarget(targetId);
+  const { isDeleted } = useListedManagedTarget(targetId);
   const navigate = useNavigate();
-  const isDeleted = target.error instanceof ApiError && target.error.status === 404;
   return (
     <Stack gap={4}>
       <Group>
