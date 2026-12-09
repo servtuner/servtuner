@@ -122,7 +122,9 @@ describe("run detail tabs", () => {
     serveAnalysed(empty);
     renderApp(`/runs/${succeededRun.id}?tab=latency`);
     expect(await screen.findByText("Nothing to chart")).toBeInTheDocument();
-    expect(screen.getByText(/^No stage completed requests, so there is nothing to chart/)).toBeInTheDocument();
+    expect(
+      screen.getByText("No stage completed a request, so there is nothing to chart: the reason is above the tabs."),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Latency over time")).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Config" }));
     expect(screen.queryByText("Nothing to chart")).toBeNull(); // only chart tabs give way

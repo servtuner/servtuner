@@ -2,7 +2,7 @@ import { Alert, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { useRunDocument } from "../../../api/hooks";
 import type { RunStatus } from "../../../api/types";
-import { hasNoCompletedRequests, qualityReason } from "../runData";
+import { hasNoCompletedRequests } from "../runData";
 
 /**
  * A chart tab's content, or one line saying why there is nothing to chart: a run whose stages
@@ -19,10 +19,9 @@ export function RunDataGate({
 }) {
   const analysis = useRunDocument("getAnalysis", runId, status);
   if (!hasNoCompletedRequests(analysis.data)) return <>{children}</>;
-  const reason = qualityReason(analysis.data);
   return (
     <Alert variant="light" color="gray" title="Nothing to chart">
-      <Text size="sm">No stage completed requests, so there is nothing to chart{reason ? `: ${reason}` : "."}</Text>
+      <Text size="sm">No stage completed a request, so there is nothing to chart: the reason is above the tabs.</Text>
     </Alert>
   );
 }
