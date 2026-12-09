@@ -29,7 +29,8 @@ func errorRateBound(run input.Run) float64 {
 }
 
 // adviseClientErrors adds X2 for the stage with the highest client error rate, when that rate is
-// above the run's max_error_rate SLO (or 1%), naming the error classes the client recorded.
+// above the run's max_error_rate SLO (or 1%), naming the error classes the client recorded, each
+// with a message the server sent for it when there was one.
 func adviseClientErrors(run input.Run, analysis spec.AnalysisResult, outputs *sizing.Outputs) {
 	bound := errorRateBound(run)
 	worst, worstRate := -1, 0.0
@@ -50,6 +51,9 @@ func adviseClientErrors(run input.Run, analysis spec.AnalysisResult, outputs *si
 	byClass := make([]string, len(classes))
 	for i, class := range classes {
 		byClass[i] = fmt.Sprintf("%s %d", class.ErrorClass, class.Count)
+		if class.Sample != nil {
+			byClass[i] += fmt.Sprintf(" (%q)", *class.Sample)
+		}
 	}
 	text := fmt.Sprintf("%d of %d requests failed (%.1f%%, above the %s bound)", stage.Errors, stage.Requests, 100*worstRate, formatPercent(bound))
 	if len(byClass) > 0 {

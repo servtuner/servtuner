@@ -160,6 +160,7 @@ func AggregateStage(in StageInput) StageResult {
 	var series stageSeries
 	var shares cachedShares
 	classes := map[string]int{}
+	samples := map[string]string{} // the first server message of each class
 	var good int
 	for _, row := range in.Rows {
 		if lag, known := SendLag(row); known {
@@ -168,7 +169,11 @@ func AggregateStage(in StageInput) StageResult {
 		series.addTokens(row)
 		if IsFailedRequest(row) {
 			aggregate.Errors++
-			classes[ErrorClass(row)]++
+			class := ErrorClass(row)
+			classes[class]++
+			if _, has := samples[class]; !has && row.ErrorDetail != nil {
+				samples[class] = *row.ErrorDetail
+			}
 			continue
 		}
 		series.addLatencies(row)
@@ -178,7 +183,11 @@ func AggregateStage(in StageInput) StageResult {
 		}
 	}
 	for _, class := range sortedKeys(classes) {
-		aggregate.ErrorsByClass = append(aggregate.ErrorsByClass, spec.ErrorClassCount{ErrorClass: class, Count: classes[class]})
+		count := spec.ErrorClassCount{ErrorClass: class, Count: classes[class]}
+		if sample, has := samples[class]; has {
+			count.Sample = &sample
+		}
+		aggregate.ErrorsByClass = append(aggregate.ErrorsByClass, count)
 	}
 	if seconds > 0 && len(in.Rows) > 0 {
 		goodput := float64(good) / seconds

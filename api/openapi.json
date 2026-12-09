@@ -3182,6 +3182,19 @@
             "minLength": 1,
             "title": "Error Class",
             "type": "string"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One server message of this class, from the stage's first request that carried one (the request record's error_detail).",
+            "title": "Sample"
           }
         },
         "required": [

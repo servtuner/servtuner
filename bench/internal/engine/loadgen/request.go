@@ -36,6 +36,7 @@ type outcome struct {
 	scheduledAt, sentAt time.Time
 	status              int
 	errorClass          string
+	errorDetail         string // the server's message, before errorDetail redacts it
 	ttfb, ttft          *time.Duration
 	firstContent        *time.Duration
 	interTokenLatencies []time.Duration
@@ -153,8 +154,8 @@ func (r *runState) send(request workload.Request, scheduledAt time.Time) outcome
 	body := &errorTrackingReader{reader: response.Body}
 	switch {
 	case response.StatusCode < 200 || response.StatusCode >= 300:
-		_, _ = io.Copy(io.Discard, io.LimitReader(body, maxErrorBodyBytes))
-		result.errorClass = httpErrorClass(response.StatusCode)
+		content, _ := io.ReadAll(io.LimitReader(body, maxErrorBodyBytes))
+		result.errorClass, result.errorDetail = httpErrorClass(response.StatusCode), errorBodyMessage(content)
 	case request.Streaming:
 		r.readStream(&result, body, sentAt)
 	default:
@@ -205,6 +206,9 @@ func (r *runState) readStream(result *outcome, body *errorTrackingReader, sentAt
 	result.interTokenLatencies = parsed.InterTokenLatencies()
 	result.usage = parsed.Usage
 	result.errorClass = classifyStream(parsed, parseErr, body.err)
+	if parsed.Error != nil {
+		result.errorDetail = parsed.Error.Message
+	}
 }
 
 // classifyStream names how a stream that answered 200 went wrong, or returns ""
@@ -263,6 +267,7 @@ func (t *errorTrackingReader) Read(buffer []byte) (int, error) {
 // requests are warmup rows too, but never calibrate: the prefixes were cut at
 // the ratio warmup left, and the stages must cut them the same way.
 func (r *runState) record(phase engine.Phase, request workload.Request, result outcome) {
+	result.errorDetail = errorDetail(result.errorDetail, r.engine.options.BearerToken)
 	if phase.StageIndex == nil {
 		r.noteWarmup(request, result, !phase.Prime)
 	}
@@ -321,6 +326,9 @@ func requestRow(phase engine.Phase, request workload.Request, result outcome) en
 	}
 	if result.errorClass != "" {
 		row.Error = &result.errorClass
+	}
+	if result.errorDetail != "" {
+		row.ErrorDetail = &result.errorDetail
 	}
 	return row
 }

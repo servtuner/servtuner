@@ -2597,6 +2597,10 @@ type ErrorClassCount struct {
 
 	// ErrorClass corresponds to the JSON schema field "error_class".
 	ErrorClass string `json:"error_class"`
+
+	// One server message of this class, from the stage's first request that carried
+	// one (the request record's error_detail).
+	Sample *string `json:"sample,omitempty,omitzero"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -2621,6 +2625,9 @@ func (j *ErrorClassCount) UnmarshalJSON(value []byte) error {
 	}
 	if utf8.RuneCountInString(string(plain.ErrorClass)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "error_class", 1)
+	}
+	if plain.Sample != nil && utf8.RuneCountInString(string(*plain.Sample)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "sample", 1)
 	}
 	*j = ErrorClassCount(plain)
 	return nil
@@ -10323,6 +10330,11 @@ type RequestRecord struct {
 	// Error class, absent on success.
 	Error *string `json:"error,omitempty,omitzero"`
 
+	// The server's own message for a failed request (an error object in the stream,
+	// or a JSON error body), credentials redacted and at most 300 characters; absent
+	// when the server sent none.
+	ErrorDetail *string `json:"error_detail,omitempty,omitzero"`
+
 	// Time to the first visible content token. Later than ttft_seconds when the model
 	// emits reasoning or tool-call tokens first. Absent when no content token
 	// arrived.
@@ -10441,6 +10453,9 @@ func (j *RequestRecord) UnmarshalJSON(value []byte) error {
 	}
 	if plain.Error != nil && utf8.RuneCountInString(string(*plain.Error)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "error", 1)
+	}
+	if plain.ErrorDetail != nil && utf8.RuneCountInString(string(*plain.ErrorDetail)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "error_detail", 1)
 	}
 	if plain.FirstContentSeconds != nil && 0 > *plain.FirstContentSeconds {
 		return fmt.Errorf("field %s: must be >= %v", "first_content_seconds", 0)

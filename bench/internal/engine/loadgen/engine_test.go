@@ -1,6 +1,7 @@
 package loadgen
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -127,19 +128,26 @@ func TestErrorClasses(t *testing.T) {
 		options     string
 		want        string
 		wantStatus  int64
+		wantDetail  string // the row's error_detail, "" for none
 	}{
-		{"http error", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "busy", http.StatusServiceUnavailable) }), false, "", "http_503", 503},
+		// A plain-text body is no message worth keeping; a JSON one is, with the key it echoes redacted.
+		{"http error", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "busy", http.StatusServiceUnavailable) }), false, "", "http_503", 503, ""},
+		{"json http error", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid key secret-token for model llama"}}`))
+		}), false, "", "http_401", 401, "Invalid key [redacted] for model llama"},
 		{"stream error object", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(`data: {"error":{"message":"boom","type":"server_error","code":"500"}}` + "\n\n"))
-		}), true, "", ErrorStream, 200},
+		}), true, "", ErrorStream, 200, "boom"},
 		{"truncated stream", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"a"}}]}` + "\n\n"))
 			w.(http.Flusher).Flush()
 			panic(http.ErrAbortHandler) // drops the connection mid-stream
-		}), true, "", ErrorTruncated, 200},
-		{"timeout", blockUntilClientGone, false, "timeout", ErrorTimeout, 0},
+		}), true, "", ErrorTruncated, 200, ""},
+		{"timeout", blockUntilClientGone, false, "timeout", ErrorTimeout, 0, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,10 +155,13 @@ func TestErrorClasses(t *testing.T) {
 			if tc.options == "timeout" {
 				runSpec.Engine.Options = spec.EngineOptions{OptionRequestTimeoutSeconds: 0.2}
 			}
-			rows := runRows(t, Options{}, runSpec)
+			rows := runRows(t, Options{BearerToken: "secret-token"}, runSpec)
 			for _, row := range rows {
 				if errorOf(row) != tc.want || row.Status != tc.wantStatus {
 					t.Fatalf("error %q status %d, want %q %d", errorOf(row), row.Status, tc.want, tc.wantStatus)
+				}
+				if detail := cmp.Or(row.ErrorDetail, new(string)); *detail != tc.wantDetail {
+					t.Fatalf("error_detail %q, want %q", *detail, tc.wantDetail)
 				}
 			}
 		})

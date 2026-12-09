@@ -77,6 +77,13 @@ class RequestRecord(BaseModel):
     error: Annotated[
         str | None, Field(description="Error class, absent on success.", min_length=1)
     ] = None
+    error_detail: Annotated[
+        str | None,
+        Field(
+            description="The server's own message for a failed request (an error object in the stream, or a JSON error body), credentials redacted and at most 300 characters; absent when the server sent none.",
+            min_length=1,
+        ),
+    ] = None
     phase: Annotated[
         Phase,
         Field(

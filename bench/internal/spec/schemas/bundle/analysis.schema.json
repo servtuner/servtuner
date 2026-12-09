@@ -300,6 +300,11 @@
         "count": {
           "type": "integer",
           "minimum": 0
+        },
+        "sample": {
+          "description": "One server message of this class, from the stage's first request that carried one (the request record's error_detail).",
+          "type": "string",
+          "minLength": 1
         }
       }
     },

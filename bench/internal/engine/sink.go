@@ -25,6 +25,9 @@ type RequestRow struct {
 	RequestBytes      *int64  `parquet:"request_bytes,optional"`
 	Status            int64   `parquet:"status"`
 	Error             *string `parquet:"error,optional"`
+	// ErrorDetail is the server's own message for a failed request, redacted
+	// (loadgen's errorDetail); nil when it sent none and in older bundles.
+	ErrorDetail *string `parquet:"error_detail,optional"`
 	// Phase is RowPhaseWarmup or RowPhaseStage. Rows read from a bundle that
 	// predates the column have "", which readers treat as a stage row.
 	Phase string `parquet:"phase"`

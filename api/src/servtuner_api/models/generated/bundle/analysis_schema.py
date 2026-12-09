@@ -91,6 +91,13 @@ class ErrorClassCount(BaseModel):
     )
     error_class: Annotated[str, Field(min_length=1)]
     count: Annotated[int, Field(ge=0)]
+    sample: Annotated[
+        str | None,
+        Field(
+            description="One server message of this class, from the stage's first request that carried one (the request record's error_detail).",
+            min_length=1,
+        ),
+    ] = None
 
 
 class GroupDifference1(BaseModel):
