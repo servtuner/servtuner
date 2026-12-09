@@ -33,3 +33,17 @@ export function slosFromQuery(text: string): Slos {
   }
   return slos;
 }
+
+// plan-request.schema.json's replica_headroom default: the share of a server's SLO-max kept free.
+export const DEFAULT_REPLICA_HEADROOM = 0.2;
+const PEAK_DIGITS = 3; // significant digits of a starting peak, so the input reads as typed
+
+/**
+ * The peak a plan from a run starts at: what one server holds keeping the default headroom free,
+ * rounded down so the first view is a plan, not "one server does not hold the peak".
+ */
+export function peakFromSloMax(sloMaxRps: number): number {
+  const holds = sloMaxRps * (1 - DEFAULT_REPLICA_HEADROOM);
+  const step = 10 ** (Math.floor(Math.log10(holds)) - (PEAK_DIGITS - 1));
+  return Number((Math.floor(holds / step) * step).toPrecision(PEAK_DIGITS));
+}

@@ -18,7 +18,7 @@ import { PageIntro } from "../../components/PageIntro";
 import { CalculationTree, type Overrides } from "./CalculationTree";
 import { PlanInputs } from "./PlanInputs";
 import { PlanResults } from "./PlanResults";
-import { slosFromAnalysis, slosFromQuery } from "./slos";
+import { peakFromSloMax, slosFromAnalysis, slosFromQuery } from "./slos";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { Allowed } from "../auth/Allowed";
@@ -40,8 +40,8 @@ const DEFAULT_REQUEST: PlanRequest = {
 /**
  * The capacity planner and the scenario workbench are one page. Every number comes from servtuner plan through
  * POST /scenarios/evaluate; the page does no plan math. ?runs= picks the runs; their SLOs come from ?slos=
- * (ttft_p95:500ms,…) or else from the first run's own, and the peak from its SLO-max, so a run's Plan capacity
- * link shows a plan at once.
+ * (ttft_p95:500ms,…) or else from the first run's own, and the peak from what one of its servers holds, so a
+ * run's Plan capacity link shows a plan at once.
  */
 export function PlannerPage() {
   const { scenarioId } = useParams();
@@ -68,7 +68,8 @@ export function PlannerPage() {
   const linkedSlos =
     slosParam !== null ? slosFromQuery(slosParam) : runAnalysis.data && slosFromAnalysis(runAnalysis.data);
   const slos = linkedSlos && Object.keys(linkedSlos).length > 0 ? linkedSlos : DEFAULT_REQUEST.slos;
-  const peak = runAnalysis.data?.capacity.slo_max?.rps ?? DEFAULT_REQUEST.peak_rps;
+  const sloMax = runAnalysis.data?.capacity.slo_max?.rps;
+  const peak = sloMax ? peakFromSloMax(sloMax) : DEFAULT_REQUEST.peak_rps;
   const initial: PlanCreate = saved.data?.scenario ?? {
     request: { ...DEFAULT_REQUEST, peak_rps: peak, slos },
     run_ids: fromRuns,

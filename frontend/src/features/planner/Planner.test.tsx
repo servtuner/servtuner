@@ -8,6 +8,7 @@ import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
+import { peakFromSloMax } from "./slos";
 
 const API = TEST_API_BASE_URL;
 
@@ -171,6 +172,10 @@ describe("capacity planner", () => {
     // bifrost-concurrency-bound's thresholds: TTFT p95 1 s, E2E p95 5 s, 5% errors.
     expect(bodies.at(-1)?.request.slos).toEqual({ ttft_p95: "1s", e2e_p95: "5s", max_error_rate: 0.05 });
     expect(screen.getByRole("textbox", { name: "TTFT p95" })).toHaveValue("1s");
+    // The peak starts at what one server holds with the default headroom, rounded down.
+    const sloMax = goldenAnalysis.capacity.slo_max!.rps;
+    expect(bodies.at(-1)?.request.peak_rps).toBe(peakFromSloMax(sloMax));
+    expect(bodies.at(-1)?.request.peak_rps).toBeLessThanOrEqual(sloMax * 0.8);
   });
 
   it("takes the SLOs a link names over the run's", async () => {

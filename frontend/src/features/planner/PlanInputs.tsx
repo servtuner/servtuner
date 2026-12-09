@@ -3,6 +3,7 @@ import { useRuns } from "../../api/hooks";
 import type { PlanRequest } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { scalesOut } from "../../api/runStatus";
+import { DEFAULT_REPLICA_HEADROOM } from "./slos";
 
 type Slos = PlanRequest["slos"];
 type DurationSlo = Exclude<keyof Slos, "max_error_rate">;
@@ -119,7 +120,7 @@ export function PlanInputs({
           min={0}
           max={90}
           suffix="%"
-          placeholder="Default: 20%"
+          placeholder={`Default: ${DEFAULT_REPLICA_HEADROOM * 100}%`}
           value={request.replica_headroom == null ? "" : Math.round(request.replica_headroom * 100)}
           onChange={(value) => set({ replica_headroom: value === "" ? undefined : Number(value) / 100 })}
         />
