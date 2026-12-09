@@ -457,6 +457,11 @@ func (c *checker) readWorkload(ctx context.Context) {
 			}
 		}
 	}
+	// A refused pod list leaves no pods; a refused node or controller read alongside pods is not this.
+	if len(pods) == 0 && slices.Contains(captured.ForbiddenNamespaces, selector.Namespace) {
+		finish(spec.CheckStepStatusFailed, "servtuner may not read pods in namespace %s: add it to the chart's rbac.bench.targetNamespaces, or set rbac.bench.allNamespaces.", selector.Namespace)
+		return
+	}
 	if len(pods) == 0 {
 		detail := ""
 		if len(captured.Problems) > 0 {
@@ -497,6 +502,19 @@ func (c *checker) probe(ctx context.Context, client *prometheus.Client, catalog 
 	return results[0]
 }
 
+// requestsNoGPU: the snapshot read the target's pods and none requests a GPU, by
+// nvidia.com/gpu or a DRA claim (a CPU vLLM, or the mock), so DCGM series are not expected.
+func (c *checker) requestsNoGPU() bool {
+	for _, snapshot := range c.snapshots {
+		for _, workload := range snapshot.Workloads {
+			if workload.Role == spec.WorkloadRoleTarget && workload.HardwareProfile != nil {
+				return workload.HardwareProfile.Accelerator == target.AcceleratorNone
+			}
+		}
+	}
+	return false
+}
+
 func detailOf(result spec.OptionalCatalogResult) string {
 	if result.Detail == nil {
 		return ""
@@ -532,6 +550,8 @@ func (c *checker) probeCatalog(ctx context.Context, catalog spec.CatalogName, re
 	switch {
 	case requireNode && (err != nil || selectors.NodeRegex == ""):
 		return catalogProbe{noNode: true}
+	case err != nil && c.workload != nil && c.workload.Status == spec.CheckStepStatusFailed:
+		return catalogProbe{skipped: "The Kubernetes workload check failed, so the target's pods are unknown."}
 	case err != nil:
 		return catalogProbe{problem: fmt.Sprintf("Cannot select the target's series: %v", err)}
 	}
@@ -574,6 +594,10 @@ func (c *checker) gpuMetrics(ctx context.Context) {
 	asked := c.request.Prometheus != nil && slices.Contains(c.request.Prometheus.OptionalCatalogs, string(spec.CatalogNameDcgm))
 	if c.target.Type != spec.TargetTypeVllm && !asked {
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "Not a GPU server, and the dcgm catalog is not asked for.")
+		return
+	}
+	if !asked && c.requestsNoGPU() {
+		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "Not a GPU server: its pods request no GPU.")
 		return
 	}
 	probe := c.probeCatalog(ctx, spec.CatalogNameDcgm, true)

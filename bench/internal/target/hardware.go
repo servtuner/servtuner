@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,10 +32,10 @@ const (
 
 	resourceNvidiaGPU = "nvidia.com/gpu"
 
-	// acceleratorNone is the profile's accelerator for a workload that requests
-	// no GPU; acceleratorUnknown is one that requests a GPU on nodes that carry
-	// no label naming it.
-	acceleratorNone    = "none"
+	// AcceleratorNone is the profile's accelerator for a workload that requests
+	// no GPU, neither nvidia.com/gpu nor a DRA resource claim; acceleratorUnknown
+	// is one that requests a GPU on nodes that carry no label naming it.
+	AcceleratorNone    = "none"
 	acceleratorUnknown = "unknown"
 
 	instanceTypeLocal = "local"
@@ -59,11 +60,15 @@ func buildHardwareProfile(pods []corev1.Pod, nodes []nodeObservation) *spec.Hard
 		return nil
 	}
 	gpuCount := gpusPerPod(pods)
-	profile := &spec.HardwareProfile{Accelerator: acceleratorNone}
-	if gpuCount > 0 {
+	profile := &spec.HardwareProfile{Accelerator: AcceleratorNone}
+	if gpuCount > 0 || claimsResources(pods) {
+		// A DRA claim (LMCache's sidecar placement) may hold the GPU: the accelerator is the
+		// node's, though the count is not known.
 		profile.Accelerator = valueAcrossNodes(nodes, acceleratorUnknown, func(node nodeObservation) string {
 			return firstLabel(node.labels, acceleratorLabels...)
 		})
+	}
+	if gpuCount > 0 {
 		profile.GpuCountPerPod = &gpuCount
 		profile.GpuMemoryBytes = integerAcrossNodes(nodes, func(node nodeObservation) int {
 			mebibytes, _ := strconv.Atoi(node.labels[labelNvidiaGPUMemoryMiB])
@@ -104,6 +109,11 @@ func DeclaredHardwareProfile(declared spec.DeclaredHardware) *spec.HardwareProfi
 	hardwareProfileID := hardwareProfileID(*profile)
 	profile.HardwareProfileId = &hardwareProfileID
 	return profile
+}
+
+// claimsResources: some pod asks for a DRA resource claim, which may be a GPU.
+func claimsResources(pods []corev1.Pod) bool {
+	return slices.ContainsFunc(pods, func(pod corev1.Pod) bool { return len(pod.Spec.ResourceClaims) > 0 })
 }
 
 // gpusPerPod is the most GPUs any pod asks for. A limit wins over a request,

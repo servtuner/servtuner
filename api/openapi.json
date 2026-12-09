@@ -10985,7 +10985,8 @@
           "oom_restart",
           "burst_stage",
           "stream_batched",
-          "cache_not_steady"
+          "cache_not_steady",
+          "no_successful_requests"
         ],
         "title": "QualityIssueCode",
         "type": "string"

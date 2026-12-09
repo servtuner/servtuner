@@ -32,7 +32,7 @@ const (
 	nodeQueue           = NodeQueue
 	nodeBytesPerRequest = "queue.m"
 	nodeBaselineMemory  = "queue.WS0"
-	nodeMemoryAtLimit   = "queue.memory_at_C_B"
+	NodeMemoryAtLimit   = "queue.memory_at_C_B"
 	nodeMemoryAtMaximum = "queue.memory_at_C_B_max"
 	mebibyte            = 1048576 // bytes in one MiB (1024 × 1024)
 	// limitHeadroom is the sizing's h_lim parameter, shared in the graph.
@@ -92,6 +92,12 @@ type Input struct {
 	// runs only with both.
 	Memory          *MemoryFit
 	MemoryLimitNode string
+}
+
+// HasKnobs says whether servtuner recommends C and B for a target type: the knobs exist only
+// on Bifrost so far.
+func HasKnobs(targetType spec.TargetType) bool {
+	return targetType == spec.TargetTypeBifrost
 }
 
 // Add puts the queueing nodes into the graph and returns the C and B
@@ -179,7 +185,7 @@ func addMemoryCheck(graph *derive.Graph, in Input, hasSLO bool, source *derive.S
 	if hasSLO {
 		held = fmt.Sprintf("(%s + %s)", nodeConcurrency, nodeQueue)
 	}
-	graph.AddDerived(nodeMemoryAtLimit, "Working set at C + B, with the limit's headroom", "bytes",
+	graph.AddDerived(NodeMemoryAtLimit, "Working set at C + B, with the limit's headroom", "bytes",
 		fmt.Sprintf("(%s + %s * %s) * (1 + %s)", nodeBaselineMemory, nodeBytesPerRequest, held, limitHeadroom))
 	if hasSLO {
 		// The other end of the buffer trade-off: a queue as deep as the SLO
@@ -233,16 +239,18 @@ func Checks(result *derive.Result, in *Input) []string {
 				derive.FormatNumber(rho), utilizationCeiling, derive.FormatNumber(in.Operating.CoefficientOfVariation)))
 		}
 	}
+	// Sizing puts the working set at C + B into the limit, so this fires only when a scenario
+	// override sets the limit below it.
 	if in != nil && in.MemoryLimitNode != "" {
-		needed, hasNeeded := result.Value(nodeMemoryAtLimit)
+		needed, hasNeeded := result.Value(NodeMemoryAtLimit)
 		limit, hasLimit := result.Value(in.MemoryLimitNode)
 		if hasNeeded && hasLimit && needed > limit {
 			remedy := "lower C and add replicas, or raise the memory limit"
 			if queue, ok := result.Value(nodeQueue); ok && queue > 0 {
 				remedy = "lower B first (an oversized queue is the usual cause), then raise memory"
 			}
-			checks = append(checks, fmt.Sprintf("At the recommended C and B the working set could reach %s bytes with headroom, past the %s-byte memory limit: %s.",
-				derive.FormatNumber(needed), derive.FormatNumber(limit), remedy))
+			checks = append(checks, fmt.Sprintf("At the recommended C and B the working set could reach %s with headroom, past the %s memory limit: %s.",
+				derive.FormatBytes(needed), derive.FormatBytes(limit), remedy))
 		}
 	}
 	var currentBuffer *float64

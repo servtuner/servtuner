@@ -67,7 +67,7 @@
       ]
     },
     "qualityIssueCode": {
-      "description": "The data quality checks. cache_not_steady: a shared-prefix run, or a conversation run recorded with the staggered layout and at least as many concurrent conversations as turns, whose first usable stage hit the prefix cache far less than the later ones, so the cache was still filling and the stages measured different caches; the run is excluded from comparisons.",
+      "description": "The data quality checks. cache_not_steady: a shared-prefix run, or a conversation run recorded with the staggered layout and at least as many concurrent conversations as turns, whose first usable stage hit the prefix cache far less than the later ones, so the cache was still filling and the stages measured different caches; the run is excluded from comparisons. no_successful_requests: every request of the stage failed, so it measured nothing and is excluded.",
       "type": "string",
       "enum": [
         "achieved_rps_low",
@@ -85,7 +85,8 @@
         "oom_restart",
         "burst_stage",
         "stream_batched",
-        "cache_not_steady"
+        "cache_not_steady",
+        "no_successful_requests"
       ]
     },
     "qualityIssue": {

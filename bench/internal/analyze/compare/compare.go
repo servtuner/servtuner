@@ -193,8 +193,7 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		result.ExcludedRuns = append(result.ExcludedRuns, spec.ExcludedRun{RunId: run.ID, Reason: droppedReason(run)})
 	}
 	if len(ranked) < 2 {
-		result.Comparability.Issues = append(result.Comparability.Issues, issue(spec.ComparisonIssueCodeTooFewConfigurations,
-			"only one configuration: there is nothing to compare it with"))
+		result.Comparability.Issues = append(result.Comparability.Issues, issue(spec.ComparisonIssueCodeTooFewConfigurations, tooFewRanked))
 	}
 	reference := referenceStage(rankedOn)
 	result.ReferenceStageIndex = reference

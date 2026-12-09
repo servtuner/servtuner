@@ -106,6 +106,12 @@ func CheckStage(in StageInput) (StageOutcome, error) {
 	aggregated := in.Aggregate.Aggregate
 	expected := in.Stage.OfferedRPS * in.Stage.Duration().Seconds()
 	required := requiredRequests(expected, in.Validity)
+	// A stage where every request failed measured nothing: no latency, no capacity. It leads,
+	// since it is the cause of whatever else the stage shows.
+	isAnySuccess := aggregated.Errors < aggregated.Requests
+	if aggregated.Requests > 0 && !isAnySuccess {
+		add(spec.QualityIssueCodeNoSuccessfulRequests, "all %d requests failed", aggregated.Requests)
+	}
 	isRateOK := aggregated.Requests > 0 && expected > 0 && float64(aggregated.Requests) >= required
 	if !isRateOK {
 		add(spec.QualityIssueCodeAchievedRpsLow, "achieved %.2f RPS is %.1f%% of the offered %.2f, below the required %.1f%%",
@@ -150,7 +156,7 @@ func CheckStage(in StageInput) (StageOutcome, error) {
 		add(spec.QualityIssueCodeInsufficientSamples, "%s", message)
 	}
 
-	isValid := isRateOK && isLagOK && len(clientBound.reasons) == 0 && clientBound.targetSaturated == "" && stalled == ""
+	isValid := isRateOK && isAnySuccess && isLagOK && len(clientBound.reasons) == 0 && clientBound.targetSaturated == "" && stalled == ""
 	outcome.Quality = spec.StageQuality{
 		StageIndex:    in.Stage.Index,
 		IsValid:       isValid,

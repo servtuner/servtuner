@@ -245,7 +245,7 @@ func TestTheMemoryCheckComparesCPlusBWithTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// (200 MB + 4 MB × (209 + 10)) × 1.3 = 1.399 GB, past 1 GB.
-	if got, _ := result.Value(nodeMemoryAtLimit); math.Abs(got-1398.8e6) > 1e3 {
+	if got, _ := result.Value(NodeMemoryAtLimit); math.Abs(got-1398.8e6) > 1e3 {
 		t.Errorf("memory at C + B = %v", got)
 	}
 	if checks := strings.Join(Checks(result, &in), " "); !strings.Contains(checks, "lower B first") {

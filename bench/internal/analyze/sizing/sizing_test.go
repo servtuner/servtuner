@@ -9,6 +9,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -34,6 +35,8 @@ type fixture struct {
 	// restartedOther restarts the container for a reason other than OOM.
 	restartedOther bool
 	stageValid     []bool
+	// queue is the operating stage's queueing input; nil runs the sizing without it.
+	queue *queueing.Input
 }
 
 func newFixture() *fixture {
@@ -120,7 +123,7 @@ func (f *fixture) input(t *testing.T) Input {
 	throttle := f.throttle
 	return Input{
 		AnalyzerVersion: "test", RunSpec: runSpec, Analysis: analysis, Stages: f.stages(), Interval: 15 * time.Second,
-		Pre: snapshot(0, nil), Post: post,
+		Pre: snapshot(0, nil), Post: post, Queue: f.queue,
 		Matrix: input.MapMatrix{
 			cpuCores:      f.cpuSeries(),
 			workingSet:    f.series(f.memory),
@@ -295,6 +298,63 @@ func TestALeakAtConstantLoadAllowsForThePodLifetime(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(limit.Caveats, " "), "possible leak") {
 		t.Errorf("caveats = %v", limit.Caveats)
+	}
+}
+
+// The limit holds the working set the queueing model expects at its recommended C, so the
+// queue advice and the limit never contradict each other.
+func TestTheMemoryLimitHoldsTheWorkingSetAtTheRecommendedConcurrency(t *testing.T) {
+	f := newFixture()
+	f.targetType = "bifrost" // a router with C and B to recommend
+	// 100 MiB at 10 in flight, 120 MiB at 20: 2 MiB per request on an 80 MiB base. At 50
+	// requests a second held 1 s, C is far above the 20 measured, so C + B dominates the peak.
+	f.queue = &queueing.Input{
+		Operating: queueing.StageStats{
+			Stage: f.stages()[1], Requests: 9000, ArrivalRate: 50, MeanSeconds: 1, P95Seconds: 1.2, P99Seconds: 1.4,
+			InFlightMean: 50, InFlightP99: 60, InFlightSamples: 180, ArrivalsP99: 65,
+		},
+		InFlightByStage: map[int]float64{0: 10, 1: 20}, BurstFactor: 1,
+	}
+	outputs := recommendAll(t, f)
+	limit := find(t, outputs.Recommendations, "memory.limit")
+	var atConcurrency float64
+	for _, node := range outputs.Recommendations.Derivation.Nodes {
+		if node.Id == queueing.NodeMemoryAtLimit {
+			atConcurrency = node.Value
+		}
+	}
+	if atConcurrency <= 156*mebibyte {
+		t.Fatalf("working set at C + B = %v MiB, want it above the peak-based 156 MiB for this test", atConcurrency/mebibyte)
+	}
+	if got := number(t, limit.Recommended); got < atConcurrency {
+		t.Errorf("memory.limit = %v MiB, below the %v MiB working set at C + B", got/mebibyte, atConcurrency/mebibyte)
+	}
+	if !strings.Contains(strings.Join(limit.Caveats, " "), "(C + B)") {
+		t.Errorf("caveats = %v", limit.Caveats)
+	}
+}
+
+// Without a steady operating stage the queueing model adds no C + B node, so the limit is sized
+// without it rather than failing on a node that is not there. Nor does a target with no C and B
+// to recommend hold their working set.
+func TestTheMemoryLimitHoldsTheQueueOnlyWhereItIsAdvised(t *testing.T) {
+	for _, c := range []struct {
+		name, targetType string
+		littleError      float64
+	}{{"unsteady operating stage", "bifrost", 0.2}, {"no C and B knobs", "openai-compatible", 0}} {
+		f := newFixture()
+		f.targetType = c.targetType
+		f.queue = &queueing.Input{
+			Operating: queueing.StageStats{
+				Stage: f.stages()[1], Requests: 9000, ArrivalRate: 50, MeanSeconds: 1, P95Seconds: 1.2, P99Seconds: 1.4,
+				InFlightMean: 50, InFlightP99: 60, InFlightSamples: 180, ArrivalsP99: 65, LittleError: c.littleError,
+			},
+			InFlightByStage: map[int]float64{0: 10, 1: 20}, BurstFactor: 1,
+		}
+		limit := find(t, recommend(t, f), "memory.limit")
+		if got := number(t, limit.Recommended); got != 156*mebibyte {
+			t.Errorf("%s: memory.limit = %v MiB, want the peak-based 156 MiB", c.name, got/mebibyte)
+		}
 	}
 }
 
@@ -574,14 +634,6 @@ func TestQuantities(t *testing.T) {
 	for bytes, want := range map[float64]string{2 << 30: "2Gi", 170 << 20: "170Mi", 3072: "3Ki", 1536: "1536"} {
 		if got := MemoryQuantity(bytes); got != want {
 			t.Errorf("MemoryQuantity(%v) = %s", bytes, got)
-		}
-	}
-}
-
-func TestBytesTextKeepsSmallRatesReadable(t *testing.T) {
-	for bytes, want := range map[float64]string{40_000: "39 KiB", 300 << 20: "300 MiB", 3 << 30: "3 GiB"} {
-		if got := bytesText(bytes); got != want {
-			t.Errorf("bytesText(%v) = %q, want %q", bytes, got, want)
 		}
 	}
 }

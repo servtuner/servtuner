@@ -241,6 +241,27 @@ func FormatSeconds(seconds float64) string {
 	return roundSignificant(seconds, 3) + " s"
 }
 
+// FormatBytes writes a size in binary units as people read it: bytes below one
+// KiB, KiB below one MiB, MiB below one GiB, GiB above ("512 B", "11.3 MiB",
+// "1.25 GiB"), truncated so a size is never shown larger than it is.
+func FormatBytes(bytes float64) string {
+	const (
+		kibibyte = 1024       // bytes in one KiB
+		mebibyte = 1048576    // bytes in one MiB (1024 × 1024)
+		gibibyte = 1073741824 // bytes in one GiB (1024 × 1024 × 1024)
+	)
+	if bytes >= gibibyte {
+		return FormatNumber(float64(int(bytes/gibibyte*100))/100) + " GiB"
+	}
+	if bytes < kibibyte {
+		return FormatNumber(float64(int(bytes))) + " B"
+	}
+	if bytes < mebibyte {
+		return FormatNumber(float64(int(bytes/kibibyte*10))/10) + " KiB"
+	}
+	return FormatNumber(float64(int(bytes/mebibyte*10))/10) + " MiB"
+}
+
 // rateDigits is how many significant digits a request rate keeps in a
 // sentence: four, as the web UI shows numbers ("11.39 RPS").
 const rateDigits = 4

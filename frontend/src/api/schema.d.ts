@@ -5659,7 +5659,7 @@ export interface components {
          * QualityIssueCode
          * @enum {string}
          */
-        QualityIssueCode: "achieved_rps_low" | "send_lag_high" | "client_bound" | "target_saturated" | "target_stalled" | "low_resolution" | "config_drift" | "knob_mismatch" | "insufficient_samples" | "catalog_missing" | "series_gaps" | "knob_unverified" | "oom_restart" | "burst_stage" | "stream_batched" | "cache_not_steady";
+        QualityIssueCode: "achieved_rps_low" | "send_lag_high" | "client_bound" | "target_saturated" | "target_stalled" | "low_resolution" | "config_drift" | "knob_mismatch" | "insufficient_samples" | "catalog_missing" | "series_gaps" | "knob_unverified" | "oom_restart" | "burst_stage" | "stream_batched" | "cache_not_steady" | "no_successful_requests";
         /** Queue */
         Queue: {
             /** Buffer Size */

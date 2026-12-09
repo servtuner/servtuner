@@ -24,6 +24,10 @@ type judgement struct {
 	fullCoverage bool
 }
 
+// tooFewRanked says why nothing wins with under two ranked configurations. "Ranked", since an
+// experiment can hold others that offered other loads and are listed without a rank.
+const tooFewRanked = "fewer than two ranked configurations: there is nothing to compare"
+
 type ranked struct {
 	id       string
 	interval spec.ObjectiveInterval
@@ -51,7 +55,7 @@ func rank(configurations []spec.KnobConfiguration, name spec.ObjectiveName, judg
 	case !judge.comparable:
 		ranking.Reason = "the runs are not comparable (see comparability): nothing wins"
 	case len(entries) < 2:
-		ranking.Reason = "only one configuration: there is nothing to compare it with"
+		ranking.Reason = tooFewRanked
 	default:
 		ranking.IsSignificant, ranking.Reason = significant(entries[0], entries[1], dir)
 	}

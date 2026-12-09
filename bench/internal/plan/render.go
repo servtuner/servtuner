@@ -111,7 +111,7 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 			fmt.Fprintf(&out, "| HPA | min %d, max %d |\n", hpa.MinReplicas, hpa.MaxReplicas)
 		}
 		if totals := tier.Totals; totals != nil && !oneServer {
-			fmt.Fprintf(&out, "| Requests in total | %s CPU, %s memory |\n", sizing.CPUQuantity(totals.CpuRequestCores), readableBytes(totals.MemoryRequestBytes))
+			fmt.Fprintf(&out, "| Requests in total | %s CPU, %s memory |\n", sizing.CPUQuantity(totals.CpuRequestCores), derive.FormatBytes(totals.MemoryRequestBytes))
 		}
 		if memory := tier.Memory; memory != nil {
 			fmt.Fprintf(&out, "| Memory at C + B, per %s | %s (%s) |\n", map[bool]string{true: "server", false: "replica"}[oneServer], memoryText(*memory), memory.Basis)
@@ -138,19 +138,11 @@ func RenderMarkdown(request spec.PlanRequest, result spec.Plan) []byte {
 
 // memoryText is the working set at C + B, as a range when k was assumed.
 func memoryText(memory spec.PlanTierMemory) string {
-	high := readableBytes(memory.WorkingSetBytes)
+	high := derive.FormatBytes(memory.WorkingSetBytes)
 	if memory.WorkingSetBytesLow != nil {
-		return readableBytes(*memory.WorkingSetBytesLow) + " to " + high
+		return derive.FormatBytes(*memory.WorkingSetBytesLow) + " to " + high
 	}
 	return high
-}
-
-// readableBytes is a size for people: GiB or MiB with one decimal.
-func readableBytes(bytes float64) string {
-	if bytes >= 1073741824 { // 1 GiB
-		return fmt.Sprintf("%.1f GiB", bytes/(1<<30))
-	}
-	return fmt.Sprintf("%.1f MiB", bytes/(1<<20))
 }
 
 func interpolatedNote(tier spec.PlanTier) string {
