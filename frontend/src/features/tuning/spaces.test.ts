@@ -4,6 +4,7 @@ import type { ManagedTarget } from "../../api/types";
 import { searchSpaces } from "../../test/bundles";
 import { managedTarget } from "../../test/fixtures";
 import {
+  shortStageWarning,
   fallbackSpace,
   fitsTarget,
   hintProbeRates,
@@ -80,5 +81,30 @@ describe("starting search spaces", () => {
     expect(updated).toContain("# mine");
     expect(parse(updated)).toEqual({ min_concurrency: 4, ladder: { full_factors: [1], probe_rps: [2, 4] } });
     expect(withProbeRates("knobs: [", [2])).toBe("knobs: ["); // unparsable: left for the user to fix
+  });
+});
+
+describe("shortStageWarning", () => {
+  const space = (rates: string) => `knobs: {}\nladder:\n  probe_rps: ${rates}\n`;
+
+  it("says nothing while two probe stages reach the requests a p95 needs", () => {
+    expect(shortStageWarning(space("[2, 4, 8]"), "")).toBeNull(); // 90s: 360 and 720
+    expect(shortStageWarning("knobs: {}\n", "10s")).toBeNull(); // bench's own ladder
+  });
+
+  it("warns when only the top stage can judge, naming the length the next one needs", () => {
+    expect(shortStageWarning(space("[2, 4, 8]"), "30s")).toBe(
+      "At 30s a stage, only the 8 RPS stage reaches the 200 requests a p95 needs: if it misses the SLOs, no stage can count as meeting them. Lengthen the stages to at least 50s, or raise the probe rates.",
+    );
+  });
+
+  it("warns when no stage can judge", () => {
+    // At least the length that lets two stages judge, so one edit clears the warning.
+    expect(shortStageWarning(space("[1, 2]"), "1m")).toMatch(/^At 1m a stage, no probe stage reaches .* at least 200s/);
+    expect(shortStageWarning(space("[5]"), "30s")).toMatch(/at least 40s/);
+  });
+
+  it("says nothing of a one-rate ladder whose stage can judge", () => {
+    expect(shortStageWarning(space("[5]"), "")).toBeNull(); // 450 requests at 90s
   });
 });

@@ -5,10 +5,10 @@ import { useGate } from "../../api/auth";
 import { useTuningSession, useTuningSessionActions } from "../../api/hooks";
 import type { ObjectiveName, TuningSession } from "../../api/types";
 import { PresetName } from "../../components/PresetName";
-import { formatNumber, formatSeconds } from "../../components/format";
+import { formatNumber, formatSeconds, plural } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
-import { STATUS_BADGE, describeStep, isActive, isWithoutOffload } from "./session";
+import { STATUS_BADGE, describeStep, isActive, isWithoutOffload, type Proposed, type Step } from "./session";
 import { KnobValues } from "../knobs/KnobValues";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import { AnswerCard, type Progress, type Recommendation } from "./AnswerCard";
@@ -59,6 +59,7 @@ function SessionView({ session }: { session: TuningSession }) {
     progress?: Progress;
   };
   const history = session.history as HistoryEntry[];
+  const step = session.step as Step | null | undefined;
   return (
     <Stack gap="md">
       <Anchor component={Link} to="/tuning" size="sm">
@@ -93,11 +94,8 @@ function SessionView({ session }: { session: TuningSession }) {
       </Group>
       <Text size="sm">
         Tunes <ManagedTargetLink targetId={session.managed_target_id} keptName={session.managed_target_name} />.{" "}
-        {isActive(session)
-          ? describeStep(session.step as Parameters<typeof describeStep>[0])
-          : STATUS_BADGE[session.status].label}
-        . {session.runs_started} of {session.request.budget.max_runs} runs used. Started{" "}
-        <TimeValue timestamp={session.created_at} />.{" "}
+        {isActive(session) ? describeStep(step) : STATUS_BADGE[session.status].label}. {session.runs_started} of{" "}
+        {session.request.budget.max_runs} runs used. Started <TimeValue timestamp={session.created_at} />.{" "}
         {/* The experiment exists once the first run has started (its row comes with the run). */}
         {session.runs_started > 0 ? (
           <Anchor component={Link} to={`/experiments/${encodeURIComponent(session.experiment)}`}>
@@ -109,6 +107,7 @@ function SessionView({ session }: { session: TuningSession }) {
           "No run started, so it has no experiment."
         )}
       </Text>
+      {session.status === "awaiting_approval" && step?.proposed && <ProposedStep proposed={step.proposed} />}
       {outcome.recommendation && (
         <AnswerCard
           recommendation={outcome.recommendation}
@@ -274,5 +273,29 @@ function ParetoCard({
         </>
       )}
     </Stack>
+  );
+}
+
+/** What Run this step would do: the configuration's knobs, its ladder and repeats, and why. */
+function ProposedStep({ proposed }: { proposed: Proposed }) {
+  const rates = proposed.ladder?.rps ?? [];
+  return (
+    <Alert variant="light" color="yellow" title={`Proposed: ${proposed.config_id ?? "the next configuration"}`}>
+      <Stack gap={6}>
+        {proposed.rationale?.text && <Text size="sm">{proposed.rationale.text}</Text>}
+        {proposed.knobs && (
+          <Text size="sm">
+            Knobs: <KnobValues knobs={proposed.knobs} />
+          </Text>
+        )}
+        <Text size="sm">
+          {proposed.action === "boot_probe"
+            ? "A boot probe: it deploys the configuration with no load and checks it starts."
+            : `${plural(proposed.repeats ?? 1, "run")} of the ${proposed.ladder?.kind} ladder: ${rates
+                .map((rate) => formatNumber(rate, 3))
+                .join(", ")} RPS.`}
+        </Text>
+      </Stack>
+    </Alert>
   );
 }

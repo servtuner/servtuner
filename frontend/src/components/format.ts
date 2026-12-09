@@ -139,3 +139,13 @@ export function formatUsd(usd: number | null | undefined): string {
 export function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+// Seconds in each unit of a Go duration ("1m30s", "500ms").
+const GO_DURATION_UNITS: Record<string, number> = { ns: 1e-9, us: 1e-6, µs: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
+
+/** A Go duration in seconds, or null when the text is not one. */
+export function goDurationSeconds(text: string): number | null {
+  const parts = [...text.trim().matchAll(/(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/g)];
+  if (parts.length === 0 || parts.map((part) => part[0]).join("") !== text.trim()) return null;
+  return parts.reduce((total, [, value, unit]) => total + Number(value) * GO_DURATION_UNITS[unit!]!, 0);
+}

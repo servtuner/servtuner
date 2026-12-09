@@ -36,7 +36,16 @@ import { ProbeRates } from "./ProbeRates";
 import { ReuseSessions } from "./ReuseSessions";
 import { SpaceKnobEditor } from "./SpaceKnobEditor";
 import { baseOf, tunedKnobsOf, tunedProblem, withBase, withTunedKnobs } from "./spaceKnobs";
-import { rankForTarget, fallbackSpace, templateKey, templateText, withObjective, withProbeRates } from "./spaces";
+import {
+  DEFAULT_STAGE_DURATION,
+  rankForTarget,
+  fallbackSpace,
+  shortStageWarning,
+  templateKey,
+  templateText,
+  withObjective,
+  withProbeRates,
+} from "./spaces";
 import { OBJECTIVE_LABELS } from "../experiments/objectives";
 import type { ObjectiveName } from "../../api/types";
 import { PageIntro } from "../../components/PageIntro";
@@ -76,6 +85,7 @@ export function NewSessionPage() {
   const [maxHours, setMaxHours] = useState<number>(DEFAULT_MAX_HOURS);
   // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
   const [stageDuration, setStageDuration] = useState("");
+  const stageWarning = shortStageWarning(space, stageDuration);
   const [warmup, setWarmup] = useState("");
   const [mode, setMode] = useState<"auto" | "manual">("auto");
   let spaceError: string | null = null;
@@ -294,7 +304,7 @@ export function NewSessionPage() {
         <TextInput
           label="Stage duration"
           description="Each ladder stage; shorter for a quick check"
-          placeholder="Default: 90s"
+          placeholder={`Default: ${DEFAULT_STAGE_DURATION}`}
           value={stageDuration}
           onChange={(event) => setStageDuration(event.currentTarget.value)}
           w={170}
@@ -321,6 +331,11 @@ export function NewSessionPage() {
           />
         </Stack>
       </Group>
+      {stageWarning && (
+        <Alert color="yellow" variant="light" title="The stages may be too short to judge the SLOs">
+          {stageWarning}
+        </Alert>
+      )}
       {create.isError && (
         <Alert color="red" title="Not started">
           {create.error.message}
