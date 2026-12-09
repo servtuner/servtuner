@@ -12,8 +12,9 @@ import (
 // propose reads them back from spec.resolved.json: a bundle without a ladder
 // label cannot be placed in the search and is refused.
 const (
-	// LabelLadder is the ladder kind of the run: probe, screen or full.
-	LabelLadder = "servtuner.dev/tuning-ladder"
+	// LabelLadder is the ladder kind of the run: probe, screen or full. The
+	// experiment comparison reads it too, so it lives there.
+	LabelLadder = compare.LabelLadder
 	// LabelConfig is the proposal's config_id.
 	LabelConfig = "servtuner.dev/tuning-config"
 )
