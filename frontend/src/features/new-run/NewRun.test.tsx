@@ -12,6 +12,18 @@ async function yamlText(): Promise<string> {
 }
 
 describe("new run", () => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("offers the bundled mock's example only where it is installed (%s)", async (bundledMock, links) => {
+    server.use(http.get(`${TEST_API_BASE_URL}/run-defaults`, () => HttpResponse.json({ bundled_mock: bundledMock })));
+    renderApp("/runs/new");
+    expect(await screen.findByRole("heading", { name: "New run" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryAllByRole("link", { name: "Try it against the bundled mock" })).toHaveLength(links),
+    );
+  });
+
   it("edits one document from the form, keeping the YAML's comments", async () => {
     renderApp("/runs/new");
     const name = await screen.findByRole("textbox", { name: "Name" });

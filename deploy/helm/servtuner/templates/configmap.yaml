@@ -20,6 +20,7 @@ data:
   SERVTUNER_BENCH_IMAGE: {{ include "servtuner.image" (dict "root" . "image" .Values.bench.image) | quote }}
   SERVTUNER_IMAGE_REGISTRY: {{ .Values.global.imageRegistry | default "" | trimSuffix "/" | quote }}
   SERVTUNER_OFFLINE: {{ .Values.offline | quote }}
+  SERVTUNER_BUNDLED_MOCK: {{ .Values.examples.bundledMock | quote }}
   {{- if eq .Values.runner "kubernetes" }}
   {{- /* Jobs reach the api through its Service; the api certificate names it (certificates.yaml). */}}
   SERVTUNER_API_URL: {{ printf "%s://%s-api.%s.svc:%v" (ternary "https" "http" (eq (include "servtuner.connectionTls" (dict "root" . "connection" "benchApi")) "true")) (include "servtuner.fullname" .) .Release.Namespace .Values.api.port | quote }}

@@ -138,6 +138,8 @@ ENV_PROMETHEUS_URL = "SERVTUNER_PROMETHEUS_URL"
 # managed server image registry), and whether the install has no internet access.
 ENV_IMAGE_REGISTRY = "SERVTUNER_IMAGE_REGISTRY"
 ENV_OFFLINE = "SERVTUNER_OFFLINE"
+# The chart's examples.bundledMock: deploy/mocks' mock is installed, for New run's example.
+ENV_BUNDLED_MOCK = "SERVTUNER_BUNDLED_MOCK"
 
 
 # The one namespace where servtuner deploys every Kubernetes managed server; the chart sets

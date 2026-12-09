@@ -17,6 +17,11 @@ global:
 # Price List pricing is refused. Supply prices in the price book.
 offline: false
 
+# Examples New run offers. bundledMock: the mock of deploy/mocks is installed (in namespace
+# servtuner-mock), so New run offers a run against it; leave false without it, or the example fails.
+examples:
+  bundledMock: false
+
 namespaces:
   # The release namespace hosts api and frontend (`helm install -n servtuner`).
   # Where bench Jobs run; the api may manage only this namespace. Empty means the release namespace,

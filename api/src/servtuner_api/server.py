@@ -148,6 +148,7 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             default_prometheus=default_prometheus(settings),
             offline=settings.offline,
             image_registry=settings.image_registry,
+            bundled_mock=settings.bundled_mock,
         )
 
     return create_app(build_service, build_auth)

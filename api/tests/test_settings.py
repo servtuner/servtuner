@@ -371,6 +371,14 @@ def test_air_gapped_settings(tmp_path: Path) -> None:
     assert "expected true or false" in problems_of(plain_env(tmp_path, SERVTUNER_OFFLINE="yes"))
 
 
+def test_the_bundled_mock_is_offered_only_when_the_chart_says_it_is_installed(
+    tmp_path: Path,
+) -> None:
+    assert Settings.from_env(plain_env(tmp_path)).bundled_mock is False
+    env = plain_env(tmp_path, SERVTUNER_BUNDLED_MOCK="true")
+    assert Settings.from_env(env).bundled_mock is True
+
+
 def s3_env(tmp_path: Path, **overrides: str) -> dict[str, str]:
     base = plain_env(
         tmp_path,

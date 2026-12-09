@@ -335,6 +335,8 @@ class Settings:
     # Air-gapped installs.
     image_registry: str | None = None
     offline: bool = False
+    # deploy/mocks' mock is installed: New run offers its example run.
+    bundled_mock: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:

@@ -243,6 +243,9 @@ class RunDefaults(BaseModel):
     # from (New managed target prefixes its vLLM image with it).
     offline: bool = False
     image_registry: str | None = None
+    # deploy/mocks' mock is installed (the chart's examples.bundledMock): New run offers a
+    # run against it.
+    bundled_mock: bool = False
     # This release's vLLM with LMCache image, under image_registry, for a managed server with KV
     # offload (New managed target offers it); absent on a build no release stamped.
     lmcache_image: str | None = None

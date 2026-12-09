@@ -135,6 +135,8 @@ function SpecEditor({
 }) {
   const [text, setText] = useState(initialText);
   const [tab, setTab] = useState<string | null>("form");
+  // The example run needs deploy/mocks' mock, which only some installs have (examples.bundledMock).
+  const hasBundledMock = useRunDefaults().data?.bundled_mock === true;
   const [refused, setRefused] = useState<BodyProblems>(NO_PROBLEMS);
   const document = useMemo(() => parseDocument(text), [text]);
   const parseErrors = document.errors.map((error) => error.message);
@@ -183,7 +185,7 @@ function SpecEditor({
       </Anchor>
       <Group justify="space-between" align="baseline">
         <Title order={2}>New run</Title>
-        {!from && (
+        {!from && hasBundledMock && (
           <Anchor component={Link} to="/runs/new?example=mock" reloadDocument size="sm">
             Try it against the bundled mock
           </Anchor>

@@ -5858,6 +5858,11 @@ export interface components {
          * @description GET /run-defaults: what this install fills into a new RunSpec, so New run names it.
          */
         RunDefaults: {
+            /**
+             * Bundled Mock
+             * @default false
+             */
+            bundled_mock: boolean;
             /** @default {} */
             capabilities: components["schemas"]["Capabilities"];
             /** Image Registry */

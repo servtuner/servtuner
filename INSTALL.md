@@ -336,7 +336,8 @@ its version with `--selector name=servtuner` (only servtuner) while you upgrade 
   kubectl -n servtuner get secret servtuner-setup-token -o jsonpath='{.data.token}' | base64 -d
   ```
 - Run your own target, or the mock: installed in `servtuner-mock`, it is the target New run's **Try it against
-  the bundled mock** fills in (plain HTTP).
+  the bundled mock** fills in (plain HTTP). New run offers that link once `deploy/site-values.yaml` sets
+  `examples: {bundledMock: true}` and the helmfile has synced it.
 
   ```
   helm install openai-mock oci://ghcr.io/servtuner/charts/servtuner-mock --version <version> \
