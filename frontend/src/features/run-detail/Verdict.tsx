@@ -79,7 +79,7 @@ export function TopRecommendation({ run }: { run: RunDetail }) {
   return (
     <Group gap="xs" align="baseline">
       <Text size="sm" fw={600}>
-        {top.is_urgent ? "Urgent:" : "Top recommendation:"}
+        {top.is_urgent ? `Urgent (${top.confidence} confidence):` : "Top recommendation:"}
       </Text>
       <Text size="sm">{describe(top)}</Text>
       <Anchor component={Link} to={`/runs/${run.id}?tab=recommendations`} size="sm">

@@ -12,7 +12,9 @@ import {
   MANAGED_TARGET_RUN_LABEL,
   TUNING_SESSION_LABEL,
 } from "../../api/labels";
-import { hasNoUsableResult, NO_USABLE_RESULT, RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
+import { RUN_STATUS_META, targetTypeLabel } from "../../api/runStatus";
+import { QualityNotice } from "./QualityNotice";
+import { qualityReason } from "./runData";
 import type { RunDetail } from "../../api/types";
 import { QueryError, QueryFailure } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
@@ -181,11 +183,7 @@ function RunDetails({ run, events }: { run: RunDetail; events: ReturnType<typeof
 export function RunOverviewPage() {
   const { runId = "" } = useParams();
   const run = useRun(runId);
-  // Why a finished run measured nothing usable: its first run-level quality issue, else its first
-  // stage's (a run that completed no request says so on each stage).
   const analysis = useRunDocument("getAnalysis", runId, run.data?.status);
-  const quality = analysis.data?.quality;
-  const reason = quality?.issues?.[0]?.message ?? quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message;
   const events = useRunEvents(runId, run.data?.status);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("tab");
@@ -221,7 +219,7 @@ export function RunOverviewPage() {
         <Group gap="sm" align="center">
           <Title order={2}>{run.data.name}</Title>
           <ModelName model={run.data.model} size="lg" />
-          <StatusBadge status={status} grade={run.data.quality_grade} reason={reason} />
+          <StatusBadge status={status} grade={run.data.quality_grade} reason={qualityReason(analysis.data)} />
         </Group>
         <Group gap="md">
           {!RUN_STATUS_META[status].isTerminal && <CancelRunButton runId={runId} name={run.data.name} />}
@@ -235,12 +233,7 @@ export function RunOverviewPage() {
           </Allowed>
         </Group>
       </Group>
-      {hasNoUsableResult(status, run.data.quality_grade) && (
-        <Text c="orange.8" size="sm">
-          {NO_USABLE_RESULT}
-          {reason ? `: ${reason}` : ": no stage gave a usable measurement."}
-        </Text>
-      )}
+      <QualityNotice status={status} grade={run.data.quality_grade} analysis={analysis.data} />
       <AwaitingConfigBanner run={run.data} />
       <Tabs
         value={tab}

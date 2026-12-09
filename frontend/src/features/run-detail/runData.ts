@@ -11,3 +11,21 @@ export function qualityReason(analysis: AnalysisResult | null | undefined): stri
   const quality = analysis?.quality;
   return quality?.issues?.[0]?.message ?? quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message;
 }
+
+/**
+ * Every quality issue of a run, run-level first, then each stage's prefixed with its stage index;
+ * a message several stages share reads once ("Stages 0, 1, 2: …").
+ */
+export function qualityIssueLines(analysis: AnalysisResult | null | undefined): string[] {
+  const quality = analysis?.quality;
+  const stagesOf = new Map<string, number[]>();
+  for (const stage of quality?.stages ?? [])
+    for (const issue of stage.issues ?? [])
+      stagesOf.set(issue.message, [...(stagesOf.get(issue.message) ?? []), stage.stage_index]);
+  return [
+    ...new Set((quality?.issues ?? []).map((issue) => issue.message)),
+    ...[...stagesOf].map(
+      ([message, stages]) => `${stages.length === 1 ? "Stage" : "Stages"} ${stages.join(", ")}: ${message}`,
+    ),
+  ];
+}

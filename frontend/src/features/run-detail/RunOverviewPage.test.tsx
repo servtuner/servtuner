@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { managedTarget, runningRun, succeededRun, succeededRunDetail } from "../../test/fixtures";
-import { goldenAnalysis, recommendations, unusableAnalysis } from "../../test/bundles";
+import { degradedAnalysis, goldenAnalysis, recommendations, unusableAnalysis } from "../../test/bundles";
 import { signedInAs } from "../../test/auth";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
@@ -25,7 +25,7 @@ describe("run overview", () => {
     const verdict = await screen.findByText("the most load it held within its SLOs");
     expect(verdict.previousElementSibling).toHaveTextContent(/^\d[\d.]* RPS$/);
     expect(screen.getByText(/^Stage \d+ \(.* RPS\) met every SLO and was the heaviest stage/)).toBeInTheDocument();
-    expect(await screen.findByText(/^(Top recommendation|Urgent):$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^(Top recommendation|Urgent \(\w+ confidence\)):$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: `Compare in ${succeededRun.experiment}` })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Plan capacity" })).toBeNull(); // single-server deployments
     expect(screen.queryByRole("link", { name: "Tune this server" })).toBeNull(); // not a managed server's run
@@ -188,6 +188,31 @@ describe("run overview", () => {
     server.use(http.get(`${TEST_API_BASE_URL}/runs/:runId`, () => new HttpResponse(null, { status: 500 })));
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("The server failed (HTTP 500).");
+  });
+
+  it("lists a degraded run's quality issues under its title", async () => {
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({ ...succeededRunDetail, quality_grade: "degraded" }),
+      ),
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () => HttpResponse.json(degradedAnalysis)),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("Degraded: some measurements are less certain")).toBeInTheDocument();
+    expect(screen.getByText("dcgm was not collected")).toBeInTheDocument();
+    expect(screen.getByText("Stage 2: send lag grew across the stage")).toBeInTheDocument();
+  });
+
+  it("shows no quality notice on a good run", async () => {
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({ ...succeededRunDetail, quality_grade: "good" }),
+      ),
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () => HttpResponse.json(degradedAnalysis)),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("Succeeded")).toBeInTheDocument();
+    expect(screen.queryByText(/^Degraded/)).toBeNull();
   });
 
   it("says when a finished run measured nothing usable, and why", async () => {
