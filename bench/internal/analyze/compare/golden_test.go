@@ -63,6 +63,11 @@ func pairedRequests(run Run, ttft, e2e, jitter float64) Run {
 // but the change pairs the full ladder's runs, which most runs share, at its
 // top stage; the probe and screening runs, far slower, take no part.
 //
+// kv-offload-session: kv-offload-mixed-ladders' runs with the labels the
+// session gave them (probe, screening, full). The session confirmed both
+// configurations, so they are ranked on F1 to F4; P1, S1 and S2 are left out
+// with their reasons, and the change still pairs the full ladder's runs.
+//
 // kv-offload-past-capacity: kv-offload.json's A and B with a stage above
 // their top one, where every run failed its TTFT SLO and a backlog grew, 8s
 // without LMCache and 2s with. The comparison's reference stage is that one,
@@ -75,6 +80,7 @@ func TestKVOffloadComparisonGolden(t *testing.T) {
 	// A session's ladders: the probe doubles, screening and full centre on
 	// what the probe found, at different steps and lengths.
 	probeLadder, screenLadder, fullLadder := []float64{8, 16, 32, 64}, []float64{80, 100, 120}, []float64{60, 80, 100, 120, 140}
+	probe, screen, full := spec.ProposalLadderKindProbe, spec.ProposalLadderKindScreen, spec.ProposalLadderKindFull
 	disk := lmcacheRun("C1", 150, 40, 256)
 	disk.KVOffload.Server.StorageTiers = []string{"fs_native"}
 	for name, input := range map[string][]Run{
@@ -93,6 +99,15 @@ func TestKVOffloadComparisonGolden(t *testing.T) {
 			sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F2", 104), fullLadder...), 1.125, 0.125, 0.625, 0.25), 0.625, 1.125, 0)),
 			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F3", 140, 20, 256), fullLadder...), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04)),
 			sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F4", 144, 20, 256), fullLadder...), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04)),
+		},
+		"kv-offload-session": {
+			onSessionLadder(sharingAPrefix(withSplit(onLadder(plainRun("P1", 12), probeLadder...), 4.0, 2.0, 1.0, 0.5)), probe),
+			onSessionLadder(sharingAPrefix(withSplit(onLadder(plainRun("S1", 100), screenLadder...), 2.0, 1.0, 0.5, 0.25)), screen),
+			onSessionLadder(sharingAPrefix(withSplit(onLadder(lmcacheRun("S2", 140, 20, 256), screenLadder...), 0.25, 0.125, 0.0625, 0.03125)), screen),
+			onSessionLadder(sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F1", 100), fullLadder...), 1.0, 0.125, 0.5, 0.25), 0.5, 1.0, 0)), full),
+			onSessionLadder(sharingAPrefix(pairedRequests(withSplit(onLadder(plainRun("F2", 104), fullLadder...), 1.125, 0.125, 0.625, 0.25), 0.625, 1.125, 0)), full),
+			onSessionLadder(sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F3", 140, 20, 256), fullLadder...), 0.625, 0.125, 0.125, 0.25), 0.125, 0.625, 0.04)), full),
+			onSessionLadder(sharingAPrefix(pairedRequests(withSplit(onLadder(lmcacheRun("F4", 144, 20, 256), fullLadder...), 0.75, 0.125, 0.25, 0.25), 0.25, 0.75, 0.04)), full),
 		},
 		"kv-offload-past-capacity": {
 			sharingAPrefix(pastCapacity(pairedRequests(withSplit(plainRun("A1", 100), 1.0, 0.125, 0.5, 0.25), 0.5, 1.0, 0), 8)),

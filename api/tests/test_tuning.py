@@ -722,7 +722,9 @@ def test_the_outcome_says_how_far_tuning_moved_the_objective() -> None:
         "configurations": [
             # Found by the session's runs: the experiment's comparison may add knobs of its own.
             configuration({"vllm.max_num_seqs": 512.0, "kv_offload": "lmcache"}, ["01S"], 24.4),
-            configuration({**RUN["knobs"], "kv_offload": "none"}, ["01R"], 4.7, lower=True),
+            # A session's baseline is usually listed but not ranked (only a probe run): still read.
+            configuration({**RUN["knobs"], "kv_offload": "none"}, ["01R"], 4.7, lower=True)
+            | {"unranked_reason": "no run on the session's full ladder"},
         ]
     }
     progress = _progress(row, {"winner": winner}, comparison, "slo_max_rps")  # type: ignore[arg-type]
