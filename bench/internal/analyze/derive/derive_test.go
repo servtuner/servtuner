@@ -353,3 +353,11 @@ func ExampleGraph_Evaluate() {
 	fmt.Println(node.Rendered)
 	// Output: clamp(⌈max(185, 190) × 1.1⌉, 185, 240) = 209
 }
+
+func TestFormatBytesTruncatesInTheUnitPeopleRead(t *testing.T) {
+	for bytes, want := range map[float64]string{100: "100 B", 1023: "1023 B", 40_000: "39 KiB", 300 << 20: "300 MiB", 3 << 30: "3 GiB"} {
+		if got := FormatBytes(bytes); got != want {
+			t.Errorf("FormatBytes(%v) = %q, want %q", bytes, got, want)
+		}
+	}
+}

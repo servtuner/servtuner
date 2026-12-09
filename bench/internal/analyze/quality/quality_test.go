@@ -86,6 +86,29 @@ func TestStageValidityAchievedRPSBoundary(t *testing.T) {
 	}
 }
 
+// A stage where every request failed measured nothing, however well the load
+// generator kept its rate: it is excluded, so the run grades unusable.
+func TestStageWithNoSuccessfulRequestIsExcluded(t *testing.T) {
+	in := stageInput(600, 0, nil)
+	for i := range in.Rows {
+		in.Rows[i].Status, in.Rows[i].TTFTSeconds = 0, nil
+		in.Rows[i].Error = new("dns")
+	}
+	in.Aggregate = aggregate.AggregateStage(aggregate.StageInput{RunID: "run", Stage: in.Stage, Rows: in.Rows})
+	outcome := mustCheckStage(t, in)
+	if outcome.Quality.IsValid || !outcome.Quality.IsExcluded || !hasCode(outcome.Quality.Issues, spec.QualityIssueCodeNoSuccessfulRequests) {
+		t.Fatalf("all-failed stage = %+v, want excluded with no_successful_requests", outcome.Quality)
+	}
+	if grade := Grade(spec.RunQuality{Stages: []spec.StageQuality{outcome.Quality}}); grade != spec.QualityGradeUnusable {
+		t.Fatalf("grade = %s, want unusable", grade)
+	}
+	in.Rows[0].Status, in.Rows[0].Error = 200, nil
+	in.Aggregate = aggregate.AggregateStage(aggregate.StageInput{RunID: "run", Stage: in.Stage, Rows: in.Rows})
+	if outcome := mustCheckStage(t, in); hasCode(outcome.Quality.Issues, spec.QualityIssueCodeNoSuccessfulRequests) {
+		t.Fatalf("one success still flagged: %v", codes(outcome.Quality.Issues))
+	}
+}
+
 func TestStageValiditySendLagCeilingIsStrict(t *testing.T) {
 	if outcome := mustCheckStage(t, stageInput(600, 0.0499, nil)); !outcome.Quality.IsValid {
 		t.Errorf("49.9ms is below the ceiling: %v", codes(outcome.Quality.Issues))

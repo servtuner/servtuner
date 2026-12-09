@@ -37,6 +37,7 @@ class QualityIssueCode(Enum):
     burst_stage = "burst_stage"
     stream_batched = "stream_batched"
     cache_not_steady = "cache_not_steady"
+    no_successful_requests = "no_successful_requests"
 
 
 class QualityIssue(BaseModel):

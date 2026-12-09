@@ -9577,6 +9577,7 @@ const QualityIssueCodeInsufficientSamples QualityIssueCode = "insufficient_sampl
 const QualityIssueCodeKnobMismatch QualityIssueCode = "knob_mismatch"
 const QualityIssueCodeKnobUnverified QualityIssueCode = "knob_unverified"
 const QualityIssueCodeLowResolution QualityIssueCode = "low_resolution"
+const QualityIssueCodeNoSuccessfulRequests QualityIssueCode = "no_successful_requests"
 const QualityIssueCodeOomRestart QualityIssueCode = "oom_restart"
 const QualityIssueCodeSendLagHigh QualityIssueCode = "send_lag_high"
 const QualityIssueCodeSeriesGaps QualityIssueCode = "series_gaps"
@@ -9601,6 +9602,7 @@ var enumValues_QualityIssueCode = []interface{}{
 	"burst_stage",
 	"stream_batched",
 	"cache_not_steady",
+	"no_successful_requests",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

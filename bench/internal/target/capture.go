@@ -12,6 +12,8 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -93,6 +95,9 @@ type Result struct {
 	// Problems lists what could not be read, one entry each. They never contain
 	// secrets: errors name the path and status, not bodies or headers.
 	Problems []string
+	// ForbiddenNamespaces are the namespaces whose pods Kubernetes refused to
+	// list (RBAC): a permission to grant, not a selector to fix.
+	ForbiddenNamespaces []string
 }
 
 // Capture takes one snapshot of the target and its upstreams. It does not fail
@@ -144,6 +149,9 @@ func captureWorkload(ctx context.Context, request Request, ref TargetRef, role s
 		workload = read
 		if err != nil {
 			result.Problems = append(result.Problems, fmt.Sprintf("%s workload: %v", label, err))
+			if apierrors.IsForbidden(err) {
+				result.ForbiddenNamespaces = append(result.ForbiddenNamespaces, ref.Selector.Namespace)
+			}
 		}
 	} else if request.Kube != nil {
 		result.Problems = append(result.Problems, label+" workload: the RunSpec names no workload selector, so Kubernetes facts were not captured")

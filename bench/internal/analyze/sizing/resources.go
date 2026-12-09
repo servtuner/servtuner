@@ -6,6 +6,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -88,7 +89,10 @@ type containerSizing struct {
 	graph      *derive.Graph
 	// memoryLimitNode is set when a memory limit was recommended.
 	memoryLimitNode string
-	out             []spec.Recommendation
+	// holdsQueue: the queueing model fits this container's memory, so the limit
+	// also holds the working set at the recommended C + B.
+	holdsQueue bool
+	out        []spec.Recommendation
 }
 
 func (c *containerSizing) node(name string) string { return c.ref.key + "." + name }
@@ -171,6 +175,9 @@ func (c *containerSizing) sizeMemory() {
 	if c.ref.wasOOMKilled || c.ref.restarted {
 		limitTerms += fmt.Sprintf(", %s * %s", c.node("memory.peak"), derive.FormatNumber(oomFactor))
 	}
+	if c.holdsQueue {
+		limitTerms += ", " + queueing.NodeMemoryAtLimit
+	}
 	killedLimit := c.killedMemoryLimit()
 	if killedLimit > 0 {
 		// The true peak passed the limit that was killed; the scraped peak, sampled
@@ -184,7 +191,7 @@ func (c *containerSizing) sizeMemory() {
 	}
 	c.graph.AddDerived(c.node("memory.request"), "Memory request", "bytes", fmt.Sprintf("roundup(%s, %d)", request, memoryStepMiB))
 	evidence := []spec.RecommendationEvidence{c.evidence(fmt.Sprintf("Working set p95 %s, peak %s at %s RPS",
-		bytesText(c.use.memoryP95), bytesText(c.use.memoryPeak), derive.FormatRate(c.stageRPS)), "kubernetes/memory_working_set_bytes")}
+		derive.FormatBytes(c.use.memoryP95), derive.FormatBytes(c.use.memoryPeak), derive.FormatRate(c.stageRPS)), "kubernetes/memory_working_set_bytes")}
 	c.recommend(ruleMemoryRequest, "resource", "memory.request", "bytes", c.current(c.ref.requests, "memory"), c.node("memory.request"), evidence, nil)
 
 	if !c.setsLimit(c.settings.MemoryLimit, c.hasCurrent(c.ref.limits, "memory")) {
@@ -197,13 +204,16 @@ func (c *containerSizing) sizeMemory() {
 	c.graph.AddDerived(c.node("memory.limit"), "Memory limit", "bytes", formula)
 	c.memoryLimitNode = c.node("memory.limit")
 	caveats := []string{"A memory limit is never set below the observed peak."}
+	if c.holdsQueue {
+		caveats = append(caveats, "It also holds the working set at the recommended concurrency and queue (C + B), so the queue advice and this limit agree.")
+	}
 	if c.use.leakSlope > 0 {
-		caveats = append(caveats, fmt.Sprintf("The working set grew %s/s at constant load in every usable stage: a possible leak. The limit allows for the expected pod lifetime.", bytesText(c.use.leakSlope)))
+		caveats = append(caveats, fmt.Sprintf("The working set grew %s/s at constant load in every usable stage: a possible leak. The limit allows for the expected pod lifetime.", derive.FormatBytes(c.use.leakSlope)))
 	}
 	switch {
 	case killedLimit > 0:
 		caveats = append(caveats, fmt.Sprintf("The container was OOM-killed at its %s limit, so its true peak was above it and above the sampled peak: "+
-			"the limit is at least the killed limit plus the limit headroom. Repeat the run with it.", bytesText(killedLimit)))
+			"the limit is at least the killed limit plus the limit headroom. Repeat the run with it.", derive.FormatBytes(killedLimit)))
 	case c.ref.wasOOMKilled || c.ref.restarted:
 		caveats = append(caveats, "The container was OOM-killed or restarted during the run: the limit is at least 1.5 × the peak, and the run should be repeated with it.")
 	}
@@ -270,22 +280,6 @@ func (c *containerSizing) recommend(rule, kind, name, unit string, current spec.
 		Tier: spec.RecommendationTierDiagnostic, Confidence: confidence,
 		Evidence: evidence, Caveats: caveats,
 	})
-}
-
-// bytesText writes a byte count in binary units for evidence sentences.
-func bytesText(bytes float64) string {
-	const (
-		kibibyte = 1024       // bytes in one KiB
-		mebibyte = 1048576    // bytes in one MiB (1024 × 1024)
-		gibibyte = 1073741824 // bytes in one GiB (1024 × 1024 × 1024)
-	)
-	if bytes >= gibibyte {
-		return derive.FormatNumber(float64(int(bytes/gibibyte*100))/100) + " GiB"
-	}
-	if bytes < mebibyte {
-		return derive.FormatNumber(float64(int(bytes/kibibyte*10))/10) + " KiB"
-	}
-	return derive.FormatNumber(float64(int(bytes/mebibyte*10))/10) + " MiB"
 }
 
 func intPointer(value int) *int          { return &value }

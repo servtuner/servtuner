@@ -87,7 +87,7 @@ func TestOneMeasuredSizeGivesTheAssumedRange(t *testing.T) {
 		t.Errorf("warnings = %s", checksOf(result, spec.PlanCheckStatusWarning))
 	}
 	// Even k = 1 cannot fit 10 MB requests at C + B in 1 GiB.
-	if !strings.Contains(checksOf(result, spec.PlanCheckStatusViolatesMeasured), "past the 1073741824-byte memory limit") {
+	if !strings.Contains(checksOf(result, spec.PlanCheckStatusViolatesMeasured), "past the 1 GiB memory limit") {
 		t.Errorf("checks = %+v", result.Checks)
 	}
 	if tier.Confidence != spec.PlanTierConfidenceLow {
@@ -116,7 +116,7 @@ func TestAPayloadSeriesFitsTheLine(t *testing.T) {
 	if memory := result.Tiers[0].Memory; memory.Basis != spec.PlanTierMemoryBasisExtrapolated || memory.BytesPerInFlightLow != nil {
 		t.Errorf("10 MB: memory = %+v", memory)
 	}
-	if !strings.Contains(checksOf(result, spec.PlanCheckStatusWarning), "outside the 8000 to 1000000 bytes") {
+	if !strings.Contains(checksOf(result, spec.PlanCheckStatusWarning), "outside the 7.8 KiB to 976.5 KiB") {
 		t.Errorf("warnings = %s", checksOf(result, spec.PlanCheckStatusWarning))
 	}
 }

@@ -216,16 +216,16 @@ func (t *tierPlan) memoryResult(evaluated *derive.Result, add func(spec.PlanChec
 	case !hasPayload:
 	case t.memory.basis == spec.PlanTierMemoryBasisFitted && (payload < t.memory.min*(1-sizeTolerance) || payload > t.memory.max*(1+sizeTolerance)):
 		result.Basis = spec.PlanTierMemoryBasisExtrapolated
-		add(spec.PlanCheckStatusWarning, fmt.Sprintf("m(s) is extrapolated: %s-byte requests are outside the %s to %s bytes the payload series measured.",
-			derive.FormatNumber(payload), derive.FormatNumber(t.memory.min), derive.FormatNumber(t.memory.max)))
+		add(spec.PlanCheckStatusWarning, fmt.Sprintf("m(s) is extrapolated: %s requests are outside the %s to %s the payload series measured.",
+			derive.FormatBytes(payload), derive.FormatBytes(t.memory.min), derive.FormatBytes(t.memory.max)))
 	case t.memory.basis == spec.PlanTierMemoryBasisMeasured && math.Abs(payload-t.memory.min) > sizeTolerance*t.memory.min:
 		result.Basis = spec.PlanTierMemoryBasisAssumed
 		low, _ := value(nodePerInFlightLow)
 		workingSetLow, _ := value(nodeWorkingSetLow)
 		result.BytesPerInFlightLow, result.WorkingSetBytesLow = &low, &workingSetLow
-		add(spec.PlanCheckStatusWarning, fmt.Sprintf("Only %s-byte requests were measured, so m(s) at %s bytes assumes k between %s× and %s× (%s to %s bytes per request). Run the payload-size template to measure it.",
-			derive.FormatNumber(t.memory.min), derive.FormatNumber(payload), derive.FormatNumber(assumedSlopeLow), derive.FormatNumber(assumedSlopeHigh),
-			derive.FormatNumber(low), derive.FormatNumber(perFlight)))
+		add(spec.PlanCheckStatusWarning, fmt.Sprintf("Only %s requests were measured, so m(s) at %s assumes k between %s× and %s× (%s to %s per request). Run the payload-size template to measure it.",
+			derive.FormatBytes(t.memory.min), derive.FormatBytes(payload), derive.FormatNumber(assumedSlopeLow), derive.FormatNumber(assumedSlopeHigh),
+			derive.FormatBytes(low), derive.FormatBytes(perFlight)))
 	}
 	limit := t.model.PerReplica
 	if limit == nil || limit.MemoryLimitBytes == nil {
@@ -238,14 +238,14 @@ func (t *tierPlan) memoryResult(evaluated *derive.Result, add func(spec.PlanChec
 	remedy := "lower B, lower C per replica and add replicas, or raise the memory limit"
 	switch {
 	case least > *limit.MemoryLimitBytes:
-		add(spec.PlanCheckStatusViolatesMeasured, fmt.Sprintf("At C + B the working set could reach %s bytes, past the %s-byte memory limit: %s.",
-			derive.FormatNumber(least), derive.FormatNumber(*limit.MemoryLimitBytes), remedy))
+		add(spec.PlanCheckStatusViolatesMeasured, fmt.Sprintf("At C + B the working set could reach %s, past the %s memory limit: %s.",
+			derive.FormatBytes(least), derive.FormatBytes(*limit.MemoryLimitBytes), remedy))
 	case workingSet > *limit.MemoryLimitBytes:
-		add(spec.PlanCheckStatusWarning, fmt.Sprintf("At the high assumption the working set at C + B could reach %s bytes, past the %s-byte memory limit: %s.",
-			derive.FormatNumber(workingSet), derive.FormatNumber(*limit.MemoryLimitBytes), remedy))
+		add(spec.PlanCheckStatusWarning, fmt.Sprintf("At the high assumption the working set at C + B could reach %s, past the %s memory limit: %s.",
+			derive.FormatBytes(workingSet), derive.FormatBytes(*limit.MemoryLimitBytes), remedy))
 	default:
-		add(spec.PlanCheckStatusOk, fmt.Sprintf("The working set at C + B, %s bytes, fits the %s-byte memory limit.",
-			derive.FormatNumber(workingSet), derive.FormatNumber(*limit.MemoryLimitBytes)))
+		add(spec.PlanCheckStatusOk, fmt.Sprintf("The working set at C + B, %s, fits the %s memory limit.",
+			derive.FormatBytes(workingSet), derive.FormatBytes(*limit.MemoryLimitBytes)))
 	}
 	return result
 }

@@ -143,11 +143,16 @@ func sizeContainers(in Input, settings Settings, point spec.OperatingPoint, grap
 			CPULimitCores: quantityOr(container.limits, "cpu"), MemoryLimitBytes: quantityOr(container.limits, "memory"),
 		})
 		sizing := containerSizing{ref: container, use: use, settings: settings, stage: operating, stageRPS: *point.Rps, isLowConf: isLowConfidence, runCaveats: runCaveats, graph: graph}
+		// The first target container the queueing model can fit owns the C + B memory check.
+		fit, fits := fitMemory(in.Queue, use)
+		// Only where queueing.Add will add the C + B node (a steady operating stage) and advise C and B.
+		sizing.holdsQueue = fits && in.Queue.Operating.IsSteady() && queueing.HasKnobs(container.target.TargetType) &&
+			memoryFit == nil && container.target.Role == spec.WorkloadRoleTarget
 		document.Recommendations = append(document.Recommendations, sizing.size()...)
 		if container.target.Role != spec.WorkloadRoleTarget {
 			continue
 		}
-		if fit, ok := fitMemory(in.Queue, use); ok && memoryFit == nil && sizing.memoryLimitNode != "" {
+		if sizing.holdsQueue && sizing.memoryLimitNode != "" {
 			memoryFit, memoryLimitNode = &fit, sizing.memoryLimitNode
 		}
 		if plan.target == nil {
@@ -172,8 +177,8 @@ func sizeContainers(in Input, settings Settings, point spec.OperatingPoint, grap
 	queue := *in.Queue
 	queue.Confidence, queue.Caveats = confidenceOf(isLowConfidence), runCaveats
 	queue.Memory, queue.MemoryLimitNode = memoryFit, memoryLimitNode
-	if plan.target != nil && plan.target.TargetType == spec.TargetTypeBifrost {
-		queue.Target = plan.target // the knobs for C and B exist only on Bifrost so far
+	if plan.target != nil && queueing.HasKnobs(plan.target.TargetType) {
+		queue.Target = plan.target
 	}
 	document.Recommendations = append(document.Recommendations, queueing.Add(graph, queue)...)
 	return usage, &queue, nil
