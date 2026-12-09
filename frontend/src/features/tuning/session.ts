@@ -21,9 +21,19 @@ export function isActive(session: Pick<TuningSession, "status">): boolean {
   return session.status === "running" || session.status === "awaiting_approval";
 }
 
-type Step = {
+/** What servtuner propose asked for next (proposal.json's proposed entry), as the step carries it. */
+export type Proposed = {
+  action?: string;
+  config_id?: string;
+  knobs?: Record<string, unknown>;
+  ladder?: { kind?: string; rps?: number[] };
+  repeats?: number;
+  rationale?: { kind?: string; text?: string };
+};
+
+export type Step = {
   phase?: string;
-  proposed?: { action?: string; config_id?: string };
+  proposed?: Proposed;
   waiting?: string;
   repeat?: number;
 };

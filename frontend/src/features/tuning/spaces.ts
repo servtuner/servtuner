@@ -1,4 +1,5 @@
-import { parseDocument, stringify } from "yaml";
+import { isSeq, parseDocument, stringify } from "yaml";
+import { goDurationSeconds } from "../../components/format";
 import { LADDER_FACTORS } from "../new-run/presets";
 import type { ManagedTarget, SearchSpaceTemplate } from "../../api/types";
 
@@ -77,4 +78,33 @@ export function withObjective(text: string, objective: string): string {
   if (document.errors.length > 0) return text;
   document.set("objective", objective);
   return document.toString();
+}
+
+// bench's sample rule (analyze/aggregate/bootstrap.go): a stage judges a p95 SLO only with at
+// least this many requests; a session's SLOs are all p95.
+const P95_MIN_REQUESTS = 200;
+/** The api's stage_duration when the form leaves it empty. */
+export const DEFAULT_STAGE_DURATION = "90s";
+
+/**
+ * Why the probe ladder could judge too little, or null: no probe stage reaches the requests a
+ * p95 needs, or only the top one of several does, so if it misses the SLOs no stage can count as meeting
+ * them (servtuner propose then ends the session). Null when the space sets no probe rates.
+ */
+export function shortStageWarning(spaceText: string, stageDuration: string): string | null {
+  const duration = stageDuration.trim() || DEFAULT_STAGE_DURATION;
+  const seconds = goDurationSeconds(duration);
+  const rates = parseDocument(spaceText).getIn(["ladder", "probe_rps"]);
+  const probe = isSeq(rates)
+    ? (rates.toJSON() as unknown[]).filter((rate): rate is number => typeof rate === "number")
+    : [];
+  if (seconds === null || probe.length === 0) return null;
+  const [top = 0, next = top] = [...probe].sort((a, b) => b - a);
+  const judged = probe.filter((rate) => rate * seconds >= P95_MIN_REQUESTS).length;
+  // Two judged stages, or the only stage a one-rate ladder has: lengthening cannot help more.
+  if (judged >= Math.min(2, probe.length)) return null;
+  const needed = (rate: number) => `${Math.ceil(P95_MIN_REQUESTS / rate)}s`;
+  return judged === 0
+    ? `At ${duration} a stage, no probe stage reaches the ${P95_MIN_REQUESTS} requests a p95 needs, so no SLO can be judged. Lengthen the stages to at least ${needed(next)}, or raise the probe rates.`
+    : `At ${duration} a stage, only the ${top} RPS stage reaches the ${P95_MIN_REQUESTS} requests a p95 needs: if it misses the SLOs, no stage can count as meeting them. Lengthen the stages to at least ${needed(next)}, or raise the probe rates.`;
 }

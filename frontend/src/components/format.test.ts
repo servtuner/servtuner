@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  goDurationSeconds,
   formatBytes,
   formatHertz,
   formatNumber,
@@ -136,4 +137,15 @@ describe("formatNumber", () => {
     expect(formatNumber(0.001234)).toBe("0.001234");
     expect(formatNumber(12.5)).toBe("12.5");
   });
+});
+
+describe("goDurationSeconds", () => {
+  it.each([
+    ["90s", 90],
+    ["1m30s", 90],
+    ["500ms", 0.5],
+    ["1.5h", 5400],
+  ])("reads %s", (text, seconds) => expect(goDurationSeconds(text)).toBe(seconds));
+
+  it.each(["", "90", "fast", "1m x"])("refuses %j", (text) => expect(goDurationSeconds(text)).toBeNull());
 });

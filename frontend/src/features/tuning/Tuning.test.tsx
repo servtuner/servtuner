@@ -606,6 +606,27 @@ describe("tuning", () => {
     expect(screen.queryByText(/^Confirmed/)).not.toBeInTheDocument();
   });
 
+  it("shows what a run step would do before it is approved", async () => {
+    const proposed = {
+      action: "run",
+      config_id: "c-97661ad8",
+      knobs: { "vllm.max_num_seqs": 8 },
+      ladder: { kind: "probe", rps: [2, 4, 8] },
+      repeats: 1,
+      rationale: { kind: "baseline", text: "the server's defaults, to measure first" },
+    };
+    server.use(
+      http.get(`${API}/tuning-sessions/:id`, () =>
+        HttpResponse.json({ ...session, step: { phase: "approval", proposed } }),
+      ),
+    );
+    renderApp(`/tuning/${session.id}`);
+    expect(await screen.findByText("Proposed: c-97661ad8")).toBeInTheDocument();
+    expect(screen.getByText("the server's defaults, to measure first")).toBeInTheDocument();
+    expect(screen.getByText("1 run of the probe ladder: 2, 4, 8 RPS.")).toBeInTheDocument();
+    expect(screen.getByText(/^Knobs:/)).toHaveTextContent(/8$/);
+  });
+
   it("asks to approve a step, then shows the recommended command line", async () => {
     let approved = false;
     server.use(
