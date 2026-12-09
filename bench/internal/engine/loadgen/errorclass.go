@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"regexp"
 	"strings"
 	"syscall"
 
 	"github.com/servtuner/servtuner/bench/internal/engine/loadgen/sse"
+	"github.com/servtuner/servtuner/bench/internal/target"
 )
 
 // Error classes written to the request record's error column.
@@ -85,11 +85,6 @@ func isRemoteTLSAlert(err error) bool {
 // for a page of HTML or a stack trace.
 const maxErrorDetailRunes = 300
 
-// credentialLike matches what a server might echo of a key: an OpenAI-style
-// sk- key (whole or masked), a bearer value, or a long unbroken alphanumeric
-// token (a hyphenated model name is not one).
-var credentialLike = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]+|(?i:bearer)\s+\S+|[A-Za-z0-9_]{24,}`)
-
 // errorBodyMessage is the message of a JSON error body ({"error": ...} as
 // OpenAI, vLLM and LiteLLM send it, or a top-level "message"), or "" for any
 // other body: an HTML error page says nothing worth keeping.
@@ -107,14 +102,11 @@ func errorBodyMessage(content []byte) string {
 	return body.Message
 }
 
-// errorDetail makes a server's message safe to keep in the bundle: the target's
-// own token and anything credential-like are redacted, and the rest is cut to
-// maxErrorDetailRunes. Some servers echo part of the key in their errors.
-func errorDetail(message, bearerToken string) string {
-	if bearerToken != "" {
-		message = strings.ReplaceAll(message, bearerToken, "[redacted]")
-	}
-	message = strings.Join(strings.Fields(credentialLike.ReplaceAllString(message, "[redacted]")), " ")
+// safeDetail makes a server's message safe to keep in the bundle: credentials
+// redacted (target.RedactText, the target's own token first), whitespace
+// collapsed, and cut to maxErrorDetailRunes.
+func safeDetail(message, bearerToken string) string {
+	message = strings.Join(strings.Fields(target.RedactText(message, bearerToken)), " ")
 	if runes := []rune(message); len(runes) > maxErrorDetailRunes {
 		message = string(runes[:maxErrorDetailRunes-1]) + "…"
 	}

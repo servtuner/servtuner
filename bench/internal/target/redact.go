@@ -161,3 +161,66 @@ func sortedKeys[V any](mapping map[string]V) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+// Shapes of a credential in free text (a server's error message), whatever
+// names it: an sk- key (whole or masked), a Google key, an AWS access key id, a
+// JWT and a UUID (a common key format).
+var credentialShapes = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]+|AIza[A-Za-z0-9_\-]{35}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
+
+// namedValue is "name: value" or "name=value"; the value is redacted when
+// IsSecretName says the name holds a secret (api_key=..., Authorization: ...).
+// An auth scheme word before the value goes with it.
+var namedValue = regexp.MustCompile(`([A-Za-z][\w-]*)(\s*[:=]\s*"?)((?i:bearer|basic)\s+)?[^\s",;&]+`)
+
+// schemeValue is a credential after an auth scheme or a bare "key"/"token"
+// ("Bearer abc", "Invalid API key 3f2b..."), redacted when it looks random.
+var schemeValue = regexp.MustCompile(`(?i:\b(bearer|basic|key|token)\s+)([^\s",;&]+)`)
+
+// longRun is an unbroken run that may be a key; it is one when a part between
+// hyphens or underscores is long and mixes letters with digits, which a
+// hyphenated model name (deepseek-r1-distill-qwen-32b) does not.
+var longRun = regexp.MustCompile(`[A-Za-z0-9+/=_\-]{20,}`)
+
+// RedactText replaces credentials in free text, such as an error message a
+// server sent, before it is kept in a run: each of the known secrets, URL
+// passwords, secret-named values and credential-shaped strings. It is best
+// effort, deliberately broad, because a leak into a bundle is permanent.
+func RedactText(text string, secrets ...string) string {
+	for _, secret := range secrets {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, RedactedPlaceholder)
+		}
+	}
+	text = urlWithPassword.ReplaceAllString(text, RedactedPlaceholder+"@")
+	text = namedValue.ReplaceAllStringFunc(text, func(match string) string {
+		parts := namedValue.FindStringSubmatch(match)
+		if !IsSecretName(parts[1]) {
+			return match
+		}
+		return parts[1] + parts[2] + RedactedPlaceholder
+	})
+	text = credentialShapes.ReplaceAllString(text, RedactedPlaceholder)
+	text = schemeValue.ReplaceAllStringFunc(text, func(match string) string {
+		parts := schemeValue.FindStringSubmatch(match)
+		if parts[2] == RedactedPlaceholder || !looksRandom(parts[2]) && !strings.EqualFold(parts[1], "bearer") && !strings.EqualFold(parts[1], "basic") {
+			return match
+		}
+		return match[:len(match)-len(parts[2])] + RedactedPlaceholder
+	})
+	return longRun.ReplaceAllStringFunc(text, func(run string) string {
+		for _, part := range strings.FieldsFunc(run, func(r rune) bool { return r == '-' || r == '_' }) {
+			if len(part) >= 20 && looksRandom(part) {
+				return RedactedPlaceholder
+			}
+		}
+		return run
+	})
+}
+
+// looksRandom says whether a value mixes letters and digits, as generated keys
+// do and words do not.
+func looksRandom(value string) bool {
+	return strings.ContainsAny(value, "0123456789") && strings.ContainsFunc(value, func(r rune) bool {
+		return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z'
+	})
+}

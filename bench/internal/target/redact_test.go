@@ -124,3 +124,28 @@ func TestRedactJSONKeepsBooleansAndDoesNotMutateInput(t *testing.T) {
 		t.Error("RedactJSON modified its input")
 	}
 }
+
+func TestRedactTextRemovesCredentialsAndKeepsTheMessage(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"The model is repeating the same chunk", "The model is repeating the same chunk"},
+		{"model deepseek-r1-distill-qwen-32b-instruct-awq not found", "model deepseek-r1-distill-qwen-32b-instruct-awq not found"},
+		{"max_tokens: 4096 is too large; token limit exceeded", "max_tokens: 4096 is too large; token limit exceeded"},
+		{"key the-target-token is wrong", "key [REDACTED] is wrong"},
+		{"Incorrect API key provided: sk-proj-****abcd. Check it.", "Incorrect API key provided: [REDACTED] Check it."},
+		{"Invalid API key 3f2b8c1e-9a4d-4e7b-8c2f-1a2b3c4d5e6f", "Invalid API key [REDACTED]"},
+		{"key AKIAIOSFODNN7EXAMPLE", "key [REDACTED]"},
+		{"secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY rejected", "secret [REDACTED] rejected"},
+		{"upstream https://user:hunter2@proxy.example/v1?api_key=abc123def failed", "upstream [REDACTED]@proxy.example/v1?api_key=[REDACTED] failed"},
+		{"jwt eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl expired", "jwt [REDACTED] expired"},
+		{"Authorization: Basic dXNlcjpwYXNz", "Authorization: [REDACTED]"},
+		{"Authorization: Bearer abc.def rejected", "Authorization: [REDACTED] rejected"},
+		{"sent Bearer abc.def", "sent Bearer [REDACTED]"},
+		{"x-api-key: shortkey123", "x-api-key: [REDACTED]"},
+		{"key AIzaSyA-1234567890abcdefghijklmnopqrstu was revoked", "key [REDACTED] was revoked"},
+		{"token 0123456789abcdefABCDEF0123 expired", "token [REDACTED] expired"},
+	} {
+		if got := RedactText(c.text, "the-target-token"); got != c.want {
+			t.Errorf("RedactText(%q)\n got %q\nwant %q", c.text, got, c.want)
+		}
+	}
+}

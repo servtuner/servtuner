@@ -80,7 +80,7 @@ class RequestRecord(BaseModel):
     error_detail: Annotated[
         str | None,
         Field(
-            description="The server's own message for a failed request (an error object in the stream, or a JSON error body), credentials redacted and at most 300 characters; absent when the server sent none.",
+            description="The server's own message for a failed request (an error object in the stream, or a JSON error body), with credentials redacted (best effort) and at most 300 characters. Written by servtuner's own load generator only; absent when the server sent none, and in older bundles.",
             min_length=1,
         ),
     ] = None
