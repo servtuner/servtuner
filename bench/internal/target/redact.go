@@ -172,10 +172,12 @@ var credentialShapes = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]*[A-Za-z0-9_*]|AIz
 // name ("error: api_key=...", "http://...?key=...") never hides the next one.
 var secretName = regexp.MustCompile(`([A-Za-z][\w-]*)["']?\s*[:=]\s*(["']?)`)
 
-// certainSecretName is a name that holds a credential and nothing else; its
+// certainSecretName is in a name that holds a credential and nothing else
+// (db_password, OPENAI_API_KEY, access_token; a count such as token_count is
+// not one, and an access_token that is all digits is let through); its
 // value is redacted whatever it looks like: to the closing quote when quoted,
 // a whole Cookie header, an Authorization value with its scheme.
-var certainSecretName = regexp.MustCompile(`^(?i:(x-)?api[-_]?key|password|passwd|secret|client[-_]secret|(proxy-)?authorization|(set-)?cookie)$`)
+var certainSecretName = regexp.MustCompile(`(?i:passw(or)?d|secret|api[-_]?key|private[-_]?key|authorization|cookie|[-_]token$)`)
 
 // cookieValue is the rest of a Cookie header, every cookie in it.
 var cookieValue = regexp.MustCompile(`^[^,"'\r\n]+`)
@@ -189,10 +191,11 @@ var schemedValue = regexp.MustCompile(`^(?:[A-Za-z]+\s+)?[^\s"',;&?]+`)
 var secretValue = regexp.MustCompile(`^((?i:bearer|basic)\s+)?([^\s"',;&?]+)`)
 
 // isProse says whether a value under a loosely secret name (KeyError:,
-// token_count:) reads as text or a count, not a credential: all digits, or a
-// short word with no digit.
+// token_count:) reads as text or a count, not a credential: all digits, a
+// field name (lowercase and underscores), or a short word with no digit.
 func isProse(value string) bool {
-	return strings.Trim(value, "0123456789") == "" || !looksRandom(value) && len(value) < 16
+	return strings.Trim(value, "0123456789") == "" || strings.Trim(value, "abcdefghijklmnopqrstuvwxyz_") == "" ||
+		!looksRandom(value) && len(value) < 16
 }
 
 // schemeValue is a value after a word that introduces a credential ("Bearer
@@ -252,15 +255,19 @@ func redactSecretNamedValues(text string) string {
 		var length int
 		lowered := strings.ToLower(name)
 		switch {
-		case quote != "" && isCertain:
-			length = max(strings.Index(text[end:], quote), 0)
+		case quote != "" && isCertain && strings.Contains(text[end:], quote):
+			length = strings.Index(text[end:], quote)
 		case isCertain && strings.HasSuffix(lowered, "cookie"):
 			length = len(cookieValue.FindString(text[end:]))
 		case isCertain && strings.HasSuffix(lowered, "authorization"):
 			length = len(schemedValue.FindString(text[end:]))
 		default:
 			value := secretValue.FindStringSubmatch(text[end:])
-			if value == nil || !isCertain && value[1] == "" && isProse(value[2]) {
+			if value == nil {
+				continue
+			}
+			isCount := strings.Trim(value[2], "0123456789") == ""
+			if !isCertain && value[1] == "" && isProse(value[2]) || isCertain && isCount && strings.HasSuffix(lowered, "token") {
 				continue
 			}
 			length = len(value[0])
