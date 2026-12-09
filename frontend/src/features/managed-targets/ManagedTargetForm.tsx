@@ -137,9 +137,18 @@ type FormProps = {
 export function ManagedTargetForm(props: FormProps) {
   const defaults = useRunDefaults();
   if (defaults.isPending) return <Loader size="sm" aria-label="Loading" />;
+  const capabilities = defaults.data?.capabilities;
+  const cannotDeploy = {
+    kubernetes: capabilities?.deploy_kubernetes ?? null,
+    host: capabilities?.deploy_hosts ?? null,
+  };
+  // A new server opens where this install can deploy it.
+  const placement = props.initialPlacement ?? (cannotDeploy.kubernetes && !cannotDeploy.host ? "host" : undefined);
   return (
     <FormBody
       {...props}
+      initialPlacement={placement}
+      cannotDeploy={cannotDeploy}
       registry={defaults.data?.image_registry}
       lmcacheImage={defaults.data?.lmcache_image}
       managedNamespace={defaults.data?.managed_namespace}
@@ -159,6 +168,7 @@ function FormBody({
   lmcacheImage,
   managedNamespace,
   sidecar,
+  cannotDeploy,
   existing,
   initialPlacement,
   submitLabel,
@@ -171,6 +181,8 @@ function FormBody({
   lmcacheImage: string | null | undefined;
   managedNamespace: string | null | undefined;
   sidecar: SidecarDefaults;
+  /** Why this install can't deploy in each placement, or null where it can. */
+  cannotDeploy: Record<Placement, string | null>;
 }) {
   const saveGate = useGate("targets.write");
   const [state, setState] = useState<FormState>(() => initialState(existing, initialPlacement, registry));
@@ -237,6 +249,11 @@ function FormBody({
             ? `servtuner starts and stops ${serverName} through the launcher on that host, with the args it renders. The launcher's token is a Secret in the runs namespace.`
             : `servtuner creates this ${serverName} itself, in ${managedNamespace ? `the namespace ${managedNamespace}` : "its managed namespace"} with every managed server, and never touches objects it did not create. Pin the image to a version.`}
         </Text>
+        {cannotDeploy[state.placement] && (
+          <Text size="sm" c="orange.8">
+            {cannotDeploy[state.placement]}. You can still save it, and benchmark it once it runs elsewhere.
+          </Text>
+        )}
       </Stack>
       <Stack gap={4}>
         <Text size="sm" fw={500}>

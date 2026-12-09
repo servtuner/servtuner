@@ -29,7 +29,12 @@ from servtuner_api.kubernetes_runner.cluster import LightkubeCluster
 from servtuner_api.kubernetes_runner.config import KubernetesRunnerConfig
 from servtuner_api.kubernetes_runner.runner import KubernetesJobRunner
 from servtuner_api.managed_targets.node_gpus import LightkubeNodeLister
-from servtuner_api.managed_targets.service import ManagedTargetService
+from servtuner_api.managed_targets.service import (
+    NO_BENCH_BINARY,
+    NO_MANAGED_NAMESPACE,
+    NOT_KUBERNETES_RUNNER,
+    ManagedTargetService,
+)
 from servtuner_api.planner import Planner
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.runner import Runner, SubprocessRunner, SubprocessRunnerConfig
@@ -125,6 +130,7 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             mounted_dir=settings.secret_store.mounted_dir,
             checked_from=checked_from(settings, os.environ),
         )
+        kubernetes = build_deployer(settings, secret_store, checker)
         return RunService(
             repository=repository,
             runner=build_runner(settings, secret_store),
@@ -138,8 +144,9 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             managed_targets=ManagedTargetService(
                 repository,
                 settings.managed_namespace,
-                build_deployer(settings, secret_store, checker),
+                kubernetes if isinstance(kubernetes, Deployer) else None,
                 host_deployer=build_host_deployer(settings, secret_store, checker),
+                no_deployer_reason=kubernetes if isinstance(kubernetes, str) else None,
                 secret_store=secret_store,
                 # In Kubernetes, the fit estimate reads the nodes' GPU labels when allowed.
                 node_lister=LightkubeNodeLister() if settings.kubernetes is not None else None,
@@ -155,13 +162,15 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
 
 def build_deployer(
     settings: Settings, secret_store: SecretStore | None, checker: TargetChecker
-) -> Deployer | None:
-    """The deployer exists only where it can work: in Kubernetes (the kubernetes runner), with
-    a bench binary for the flags, and with a managed namespace."""
-    if settings.kubernetes is None or settings.bench_binary is None:
-        return None
+) -> Deployer | str:
+    """The Kubernetes deployer, or why there is none: it works only in Kubernetes (the
+    kubernetes runner), with a bench binary for the flags, and with a managed namespace."""
+    if settings.kubernetes is None:
+        return NOT_KUBERNETES_RUNNER
+    if settings.bench_binary is None:
+        return NO_BENCH_BINARY
     if settings.managed_namespace is None:
-        return None
+        return NO_MANAGED_NAMESPACE
     return Deployer(
         cluster=LightkubeManagedCluster(),
         render_knobs=bench_server_args(settings.bench_binary),

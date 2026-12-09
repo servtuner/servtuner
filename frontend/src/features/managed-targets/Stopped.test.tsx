@@ -27,5 +27,9 @@ describe("a managed server stopped on purpose", () => {
     expect(await screen.findByText("Stopped")).toBeInTheDocument();
     expect(screen.getByText(/deploy it to run it again/)).toBeInTheDocument();
     expect(screen.queryByText("Failed")).toBeNull();
+    // Nothing runs, so there is nothing to stop, and the deploy starts it rather than restarting it.
+    expect(screen.getByRole("button", { name: "Scale to zero" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument();
+    expect(screen.getByText(/^None: vLLM's defaults plus the base flags\./)).toBeInTheDocument();
   });
 });
