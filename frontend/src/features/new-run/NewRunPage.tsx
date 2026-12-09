@@ -28,7 +28,7 @@ import {
   useManagedRunTarget,
   useRunDefaults,
   useRuns,
-  useSubmittedSpec,
+  useCloneSpec,
   useValidateSpec,
 } from "../../api/hooks";
 import { ApiError } from "../../api/client";
@@ -76,7 +76,7 @@ export function NewRunPage() {
 }
 
 function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExample: boolean }) {
-  const clone = useSubmittedSpec(from);
+  const clone = useCloneSpec(from);
   const defaults = useRunDefaults();
   const targets = useTargets();
   const presets = useWorkloadPresets();
