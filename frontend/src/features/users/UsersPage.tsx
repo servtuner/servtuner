@@ -215,7 +215,7 @@ function UsersTable() {
                 </Table.Td>
                 <Table.Td>
                   <Group gap={4} wrap="nowrap">
-                    {/* Passwords and sessions exist only with password sign-in; yours are on Account. */}
+                    {/* Passwords and sessions exist only with password sign-in; see isOnAccount for your own. */}
                     {hasPasswords && !isOnAccount(user) && (
                       <Button
                         size="xs"
