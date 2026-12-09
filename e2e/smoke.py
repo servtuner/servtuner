@@ -81,7 +81,7 @@ def main() -> int:
             "SERVTUNER_TLS_ENABLED": Security.TLS_OFF.tls_flag,
             # Lets the smoke store a managed target; nothing is deployed (no Kubernetes runner).
             "SERVTUNER_MANAGED_NAMESPACE": SMOKE_TUNING_NAMESPACE,
-            # New run offers the mock's example, which the smoke opens; the null engine sends nothing.
+            # New run then offers the mock example the smoke opens; the null engine sends nothing.
             "SERVTUNER_BUNDLED_MOCK": "true",
         } | auth_environment(scratch)
         authority = create_authority(scratch / "pki")
