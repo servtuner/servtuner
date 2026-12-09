@@ -103,7 +103,7 @@ function StaleNotice({ detail, analysis }: { detail: ExperimentDetail; analysis:
   if (joined === 0) return null;
   return (
     <Alert variant="light" color="yellow" title="This comparison is out of date">
-      {plural(joined, "run")} finished after it: compare configurations again to include them.
+      {plural(joined, "run")} finished after it: compare configurations again to include {joined === 1 ? "it" : "them"}.
     </Alert>
   );
 }
