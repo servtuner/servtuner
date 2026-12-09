@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { AuditEvent, TemporaryPassword, UserAdmin, UserCreate } from "../../api/types";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { TEST_API_BASE_URL as API, server } from "../../test/server";
 
 const operator: UserAdmin = {
@@ -22,6 +23,7 @@ const operator: UserAdmin = {
 };
 
 function serveUsers(users: UserAdmin[], audit: AuditEvent[] = []) {
+  signedInAs("admin"); // with password sign-in, so passwords and sessions can be managed
   server.use(
     http.get(`${API}/users`, () => HttpResponse.json<UserAdmin[]>(users)),
     http.get(`${API}/audit`, () => HttpResponse.json<AuditEvent[]>(audit)),
@@ -36,6 +38,43 @@ describe("the users page", () => {
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText("CN=Ops,O=Example")).toBeInTheDocument();
     expect(within(row as HTMLElement).getByLabelText("Role of ops")).toHaveValue("operator");
+  });
+
+  it("offers Reset password and Sign out only where a password and a session can exist", async () => {
+    const proxyOnly: UserAdmin = {
+      ...operator,
+      id: "01USER0000000000000000000C",
+      username: "proxied",
+      has_password: false,
+    };
+    const self: UserAdmin = { ...operator, id: "01USER0000000000000000000A", username: "admin" };
+    serveUsers([operator, proxyOnly, self]);
+    renderApp("/users");
+    const rowOf = async (name: string) => within((await screen.findByText(name)).closest("tr")!);
+    expect((await rowOf("ops")).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect((await rowOf("proxied")).queryByRole("button", { name: "Sign out" })).toBeNull(); // no password, no session
+    expect((await rowOf("proxied")).getByRole("button", { name: "Reset password" })).toBeInTheDocument();
+    // Your own password and sessions are on Account.
+    for (const name of ["Reset password", "Sign out"])
+      expect((await rowOf("admin (you)")).queryByRole("button", { name })).toBeNull();
+  });
+
+  it("keeps your own password controls on your row when you signed in through the proxy", async () => {
+    const self: UserAdmin = { ...operator, id: "01USER0000000000000000000A", username: "admin" };
+    serveUsers([self]);
+    signedInAs("admin", { methods: ["local", "forward_header"], authMethod: "forward_header" });
+    renderApp("/users");
+    const row = within((await screen.findByText("admin (you)")).closest("tr")!);
+    for (const name of ["Reset password", "Sign out"]) expect(row.getByRole("button", { name })).toBeInTheDocument();
+  });
+
+  it("offers neither on an install that signs in only through the proxy", async () => {
+    serveUsers([operator]);
+    signedInAs("admin", { methods: ["forward_header"], authMethod: "forward_header" });
+    renderApp("/users");
+    const row = within((await screen.findByText("ops")).closest("tr")!);
+    expect(row.getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    for (const name of ["Reset password", "Sign out"]) expect(row.queryByRole("button", { name })).toBeNull();
   });
 
   it("adds a user with one proxy identity per line", async () => {

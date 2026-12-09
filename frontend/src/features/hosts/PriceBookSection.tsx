@@ -17,7 +17,7 @@ import { useDatasheet, usePriceBook, useSavePriceBook } from "../../api/hooks";
 import { isPermanentError } from "../../api/queryClient";
 import type { PriceBook, PriceBookResource } from "../../api/types";
 import { QueryError } from "../../components/QueryError";
-import { Allowed } from "../auth/Allowed";
+import { useGate } from "../../api/auth";
 import {
   EMPTY_GPU,
   EMPTY_NODE,
@@ -37,6 +37,7 @@ import {
 export function PriceBookSection() {
   const book = usePriceBook();
   const [isEditing, setIsEditing] = useState(false);
+  const gate = useGate("targets.write"); // a viewer sees why, as for Add a host
   // A transient refresh failure keeps the prices and an open form; a first-load or permanent failure replaces them.
   const failed = book.isLoadingError || (book.isError && isPermanentError(book.error));
   return (
@@ -60,13 +61,11 @@ export function PriceBookSection() {
           <Stack gap="xs">
             <Text size="sm">{priceBookLine(book.data)}</Text>
             {book.data.source === "static" && <PriceTables book={book.data} />}
-            <Allowed action="targets.write">
-              <Group>
-                <Button variant="default" onClick={() => setIsEditing(true)}>
-                  Edit prices
-                </Button>
-              </Group>
-            </Allowed>
+            <Group>
+              <Button variant="default" {...gate} onClick={() => setIsEditing(true)}>
+                Edit prices
+              </Button>
+            </Group>
             <DatasheetPanel book={book.data} />
           </Stack>
         ))}
@@ -78,6 +77,7 @@ export function PriceBookSection() {
  * ships no price data, so an install with no internet access uploads LiteLLM's model-price JSON here. */
 function DatasheetPanel({ book }: { book: PriceBookResource }) {
   const { upload, remove } = useDatasheet();
+  const gate = useGate("targets.write"); // a viewer sees why, as for Add a host
   const error = upload.error ?? remove.error;
   return (
     <Stack gap={4} mt="sm">
@@ -89,24 +89,26 @@ function DatasheetPanel({ book }: { book: PriceBookResource }) {
         For routers in front of paid APIs. Download LiteLLM&apos;s model_prices_and_context_window.json on any connected
         machine and upload it, or give an internal URL under Edit prices. Each run keeps the copy it used.
       </Text>
-      <Allowed action="targets.write">
-        <Group>
-          {book.datasheet?.source !== "url" && (
-            <FileButton onChange={(file) => file && upload.mutate(file)} accept="application/json,.json">
-              {(props) => (
-                <Button {...props} variant="default" loading={upload.isPending}>
-                  {book.datasheet ? "Replace datasheet" : "Upload datasheet"}
-                </Button>
-              )}
-            </FileButton>
-          )}
-          {book.datasheet?.source === "upload" && (
-            <Button variant="subtle" color="red" loading={remove.isPending} onClick={() => remove.mutate()}>
-              Remove datasheet
-            </Button>
-          )}
-        </Group>
-      </Allowed>
+      <Group>
+        {book.datasheet?.source !== "url" && (
+          <FileButton
+            onChange={(file) => file && upload.mutate(file)}
+            accept="application/json,.json"
+            disabled={gate.disabled}
+          >
+            {(props) => (
+              <Button {...props} {...gate} variant="default" loading={upload.isPending}>
+                {book.datasheet ? "Replace datasheet" : "Upload datasheet"}
+              </Button>
+            )}
+          </FileButton>
+        )}
+        {book.datasheet?.source === "upload" && (
+          <Button variant="subtle" color="red" {...gate} loading={remove.isPending} onClick={() => remove.mutate()}>
+            Remove datasheet
+          </Button>
+        )}
+      </Group>
       {error && (
         <Alert color="red" title="Datasheet not changed">
           {error.message}

@@ -155,6 +155,10 @@ function UsersTable() {
   const { users, update, resetPassword, revokeSessions } = useUsers();
   const { data: status } = useAuthStatus();
   const [temporary, setTemporary] = useState<{ username: string; password: string } | null>(null);
+  const hasPasswords = status?.methods.includes("local") ?? false;
+  // Account shows your password and sessions when you signed in with a password; signed in
+  // through the proxy, your own row is where you manage them.
+  const isOnAccount = (user: UserAdmin) => user.id === status?.user?.id && status.user.auth_method === "session";
   const failure = update.error ?? resetPassword.error ?? revokeSessions.error;
   if (users.isLoadingError || (users.isError && isPermanentError(users.error)))
     return <QueryError title="Users could not be loaded" error={users.error} />;
@@ -211,20 +215,25 @@ function UsersTable() {
                 </Table.Td>
                 <Table.Td>
                   <Group gap={4} wrap="nowrap">
-                    <Button
-                      size="xs"
-                      variant="subtle"
-                      onClick={() =>
-                        resetPassword.mutate(user.id, {
-                          onSuccess: ({ password }) => setTemporary({ username: user.username, password }),
-                        })
-                      }
-                    >
-                      Reset password
-                    </Button>
-                    <Button size="xs" variant="subtle" onClick={() => revokeSessions.mutate(user.id)}>
-                      Sign out
-                    </Button>
+                    {/* Passwords and sessions exist only with password sign-in; yours are on Account. */}
+                    {hasPasswords && !isOnAccount(user) && (
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() =>
+                          resetPassword.mutate(user.id, {
+                            onSuccess: ({ password }) => setTemporary({ username: user.username, password }),
+                          })
+                        }
+                      >
+                        Reset password
+                      </Button>
+                    )}
+                    {hasPasswords && user.has_password && !isOnAccount(user) && (
+                      <Button size="xs" variant="subtle" onClick={() => revokeSessions.mutate(user.id)}>
+                        Sign out
+                      </Button>
+                    )}
                     <Button
                       size="xs"
                       variant="subtle"

@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { PriceBook } from "../../api/types";
 import { renderApp } from "../../test/render";
+import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL as API } from "../../test/server";
 import { EMPTY_NODE, priceBookBody, priceBookError, priceBookFields, priceBookLine } from "./priceBook";
 
@@ -47,6 +48,16 @@ describe("the price book form", () => {
 });
 
 describe("the prices section", () => {
+  it("shows a viewer the price controls disabled with the reason, as Add a host is", async () => {
+    signedInAs("viewer");
+    renderApp("/settings");
+    for (const name of ["Edit prices", "Upload datasheet", "Add a host"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", "Not available to you as a viewer");
+    }
+  });
+
   it("keeps an open form and what was typed when a background refresh of the prices fails", async () => {
     const user = userEvent.setup();
     renderApp("/settings");
