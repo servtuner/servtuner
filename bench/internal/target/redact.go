@@ -21,8 +21,8 @@ var secretNamePattern = regexp.MustCompile(`(key|token|secret|passw(or)?d|creden
 var notSecretNameParts = []string{"tokens", "tokenizer"}
 
 // urlWithPassword matches a URL carrying credentials, for example
-// scheme://user:password@host.
-var urlWithPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@`)
+// scheme://user:password@host or redis://:password@host.
+var urlWithPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@`)
 
 // IsSecretName reports whether a variable, flag, header or config field name
 // says its value is a secret. Every redaction in this package decides through
@@ -167,18 +167,22 @@ func sortedKeys[V any](mapping map[string]V) []string {
 // JWT and a UUID (a common key format).
 var credentialShapes = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]+|AIza[A-Za-z0-9_\-]{35}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
 
-// namedValue is "name: value" or "name=value"; the value is redacted when
-// IsSecretName says the name holds a secret (api_key=..., Authorization: ...).
-// An auth scheme word before the value goes with it.
-var namedValue = regexp.MustCompile(`([A-Za-z][\w-]*)(\s*[:=]\s*"?)((?i:bearer|basic)\s+)?[^\s",;&]+`)
+// secretName is a name followed by ":" or "=", quoted or not, as in api_key=,
+// "api_key": or Authorization:. It matches only up to the value, so a harmless
+// name ("error: api_key=...", "http://...?key=...") never hides the next one.
+var secretName = regexp.MustCompile(`([A-Za-z][\w-]*)["']?\s*[:=]\s*["']?`)
 
-// schemeValue is a credential after an auth scheme or a bare "key"/"token"
-// ("Bearer abc", "Invalid API key 3f2b..."), redacted when it looks random.
-var schemeValue = regexp.MustCompile(`(?i:\b(bearer|basic|key|token)\s+)([^\s",;&]+)`)
+// secretValue is the value after a secret name or an auth scheme word, with
+// the scheme (Bearer, Basic) when there is one.
+var secretValue = regexp.MustCompile(`^((?i:bearer|basic)\s+)?([^\s"',;&?]+)`)
+
+// schemeValue is a value after a word that introduces a credential ("Bearer
+// abc", "Invalid API key 3f2b..."), redacted when it looks generated.
+var schemeValue = regexp.MustCompile(`(?i:\b(bearer|basic|key|token|secret|passw(?:or)?d)\s+)([^\s"',;&?]+)`)
 
 // longRun is an unbroken run that may be a key; it is one when a part between
-// hyphens or underscores is long and mixes letters with digits, which a
-// hyphenated model name (deepseek-r1-distill-qwen-32b) does not.
+// hyphens, underscores or slashes is long and mixes letters with digits, which
+// a model name (deepseek-r1-distill-qwen-32b) or a path does not.
 var longRun = regexp.MustCompile(`[A-Za-z0-9+/=_\-]{20,}`)
 
 // RedactText replaces credentials in free text, such as an error message a
@@ -192,29 +196,47 @@ func RedactText(text string, secrets ...string) string {
 		}
 	}
 	text = urlWithPassword.ReplaceAllString(text, RedactedPlaceholder+"@")
-	text = namedValue.ReplaceAllStringFunc(text, func(match string) string {
-		parts := namedValue.FindStringSubmatch(match)
-		if !IsSecretName(parts[1]) {
-			return match
-		}
-		return parts[1] + parts[2] + RedactedPlaceholder
-	})
+	text = redactSecretNamedValues(text)
 	text = credentialShapes.ReplaceAllString(text, RedactedPlaceholder)
 	text = schemeValue.ReplaceAllStringFunc(text, func(match string) string {
-		parts := schemeValue.FindStringSubmatch(match)
-		if parts[2] == RedactedPlaceholder || !looksRandom(parts[2]) && !strings.EqualFold(parts[1], "bearer") && !strings.EqualFold(parts[1], "basic") {
+		value := schemeValue.FindStringSubmatch(match)[2]
+		if value == RedactedPlaceholder || !looksRandom(value) && len(value) < 16 {
 			return match
 		}
-		return match[:len(match)-len(parts[2])] + RedactedPlaceholder
+		return match[:len(match)-len(value)] + RedactedPlaceholder
 	})
 	return longRun.ReplaceAllStringFunc(text, func(run string) string {
-		for _, part := range strings.FieldsFunc(run, func(r rune) bool { return r == '-' || r == '_' }) {
+		for _, part := range strings.FieldsFunc(run, func(r rune) bool { return r == '-' || r == '_' || r == '/' }) {
 			if len(part) >= 20 && looksRandom(part) {
 				return RedactedPlaceholder
 			}
 		}
 		return run
 	})
+}
+
+// redactSecretNamedValues replaces the value after each secret name. A value
+// with no digit after a bare "token" or "auth" is kept: it is prose
+// ("Unexpected token: '<'", "auth: failed"), not a credential.
+func redactSecretNamedValues(text string) string {
+	var out strings.Builder
+	last := 0
+	for _, match := range secretName.FindAllStringSubmatchIndex(text, -1) {
+		name, end := text[match[2]:match[3]], match[1]
+		// A cookie is a session credential whatever it is called inside.
+		isCookie := strings.EqualFold(name, "cookie") || strings.EqualFold(name, "set-cookie")
+		if end < last || !IsSecretName(name) && !isCookie {
+			continue
+		}
+		value := secretValue.FindStringSubmatch(text[end:])
+		if value == nil || value[1] == "" && !looksRandom(value[2]) && (strings.EqualFold(name, "token") || strings.EqualFold(name, "auth")) {
+			continue
+		}
+		out.WriteString(text[last:end])
+		out.WriteString(RedactedPlaceholder)
+		last = end + len(value[0])
+	}
+	return out.String() + text[last:]
 }
 
 // looksRandom says whether a value mixes letters and digits, as generated keys
