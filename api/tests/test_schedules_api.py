@@ -68,6 +68,9 @@ def test_runs_without_a_measurement_are_not_judged() -> None:
         verdict("succeeded", True, Measurement(90.0, True), 100.0, False, 0.1)[0]
         is Verdict.UNMEASURED
     )
+    # Every request failing (the target stopped answering) is flagged, not read as no SLO-max.
+    unusable = Measurement(None, False, quality_grade="unusable")
+    assert verdict("succeeded", True, unusable, 100.0, False, 0.1)[0] is Verdict.UNUSABLE
     assert verdict("succeeded", True, usable, None, False, 0.1)[0] is Verdict.NO_BASELINE
     assert verdict("succeeded", True, usable, 100.0, True, 0.1)[0] is Verdict.BASELINE
 

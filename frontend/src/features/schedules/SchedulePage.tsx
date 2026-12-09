@@ -8,7 +8,7 @@ import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { formatNumber, formatPercent } from "../../components/format";
-import { VERDICT_META, describeInterval } from "./verdicts";
+import { VERDICT_META, describeInterval, describeRuns } from "./verdicts";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { isPermanentError } from "../../api/queryClient";
 import { DocsLink } from "../../components/PageIntro";
@@ -38,7 +38,6 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
   const gate = useGate("runs.write"); // every change to a schedule
   const latest = schedule.runs.at(-1);
   const isBusy = latest?.verdict === "pending";
-  const regressions = schedule.runs.filter((run) => run.verdict === "regressed").length;
   return (
     <Stack>
       <Group justify="space-between" align="start">
@@ -94,6 +93,12 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
           cause.
         </Alert>
       )}
+      {(latest?.verdict === "unusable" || latest?.verdict === "failed") && (
+        <Alert color="orange" title="The latest run measured nothing">
+          {latest.verdict === "failed" ? "It failed or was cancelled" : "No stage gave a usable measurement"}, so it
+          could not be judged. Open the run to see why: a target that stopped answering shows here first.
+        </Alert>
+      )}
       {schedule.last_note && (
         <Alert color="yellow" variant="light">
           {schedule.last_note}
@@ -110,7 +115,7 @@ function Schedule({ schedule }: { schedule: ScheduleDetail }) {
       ) : (
         <>
           <Text size="sm">
-            {schedule.runs.length} run(s); {regressions === 0 ? "no regressions" : `${regressions} regressed`}.{" "}
+            {describeRuns(schedule.runs.map((run) => run.verdict))}{" "}
             {schedule.effective_baseline_run_id
               ? schedule.baseline_run_id
                 ? "The baseline is the run it was given."

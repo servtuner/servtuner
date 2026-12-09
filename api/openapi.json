@@ -18641,6 +18641,7 @@
         "enum": [
           "pending",
           "failed",
+          "unusable",
           "unmeasured",
           "baseline",
           "no_baseline",

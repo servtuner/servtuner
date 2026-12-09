@@ -8380,7 +8380,7 @@ export interface components {
          * Verdict
          * @enum {string}
          */
-        Verdict: "pending" | "failed" | "unmeasured" | "baseline" | "no_baseline" | "steady" | "improved" | "regressed";
+        Verdict: "pending" | "failed" | "unusable" | "unmeasured" | "baseline" | "no_baseline" | "steady" | "improved" | "regressed";
         /**
          * VersionResource
          * @description The running build: the release version (0.0.0-dev unstamped) and its full commit.
