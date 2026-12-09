@@ -88,7 +88,11 @@ test("deploy, benchmark, tune and tear down a managed server from the UI", async
   });
 
   await test.step("benchmark it", async () => {
-    await page.getByRole("link", { name: "Benchmark" }).click();
+    // Benchmark is a link only once the redeployed pod answers; the redeploy's own "Ready" wait
+    // can still see the old pod's badge, before the deploy request returns.
+    const benchmark = page.getByRole("link", { name: "Benchmark" });
+    await expect(benchmark).toBeVisible({ timeout: BOOT_MS });
+    await benchmark.click();
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(`${ui.name}-bench`);
     await page.getByRole("button", { name: "Create run" }).click();
     await expect(page.getByRole("heading", { name: `${ui.name}-bench` })).toBeVisible();
