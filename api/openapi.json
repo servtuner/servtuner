@@ -6147,6 +6147,19 @@
             "minItems": 1,
             "title": "Run Ids",
             "type": "array"
+          },
+          "unranked_reason": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the configuration is listed but not ranked: in a tuning session's experiment, only the configurations the session confirmed on its full ladder are ranked, and one with only probe or screening runs is not. Absent for a ranked configuration.",
+            "title": "Unranked Reason"
           }
         },
         "required": [

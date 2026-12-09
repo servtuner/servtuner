@@ -241,6 +241,11 @@ function Configurations({ comparison }: { comparison: Comparison }) {
                   <Text size="xs" c="dimmed">
                     {configuration.id}
                   </Text>
+                  {configuration.unranked_reason && (
+                    <Text size="xs" c="dimmed">
+                      Not ranked: {configuration.unranked_reason}
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td>{configuration.run_ids.length}</Table.Td>
                 <Table.Td>

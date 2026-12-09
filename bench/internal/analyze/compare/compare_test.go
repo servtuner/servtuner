@@ -589,3 +589,83 @@ func TestAFloorIsLeftOutBesideMeasuredRuns(t *testing.T) {
 		t.Errorf("only a floor: %+v, want a lower bound from it", estimate)
 	}
 }
+
+// sessionRun is a tuning session's run of the configuration seqs names, on a
+// ladder of the given kind (LabelLadder).
+func sessionRun(id string, sloMax float64, seqs int, kind spec.ProposalLadderKind, ladder ...float64) Run {
+	f := serverFixture(id, spec.TargetTypeVllm, sloMax)
+	f.knobs = spec.RunSpecKnobs{"vllm.max_num_seqs": float64(seqs)}
+	run := onLadder(f.run(), ladder...)
+	run.Spec.Labels = spec.RunSpecLabels{LabelLadder: string(kind)}
+	return run
+}
+
+// sessionRuns is a session's experiment: the baseline's probe, more screening
+// runs than full-ladder ones (all on one screening ladder), and full-ladder
+// repeats of the two configurations it confirmed, one of which was probed too.
+func sessionRuns() []Run {
+	probe, screen, full := []float64{5, 10}, []float64{8, 12, 16}, []float64{5, 10, 20, 40}
+	const probeKind, screenKind, fullKind = spec.ProposalLadderKindProbe, spec.ProposalLadderKindScreen, spec.ProposalLadderKindFull
+	runs := []Run{sessionRun("R00", 60, 64, probeKind, probe...), sessionRun("R01", 100, 128, probeKind, probe...)}
+	for i, seqs := range []int{96, 160, 192, 224, 288, 320, 352} {
+		runs = append(runs, sessionRun(fmt.Sprintf("R1%d", i), 80+float64(i), seqs, screenKind, screen...))
+	}
+	return append(runs,
+		sessionRun("R21", 100, 128, fullKind, full...), sessionRun("R22", 102, 128, fullKind, full...),
+		sessionRun("R23", 140, 256, fullKind, full...), sessionRun("R24", 142, 256, fullKind, full...))
+}
+
+// TestASessionsExperimentRanksItsConfirmedConfigurations: the experiment
+// ranks the two configurations the session confirmed, on their full-ladder
+// runs, though the screening runs outnumber them. The confirmed
+// configuration's probe run is excluded; a configuration with only probe or
+// screening runs, the baseline among them, is listed with its estimates but
+// not ranked. Compare, the tuning loop's own, still calls the set not
+// comparable.
+func TestASessionsExperimentRanksItsConfirmedConfigurations(t *testing.T) {
+	input := sessionRuns()
+	result := mustExperiment(t, input, spec.ObjectiveNameSloMaxRps)
+	if !result.Comparability.IsComparable || hasIssue(result.Comparability, spec.ComparisonIssueCodeLadderDiffers) {
+		t.Fatalf("comparability %+v, want comparable on the full ladder", result.Comparability)
+	}
+	confirmed, other := configurationOf(t, result, "R23"), configurationOf(t, result, "R21")
+	if !slices.Equal(confirmed.RunIds, []string{"R23", "R24"}) || !slices.Equal(other.RunIds, []string{"R21", "R22"}) {
+		t.Errorf("confirmed runs %v and %v, want only the full-ladder ones", confirmed.RunIds, other.RunIds)
+	}
+	if len(result.ExcludedRuns) != 1 || result.ExcludedRuns[0].RunId != "R01" ||
+		result.ExcludedRuns[0].Reason != "a probe-ladder run of a configuration the session confirmed on its full ladder, where it is compared" {
+		t.Errorf("excluded %+v, want the confirmed configuration's probe run", result.ExcludedRuns)
+	}
+	if len(result.Rankings) == 0 || len(result.Rankings[0].Order) != 2 || result.Rankings[0].Order[0].ConfigurationId != confirmed.Id {
+		t.Fatalf("rankings %+v, want the two confirmed configurations, %s first", result.Rankings, confirmed.Id)
+	}
+	if len(result.Configurations) != 10 {
+		t.Errorf("%d configurations, want every one listed", len(result.Configurations))
+	}
+	baseline := configurationOf(t, result, "R00")
+	if baseline.UnrankedReason == nil || baseline.ReferenceTtftP95Seconds != nil || baseline.IsPareto {
+		t.Errorf("baseline %+v, want unranked, with no p95 TTFT at the full ladder's stage and off the Pareto set", baseline)
+	}
+	if estimate, _ := objectiveOf(baseline, spec.ObjectiveNameSloMaxRps); estimate.Value == nil || *estimate.Value != 60 {
+		t.Errorf("baseline SLO-max %+v, want its probe run's 60: the session reads it for its progress", estimate)
+	}
+	for _, id := range result.ParetoConfigurationIds {
+		if id != confirmed.Id && id != other.Id {
+			t.Errorf("Pareto set %v holds an unranked configuration", result.ParetoConfigurationIds)
+		}
+	}
+	if loop := mustCompare(t, input, spec.ObjectiveNameSloMaxRps); loop.Comparability.IsComparable || len(loop.ExcludedRuns) != 0 {
+		t.Errorf("Compare: comparability %+v, excluded %+v, want ladder_differs and nothing excluded", loop.Comparability, loop.ExcludedRuns)
+	}
+}
+
+// TestASessionsExperimentStillNeedsTheSameWorkload: the ladder is the only
+// difference a session's labels excuse.
+func TestASessionsExperimentStillNeedsTheSameWorkload(t *testing.T) {
+	input := sessionRuns()
+	input[len(input)-1].Model = &spec.RunCapacityModel{Identity: spec.ModelIdentity{WorkloadHash: "sha256:other"}}
+	result := mustExperiment(t, input, spec.ObjectiveNameSloMaxRps)
+	if result.Comparability.IsComparable || !hasIssue(result.Comparability, spec.ComparisonIssueCodeWorkloadDiffers) || len(result.ExcludedRuns) != 0 {
+		t.Errorf("comparability %+v, excluded %+v, want workload_differs and nothing excluded", result.Comparability, result.ExcludedRuns)
+	}
+}

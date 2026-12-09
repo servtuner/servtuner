@@ -1570,10 +1570,15 @@ func (j *ClientTimeseries) UnmarshalJSON(value []byte) error {
 // Whether the runs measured the same thing. Different workloads, target types,
 // arrival processes, ladders or SLOs make the comparison not comparable, and no
 // configuration is recommended, as does a cold start (load.prime off) beside a
-// primed run of a workload that reuses KV cache. Different hardware is an issue
-// but stays comparable, because the hardware may be the knob. A KV offload layer
-// is never an issue: it is the varied knob kv_offload (none or lmcache), with
-// LMCache's memory tier, chunk size and storage tiers as varied knobs too.
+// primed run of a workload that reuses KV cache. A tuning session's experiment is
+// the exception for ladders: when only they differ, it is compared on the
+// session's full-ladder runs (label servtuner.dev/tuning-ladder), its confirmed
+// configurations' other runs are excluded, and a configuration with only probe or
+// screening runs is listed but not ranked (unranked_reason). Different hardware is
+// an issue but stays comparable, because the hardware may be the knob. A KV
+// offload layer is never an issue: it is the varied knob kv_offload (none or
+// lmcache), with LMCache's memory tier, chunk size and storage tiers as varied
+// knobs too.
 type Comparability struct {
 	// IsComparable corresponds to the JSON schema field "is_comparable".
 	IsComparable bool `json:"is_comparable"`
@@ -4152,6 +4157,12 @@ type KnobConfiguration struct {
 
 	// RunIds corresponds to the JSON schema field "run_ids".
 	RunIds []string `json:"run_ids"`
+
+	// Why the configuration is listed but not ranked: in a tuning session's
+	// experiment, only the configurations the session confirmed on its full ladder
+	// are ranked, and one with only probe or screening runs is not. Absent for a
+	// ranked configuration.
+	UnrankedReason *string `json:"unranked_reason,omitempty,omitzero"`
 }
 
 type KnobConfigurationKnobs map[string]KnobValue
@@ -4187,6 +4198,9 @@ func (j *KnobConfiguration) UnmarshalJSON(value []byte) error {
 	}
 	if plain.RunIds != nil && len(plain.RunIds) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "run_ids", 1)
+	}
+	if plain.UnrankedReason != nil && utf8.RuneCountInString(string(*plain.UnrankedReason)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "unranked_reason", 1)
 	}
 	*j = KnobConfiguration(plain)
 	return nil

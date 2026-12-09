@@ -3822,6 +3822,11 @@ export interface components {
             reference_ttft_p95_seconds?: components["schemas"]["ObjectiveInterval"] | null;
             /** Run Ids */
             run_ids: components["schemas"]["RunId"][];
+            /**
+             * Unranked Reason
+             * @description Why the configuration is listed but not ranked: in a tuning session's experiment, only the configurations the session confirmed on its full ladder are ranked, and one with only probe or screening runs is not. Absent for a ranked configuration.
+             */
+            unranked_reason?: string | null;
         };
         /** KnobDescription */
         KnobDescription: {

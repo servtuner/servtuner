@@ -25,6 +25,12 @@
 //     make the runs not comparable: they are still ranked, for inspection,
 //     but nothing wins and nothing is recommended. So does a cold start beside
 //     a primed run of a workload that reuses KV cache.
+//   - A tuning session's experiment holds probe, screening and full-ladder
+//     runs (LabelLadder), so its ladders differ by design. When nothing else
+//     differs, CompareExperiment ranks the configurations the session
+//     confirmed, on their full-ladder runs, as the session itself does; their
+//     other runs are excluded, and a configuration with only probe or
+//     screening runs is listed with its estimates but not ranked.
 //   - A KV offload layer is a varied pseudo-knob (kv_offload), with LMCache's
 //     reported settings beside it where they differ, never a reason runs are
 //     not comparable. Its changes pair the runs on the ladder most of the
@@ -74,6 +80,11 @@ type Request struct {
 	TTFT, E2E *float64
 }
 
+// LabelLadder is the RunSpec label a tuning session puts on each run it
+// makes: the run's ladder kind, probe, screen or full (the proposal's
+// ladder.kind).
+const LabelLadder = "servtuner.dev/tuning-ladder"
+
 // Ladder tolerance: offered rates within this fraction are the same stage.
 const ladderRelativeTolerance = 1e-6
 
@@ -106,12 +117,14 @@ func Compare(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (
 
 // CompareExperiment is Compare for an experiment's runs: KV offload is a
 // compared dimension too (kvOffloadKnobs), so a run with LMCache and one
-// without are two configurations though they declared the same knobs.
+// without are two configurations though they declared the same knobs. A
+// tuning session's experiment is ranked on its full-ladder runs
+// (sessionRuns).
 func CompareExperiment(runs []Run, objective spec.ObjectiveName, analyzerVersion string) (spec.Comparison, error) {
 	return compareRuns(runs, objective, analyzerVersion, true)
 }
 
-func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion string, kvOffloadDimension bool) (spec.Comparison, error) {
+func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion string, experiment bool) (spec.Comparison, error) {
 	if len(runs) == 0 {
 		return spec.Comparison{}, fmt.Errorf("no runs to compare")
 	}
@@ -142,7 +155,7 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		included = append(included, run)
 	}
 	var kvOffload map[string]spec.RunSpecKnobs
-	if kvOffloadDimension {
+	if experiment {
 		var unknown []Run
 		kvOffload, unknown = kvOffloadKnobs(included)
 		for _, run := range unknown {
@@ -158,6 +171,14 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	result.Experiment = sharedExperiment(sorted)
 	var sameApartFromLadder bool
 	result.Comparability, sameApartFromLadder = comparability(sorted, included)
+	// The runs the ranked configurations are estimated on: every run, or a session's full-ladder runs.
+	rankedOn := included
+	if experiment && sameApartFromLadder && !result.Comparability.IsComparable {
+		if full := fullLadderRuns(included); full != nil {
+			rankedOn = full
+			result.Comparability, _ = comparability(sorted, full)
+		}
+	}
 	if len(included) == 0 {
 		result.Comparability.IsComparable = false
 		return result, nil
@@ -167,33 +188,62 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		return spec.Comparison{}, err
 	}
 	result.VariedKnobs = variedKnobs(configurations)
-	if len(configurations) < 2 {
+	ranked, unranked, dropped := splitRanked(configurations, rankedOn)
+	for _, run := range dropped {
+		result.ExcludedRuns = append(result.ExcludedRuns, spec.ExcludedRun{RunId: run.ID, Reason: fmt.Sprintf(
+			"a %s-ladder run of a configuration the session confirmed on its full ladder, where it is compared", run.Spec.Labels[LabelLadder])})
+	}
+	if len(ranked) < 2 {
 		result.Comparability.Issues = append(result.Comparability.Issues, issue(spec.ComparisonIssueCodeTooFewConfigurations,
 			"only one configuration: there is nothing to compare it with"))
 	}
-	reference := referenceStage(included)
+	reference := referenceStage(rankedOn)
 	result.ReferenceStageIndex = reference
-	estimates, err := estimateAll(configurations, reference)
+	estimates, err := estimateAll(ranked, reference)
 	if err != nil {
 		return spec.Comparison{}, err
 	}
-	for i, config := range configurations {
-		result.Configurations = append(result.Configurations, spec.KnobConfiguration{
+	// An unranked configuration's runs offered other loads, so the reference stage is not theirs: no p95 TTFT there.
+	unrankedEstimates, err := estimateAll(unranked, nil)
+	if err != nil {
+		return spec.Comparison{}, err
+	}
+	byID := map[string]spec.KnobConfiguration{}
+	var rankedConfigurations []spec.KnobConfiguration
+	for i, config := range ranked {
+		entry := spec.KnobConfiguration{
 			Id: config.id, Knobs: spec.KnobConfigurationKnobs(config.knobs), RunIds: runIDs(config.runs),
 			Objectives: estimates[i].objectives, ReferenceTtftP95Seconds: estimates[i].referenceTTFT,
-		})
+		}
+		rankedConfigurations, byID[config.id] = append(rankedConfigurations, entry), entry
+	}
+	for i, config := range unranked {
+		reason := unrankedReason
+		byID[config.id] = spec.KnobConfiguration{
+			Id: config.id, Knobs: spec.KnobConfigurationKnobs(config.knobs), RunIds: runIDs(config.runs),
+			Objectives: unrankedEstimates[i].objectives, UnrankedReason: &reason,
+		}
 	}
 	judge := judgement{
 		comparable:   result.Comparability.IsComparable,
-		minRepeats:   minRepeats(configurations),
+		minRepeats:   minRepeats(ranked),
 		fullCoverage: !hasIssue(result.Comparability, spec.ComparisonIssueCodeCoverageIncomplete),
 	}
 	for _, name := range objectiveOrder(objective) {
-		if ranking, ok := rank(result.Configurations, name, judge); ok {
+		if ranking, ok := rank(rankedConfigurations, name, judge); ok {
 			result.Rankings = append(result.Rankings, ranking)
 		}
 	}
-	result.ParetoConfigurationIds = pareto(result.Configurations, objective)
+	result.ParetoConfigurationIds = pareto(rankedConfigurations, objective)
+	// Every configuration in the order of its id, ranked or not, each with the runs it was estimated on.
+	listed := make([]configuration, 0, len(configurations))
+	for _, config := range configurations {
+		if i := slices.IndexFunc(ranked, func(r configuration) bool { return r.id == config.id }); i >= 0 {
+			config = ranked[i]
+		}
+		listed = append(listed, config)
+		result.Configurations = append(result.Configurations, byID[config.id])
+	}
 	for i := range result.Configurations {
 		result.Configurations[i].IsPareto = contains(result.ParetoConfigurationIds, result.Configurations[i].Id)
 	}
@@ -201,12 +251,12 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 	// A KV offload change pairs only runs on one ladder (sharedLadder), so a
 	// tuning session's mix of probe, screening and full ladders still has one.
 	if sameApartFromLadder {
-		if result.KvOffloadChanges, err = kvOffloadChanges(configurations); err != nil {
+		if result.KvOffloadChanges, err = kvOffloadChanges(listed); err != nil {
 			return spec.Comparison{}, err
 		}
 		if len(result.KvOffloadChanges) > 0 {
 			// Runs that measured the same thing share one workload, so the first run's is every run's.
-			reuses := reusesKVCache(configurations[0].runs[0])
+			reuses := reusesKVCache(listed[0].runs[0])
 			result.WorkloadReusesKvCache = &reuses
 		}
 	}
@@ -400,6 +450,47 @@ func comparability(all, included []Run) (result spec.Comparability, sameApartFro
 		result.WorkloadPreset = sharedPreset(included)
 	}
 	return result, sameApartFromLadder
+}
+
+// unrankedReason is why a session's configuration with no full-ladder run is
+// listed but not ranked.
+const unrankedReason = "only probe or screening runs: the session ranks the configurations it confirmed on its full ladder"
+
+// fullLadderRuns is a tuning session's runs on its full ladder (LabelLadder),
+// the ones it ranks its confirmed configurations on; nil when the runs are not
+// a session's: fewer than two on the full ladder, or full-ladder runs that do
+// not share one ladder.
+func fullLadderRuns(runs []Run) []Run {
+	full := slices.DeleteFunc(slices.Clone(runs), func(run Run) bool {
+		return run.Spec.Labels[LabelLadder] != string(spec.ProposalLadderKindFull)
+	})
+	if len(full) < 2 || !laddersMatch(full) {
+		return nil
+	}
+	return full
+}
+
+// splitRanked parts the configurations into those ranked, each estimated on
+// its runs in rankedOn, and those with no run there, which are listed with
+// all their runs but not ranked. dropped is a ranked configuration's runs
+// outside rankedOn. Outside a session every run is in rankedOn, so every
+// configuration is ranked and nothing is dropped.
+func splitRanked(configurations []configuration, rankedOn []Run) (ranked, unranked []configuration, dropped []Run) {
+	in := func(run Run) bool { return slices.ContainsFunc(rankedOn, func(r Run) bool { return r.ID == run.ID }) }
+	for _, config := range configurations {
+		if !slices.ContainsFunc(config.runs, in) {
+			unranked = append(unranked, config)
+			continue
+		}
+		for _, run := range config.runs {
+			if !in(run) {
+				dropped = append(dropped, run)
+			}
+		}
+		config.runs = slices.DeleteFunc(slices.Clone(config.runs), func(run Run) bool { return !in(run) })
+		ranked = append(ranked, config)
+	}
+	return ranked, unranked, dropped
 }
 
 // sharedPreset is the workload preset every run named, or nil when any run

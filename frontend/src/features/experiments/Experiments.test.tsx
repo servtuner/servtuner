@@ -310,6 +310,15 @@ describe("experiments with and without KV offload", () => {
     ).toBeInTheDocument();
   });
 
+  it("lists a session's configuration that is not ranked, with why", async () => {
+    const reason = "only probe or screening runs: the session ranks the configurations it confirmed on its full ladder";
+    const [first, ...rest] = winnerComparison.configurations;
+    const unranked = { ...first!, is_pareto: false, reference_ttft_p95_seconds: undefined, unranked_reason: reason };
+    serveExperiment(analysisOf({ ...winnerComparison, configurations: [unranked, ...rest] }));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText(`Not ranked: ${reason}`)).toBeInTheDocument();
+  });
+
   it("labels the KV offload knobs in the configurations table", async () => {
     serveExperiment(analysisOf(kvOffloadComparison));
     renderApp(`/experiments/${NAME}`);

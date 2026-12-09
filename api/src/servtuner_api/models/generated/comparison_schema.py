@@ -354,6 +354,13 @@ class KnobConfiguration(BaseModel):
         ),
     ] = None
     is_pareto: bool
+    unranked_reason: Annotated[
+        str | None,
+        Field(
+            description="Why the configuration is listed but not ranked: in a tuning session's experiment, only the configurations the session confirmed on its full ladder are ranked, and one with only probe or screening runs is not. Absent for a ranked configuration.",
+            min_length=1,
+        ),
+    ] = None
 
 
 class KvOffloadChange(BaseModel):
