@@ -15,7 +15,24 @@ describe("a run with nothing to chart", () => {
   it("names a reason from the run's quality issues", () => {
     const analysis = structuredClone(degradedAnalysis);
     analysis.quality.issues = [{ code: "catalog_missing", message: "no Prometheus data" }];
+    analysis.quality.stages = [];
     expect(qualityReason(analysis)).toBe("no Prometheus data");
+  });
+
+  it("names what excluded the stages before a run-level warning", () => {
+    const analysis = structuredClone(degradedAnalysis);
+    analysis.quality.issues = [{ code: "low_resolution", message: "warmup 5s is shorter than 30s" }];
+    analysis.quality.stages = [0, 1].map((stage_index) => ({
+      stage_index,
+      is_valid: false,
+      is_client_bound: false,
+      is_excluded: true,
+      issues: [
+        { code: "low_resolution" as const, message: "stage shorter than 10 scrape intervals" },
+        { code: "no_successful_requests" as const, message: `all requests of stage ${stage_index} failed` },
+      ],
+    }));
+    expect(qualityReason(analysis)).toBe("all requests of stage 0 failed");
   });
 });
 

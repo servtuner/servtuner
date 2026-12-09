@@ -6,10 +6,23 @@ export function hasNoCompletedRequests(analysis: AnalysisResult | null | undefin
   return analysis.stages.every((stage) => stage.requests - stage.errors <= 0);
 }
 
-/** Why a run measured nothing usable: its first run-level quality issue, else its first stage's. */
+type QualityIssueCode = NonNullable<AnalysisResult["quality"]["issues"]>[number]["code"];
+
+/** Issues that make a stage's numbers less certain but never exclude it on their own. */
+const NOT_EXCLUDING: ReadonlySet<QualityIssueCode> = new Set(["low_resolution", "insufficient_samples"]);
+
+/**
+ * Why a run measured nothing usable: what excluded its stages (every request failed, the target
+ * changed), before any run-level warning, which may exclude nothing; else its first issue.
+ */
 export function qualityReason(analysis: AnalysisResult | null | undefined): string | undefined {
   const quality = analysis?.quality;
-  return quality?.issues?.[0]?.message ?? quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message;
+  const stageIssues = quality?.stages?.flatMap((stage) => (stage.is_excluded ? (stage.issues ?? []) : [])) ?? [];
+  return (
+    stageIssues.find((issue) => !NOT_EXCLUDING.has(issue.code))?.message ??
+    quality?.issues?.[0]?.message ??
+    quality?.stages?.flatMap((stage) => stage.issues ?? [])[0]?.message
+  );
 }
 
 /**
