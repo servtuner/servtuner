@@ -165,16 +165,35 @@ func sortedKeys[V any](mapping map[string]V) []string {
 // Shapes of a credential in free text (a server's error message), whatever
 // names it: an sk- key (whole or masked), a Google key, an AWS access key id, a
 // JWT and a UUID (a common key format).
-var credentialShapes = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]+|AIza[A-Za-z0-9_\-]{35}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
+var credentialShapes = regexp.MustCompile(`sk-[A-Za-z0-9_*.\-]*[A-Za-z0-9_*]|AIza[A-Za-z0-9_\-]{35}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
 
 // secretName is a name followed by ":" or "=", quoted or not, as in api_key=,
 // "api_key": or Authorization:. It matches only up to the value, so a harmless
 // name ("error: api_key=...", "http://...?key=...") never hides the next one.
-var secretName = regexp.MustCompile(`([A-Za-z][\w-]*)["']?\s*[:=]\s*["']?`)
+var secretName = regexp.MustCompile(`([A-Za-z][\w-]*)["']?\s*[:=]\s*(["']?)`)
+
+// certainSecretName is a name that holds a credential and nothing else; its
+// value is redacted whatever it looks like: to the closing quote when quoted,
+// a whole Cookie header, an Authorization value with its scheme.
+var certainSecretName = regexp.MustCompile(`^(?i:(x-)?api[-_]?key|password|passwd|secret|client[-_]secret|(proxy-)?authorization|(set-)?cookie)$`)
+
+// cookieValue is the rest of a Cookie header, every cookie in it.
+var cookieValue = regexp.MustCompile(`^[^,"'\r\n]+`)
+
+// schemedValue is a credential with whatever scheme word precedes it
+// ("Bearer abc", "Token abc", "ApiKey abc", or the bare value).
+var schemedValue = regexp.MustCompile(`^(?:[A-Za-z]+\s+)?[^\s"',;&?]+`)
 
 // secretValue is the value after a secret name or an auth scheme word, with
 // the scheme (Bearer, Basic) when there is one.
 var secretValue = regexp.MustCompile(`^((?i:bearer|basic)\s+)?([^\s"',;&?]+)`)
+
+// isProse says whether a value under a loosely secret name (KeyError:,
+// token_count:) reads as text or a count, not a credential: all digits, or a
+// short word with no digit.
+func isProse(value string) bool {
+	return strings.Trim(value, "0123456789") == "" || !looksRandom(value) && len(value) < 16
+}
 
 // schemeValue is a value after a word that introduces a credential ("Bearer
 // abc", "Invalid API key 3f2b..."), redacted when it looks generated.
@@ -215,26 +234,43 @@ func RedactText(text string, secrets ...string) string {
 	})
 }
 
-// redactSecretNamedValues replaces the value after each secret name. A value
-// with no digit after a bare "token" or "auth" is kept: it is prose
-// ("Unexpected token: '<'", "auth: failed"), not a credential.
+// redactSecretNamedValues replaces the value after each secret name. A name
+// that can only hold a credential loses its whole value; a name that merely
+// contains key, token or auth (KeyError:, token_count:, "Unauthorized:") keeps
+// a value that reads as prose or a count.
 func redactSecretNamedValues(text string) string {
 	var out strings.Builder
 	last := 0
 	for _, match := range secretName.FindAllStringSubmatchIndex(text, -1) {
-		name, end := text[match[2]:match[3]], match[1]
-		// A cookie is a session credential whatever it is called inside.
-		isCookie := strings.EqualFold(name, "cookie") || strings.EqualFold(name, "set-cookie")
-		if end < last || !IsSecretName(name) && !isCookie {
+		name, quote, end := text[match[2]:match[3]], text[match[4]:match[5]], match[1]
+		isCertain := certainSecretName.MatchString(name)
+		// An exception's class name (AuthenticationError:, KeyError:) is not a field.
+		isException := strings.HasSuffix(name, "Error") || strings.HasSuffix(name, "Exception")
+		if end < last || isException || !isCertain && !IsSecretName(name) {
 			continue
 		}
-		value := secretValue.FindStringSubmatch(text[end:])
-		if value == nil || value[1] == "" && !looksRandom(value[2]) && (strings.EqualFold(name, "token") || strings.EqualFold(name, "auth")) {
+		var length int
+		lowered := strings.ToLower(name)
+		switch {
+		case quote != "" && isCertain:
+			length = max(strings.Index(text[end:], quote), 0)
+		case isCertain && strings.HasSuffix(lowered, "cookie"):
+			length = len(cookieValue.FindString(text[end:]))
+		case isCertain && strings.HasSuffix(lowered, "authorization"):
+			length = len(schemedValue.FindString(text[end:]))
+		default:
+			value := secretValue.FindStringSubmatch(text[end:])
+			if value == nil || !isCertain && value[1] == "" && isProse(value[2]) {
+				continue
+			}
+			length = len(value[0])
+		}
+		if length == 0 {
 			continue
 		}
 		out.WriteString(text[last:end])
 		out.WriteString(RedactedPlaceholder)
-		last = end + len(value[0])
+		last = end + length
 	}
 	return out.String() + text[last:]
 }
