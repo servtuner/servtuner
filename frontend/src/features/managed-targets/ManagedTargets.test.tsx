@@ -42,6 +42,8 @@ const infeasible: ManagedTargetReadiness = {
   },
 };
 
+const ready: ManagedTargetReadiness = { state: "ready", reason: "vLLM answers" };
+
 /** Serves the target; deploy and scale-down update it the way the api does. */
 function serveTarget(initial: ManagedTarget, readiness: ManagedTargetReadiness = infeasible) {
   const state = {
@@ -180,7 +182,7 @@ describe("managed target page", () => {
 
   it("opens New run pointed at the target, around its last SLO-max", async () => {
     const user = userEvent.setup();
-    serveTarget(deployed);
+    serveTarget(deployed, ready);
     server.use(
       http.get(`${API}/run-defaults`, () =>
         HttpResponse.json({
@@ -326,6 +328,28 @@ describe("managed target page", () => {
     renderApp(PAGE);
     await user.click(await screen.findByRole("button", { name: "Redeploy" }));
     expect(await screen.findByText(/cancel it first/)).toBeInTheDocument();
+  });
+
+  it("offers Benchmark once ready, and not with the old pod's Ready after a redeploy", async () => {
+    const user = userEvent.setup();
+    const state = serveTarget(deployed, ready);
+    // The new pod's answer comes only when the test lets it: until then the page must not read the old one.
+    let answer = () => {};
+    server.use(
+      http.get(`${ROUTE}/readiness`, async () => {
+        if (state.deployedKnobs === undefined) return HttpResponse.json(ready);
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json({ state: "pending", reason: "vLLM is starting" });
+      }),
+    );
+    renderApp(PAGE);
+    expect(await screen.findByRole("link", { name: "Benchmark" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Redeploy" }));
+    const benchmark = await screen.findByRole("button", { name: "Benchmark" });
+    expect(benchmark).toBeDisabled();
+    expect(screen.queryByText("Ready", { exact: true })).not.toBeInTheDocument();
+    act(() => answer());
+    await waitFor(() => expect(benchmark).toHaveAttribute("title", "Not ready yet: vLLM is starting"));
   });
 
   it("waits on its controls while a tuning session uses the server, linking the session", async () => {

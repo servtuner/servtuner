@@ -71,7 +71,13 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const isUp = Boolean(target.deployment) && !target.deployment?.scaled_down_at;
   // The server being edited: itself, or with the measured sizes filled in (Use these sizes).
   const [editing, setEditing] = useState<ManagedTarget | null>(null);
-  const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
+  const benchmarkBlocked = cannotDeploy
+    ? "This install can't deploy it"
+    : !isUp
+      ? "Deploy it first"
+      : readiness.data?.state === "ready"
+        ? null
+        : `Not ready yet: ${readiness.data?.reason ?? "checking the deployment"}`;
   const runsGate = useServerGate("runs.write", target.id);
   const tuningGate = useServerGate("tuning.write", target.id);
   const writeGate = useServerGate("targets.write", target.id);

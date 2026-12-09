@@ -728,16 +728,16 @@ export function useRunLog(
 export function useManagedTargetActions(id: string) {
   const client = useApiClient();
   const queryClient = useQueryClient();
-  const refresh = () =>
-    Promise.all(
-      [["managed-target", id], ["managed-target-readiness", id], ["managed-target-logs", id], ["managed-targets"]].map(
-        (queryKey) => queryClient.invalidateQueries({ queryKey }),
-      ),
-    );
+  const readinessKey = ["managed-target-readiness", id];
+  const invalidate = (queryKeys: string[][]) =>
+    Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  const others = [["managed-target", id], ["managed-target-logs", id], ["managed-targets"]];
+  const refresh = () => invalidate([readinessKey, ...others]);
   return {
     deploy: useMutation({
       mutationFn: (knobs: VllmKnobs) => client.deployManagedTarget(id, knobs),
-      onSuccess: refresh,
+      // The old answer is about the pod being replaced: drop it, so the page never shows its Ready.
+      onSuccess: () => Promise.all([queryClient.resetQueries({ queryKey: readinessKey }), invalidate(others)]),
     }),
     scaleDown: useMutation({ mutationFn: () => client.scaleDownManagedTarget(id), onSuccess: refresh }),
     // Read-only: reaches the host's launcher with its token; nothing to refresh.
