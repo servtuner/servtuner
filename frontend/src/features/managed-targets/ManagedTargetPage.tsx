@@ -30,7 +30,7 @@ import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
-import { useGate } from "../../api/auth";
+import { useHoldingSession, useServerGate } from "./tuningHold";
 import { KnobEditor } from "../knobs/KnobEditor";
 import { hardwareLine, priceLine } from "../hosts/summary";
 import { overriddenLine } from "../knobs/baseFlags";
@@ -72,9 +72,10 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   // The server being edited: itself, or with the measured sizes filled in (Use these sizes).
   const [editing, setEditing] = useState<ManagedTarget | null>(null);
   const benchmarkBlocked = cannotDeploy ? "This install can't deploy it" : isUp ? null : "Deploy it first";
-  const runsGate = useGate("runs.write");
-  const tuningGate = useGate("tuning.write");
-  const writeGate = useGate("targets.write");
+  const runsGate = useServerGate("runs.write", target.id);
+  const tuningGate = useServerGate("tuning.write", target.id);
+  const writeGate = useServerGate("targets.write", target.id);
+  const holdingSession = useHoldingSession(target.id);
   const update = useSaveManagedTarget(target.id);
   const location = useLocation();
   // What may still stop its deploy, from the save that just happened: an edit here, or New managed server's.
@@ -124,8 +125,8 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           )}
           <Button
             variant="default"
-            disabled={!target.deployment || writeGate.disabled}
-            title={writeGate.title ?? (target.deployment ? undefined : "Not deployed, so nothing to stop")}
+            disabled={!isUp || writeGate.disabled}
+            title={writeGate.title ?? (isUp ? undefined : "Not running, so nothing to stop")}
             loading={actions.scaleDown.isPending}
             onClick={() => actions.scaleDown.mutate()}
           >
@@ -145,6 +146,16 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
           />
         </Group>
       </Group>
+      {holdingSession && (
+        <Alert color="blue" variant="light" title="A tuning session is using this server">
+          <Text size="sm">
+            <Anchor component={Link} to={`/tuning/${holdingSession.id}`}>
+              {holdingSession.experiment}
+            </Anchor>{" "}
+            deploys and benchmarks it, so its controls wait until the session ends.
+          </Text>
+        </Alert>
+      )}
       {cannotDeploy ? (
         <Alert color="gray" title="This install can't deploy managed servers">
           <Text size="sm">You can still edit it, and benchmark it once it runs elsewhere.</Text>
@@ -240,6 +251,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
         error={actions.deploy.error?.message}
         onDeploy={(knobs) => actions.deploy.mutate(knobs)}
         cannotDeploy={cannotDeploy}
+        isUp={isUp}
       />
 
       <TargetRuns target={target} />
@@ -315,6 +327,7 @@ function DeployForm({
   error,
   onDeploy,
   cannotDeploy,
+  isUp,
 }: {
   target: ManagedTarget;
   isPending: boolean;
@@ -322,9 +335,11 @@ function DeployForm({
   onDeploy: (knobs: VllmKnobs) => void;
   /** Why this install can't deploy it, or null. */
   cannotDeploy: string | null;
+  /** Deployed and not stopped: a deploy restarts it. */
+  isUp: boolean;
 }) {
   const [entries, setEntries] = useState(() => entriesOf(target.deployment?.knobs));
-  const deployGate = useGate("targets.write");
+  const deployGate = useServerGate("targets.write", target.id);
   // A deploy sets one configuration: LMCache's knobs, not kv_offload, which only a session varies.
   const { query: knobCatalog, catalog: targetKnobs } = useTargetKnobs(
     target.spec.server ?? "vllm",
@@ -352,7 +367,11 @@ function DeployForm({
       {knobCatalog.isError && <QueryError title="Could not load the knob catalog" error={knobCatalog.error} />}
       <KnobEditor
         label={`${serverName} knobs`}
-        description={`None: ${serverName}'s defaults plus the base flags.`}
+        description={
+          entries.length === 0
+            ? `None: ${serverName}'s defaults plus the base flags.`
+            : `On top of ${serverName}'s defaults and the base flags.`
+        }
         entries={entries}
         catalog={catalog}
         onChange={setEntries}
@@ -366,7 +385,7 @@ function DeployForm({
           title={deployGate.title ?? (cannotDeploy ? "This install can't deploy it" : undefined)}
           onClick={() => knobs && onDeploy(knobs)}
         >
-          {target.deployment ? "Redeploy" : "Deploy"}
+          {isUp ? "Redeploy" : "Deploy"}
         </Button>
         <Text size="xs" c="dimmed">
           {target.spec.placement === "host"
@@ -395,7 +414,7 @@ function Details({
   setEditing: (target: ManagedTarget | null) => void;
 }) {
   const sidecarDefaults = useRunDefaults().data;
-  const editGate = useGate("targets.write");
+  const editGate = useServerGate("targets.write", target.id);
   const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
   const spec = target.spec;
