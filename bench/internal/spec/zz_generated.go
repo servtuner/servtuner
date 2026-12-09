@@ -3022,7 +3022,8 @@ func (j *GroupDifference) UnmarshalJSON(value []byte) error {
 // Hardware the results are scoped to. Requires the accelerator (or none) and the
 // node instance type or the CPU model; fields that cannot be read are omitted.
 type HardwareProfile struct {
-	// GPU model, or none when the workload has no accelerator.
+	// GPU model; none when the workload has no accelerator, unknown when it claims a
+	// device (DRA) on a node without a GPU model label.
 	Accelerator string `json:"accelerator"`
 
 	// CpuCores corresponds to the JSON schema field "cpu_cores".

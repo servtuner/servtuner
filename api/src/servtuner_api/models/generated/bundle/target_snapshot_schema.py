@@ -238,7 +238,10 @@ class HardwareProfile1(BaseModel):
     ] = None
     accelerator: Annotated[
         str,
-        Field(description="GPU model, or none when the workload has no accelerator.", min_length=1),
+        Field(
+            description="GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.",
+            min_length=1,
+        ),
     ]
     gpu_count_per_pod: Annotated[int | None, Field(ge=0)] = None
     gpu_memory_bytes: Annotated[int | None, Field(ge=0)] = None
@@ -261,7 +264,10 @@ class HardwareProfile2(BaseModel):
     ] = None
     accelerator: Annotated[
         str,
-        Field(description="GPU model, or none when the workload has no accelerator.", min_length=1),
+        Field(
+            description="GPU model; none when the workload has no accelerator, unknown when it claims a device (DRA) on a node without a GPU model label.",
+            min_length=1,
+        ),
     ]
     gpu_count_per_pod: Annotated[int | None, Field(ge=0)] = None
     gpu_memory_bytes: Annotated[int | None, Field(ge=0)] = None

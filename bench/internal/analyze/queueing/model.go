@@ -239,20 +239,6 @@ func Checks(result *derive.Result, in *Input) []string {
 				derive.FormatNumber(rho), utilizationCeiling, derive.FormatNumber(in.Operating.CoefficientOfVariation)))
 		}
 	}
-	// Sizing puts the working set at C + B into the limit, so this fires only when a scenario
-	// override sets the limit below it.
-	if in != nil && in.MemoryLimitNode != "" {
-		needed, hasNeeded := result.Value(NodeMemoryAtLimit)
-		limit, hasLimit := result.Value(in.MemoryLimitNode)
-		if hasNeeded && hasLimit && needed > limit {
-			remedy := "lower C and add replicas, or raise the memory limit"
-			if queue, ok := result.Value(nodeQueue); ok && queue > 0 {
-				remedy = "lower B first (an oversized queue is the usual cause), then raise memory"
-			}
-			checks = append(checks, fmt.Sprintf("At the recommended C and B the working set could reach %s with headroom, past the %s memory limit: %s.",
-				derive.FormatBytes(needed), derive.FormatBytes(limit), remedy))
-		}
-	}
 	var currentBuffer *float64
 	if in != nil {
 		if value, ok := in.CurrentBufferSize.(float64); ok {
