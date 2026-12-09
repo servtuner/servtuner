@@ -372,7 +372,7 @@ class KvOffloadChange(BaseModel):
     run_ids: Annotated[
         list[RunId] | None,
         Field(
-            description="The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out. Absent in comparisons from before analyzer 1.40.0, as are baseline_run_ids, reference_stage_index and offered_rps.",
+            description="The configuration's runs the change was measured on: those on the ladder (offered rate at each stage) that the most runs of the pair share, ties going to the ladder run latest. The configuration's runs on other ladders are left out. In a tuning session's experiment these may include runs the ranking leaves out (excluded_runs), such as screening runs paired with a baseline the session only screened. Absent in comparisons from before analyzer 1.40.0, as are baseline_run_ids, reference_stage_index and offered_rps.",
             min_length=1,
         ),
     ] = None

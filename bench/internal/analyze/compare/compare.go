@@ -44,7 +44,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -229,15 +228,20 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		}
 	}
 	result.ParetoConfigurationIds = pareto(rankedConfigurations, objective)
-	result.Configurations = rankedConfigurations
-	for i, config := range unranked {
-		listed := entry(config, unrankedEstimates[i])
-		reason := unrankedReason
-		listed.UnrankedReason = &reason
-		result.Configurations = append(result.Configurations, listed)
+	// Ranked or not, configurations are listed in the order of their ids, as group made them.
+	listed := map[string]spec.KnobConfiguration{}
+	for _, config := range rankedConfigurations {
+		listed[config.Id] = config
 	}
-	// Ranked or not, configurations are listed in the order of their ids (c1, c2, ...).
-	slices.SortStableFunc(result.Configurations, func(a, b spec.KnobConfiguration) int { return configurationOrder(a.Id) - configurationOrder(b.Id) })
+	for i, config := range unranked {
+		reason := unrankedReason
+		unrankedEntry := entry(config, unrankedEstimates[i])
+		unrankedEntry.UnrankedReason = &reason
+		listed[config.id] = unrankedEntry
+	}
+	for _, config := range configurations {
+		result.Configurations = append(result.Configurations, listed[config.id])
+	}
 	for i := range result.Configurations {
 		result.Configurations[i].IsPareto = contains(result.ParetoConfigurationIds, result.Configurations[i].Id)
 	}
@@ -517,12 +521,6 @@ func splitRanked(configurations []configuration, rankedOn []Run) (ranked, unrank
 		ranked = append(ranked, config)
 	}
 	return ranked, unranked, dropped
-}
-
-// configurationOrder is a configuration id's place: c1 is 1, c2 is 2.
-func configurationOrder(id string) int {
-	n, _ := strconv.Atoi(strings.TrimPrefix(id, "c"))
-	return n
 }
 
 // sharedPreset is the workload preset every run named, or nil when any run
