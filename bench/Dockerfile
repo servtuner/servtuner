@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # inference-perf venv: its own virtualenv, built by uv from the
 # hash-locked requirements, on the same Python image the runtime stage uses so the venv's
 # interpreter links resolve there. 0.7.0 needs Python >= 3.12 and pins transformers exactly.
-FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.12.16-slim-trixie AS inference-perf
 COPY --from=uv /uv /usr/local/bin/uv
