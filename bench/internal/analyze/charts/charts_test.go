@@ -61,8 +61,11 @@ func TestBucketsCoverTheStagesWithoutGaps(t *testing.T) {
 	if first.Requests != 2 || first.Errors != 1 || first.AchievedRps != 2 {
 		t.Errorf("bucket 0: %+v (the warmup row must not count)", first)
 	}
-	if first.TtftSeconds == nil || first.TtftSeconds.Samples != 2 || first.TtftSeconds.P50 != 0.1 || first.TtftSeconds.P99 != 0.3 {
-		t.Errorf("bucket 0 TTFT: %+v", first.TtftSeconds)
+	if first.TtftSeconds == nil || first.TtftSeconds.Samples != 1 || first.TtftSeconds.P99 != 0.1 {
+		t.Errorf("bucket 0 TTFT: %+v (the failed request has no latency)", first.TtftSeconds)
+	}
+	if first.E2ESeconds == nil || first.E2ESeconds.Samples != 1 || first.E2ESeconds.P99 != 0.5 {
+		t.Errorf("bucket 0 E2E: %+v (the failed request has no latency)", first.E2ESeconds)
 	}
 	if empty := series.Buckets[1]; empty.Requests != 0 || empty.TtftSeconds != nil || empty.StageIndex == nil || *empty.StageIndex != 0 {
 		t.Errorf("an empty bucket stays, in its stage: %+v", empty)
@@ -76,8 +79,8 @@ func TestBucketsCoverTheStagesWithoutGaps(t *testing.T) {
 	if h := histograms.Stages[1]; h.TtftCounts != nil || sum(h.E2ECounts) != 1 || sum(h.ItlCounts) != 2 {
 		t.Errorf("stage 1 histograms: %+v", h)
 	}
-	if sum(histograms.Stages[0].E2ECounts) != 2 {
-		t.Errorf("stage 0 has two E2E observations: %v", histograms.Stages[0].E2ECounts)
+	if h := histograms.Stages[0]; sum(h.E2ECounts) != 1 || sum(h.TtftCounts) != 1 || sum(h.ItlCounts) != 2 {
+		t.Errorf("stage 0 has one successful request: %+v", h)
 	}
 }
 

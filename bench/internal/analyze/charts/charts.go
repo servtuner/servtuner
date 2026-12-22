@@ -5,7 +5,8 @@
 // analysis.json.
 //
 // One pass over the records fills both. Warmup requests and requests of no
-// stage are left out, as in the stage statistics.
+// stage are left out, and so are a failed request's latencies, as in the stage
+// statistics.
 package charts
 
 import (
@@ -135,12 +136,13 @@ func (b *bucket) add(row engine.RequestRow) {
 	b.requests++
 	if aggregate.IsFailedRequest(row) {
 		b.errors++
-	}
-	if ttft, ok := aggregate.TTFT(row); ok {
-		b.ttft = append(b.ttft, ttft)
-	}
-	if isFinite(row.E2ESeconds) {
-		b.e2e = append(b.e2e, row.E2ESeconds)
+	} else {
+		if ttft, ok := aggregate.TTFT(row); ok {
+			b.ttft = append(b.ttft, ttft)
+		}
+		if isFinite(row.E2ESeconds) {
+			b.e2e = append(b.e2e, row.E2ESeconds)
+		}
 	}
 	if lag, ok := aggregate.SendLag(row); ok && isFinite(lag) {
 		b.lag = append(b.lag, lag)
@@ -152,6 +154,9 @@ func (b *bucket) add(row engine.RequestRow) {
 }
 
 func (c *stageCounts) add(row engine.RequestRow, edges []float64) {
+	if aggregate.IsFailedRequest(row) {
+		return
+	}
 	if ttft, ok := aggregate.TTFT(row); ok {
 		c.ttft[bin(edges, ttft)]++
 		c.hasTTFT = true
