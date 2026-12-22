@@ -22,7 +22,6 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
   useWorkloadPresets,
-  useTargets,
   useCreateRun,
   useManagedTarget,
   useManagedRunTarget,
@@ -78,13 +77,12 @@ export function NewRunPage() {
 function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExample: boolean }) {
   const clone = useCloneSpec(from);
   const defaults = useRunDefaults();
-  const targets = useTargets();
   const presets = useWorkloadPresets();
   if (from && awaitsAnswer(clone)) return <Loader size="sm" aria-label="Loading the run to clone" />;
-  if (!from && [defaults, targets, presets].some(awaitsAnswer))
+  if (!from && [defaults, presets].some(awaitsAnswer))
     return <Loader size="sm" aria-label="Loading the run defaults" />;
-  // A new run starts from the user's own target and a preset; the bundled mock is one link away.
-  const starter = isMockExample ? STARTER_SPEC : newRunStarter(targets.data, presets.data);
+  // A new run starts from a preset and no target; the bundled mock is one link away.
+  const starter = isMockExample ? STARTER_SPEC : newRunStarter(presets.data);
   // The editor mounts once its starting text is known, so its state starts there.
   return (
     <SpecEditor
@@ -271,6 +269,7 @@ function SpecForm({
   };
   const problem = useProblem();
   const workload = get(document, ["workload"]) as Workload;
+  const maxErrorRate = get(document, ["slos", "max_error_rate"]) as number | null | undefined;
   return (
     <Stack gap="lg">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
@@ -382,6 +381,19 @@ function SpecForm({
           onChange={(e) => edit(["slos", "e2e_p95"], e.currentTarget.value)}
           w={160}
         />
+        <NumberField
+          label="Failed requests"
+          placeholder="Default: 1%"
+          suffix="%"
+          min={0}
+          max={100}
+          error={problem(["slos", "max_error_rate"])}
+          value={maxErrorRate == null ? null : Number((maxErrorRate * 100).toPrecision(12))}
+          onChange={(percent) =>
+            edit(["slos", "max_error_rate"], percent == null ? undefined : Number((percent / 100).toPrecision(12)))
+          }
+          w={160}
+        />
       </Group>
       <Text size="xs" c="dimmed">
         Everything else (a custom workload, Prometheus, knobs, analysis settings) is on the YAML tab; it is the same
@@ -489,6 +501,7 @@ function Actions({
   // still creates, and the api checks the schema.
   const checkAndCreate = () => {
     onRefused(NO_PROBLEMS);
+    create.reset();
     validate.mutate(text, {
       onSuccess: (checked) => (checked.valid ? createRun() : onRefused(describeSpecErrors(checked.errors))),
       onError: (error) => error instanceof ApiError && error.status === 503 && createRun(),
@@ -503,7 +516,10 @@ function Actions({
             variant="default"
             loading={validate.isPending}
             disabled={!parses}
-            onClick={() => validate.mutate(text)}
+            onClick={() => {
+              create.reset();
+              validate.mutate(text);
+            }}
           >
             Check YAML
           </Button>
@@ -532,7 +548,9 @@ function Actions({
         </Alert>
       ) : (
         report &&
-        !create.isPending && (
+        !create.isPending &&
+        // Checked and still refused: the reason below is the answer, not "Valid".
+        !create.isError && (
           <Alert
             color={!report.valid ? "red" : report.warnings.length ? "yellow" : "teal"}
             title={report.valid ? (report.warnings.length ? "Valid, with warnings" : "Valid") : "Not valid"}

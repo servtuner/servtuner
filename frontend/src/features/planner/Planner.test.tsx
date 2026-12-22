@@ -244,7 +244,7 @@ describe("capacity planner", () => {
     const bodies = servePlans();
     server.use(http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 9.5 }])));
     const { router } = renderApp("/planner");
-    expect(await screen.findByText("Start from a recent run:")).toBeInTheDocument();
+    expect(await screen.findByText(/^Start from a recent run/)).toBeInTheDocument();
     const start = screen.getByRole("link", { name: `${succeededRun.name} (SLO-max 9.5 RPS)` });
     await userEvent.click(start);
     expect(router.state.location.search).toBe(`?runs=${succeededRun.id}`);

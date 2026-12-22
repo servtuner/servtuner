@@ -135,7 +135,7 @@ export function NewManagedTargetPage() {
       </Anchor>
       <Title order={2}>Add a managed server</Title>
       <PageIntro docs="guides/managed-servers">
-        The model, where it runs and its resources; servtuner deploys it when you benchmark or tune it.
+        The model, where it runs and its resources; servtuner deploys it when you choose Deploy or tune it.
       </PageIntro>
       <ManagedTargetForm
         initialPlacement={placement}

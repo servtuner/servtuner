@@ -89,6 +89,7 @@ export function latencyVsRpsOption(analysis: AnalysisResult, palette: ChartPalet
                 symbol: "none",
                 lineStyle: { type: "dashed", color: palette.warning },
                 label: {
+                  position: "insideEndTop", // over the line: past its end it would be cut off
                   formatter: `SLO ${formatSeconds(ttftSlo)}`,
                   color: palette.warning,
                 },

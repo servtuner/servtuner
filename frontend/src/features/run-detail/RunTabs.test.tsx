@@ -149,6 +149,15 @@ describe("run detail tabs", () => {
     expect(screen.queryByText("Nothing to chart")).toBeNull(); // only chart tabs give way
   });
 
+  it("offers no sizes and no patch when the target has no workload to size", async () => {
+    serveAnalysed();
+    const sizeless = { ...recommendations, recommendations: [] };
+    server.use(http.get(`${TEST_API_BASE_URL}/runs/:runId/recommendations`, () => HttpResponse.json(sizeless)));
+    renderApp(`/runs/${succeededRun.id}?tab=recommendations`);
+    expect(await screen.findByText(/There is no Kubernetes workload to size/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download resources patch" })).toBeNull();
+  });
+
   it("shows recommendation cards with their derivation and only the patches the bundle has", async () => {
     serveAnalysed();
     renderApp(`/runs/${succeededRun.id}?tab=recommendations`);

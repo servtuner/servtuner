@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import type { SavedTarget } from "../../api/types";
+import type { RunDefaults } from "../../api/types";
 import { managedTarget, workloadPresets } from "../../test/fixtures";
 import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
 
@@ -71,26 +71,29 @@ describe("New run for a managed server", () => {
   });
 });
 
-const saved = {
-  id: "01JTARGET00000000000000000",
-  name: "lan-vllm",
-  type: "vllm",
-  run_target: { type: "vllm", endpoint: "http://vllm.example:8080/v1", model: "tiny", tls: { enabled: false } },
-} as unknown as SavedTarget;
-
 describe("where a new run starts", () => {
-  it("starts from the first saved target and the first preset, with its SLOs", () => {
-    const spec = parse(newRunStarter([saved], workloadPresets));
-    expect(spec.target).toEqual(saved.run_target);
-    expect(spec.labels["servtuner.target"]).toBe(saved.id);
+  it("names no target, so nothing is sent before the user picks one", () => {
+    const spec = parse(newRunStarter(workloadPresets));
+    expect(spec.target).toMatchObject({ type: "openai-compatible", endpoint: "", model: "" });
+    expect(spec.labels).toBeUndefined();
+    expect(newRunStarter([])).not.toContain("openai-mock");
+  });
+
+  it("starts from the first preset, with its SLOs", () => {
+    const spec = parse(newRunStarter(workloadPresets));
     expect(spec.workload.preset).toBe("chat-short@1");
     expect(spec.workload.dataset).toBeUndefined();
     expect(spec.slos).toMatchObject(workloadPresets[0]!.slos);
   });
 
-  it("leaves the endpoint and model for the user when nothing is saved", () => {
-    const spec = parse(newRunStarter([], workloadPresets));
-    expect(spec.target).toMatchObject({ type: "openai-compatible", endpoint: "", model: "" });
-    expect(newRunStarter([], [])).not.toContain("openai-mock");
+  it("lengthens its stages for the install's Prometheus, and only its own", () => {
+    const prometheus = { url: "http://prometheus.example:9090", tls: { enabled: false } } as RunDefaults["prometheus"];
+    const durations = (text: string) =>
+      (parse(text).load.stages as { duration: string }[]).map((stage) => stage.duration);
+    const starter = newRunStarter(workloadPresets);
+    expect(durations(withRunDefaults(starter, { prometheus }))).toEqual(["150s", "150s"]);
+    expect(durations(withRunDefaults(starter, {}))).toEqual(["60s", "60s"]);
+    const own = starter.replace("duration: 60s", "duration: 5m");
+    expect(durations(withRunDefaults(own, { prometheus }))).toEqual(["5m", "150s"]);
   });
 });

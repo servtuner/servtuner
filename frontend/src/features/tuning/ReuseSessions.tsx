@@ -2,6 +2,7 @@ import { MultiSelect } from "@mantine/core";
 import { useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget } from "../../api/types";
 import { isActive } from "./session";
+import { plural } from "../../components/format";
 
 /**
  * Earlier sessions whose boots and runs seed this one: finished, on the same target,
@@ -34,7 +35,7 @@ export function ReuseSessions({
       }
       data={eligible.map((session) => ({
         value: session.id,
-        label: `${session.experiment} (${session.runs_started} runs)`,
+        label: `${session.experiment} (${plural(session.runs_started, "run")})`,
       }))}
       value={reused}
       onChange={onReusedChange}

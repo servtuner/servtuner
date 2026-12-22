@@ -243,7 +243,9 @@ describe("new run", () => {
     await userEvent.clear(endpoint);
     await userEvent.type(endpoint, "http://other.example:8000/v1");
     check.release();
-    expect(await screen.findByLabelText("Check result")).toBeInTheDocument();
+    const checkButton = screen.getByRole("button", { name: "Check connection" });
+    await waitFor(() => expect(checkButton).not.toHaveAttribute("data-loading"));
+    expect(screen.queryByLabelText("Check result")).toBeNull(); // it was about the endpoint before the edit
     expect(capacityField()).toHaveValue("");
 
     // The answer arrives while the YAML tab is open (the form unmounted), and still sizes the pool.
@@ -271,6 +273,27 @@ describe("new run", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Form" }));
     await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
     await waitFor(() => expect(capacityField()).toHaveValue("131,072"));
+  });
+
+  it("says why the api refused a valid spec, without calling it Valid", async () => {
+    server.use(
+      http.post(`${TEST_API_BASE_URL}/specs/validate`, () =>
+        HttpResponse.json({ valid: true, name: "my-run", errors: [], warnings: [] }),
+      ),
+      http.post(`${TEST_API_BASE_URL}/runs`, () =>
+        HttpResponse.json({ detail: { message: "rejected", violations: ["target.auth: not yours"] } }, { status: 422 }),
+      ),
+    );
+    renderApp("/runs/new");
+    await userEvent.click(await screen.findByRole("button", { name: "Create run" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not yours");
+    expect(screen.queryByText("Valid")).toBeNull();
+  });
+
+  it("writes the share of requests that may fail as a ratio", async () => {
+    renderApp("/runs/new");
+    await userEvent.type(await screen.findByLabelText("Failed requests"), "0.7");
+    expect(await yamlText()).toMatch(/max_error_rate: 0.007\n/);
   });
 
   it("validates with bench when creating, then creates the run as JSON", async () => {

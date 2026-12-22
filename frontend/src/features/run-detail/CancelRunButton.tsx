@@ -19,6 +19,7 @@ export function CancelRunButton({ runId, name }: { runId: string; name: string }
           </Text>
         }
         confirmLabel="Cancel run"
+        keepLabel="Keep running"
         isPending={cancel.isPending}
         gate={gate}
         onConfirm={() => cancel.mutate()}

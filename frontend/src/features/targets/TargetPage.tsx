@@ -31,7 +31,14 @@ export function TargetPage() {
 
   if (target.isPending) return <Loader size="sm" aria-label="Loading the target" />;
   if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
-    return <QueryError title="Could not load the target" error={target.error} />;
+    return (
+      <Stack gap="md" align="flex-start">
+        <QueryError title="Could not load the target" error={target.error} />
+        <Anchor component={Link} to="/targets" size="sm">
+          Back to targets
+        </Anchor>
+      </Stack>
+    );
   const saved = target.data;
   const check = shown ?? saved.last_check ?? undefined;
 

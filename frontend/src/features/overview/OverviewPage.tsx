@@ -5,7 +5,7 @@ import { Anchor, Badge, Button, Group, Loader, Paper, SimpleGrid, Stack, Table, 
 import { Link } from "react-router";
 import { useRunDefaults, useManagedTargets, useRuns, useTargets, useTuningSessions } from "../../api/hooks";
 import type { ManagedTarget, RunResource, TuningSession } from "../../api/types";
-import { formatNumber } from "../../components/format";
+import { formatNumber, plural } from "../../components/format";
 import { QueryFailure } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
@@ -290,7 +290,7 @@ function SessionRow({ session, target }: { session: TuningSession; target: strin
           {target} · {session.request.preset} ·{" "}
           {isActive(session)
             ? describeStep(session.step as Parameters<typeof describeStep>[0])
-            : `${session.runs_started} runs`}
+            : plural(session.runs_started, "run")}
         </Text>
       </div>
       <Badge variant="light" color={badge.color} style={{ flexShrink: 0 }}>

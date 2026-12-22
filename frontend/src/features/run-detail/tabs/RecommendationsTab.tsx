@@ -7,10 +7,13 @@ import { mentionsQueueTerms } from "../../../components/queueTermDefinitions";
 import { canFollowUp } from "../../followup/canFollowUp";
 import { FollowupButton } from "../../followup/FollowupButton";
 import { WithDocument } from "./NotAnalysed";
+import { subjectName } from "../subjectName";
 import { recommendationValue } from "./recommendationValue";
 
 type Recommendation = Recommendations["recommendations"][number];
 type DerivationNode = NonNullable<Recommendations["derivation"]>["nodes"][number];
+
+const SIZE_KINDS: ReadonlySet<string> = new Set(["resource", "env", "replicas", "hpa"]);
 
 const PATCHES = [
   { path: "patches/resources.yaml", label: "Resources patch" },
@@ -41,9 +44,13 @@ function RecommendationList({
   const shared = (point?.caveats ?? []).map(String);
   const isSized = point?.rps != null;
   const hasAdvice = document.recommendations.length > 0;
+  // Sizes are for a workload's containers and replicas; a target outside Kubernetes has none to size.
+  const hasSizes = document.recommendations.some((one) => SIZE_KINDS.has(one.subject.kind));
   // One message: what was sized (or why nothing was), and whether there is advice.
   const summary = isSized
-    ? `Sized for ${formatNumber(point.rps ?? 0)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
+    ? !hasSizes
+      ? `Stage ${point.stage_index} (${formatNumber(point.rps ?? 0)} RPS) is the highest that met the SLOs. There is no Kubernetes workload to size.`
+      : `Sized for ${formatNumber(point.rps ?? 0)} RPS per replica at stage ${point.stage_index}, the ${point.mode === "slo_max" ? "highest stage that met the SLOs" : "target load"}.`
     : hasAdvice
       ? "No stage was valid and met the SLOs, so nothing is sized. The advice below still applies."
       : "Nothing to size or change: no stage was valid and met the SLOs, and nothing in this run calls for a change.";
@@ -54,7 +61,7 @@ function RecommendationList({
           {summary}
         </Text>
         {/* A patch only carries sizes, so there is nothing to download when nothing is sized. */}
-        {isSized && <PatchLinks runId={runId} status={status} />}
+        {isSized && hasSizes && <PatchLinks runId={runId} status={status} />}
       </Group>
       {shared.length > 0 && (
         <Alert variant="light" color="orange" title="About the load these sizes are for">
@@ -133,7 +140,7 @@ function RecommendationCard({
         <Group justify="space-between" align="start" wrap="nowrap">
           <div>
             <Group gap="xs" wrap="nowrap">
-              <Text fw={600}>{subject.name}</Text>
+              <Text fw={600}>{subjectName(subject.name)}</Text>
               {queueSymbol && <QueueTermBadge symbol={queueSymbol} />}
             </Group>
             <Text size="xs" c="dimmed">

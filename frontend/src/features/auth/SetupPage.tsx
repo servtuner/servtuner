@@ -5,6 +5,8 @@ import { INSECURE_PAGE_REASON, isInsecurePage, useSetup } from "../../api/auth";
 import type { AuthStatus } from "../../api/types";
 import { AuthScreen } from "./AuthScreen";
 
+const MIN_PASSWORD_LENGTH = 12; // the api's (auth/passwords.py): said before the token is checked
+
 /** The first admin: with local accounts a username and password; with only
  * the proxy, whoever the proxy names on this request. */
 export function SetupPage({ status }: { status: AuthStatus }) {
@@ -59,6 +61,7 @@ export function SetupPage({ status }: { status: AuthStatus }) {
               />
               <PasswordInput
                 label="Password"
+                minLength={MIN_PASSWORD_LENGTH}
                 description="At least 12 characters"
                 autoComplete="new-password"
                 required

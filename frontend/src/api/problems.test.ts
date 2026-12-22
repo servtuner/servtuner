@@ -6,9 +6,16 @@ describe("what the api refused, in words", () => {
     expect(describeViolation("spec.kubernetes.model: String should have at least 1 character")).toBe(
       "Model is required.",
     );
-    expect(describeViolation("spec.host.launcher_url: String should match pattern '^https?://'")).toBe(
-      "Launcher URL isn't in the expected format.",
+    expect(describeViolation("spec.host.launcher_url: String should match pattern '^https?://[^/\\s]+/?$'")).toBe(
+      "Launcher URL must be an address such as http://host:9123, with no path.",
     );
+    expect(describeViolation("target.endpoint: String should match pattern '^https?://'")).toBe(
+      "Endpoint must start with http:// or https://.",
+    );
+    expect(
+      describeSpecErrors(["at '/name': 'My Run' does not match pattern '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'"]).problems,
+    ).toEqual(["Name must be lower case letters, digits and dashes (at most 63), with a dash at neither end."]);
+    expect(describeViolation("other: String should match pattern '^x+$'")).toBe("Other isn't in the expected format.");
     expect(describeViolation("spec.kubernetes.gpus: Input should be greater than or equal to 0")).toBe(
       "GPUs must be at least 0.",
     );

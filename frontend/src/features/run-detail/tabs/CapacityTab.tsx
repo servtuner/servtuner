@@ -23,7 +23,8 @@ export function CapacityTab({
       <WithDocument query={capacity} what="capacity table">
         {(table) => (scalesOut(targetType) ? <Capacity table={table} /> : <OneServer table={table} />)}
       </WithDocument>
-      {capacity.data && (
+      {/* Without its replica count a router's or API's plan is only ever blocked. */}
+      {capacity.data && (!scalesOut(targetType) || capacity.data.rps_per_replica != null) && (
         <Anchor component={Link} to={`/planner?runs=${encodeURIComponent(runId)}`} size="sm">
           Plan capacity with this config
         </Anchor>

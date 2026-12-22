@@ -28,8 +28,8 @@ const target: UiTarget | undefined = process.env.SERVTUNER_UI_TARGET
 
 // A first pull of a fresh image into kind, or a real model loading on a GPU.
 const BOOT_MS = 8 * 60_000;
-// The starter run: 30 s warmup and two 60 s stages, plus the Job's start and the analysis.
-const RUN_MS = 8 * 60_000;
+// The starter run: 30 s warmup and two 150 s stages, plus the Job's start and the analysis.
+const RUN_MS = 10 * 60_000;
 // One run and its boot probes (stages of 90 s), plus freeing the target at the end.
 const SESSION_MS = 40 * 60_000;
 

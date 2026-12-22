@@ -35,6 +35,10 @@ export function TargetPicker({
   });
   const [generate, setGenerate] = useState(false);
   const saved = targets.data?.find((one) => one.id === selected);
+  // A result says nothing about a target edited since it was checked.
+  const isCheckCurrent = JSON.stringify(check.variables?.target) === JSON.stringify(target);
+  const isMoved =
+    saved !== undefined && (target as { endpoint?: unknown } | undefined)?.endpoint !== saved.run_target.endpoint;
   const options = [
     { value: CUSTOM, label: "Custom (edit below or in the YAML)" },
     ...(targets.data ?? []).map((one) => ({ value: one.id, label: `${one.name} (${one.type})` })),
@@ -61,7 +65,13 @@ export function TargetPicker({
             edit(picked ? savedTargetChanges(picked, defaults) : [[["labels", TARGET_LABEL], undefined]]);
           }}
         />
+        {isMoved && (
+          <Badge color="orange" variant="light">
+            Endpoint edited
+          </Badge>
+        )}
         {saved &&
+          !isMoved &&
           (saved.credentials.api_key?.is_set ? (
             <Badge color="teal" variant="light">
               API key set
@@ -96,12 +106,12 @@ export function TargetPicker({
           onChange={(event) => setGenerate(event.currentTarget.checked)}
         />
       </Group>
-      {check.isError && (
+      {isCheckCurrent && check.isError && (
         <Text size="sm" c="red" role="alert">
           {check.error.message}
         </Text>
       )}
-      {check.data && <CheckResults view={check.data} />}
+      {isCheckCurrent && check.data && <CheckResults view={check.data} />}
     </Stack>
   );
 }
