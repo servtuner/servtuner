@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -268,5 +269,19 @@ func TestAWindowOfExactlyOneChunkIsOneRequest(t *testing.T) {
 	}
 	if got := len(fake.Requests()); got != 1 {
 		t.Errorf("requests = %d, want 1", got)
+	}
+}
+
+func TestAnErrorNeverShowsTheURLsPassword(t *testing.T) {
+	refuses := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "bad query", http.StatusBadRequest) })
+	server := tlstest.NewPlainServer(t, refuses)
+	withPassword := strings.Replace(server.URL, "://", "://user:sentinel-secret@", 1)
+	client, err := NewClient(tlsconfig.Hop{Name: "prometheus", URL: withPassword}, fastOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.DiscoverTargets(context.Background())
+	if err == nil || strings.Contains(err.Error(), "sentinel-secret") || !strings.Contains(err.Error(), "status 400") {
+		t.Errorf("error = %v, want the 400 without the password", err)
 	}
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, override
@@ -30,13 +32,16 @@ from servtuner_api.deployer.lmcache import (
     split_knobs,
     with_offload_choice,
 )
-from servtuner_api.deployer.redact import redact_args
+from servtuner_api.deployer.redact import REDACTED, redact_secrets
 from servtuner_api.managed_targets.kv_offload import deployed_with_offload, lmcache_port_clash
 from servtuner_api.managed_targets.runs import deployed_run_target
 from servtuner_api.managed_targets.spec import HostTargetSpec
 from servtuner_api.models.generated.host_machine_schema import HostMachine
 from servtuner_api.secret_store import SecretStore
 
+logger = logging.getLogger(__name__)
+
+MAX_QUOTED_CHARACTERS = 1000  # of a launcher's answer in a message: a refusal lists its problems
 LAUNCHER_TIMEOUT_SECONDS = 60.0  # a request that starts or stops nothing
 # How long the api waits to connect to a host's launcher or LMCache frontend. A port the host's
 # firewall filters never refuses, so without this a request would hang until the gateway in front
@@ -106,6 +111,8 @@ class LauncherDeployer(BootProbes):
     """Deploys a host target through its ``servtuner launcher``: same interface as ``Deployer``."""
 
     render_knobs: Callable[[Mapping[str, Any], str], list[str]]
+    # Takes the credentials out of the args a launcher reports (servtuner redact-args).
+    redact_args: Callable[[list[str]], list[str]]
     checker: Checker
     store: SecretStore | None
     # Renders LMCache's knobs for a target with kv_offload (servtuner lmcache-args).
@@ -152,7 +159,7 @@ class LauncherDeployer(BootProbes):
         )
         response = self._call(spec, "PUT", "/server", json=body, timeout=timeout)
         if response.status_code == HTTP_BAD_REQUEST:
-            raise DeployInputError([f"the launcher refused the request: {response.text.strip()}"])
+            raise DeployInputError([f"the launcher refused the request: {_quoted(response)}"])
         self._expect_ok(response)
         return args
 
@@ -218,7 +225,7 @@ class LauncherDeployer(BootProbes):
         if response.status_code != HTTP_OK:
             return LauncherCheck(
                 "error",
-                f"the launcher answered {response.status_code}: {response.text.strip()[:200]}",
+                f"the launcher answered {response.status_code}: {_quoted(response)}",
             )
         status: dict[str, Any] = response.json()
         state = str(status.get("state", "unknown"))
@@ -233,12 +240,17 @@ class LauncherDeployer(BootProbes):
 
     def running_args(self, any_spec: AnySpec) -> list[str] | None:
         """The args the host's server runs with now, as the launcher reports them (GET /server),
-        with every secret flag's value redacted; None when nothing runs or the launcher cannot
+        with every credential redacted; None when nothing runs or the launcher cannot
         say. A run's RunSpec carries them (target.launcher), never the token that read them."""
         check = self.check(any_spec)
         if check.status != "ok" or check.vllm_state != "running" or check.vllm_args is None:
             return None
-        return redact_args(check.vllm_args)
+        try:
+            return self.redact_args(check.vllm_args)
+        except OSError, subprocess.SubprocessError, ValueError:
+            # Args whose credentials could not be taken out go nowhere: as if it could not say.
+            logger.warning("could not redact the launcher's args; leaving them out", exc_info=True)
+            return None
 
     @override
     def recent_log(self, name: str, namespace: str, any_spec: AnySpec, tail_lines: int) -> VllmLog:
@@ -399,8 +411,16 @@ class LauncherDeployer(BootProbes):
             raise LauncherError(OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
             raise LauncherError(
-                f"the launcher answered {response.status_code}: {response.text.strip()[:200]}"
+                f"the launcher answered {response.status_code}: {_quoted(response)}"
             )
+
+
+def _quoted(response: httpx2.Response) -> str:
+    """The start of the launcher's answer for a message. A launcher never repeats its token, but a
+    proxy in front of it may, so what the request sent is taken out before the cut."""
+    token = response.request.headers.get("Authorization", "").removeprefix("Bearer ")
+    text = response.text.replace(token, REDACTED) if token else response.text
+    return redact_secrets(text).strip()[:MAX_QUOTED_CHARACTERS]
 
 
 def _server_state(server_name: str, state: str) -> str:

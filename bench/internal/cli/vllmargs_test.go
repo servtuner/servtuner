@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -91,6 +92,27 @@ func TestLMCacheArgsAddsADiskTier(t *testing.T) {
 		args := append([]string{"lmcache-args", "--knobs", knobs, "--server-url", "tcp://127.0.0.1:5555"}, half...)
 		if alone := run(args...); alone.code != ExitInvalidSpec || !strings.Contains(alone.stderr, "go together") {
 			t.Errorf("%v alone: exit %d, stderr %q", half, alone.code, alone.stderr)
+		}
+	}
+}
+
+// TestRedactArgsReadsStdin: the api hands over what a launcher reported, which
+// may hold a credential, so it goes through neither a file nor the arguments.
+func TestRedactArgsReadsStdin(t *testing.T) {
+	redact := func(stdin string) (string, error) {
+		command := exec.Command(os.Args[0], "redact-args")
+		command.Env = append(os.Environ(), runAsCLIEnv+"=1")
+		command.Stdin = strings.NewReader(stdin)
+		output, err := command.Output()
+		return strings.TrimSpace(string(output)), err
+	}
+	got, err := redact(`["m", "--max-num-seqs=8", "--api-key", "sentinel-secret"]`)
+	if want := `["m","--max-num-seqs=8","--api-key","[REDACTED]"]`; err != nil || got != want {
+		t.Errorf("redact-args = %s (%v), want %s", got, err, want)
+	}
+	for _, bad := range []string{``, `{}`, `["m", 8000]`} {
+		if got, err := redact(bad); err == nil || got != "" {
+			t.Errorf("redact-args of %q = %q, want a refusal and no output", bad, got)
 		}
 	}
 }

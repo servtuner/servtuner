@@ -130,6 +130,24 @@ func newLMCacheArgsCommand(streams streams) *cobra.Command {
 	return command
 }
 
+func newRedactArgsCommand(streams streams) *cobra.Command {
+	return &cobra.Command{
+		Use:   "redact-args",
+		Short: "Replace the credentials in a server's args, a JSON array on stdin",
+		Long: "Reads a JSON array of a server's args on stdin and prints it with every credential " +
+			"replaced, by the rules a snapshot's container args go through. The api uses it for the " +
+			"args a host's launcher reports, before they go into a RunSpec.",
+		Args: cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			var args []string
+			if json.NewDecoder(command.InOrStdin()).Decode(&args) != nil {
+				return usageError(errors.New("stdin must be a JSON array of strings"))
+			}
+			return printJSON(streams, target.RedactArgs(args))
+		},
+	}
+}
+
 // readKnobsFile reads a JSON object of knob values; a problem is a usage error.
 func readKnobsFile(path string) (target.Knobs, error) {
 	document, err := os.ReadFile(path)
