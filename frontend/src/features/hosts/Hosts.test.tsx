@@ -58,6 +58,22 @@ describe("hosts", () => {
     });
   });
 
+  it("marks a number it cannot read, and saves nothing until it can", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await user.click(await screen.findByRole("button", { name: "Add a host" }));
+    await user.type(screen.getByLabelText(/^Name/), "gpu-box");
+    const memory = screen.getByLabelText("Memory (GiB)");
+    await user.type(memory, "64GB");
+    expect(memory).toHaveAccessibleDescription("Give a number above 0");
+    const save = screen.getByRole("button", { name: "Save host" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("title", "Correct the numbers marked above");
+    await user.type(memory, "{Backspace}{Backspace}");
+    expect(memory).toBeValid();
+    expect(save).toBeEnabled();
+  });
+
   it("shows what the machine is and costs, reads it from the launcher, and is kept while used", async () => {
     const user = userEvent.setup();
     let reads = 0;

@@ -128,16 +128,50 @@ function asSent(hardware: NonNullable<Host["hardware"]>): SentHardware {
   };
 }
 
+type NumericField = Exclude<keyof HostFields, "name" | "note" | "gpuModel" | "priceKind">;
+
+// What the api takes for each number (servtuner_api/hosts.py): a count, a size or price above 0, or 0 as well.
+const COUNT = { holds: (value: number) => Number.isInteger(value) && value >= 1, words: "a whole number, 1 or more" };
+const ABOVE_ZERO = { holds: (value: number) => value > 0, words: "a number above 0" };
+const ZERO_OR_MORE = { holds: (value: number) => value >= 0, words: "a number, 0 or more" };
+const NUMBERS: Record<NumericField, typeof COUNT> = {
+  gpuCount: COUNT,
+  gpuMemoryGib: ABOVE_ZERO,
+  cpuCores: COUNT,
+  memoryGib: ABOVE_ZERO,
+  usdPerHour: ABOVE_ZERO,
+  purchaseUsd: ABOVE_ZERO,
+  amortizationHours: ABOVE_ZERO,
+  watts: ZERO_OR_MORE,
+  usdPerKwh: ZERO_OR_MORE,
+};
+const HARDWARE_NUMBERS = ["gpuCount", "gpuMemoryGib", "cpuCores", "memoryGib"] as const;
+// The fields each kind of price shows, all of them needed.
+const PRICE_NUMBERS: Record<HostFields["priceKind"], NumericField[]> = {
+  none: [],
+  given: ["usdPerHour"],
+  owned: ["purchaseUsd", "amortizationHours", "watts", "usdPerKwh"],
+};
+
+/** Each shown field that is filled with something other than the number it takes, and what it takes. */
+export function hostNumberErrors(fields: HostFields): Partial<Record<NumericField, string>> {
+  const wrong = [...HARDWARE_NUMBERS, ...PRICE_NUMBERS[fields.priceKind]].filter((key) => {
+    const value = numberOf(fields[key]);
+    return value !== undefined && !(Number.isFinite(value) && NUMBERS[key].holds(value));
+  });
+  return Object.fromEntries(wrong.map((key) => [key, `Give ${NUMBERS[key].words}`]));
+}
+
 /** Why the form cannot be saved yet, or null. */
 export function hostFormError(fields: HostFields): string | null {
   if (!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(fields.name.trim()))
     return "Name: lower case letters, digits and dashes";
-  if (fields.gpuModel.trim() && !(Number(fields.gpuMemoryGib) > 0)) return "Give the GPU's memory";
-  if (fields.priceKind === "given" && !(Number(fields.usdPerHour) > 0)) return "Give the price per hour";
-  if (
-    fields.priceKind === "owned" &&
-    !(Number(fields.purchaseUsd) > 0 && Number(fields.amortizationHours) > 0 && fields.watts && fields.usdPerKwh)
-  )
-    return "Give the purchase price, hours to spread it over, watts and electricity price";
-  return null;
+  if (Object.keys(hostNumberErrors(fields)).length > 0) return "Correct the numbers marked above";
+  const isEmpty = (key: keyof HostFields) => !fields[key].trim();
+  if (!isEmpty("gpuModel") && isEmpty("gpuMemoryGib")) return "Give the GPU's memory";
+  if (isEmpty("gpuModel") && !(isEmpty("gpuCount") && isEmpty("gpuMemoryGib"))) return "Give the GPU's model";
+  if (!PRICE_NUMBERS[fields.priceKind].some(isEmpty)) return null;
+  return fields.priceKind === "given"
+    ? "Give the price per hour"
+    : "Give the purchase price, hours to spread it over, watts and electricity price";
 }
