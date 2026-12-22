@@ -391,7 +391,9 @@ class LauncherDeployer(BootProbes):
         if self.store is None:
             raise LauncherError("no secret store: the launcher token cannot be read")
         if spec.launcher_token is None:
-            raise DeployInputError(["set the launcher token first (credentials/launcher_token)"])
+            raise DeployInputError(
+                ["set the launcher token first (the server's launcher_token credential)"]
+            )
         secret = self.store.read(spec.launcher_token.name) or {}
         token = secret.get(spec.launcher_token.key)
         if not token:
