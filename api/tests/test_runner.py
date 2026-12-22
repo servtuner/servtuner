@@ -215,3 +215,20 @@ def test_a_run_naming_no_secret_gets_no_secrets_dir(tmp_path: Path) -> None:
     runner = make_runner(tmp_path, PLAIN, secret_store=FileSecretStore(tmp_path))
     run_to_completion(runner)
     assert "--secrets-dir" not in (tmp_path / "data" / "argv.txt").read_text()
+
+
+def test_a_restarted_api_removes_the_private_files_of_the_run_it_lost(tmp_path: Path) -> None:
+    store = FileSecretStore(tmp_path / "store")
+    store.put("vllm-key", {"token": "s3cret"}, "target")
+    spec = b'{"target": {"auth": {"secretRef": {"name": "vllm-key", "key": "token"}}}}'
+    handle = make_runner(tmp_path, PLAIN, secret_store=store).launch(
+        LaunchRequest(RUN_ID, spec, "run-token")
+    )
+    restarted = make_runner(tmp_path, PLAIN, secret_store=store)
+    private = [
+        tmp_path / "data" / "tokens" / RUN_ID,
+        restarted._secrets_dir(RUN_ID),
+    ]
+    assert all(path is not None and path.exists() for path in private)
+    assert restarted.status(handle).state is RunnerState.FAILED
+    assert not any(path is not None and path.exists() for path in private)
