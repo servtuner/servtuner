@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
+	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -27,6 +28,8 @@ const (
 	nodeSlopeLow      = "k_low"
 	nodeSlopeHigh     = "k_high"
 	nodeQueueSize     = "queue_size"
+	nodeMeanE2E       = "e2e_mean"
+	nodeInFlight      = "in_flight"
 	nodeLimitHeadroom = "h_lim"
 	nodeWorkingSet    = "working_set"
 	nodeWorkingSetLow = "working_set_low"
@@ -104,8 +107,15 @@ func (t *tierPlan) addMemory(graph *derive.Graph) {
 		headroom = *memory.LimitHeadroom
 	}
 	graph.AddParameter(t.node(nodeLimitHeadroom), "Limit headroom h_lim", "", headroom, &derive.Bounds{Min: &zero, Max: &one}, "sizing policy: memory")
+	inFlight := t.node(nodeConcurrency)
+	if e2e := t.model.Queueing.E2EMeanSeconds; e2e != nil {
+		graph.AddMeasured(t.node(nodeMeanE2E), "Mean whole request, E2E", "s", *e2e, source)
+		inFlight = t.node(nodeInFlight)
+		graph.AddDerived(inFlight, "Requests in flight with C slots busy, streams past their first token included", "requests",
+			queueing.InFlightFormula(t.node(nodeConcurrency), t.node(nodeMeanE2E), t.node(nodeWMean)))
+	}
 	workingSet := func(perFlight string) string {
-		return fmt.Sprintf("(%s + %s * (%s + %s)) * (1 + %s)", t.node(nodeBaselineMemory), perFlight, t.node(nodeConcurrency), t.node(nodeQueueSize), t.node(nodeLimitHeadroom))
+		return fmt.Sprintf("(%s + %s * (%s + %s)) * (1 + %s)", t.node(nodeBaselineMemory), perFlight, inFlight, t.node(nodeQueueSize), t.node(nodeLimitHeadroom))
 	}
 
 	t.memory = &memoryPlan{basis: spec.PlanTierMemoryBasisMeasured}

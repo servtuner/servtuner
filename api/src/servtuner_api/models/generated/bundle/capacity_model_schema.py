@@ -140,6 +140,13 @@ class ModelQueueing(BaseModel):
     )
     w_mean_seconds: Annotated[float, Field(gt=0.0)]
     w_p99_seconds: Annotated[float, Field(gt=0.0)]
+    e2e_mean_seconds: Annotated[
+        float | None,
+        Field(
+            description="Mean whole request, when W is only the time to its first token (streaming through Bifrost, a slot is held until then): the requests in flight are then C × this ÷ w_mean_seconds. Absent when a slot is held for the whole request, and in a model written before the field.",
+            gt=0.0,
+        ),
+    ] = None
     cv: Annotated[float, Field(ge=0.0)]
 
 

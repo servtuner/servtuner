@@ -48,6 +48,9 @@ func BuildCapacityModel(run spec.RunSpec, runID string, layout spec.WorkloadInfo
 		model.Queueing = &spec.ModelQueueing{
 			WMeanSeconds: queue.Operating.MeanSeconds, WP99Seconds: queue.Operating.P99Seconds, Cv: queue.Operating.CoefficientOfVariation,
 		}
+		if queue.SlotIsFirstToken {
+			model.Queueing.E2EMeanSeconds = &queue.MeanE2ESeconds
+		}
 		model.Memory = modelMemory(queue, outputs.Recommendations)
 	}
 	return model, nil

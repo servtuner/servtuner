@@ -9,6 +9,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze"
 	"github.com/servtuner/servtuner/bench/internal/analyze/analyzetest"
+	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -60,6 +61,25 @@ func TestTheCapacityModelMarksASaturatedStage(t *testing.T) {
 	for i, want := range []bool{false, false, true} {
 		if marked := model.Stages[i].IsTargetSaturated; (marked != nil && *marked) != want {
 			t.Errorf("stage %d: is_target_saturated %v, want %v", i, marked, want)
+		}
+	}
+}
+
+// The planner counts the streams past their first token as the run's page does,
+// so the model carries the whole request's time when a slot is not held for it.
+func TestTheCapacityModelCarriesTheWholeRequestWhenStreaming(t *testing.T) {
+	for _, streaming := range []bool{true, false} {
+		outputs := analyze.Outputs{}
+		outputs.Queue = &queueing.Input{
+			SlotIsFirstToken: streaming, MeanE2ESeconds: 4,
+			Operating: queueing.StageStats{MeanSeconds: 1, P99Seconds: 2},
+		}
+		model, err := analyze.BuildCapacityModel(spec.RunSpec{}, "run", "", spec.AnalysisResult{}, outputs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := model.Queueing.E2EMeanSeconds; (got != nil) != streaming || streaming && *got != 4 {
+			t.Errorf("streaming %v: e2e_mean_seconds = %v", streaming, got)
 		}
 	}
 }
