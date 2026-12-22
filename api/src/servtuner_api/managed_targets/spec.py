@@ -28,6 +28,7 @@ from servtuner_api.managed_targets.fields import (
     ModelSource,
     ObjectStoreModel,
     SecretKeyRef,
+    SecretName,
     Toleration,
     pinned_image,
     quantity_value,
@@ -127,7 +128,7 @@ class TlsTransport(BaseModel):
     enabled: Literal[True]
     client_auth: Literal["none"] = "none"
     issuer: IssuerRef | None = None
-    secret: str | None = Field(default=None, pattern=DNS_LABEL)
+    secret: SecretName | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> TlsTransport:

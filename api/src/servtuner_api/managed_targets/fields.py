@@ -13,6 +13,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 DNS_LABEL = r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
 
 
+# A DNS subdomain: the name of a Kubernetes Secret or DeviceClass, dots allowed.
+DNS_SUBDOMAIN = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+MAX_DNS_SUBDOMAIN = 253  # characters, Kubernetes' limit
+
+
+SecretName = Annotated[str, Field(pattern=DNS_SUBDOMAIN, max_length=MAX_DNS_SUBDOMAIN)]
+
+
 # A Kubernetes quantity such as 8, 500m, 32Gi or 200G.
 QUANTITY = r"^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$"
 
@@ -96,7 +104,7 @@ class SecretKeyRef(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(pattern=DNS_LABEL)
+    name: SecretName
     key: str = Field(min_length=1, max_length=253)
 
 
@@ -173,7 +181,7 @@ class ObjectStoreCredentials(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(pattern=DNS_LABEL)
+    name: SecretName
     access_key_id_key: str = Field(default="access_key_id", min_length=1, max_length=253)
     secret_access_key_key: str = Field(default="secret_access_key", min_length=1, max_length=253)
 

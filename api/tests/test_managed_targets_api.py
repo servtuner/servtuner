@@ -153,6 +153,18 @@ def test_rejects_what_cannot_be_deployed_safely(
     assert reason in response.text
 
 
+def test_a_secret_may_have_dots_in_its_name(client: TestClient) -> None:
+    store = {"kind": "object_store", "uri": "s3://m/x", "credentials": {"name": "s3.keys"}}
+    body = with_spec(
+        hf_token={"name": "hf.token", "key": "token"},
+        transport={"enabled": True, "secret": "qwen.tls"},
+        model_cache=None,
+        model_source=store,
+    )
+    created = client.post("/managed-targets", json=body)
+    assert created.status_code == 201, created.text
+
+
 def test_many_servers_share_the_managed_namespace_and_names_stay_unique(client: TestClient) -> None:
     assert client.post("/managed-targets", json=QWEN).status_code == 201
     no_namespace = {key: value for key, value in QWEN.items() if key != "namespace"}
