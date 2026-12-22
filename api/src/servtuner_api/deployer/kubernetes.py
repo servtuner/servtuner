@@ -39,6 +39,8 @@ from servtuner_api.deployer.lmcache import (
     with_offload_choice,
 )
 from servtuner_api.deployer.manifests import (
+    CERTIFICATE_API_VERSION,
+    CERTIFICATE_KIND,
     MANAGED_BY,
     MANAGED_BY_LABEL,
     PODMONITOR_KIND,
@@ -181,31 +183,28 @@ class Deployer(BootProbes):
             for manifest in manifests
             if manifest["kind"] == CLAIM_TEMPLATE_KIND
         }
-        self._delete_stale_claim_templates(name, namespace, rendered)
+        # The claim templates the pod no longer names: LMCache moved back into vLLM's container (or
+        # off), or its GPUs changed. A pod's claim is its own, so the old pod keeps its GPUs until
+        # it goes.
+        self._delete_labelled(
+            CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND, name, namespace, rendered
+        )
         return args
 
-    def _delete_stale_claim_templates(
-        self, name: str, namespace: str, keep: Collection[str] = ()
+    def _delete_labelled(
+        self, api_version: str, kind: str, name: str, namespace: str, keep: Collection[str] = ()
     ) -> None:
-        """Delete the target's claim templates the pod no longer names: LMCache moved back into
-        vLLM's container (or off), or its GPUs changed. A pod's claim is its own, so the old pod
-        keeps its GPUs until it goes. A cluster without DRA, or a role that does not cover claim
-        templates (an api newer than its chart), cannot hold one servtuner made."""
+        """Delete the target's objects of a kind, whatever its spec says now, except ``keep``. A
+        cluster that does not serve the kind, or a role that does not cover it (an api newer than
+        its chart), cannot hold one servtuner made."""
         try:
-            found = self.cluster.labelled(
-                CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND, namespace, labels_of(name)
-            )
+            found = self.cluster.labelled(api_version, kind, namespace, labels_of(name))
         except ResourceTypeMissingError, ForbiddenError:
             return
-        for template in found:
-            if template["metadata"]["name"] not in keep and is_owned(template, name):
+        for item in found:
+            if item["metadata"]["name"] not in keep and is_owned(item, name):
                 self.cluster.delete(
-                    ObjectRef(
-                        CLAIM_TEMPLATE_API_VERSION,
-                        CLAIM_TEMPLATE_KIND,
-                        namespace,
-                        template["metadata"]["name"],
-                    )
+                    ObjectRef(api_version, kind, namespace, item["metadata"]["name"])
                 )
 
     def _delete_if_owned(self, ref: ObjectRef, name: str) -> None:
@@ -350,13 +349,18 @@ class Deployer(BootProbes):
             ref = ObjectRef.of(manifest)
             if ref.kind == "PersistentVolumeClaim" and keep_model_cache:
                 continue
+            if ref.kind == CERTIFICATE_KIND:
+                continue  # below, whatever the spec says
             self._delete_if_owned(ref, name)
-        # Whatever the spec says now: a sidecar's claim templates, rendered only with LMCache.
-        self._delete_stale_claim_templates(name, namespace)
-        if self.store is not None and tls_secret_name(name, spec) is not None:
-            self.store.delete(ca_secret_name(name))
+        # Whatever the spec says now, since it may have dropped TLS or kv_offload since a deploy:
+        # the certificate, a sidecar's claim templates, and the copies made for bench.
+        for api_version, kind in (
+            (CERTIFICATE_API_VERSION, CERTIFICATE_KIND),
+            (CLAIM_TEMPLATE_API_VERSION, CLAIM_TEMPLATE_KIND),
+        ):
+            self._delete_labelled(api_version, kind, name, namespace)
         if self.store is not None:
-            # Whatever the spec says now: it may have dropped kv_offload since the key was copied.
+            self.store.delete(ca_secret_name(name))
             self.store.delete(lmcache_key_secret_name(name))
 
     def _check_ownership(self, name: str, manifests: list[dict[str, Any]]) -> None:

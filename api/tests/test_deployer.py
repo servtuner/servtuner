@@ -4,6 +4,7 @@ A fake cluster stands in for Kubernetes; the boot-failure lines are the stems
 recorded from vLLM v0.34.0's source.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, override
 
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 
 from servtuner_api.deployer.base import (
     DeployInputError,
+    ForbiddenError,
     ObjectRef,
     OwnershipError,
     ResourceTypeMissingError,
@@ -924,6 +926,53 @@ def test_scale_to_zero_and_teardown_touch_only_owned_objects(tmp_path: Path) -> 
     }
     with pytest.raises(OwnershipError):
         deployed.scale_to_zero(NAME, NAMESPACE)
+
+
+def test_teardown_removes_the_certificate_of_a_target_that_turned_tls_off(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed = deployer(cluster, tmp_path)
+    assert deployed.store is not None
+    deployed.deploy(NAME, NAMESPACE, TLS, {})
+    deployed.store.put("servtuner-managed-qwen-ca", {"ca.crt": "x"}, TARGET_ID)
+    deployed.deploy(NAME, NAMESPACE, PLAIN, {})
+    deployed.teardown(NAME, NAMESPACE, PLAIN)
+    assert [ref.kind for ref in cluster.objects] == ["PersistentVolumeClaim"], "the model cache"
+    assert deployed.store.read("servtuner-managed-qwen-ca") is None
+
+
+@pytest.mark.parametrize("spec", [PLAIN, TLS])
+def test_teardown_goes_on_without_access_to_certificates(
+    tmp_path: Path, spec: ManagedTargetSpec
+) -> None:
+    class NoCertificates(FakeCluster):
+        @override
+        def get(self, ref: ObjectRef) -> dict[str, Any] | None:
+            if ref.kind == "Certificate":
+                raise ApiError(status=Status(code=403, message="forbidden"))
+            return super().get(ref)
+
+        @override
+        def labelled(
+            self, api_version: str, kind: str, namespace: str, labels: Mapping[str, str]
+        ) -> list[dict[str, Any]]:
+            if kind == "Certificate":
+                raise ForbiddenError(kind)
+            return super().labelled(api_version, kind, namespace, labels)
+
+    cluster = NoCertificates()
+    deployed = deployer(cluster, tmp_path)
+    assert deployed.store is not None
+    deployed.store.put("servtuner-managed-qwen-ca", {"ca.crt": "x"}, TARGET_ID)
+    deployed.teardown(NAME, NAMESPACE, spec)
+    assert deployed.store.read("servtuner-managed-qwen-ca") is None
+
+
+def test_teardown_leaves_a_certificate_servtuner_did_not_make(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    theirs = ObjectRef("cert-manager.io/v1", "Certificate", NAMESPACE, "qwen-tls")
+    cluster.objects[theirs] = {"metadata": {"labels": {"app": "theirs"}}}
+    deployer(cluster, tmp_path).teardown(NAME, NAMESPACE, PLAIN)
+    assert theirs in cluster.objects
 
 
 # --- boot probes

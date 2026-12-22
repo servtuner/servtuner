@@ -105,12 +105,21 @@ def is_owned(manifest: Mapping[str, Any], name: str) -> bool:
     return all(labels.get(key) == value for key, value in labels_of(name).items())
 
 
+CERTIFICATE_API_VERSION = "cert-manager.io/v1"
+CERTIFICATE_KIND = "Certificate"
+
+
+def certificate_name(name: str) -> str:
+    """The Certificate of a target with an issuer, and the Secret cert-manager keeps it in."""
+    return f"{name}-tls"
+
+
 def tls_secret_name(name: str, spec: ManagedTargetSpec) -> str | None:
     """The kubernetes.io/tls Secret vLLM serves with: cert-manager's, or the user's."""
     transport = spec.transport
     if not isinstance(transport, TlsTransport):
         return None
-    return transport.secret or f"{name}-tls"
+    return transport.secret or certificate_name(name)
 
 
 def model_cache_claim(name: str) -> str:
@@ -430,11 +439,11 @@ def render_manifests(
     if isinstance(transport, TlsTransport) and transport.issuer is not None:
         manifests.append(
             {
-                "apiVersion": "cert-manager.io/v1",
-                "kind": "Certificate",
-                "metadata": meta(f"{name}-tls"),
+                "apiVersion": CERTIFICATE_API_VERSION,
+                "kind": CERTIFICATE_KIND,
+                "metadata": meta(certificate_name(name)),
                 "spec": {
-                    "secretName": f"{name}-tls",
+                    "secretName": certificate_name(name),
                     "dnsNames": [
                         name,
                         f"{name}.{namespace}",
