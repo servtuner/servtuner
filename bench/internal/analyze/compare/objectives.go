@@ -191,8 +191,8 @@ func infraCostPer1MOutputTokens(run Run) (float64, string) {
 	if reason != "" {
 		return 0, reason
 	}
-	if run.Analysis.Capacity.SloMax == nil {
-		return 0, "no stage is valid and meets the SLOs, so there is no SLO-max stage"
+	if _, reason := sloMax(run); reason != "" {
+		return 0, reason
 	}
 	index := run.Analysis.Capacity.SloMax.ValidStageIndex
 	stage, ok := stageAggregate(run, index)
@@ -209,6 +209,15 @@ func infraCostPer1MOutputTokens(run Run) (float64, string) {
 func sloMax(run Run) (float64, string) {
 	if run.Analysis.Capacity.SloMax == nil {
 		return 0, "no stage is valid and meets the SLOs, so there is no SLO-max"
+	}
+	// An analysis from before servtuner counted failures without a stated max_error_rate may hold
+	// an SLO-max its own stage no longer supports.
+	index := run.Analysis.Capacity.SloMax.ValidStageIndex
+	if stage, ok := stageAggregate(run, index); ok && stage.Requests > 0 {
+		rate := float64(stage.Errors) / float64(stage.Requests)
+		if slos := aggregate.EffectiveSLOs(run.Spec.Slos); slos != nil && slos.MaxErrorRate != nil && rate > *slos.MaxErrorRate {
+			return 0, fmt.Sprintf("%.0f%% of stage %d's requests failed, which its analysis, by an older servtuner, does not count: analyze the run again", 100*rate, index)
+		}
 	}
 	return run.Analysis.Capacity.SloMax.Rps, ""
 }
@@ -268,8 +277,8 @@ func perGPU(run Run) (float64, string) {
 
 // tokensPerGPU is the output token rate at the SLO-max's valid stage.
 func tokensPerGPU(run Run) (float64, string) {
-	if run.Analysis.Capacity.SloMax == nil {
-		return 0, "no stage is valid and meets the SLOs, so there is no SLO-max stage"
+	if _, reason := sloMax(run); reason != "" {
+		return 0, reason
 	}
 	index := run.Analysis.Capacity.SloMax.ValidStageIndex
 	stage, ok := stageAggregate(run, index)

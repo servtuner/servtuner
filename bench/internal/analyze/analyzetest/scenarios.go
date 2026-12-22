@@ -17,7 +17,7 @@ func Scenarios() []Scenario {
 		cleanLadder(), achievedRPSLow(), sendLagHigh(), clientBoundLagGrowth(), clientBoundCPU(),
 		lowResolution(), insufficientSamples(), configDriftRestart(), configDriftUnknownTime(),
 		oomRestart(), knobs(), coverage(), kneeQueueing(), kneePreemptionsWeakGPU(),
-		excludedStageIgnored(), errorRateSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
+		excludedStageIgnored(), errorRateSLO(), errorsWithoutAnErrorSLO(), kvOffloadTokenSources(), kvOffloadColdFirstStage(), conversationColdFirstStage(), conversationAlignedColdFirstStage(), lmcacheSetupRisk(),
 		lmcacheTierPressure(), lmcacheKnobs(), lmcacheSidecarRestart(), lmcacheHostKnobs(), lmcacheHostArgs(), hostKVOffloadNone(),
 		bifrostConcurrencyBound(), bifrostQueueDrops(), bifrostUpstreamBound(), bifrostThrottled(), bifrostMemoryLeak(),
 	}
@@ -549,6 +549,14 @@ func excludedStageIgnored() Scenario {
 func errorRateSLO() Scenario {
 	s := healthy("error-rate-slo", stage60(4), stage60(6), stage60(8))
 	s.Stages[1].ErrorEvery = 20
+	return s
+}
+
+// errorsWithoutAnErrorSLO is errorRateSLO with only latency SLOs: the default bound applies.
+func errorsWithoutAnErrorSLO() Scenario {
+	s := errorRateSLO()
+	s.Name = "errors-without-an-error-slo"
+	s.SLOs = map[string]any{"ttft_p95": "500ms", "e2e_p95": "5s"}
 	return s
 }
 
