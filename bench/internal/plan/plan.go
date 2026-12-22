@@ -160,7 +160,7 @@ func (t *tierPlan) add(graph *derive.Graph, thresholds []threshold) {
 		return
 	}
 	if t.model.ReadyReplicas < 1 {
-		t.blocked = "the model's run has no known replica count, so its load cannot be divided per replica"
+		t.blocked = "the model's run has no known replica count, so its load cannot be divided per replica: run it again with target.workload naming its Kubernetes pods, so servtuner can count them"
 		return
 	}
 	capacity, err := sloMaxPerReplica(t.model, thresholds)
