@@ -56,9 +56,12 @@ from servtuner_api.deployer.pods import (
     container_args,
     container_status,
     exit_outcome,
+    has_ended,
     has_sidecar,
     is_deleting,
     is_ready,
+    last_end,
+    newest,
     pending_reason,
     scheduling_failure,
     server_container,
@@ -231,11 +234,8 @@ class Deployer(BootProbes):
             return Readiness("failed", "the Deployment does not exist: deploy first")
         # An old pod a rollout is deleting stays listed while it terminates, and may exit on
         # SIGTERM: it says nothing about this boot, so no step below reads it.
-        pods = [
-            pod
-            for pod in self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
-            if not is_deleting(pod)
-        ]
+        listed = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
+        pods = [pod for pod in listed if not (is_deleting(pod) or has_ended(pod))]
         # A pod from before a restart may still be listed with its old exit: not this boot's.
         restarted_at = annotations_of((workload.get("spec") or {}).get("template") or {}).get(
             RESTARTED_AT_ANNOTATION
@@ -275,7 +275,16 @@ class Deployer(BootProbes):
                 return Readiness(
                     "pending", f"{unplaced.rule}: {unplaced.message}", failure=unplaced
                 )
-            return Readiness("pending", pending_reason(pods))
+            reason = pending_reason(pods)
+            this_boots = [
+                pod
+                for pod in listed
+                if container_args(pod) == args
+                and annotations_of(pod).get(RESTARTED_AT_ANNOTATION) == restarted_at
+            ]
+            if (ended := last_end(this_boots)) is not None:
+                reason += f"; last pod {ended}"
+            return Readiness("pending", reason)
         running = [pod for pod in pods if is_ready(pod)]
         if len(running) != 1:
             return Readiness("pending", "waiting for the old pod to go")
@@ -306,6 +315,12 @@ class Deployer(BootProbes):
         if warned:
             reason += f" (warnings: {', '.join(warned)})"
         return Readiness("ready", reason, check=view)
+
+    def _pods(self, name: str, namespace: str) -> list[dict[str, Any]]:
+        """The target's pods, without those that ended: they say nothing about the current boot,
+        and kubelet may no longer have their logs."""
+        pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
+        return [pod for pod in pods if not has_ended(pod)]
 
     def sidecar_sharing(self) -> SidecarSharing:
         """Whether this cluster can give a sidecar vLLM's GPUs, and through which classes."""
@@ -427,11 +442,7 @@ class Deployer(BootProbes):
 
     @override
     def boot_log(self, name: str, namespace: str, any_spec: AnySpec) -> str:
-        running = [
-            pod
-            for pod in self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
-            if is_ready(pod)
-        ]
+        running = [pod for pod in self._pods(name, namespace) if is_ready(pod)]
         if len(running) != 1:
             return ""
         pod = running[0]
@@ -450,22 +461,19 @@ class Deployer(BootProbes):
     ) -> VllmLog:
         """The newest pod's log of the model server's container, or of LMCache's sidecar
         (``container``)."""
-        pods = self.cluster.pods(namespace, {MANAGED_TARGET_LABEL: name})
+        pods = self._pods(name, namespace)
         if not pods:
             return VllmLog(source="no pod: not deployed, or scaled to zero", text="")
-        # RFC 3339 timestamps in UTC sort as strings.
-        newest = max(pods, key=lambda pod: pod["metadata"].get("creationTimestamp") or "")
-        pod_name = newest["metadata"]["name"]
-        status = container_status(newest, container) or {}
+        pod = newest(pods)
+        pod_name = pod["metadata"]["name"]
+        status = container_status(pod, container) or {}
         state = status.get("state") or {}
         has_exited_before = "terminated" in (status.get("lastState") or {})  # CrashLoopBackOff
         if not ({"running", "terminated"} & state.keys() or has_exited_before):
             # kubelet has no log for a container that never started (pulling, unschedulable).
             waiting = (state.get("waiting") or {}).get("reason") or "not started"
             return VllmLog(source=f"pod {pod_name} ({waiting})", text="")
-        text = self.cluster.log(
-            namespace, pod_name, container or server_container(newest), tail_lines
-        )
+        text = self.cluster.log(namespace, pod_name, container or server_container(pod), tail_lines)
         return VllmLog(source=f"pod {pod_name}", text=text)
 
     def _boot_outcome(self, namespace: str, pod: dict[str, Any], server: str) -> Readiness | None:

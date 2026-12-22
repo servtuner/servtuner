@@ -788,6 +788,55 @@ def test_an_old_pod_being_deleted_in_a_rollout_is_not_this_boots_exit(
         assert readiness.state == "ready"
 
 
+@pytest.mark.parametrize("phase", ["Failed", "Succeeded"])
+def test_a_pod_that_ended_says_nothing_about_its_replacement(tmp_path: Path, phase: str) -> None:
+    """Kubernetes keeps an evicted pod listed, with no deletionTimestamp, after its replacement
+    starts."""
+    cluster = FakeCluster()
+    deployed = deployer(cluster, tmp_path)
+    args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
+    rolled_out(cluster, args)
+    ended = pod("qwen-0", {"terminated": {"exitCode": 137, "reason": "Error"}}, args=args)
+    ended["status"]["phase"] = phase
+    # Created last: a pod the kubelet rejects can be newer than the one that runs.
+    ended["metadata"]["creationTimestamp"] = "2026-12-22T10:00:00Z"
+    cluster.pod_list.insert(0, ended)
+    cluster.logs = {"qwen-0": "evicted", "qwen-1": "serving"}
+    readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+    assert readiness.state == "ready", readiness.reason
+    assert deployed.recent_log(NAME, NAMESPACE, PLAIN, 10).text == "serving"
+
+
+def test_a_server_evicted_while_it_starts_says_so(tmp_path: Path) -> None:
+    cluster = FakeCluster()
+    deployed = deployer(cluster, tmp_path)
+    args = deployed.deploy(NAME, NAMESPACE, PLAIN, {})
+
+    def evicted(name: str, created: str, message: str, ran: list[str]) -> dict[str, Any]:
+        ended = pod(name, {"terminated": {"exitCode": 137}}, args=ran)
+        ended["metadata"]["creationTimestamp"] = created
+        ended["status"] |= {"phase": "Failed", "reason": "Evicted", "message": message}
+        return ended
+
+    def reason() -> str:
+        readiness = deployed.poll(TARGET_ID, NAME, NAMESPACE, PLAIN, deployment(args))
+        assert readiness.state == "pending"
+        return readiness.reason
+
+    loading = pod("qwen-3", {"running": {}}, args=args)
+    # Another configuration's pod says nothing about this one.
+    before = evicted("qwen-0", "2026-12-22T12:00:00Z", "an older deploy.", ["--other"])
+    cluster.pod_list = [loading, before]
+    assert reason() == "rolling out: the model is loading"
+    cluster.pod_list += [
+        evicted("qwen-2", "2026-12-22T11:00:00Z", "The node was low on resource: memory.", args),
+        evicted("qwen-1", "2026-12-22T10:00:00Z", "the first time.", args),
+    ]
+    assert reason() == (
+        "rolling out: the model is loading; last pod Evicted: The node was low on resource: memory"
+    )
+
+
 def test_a_restarted_instance_that_runs_is_still_pending(tmp_path: Path) -> None:
     cluster = FakeCluster()
     deployed = deployer(cluster, tmp_path)

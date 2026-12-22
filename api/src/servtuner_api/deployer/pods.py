@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from servtuner_api.deployer.base import Readiness
@@ -55,6 +55,29 @@ def container_args(pod: Mapping[str, Any]) -> list[str]:
 def is_deleting(pod: Mapping[str, Any]) -> bool:
     """Whether the pod is terminating: an old pod a rollout replaces, for one."""
     return bool((pod.get("metadata") or {}).get("deletionTimestamp"))
+
+
+def has_ended(pod: Mapping[str, Any]) -> bool:
+    """Whether the pod is over for good (evicted, for one). Its containers would restart in place,
+    so an exit alone never ends it. Kubernetes keeps such a pod listed beside its replacement."""
+    return (pod.get("status") or {}).get("phase") in ("Failed", "Succeeded")
+
+
+def newest(pods: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    # RFC 3339 timestamps in UTC sort as strings.
+    return max(pods, key=lambda pod: pod["metadata"].get("creationTimestamp") or "")
+
+
+def last_end(pods: Sequence[dict[str, Any]]) -> str | None:
+    """Why the newest pod that ended did, in Kubernetes' words ("Evicted: The node was low on
+    resource: memory"), or None when none has: a server evicted again and again would otherwise
+    only look slow to start."""
+    ended = [pod for pod in pods if has_ended(pod)]
+    if not ended:
+        return None
+    status = newest(ended)["status"]
+    parts = (status.get("reason") or status["phase"], status.get("message"))
+    return ": ".join(part for part in parts if part).rstrip(".")
 
 
 def is_ready(pod: Mapping[str, Any]) -> bool:
