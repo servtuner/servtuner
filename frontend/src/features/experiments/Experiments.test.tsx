@@ -15,6 +15,7 @@ import { succeededRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { signedInAs } from "../../test/auth";
 import { server, TEST_API_BASE_URL } from "../../test/server";
+import { RUN_POLL_INTERVAL_MILLISECONDS } from "../../api/runStatus";
 import { OBJECTIVE_LABELS } from "./objectives";
 
 const NAME = "bifrost-concurrency";
@@ -124,6 +125,24 @@ describe("experiments", () => {
     expect(screen.getByRole("combobox", { name: "Objective" })).toHaveValue(
       OBJECTIVE_LABELS[winnerComparison.objective],
     );
+  });
+
+  it("follows its runs while one is unfinished, then stops asking", async () => {
+    let asked = 0;
+    const statuses = ["running", "succeeded"] as const;
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/experiments/:name`, () => {
+        const detail = detailWith(null);
+        const status = statuses[Math.min(asked++, 1)]!;
+        detail.comparison.runs = [{ ...succeededRun, status }];
+        return HttpResponse.json<ExperimentDetail>(detail);
+      }),
+    );
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+    expect(await screen.findByText("Succeeded")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, RUN_POLL_INTERVAL_MILLISECONDS * 1.5));
+    expect(asked).toBe(2);
   });
 
   it("lists why the objective is unavailable when nothing could be ranked on it", async () => {
