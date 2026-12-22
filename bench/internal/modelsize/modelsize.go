@@ -199,7 +199,7 @@ func read(ctx context.Context, reader fileReader, result *spec.ModelSizeResult, 
 		case errors.Is(err, errNotFound):
 			return cannot("%s has no %s for %s.", where, name, request.Model)
 		case errors.Is(err, errRefused) && request.HfToken == nil && request.Source.Kind != spec.ModelSizeSourceKindObjectStore:
-			return cannot("%s refused %s: the model is gated or private, so it needs a Hugging Face token.", where, name)
+			return cannot("%s refused %s for %s: no such model, or it is gated or private (Hugging Face does not say which). Check the name, or give a Hugging Face token.", where, name, request.Model)
 		case errors.Is(err, errRefused):
 			return cannot("%s refused %s with the credentials given (a gated model's license may not be accepted).", where, name)
 		default:

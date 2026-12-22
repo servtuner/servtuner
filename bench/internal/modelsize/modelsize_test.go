@@ -192,7 +192,7 @@ func TestAGatedModelNeedsItsToken(t *testing.T) {
 	server := tlstest.NewPlainServer(t, repo)
 	request := spec.ModelSizeRequest{Model: "Qwen/Qwen3-8B", Source: mirror(server.URL, false)}
 	withoutToken := readFrom(t, request, Options{})
-	if withoutToken.Readable || !strings.Contains(*withoutToken.Reason, "needs a Hugging Face token") {
+	if withoutToken.Readable || !strings.Contains(*withoutToken.Reason, "no such model, or it is gated or private") {
 		t.Fatalf("without a token: %+v", withoutToken)
 	}
 	key := "hf"
