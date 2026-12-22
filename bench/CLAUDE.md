@@ -36,6 +36,7 @@ servtuner knobs [--server sglang|lmcache]   # every vllm serve (or SGLang server
                                  # description from internal/target/vllm_catalog.json (generated: just vllm-catalog; GET /knobs)
 servtuner vllm-args --knobs <knobs.json>  # the vLLM container args for a knob set, as JSON, from the knob table
 servtuner server-args --server vllm|sglang --knobs <knobs.json>  # the same for either server (SGLang: its catalog); the api's deployer uses it
+servtuner redact-args  # a server's args (JSON array on stdin) without their credentials; the api uses it for what a launcher reports
 servtuner lmcache-args --knobs <knobs.json> --server-url <url> [--shared-memory-pool] [--disk-tier-gb G --disk-path DIR]  # a managed LMCache: {server_args, vllm_args}, the lmcache server
                                  # flags (lmcache.*) and vLLM's one --kv-transfer-config (lmcache.mp.*, LMCache's own connector), refusing
                                  # the combinations LMCache refuses

@@ -17,13 +17,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
-from servtuner_api.deployer.base import DeployInputError
+from servtuner_api.deployer.base import DeployInputError, bench_redact_args
 from servtuner_api.deployer.launcher import (
     CONNECT_TIMEOUT_SECONDS,
     LauncherDeployer,
     LauncherError,
 )
-from servtuner_api.deployer.redact import ARG_REDACTED
 from servtuner_api.managed_targets.runs import run_target
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.spec import HostTargetSpec
@@ -128,6 +127,11 @@ class FakeLauncher:
         return httpx2.Response(200, json={"version": "0.5.8"})
 
 
+def redacted(args: list[str]) -> list[str]:
+    """In place of ``servtuner redact-args``, whose own rules bench tests."""
+    return [argument.replace("sk-sentinel", "[REDACTED]") for argument in args]
+
+
 def deployer(
     tmp_path: Path, launcher: FakeLauncher, view: Any = None, render_lmcache: Any = None
 ) -> LauncherDeployer:
@@ -138,6 +142,7 @@ def deployer(
         render_knobs=lambda knobs, server: (
             [f"--max-num-seqs={knobs['vllm.max_num_seqs']}"] if knobs else []
         ),
+        redact_args=redacted,
         checker=FakeChecker(view or check_view("ok")),
         store=store,
         prometheus={
@@ -1154,7 +1159,7 @@ def test_a_run_starting_now_carries_the_args_the_launcher_reports(
     args = ["Qwen/Qwen2.5-0.5B-Instruct", "--port=8000", "--max-num-seqs=64"]
     launcher.status = {"state": "running", "pid": 42, "args": [*args, "--api-key", "sk-sentinel"]}
     target = managed.run_target_now(row)
-    assert target["launcher"] == {"args": [*args, "--api-key", ARG_REDACTED]}
+    assert target["launcher"] == {"args": [*args, "--api-key", "[REDACTED]"]}
     assert "sk-sentinel" not in json.dumps(target) and TOKEN not in json.dumps(target)
     assert Target.model_validate(target).launcher is not None
 
@@ -1170,7 +1175,46 @@ def test_new_run_reads_the_run_target_with_the_launchers_args(
     target = api.post("/managed-targets", json=HOST).json()
     path = f"/managed-targets/{target['id']}/run-target"
     assert api.get(path).json() == target["run_target"]  # nothing runs: the view's
-    launcher.status = {"state": "running", "args": ["Qwen/Qwen2.5-0.5B-Instruct", "--api-key=k"]}
+    launcher.status = {
+        "state": "running",
+        "args": ["Qwen/Qwen2.5-0.5B-Instruct", "--api-key=sk-sentinel"],
+    }
     read = api.get(path).json()
-    assert read["launcher"] == {"args": ["Qwen/Qwen2.5-0.5B-Instruct", f"--api-key={ARG_REDACTED}"]}
+    assert read["launcher"] == {"args": ["Qwen/Qwen2.5-0.5B-Instruct", "--api-key=[REDACTED]"]}
     assert api.get("/managed-targets/01JNOTATARGET0000000000000/run-target").status_code == 404
+
+
+def test_a_launchers_args_go_through_benchs_redaction(bench_binary: Path) -> None:
+    args = ["m", "--max-num-seqs=64", "--api-key", "abc", "vllm serve m --api-key abc --port 1"]
+    assert bench_redact_args(bench_binary)(args) == [
+        "m",
+        "--max-num-seqs=64",
+        "--api-key",
+        "[REDACTED]",
+        "vllm serve m --api-key [REDACTED] --port 1",
+    ]
+
+
+@pytest.mark.parametrize("before_the_token", [0, 990])
+def test_a_launchers_answer_never_shows_the_token(tmp_path: Path, before_the_token: int) -> None:
+    """A proxy in front of the launcher may repeat what it was sent, also where the quote ends."""
+
+    def echo(request: httpx2.Request) -> httpx2.Response:
+        sent = request.headers["Authorization"].removeprefix("Bearer ")
+        return httpx2.Response(500, text="x" * before_the_token + sent)
+
+    host = deployer(tmp_path, FakeLauncher())
+    host.transport = httpx2.MockTransport(echo)
+    check = host.check(HostTargetSpec.model_validate(HOST["spec"]))
+    assert check.status == "error"
+    assert TOKEN[:10] not in check.message
+
+
+def test_args_that_cannot_be_redacted_are_left_out(tmp_path: Path, bench_binary: Path) -> None:
+    launcher = FakeLauncher()
+    launcher.status = {"state": "running", "args": ["m", 8000]}  # not a list of strings
+    host = deployer(tmp_path, launcher)
+    spec = HostTargetSpec.model_validate(HOST["spec"])
+    for bench in (bench_binary, tmp_path / "no-bench"):
+        host.redact_args = bench_redact_args(bench)
+        assert host.running_args(spec) is None

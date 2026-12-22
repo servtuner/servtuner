@@ -164,6 +164,25 @@ def bench_server_args(bench_binary: Path) -> Callable[[Mapping[str, Any], str], 
     return render
 
 
+def bench_redact_args(bench_binary: Path) -> Callable[[list[str]], list[str]]:
+    """Take the credentials out of a server's args through ``servtuner redact-args``: bench's rules,
+    the one source, which a snapshot's container args go through too."""
+
+    def redact(args: list[str]) -> list[str]:
+        completed = subprocess.run(  # noqa: S603 - the binary path is operator configuration
+            [str(bench_binary), "redact-args"],
+            input=json.dumps(args),
+            capture_output=True,
+            text=True,
+            timeout=VLLM_ARGS_TIMEOUT_SECONDS,
+            check=True,
+        )
+        redacted: list[str] = json.loads(completed.stdout)
+        return redacted
+
+    return redact
+
+
 @dataclass(frozen=True)
 class LMCacheArgs:
     """``servtuner lmcache-args``' answer: the lmcache server's flags for its knobs, and the one

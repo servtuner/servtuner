@@ -201,14 +201,14 @@ func (c *Client) doGet(ctx context.Context, endpoint string, args map[string]str
 	address.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("build request for %s: %w", address, err)
+		return nil, fmt.Errorf("build request for %s: %w", address.Redacted(), err)
 	}
 	response, body, err := c.raw.Do(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("get %s: %w", address, err)
+		return nil, fmt.Errorf("get %s: %w", address.Redacted(), err)
 	}
 	if response.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("get %s: status %d: %s", address, response.StatusCode, truncate(string(body), 200))
+		return nil, fmt.Errorf("get %s: status %d: %s", address.Redacted(), response.StatusCode, truncate(string(body), 200))
 	}
 	return body, nil
 }

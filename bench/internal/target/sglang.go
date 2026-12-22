@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -139,17 +138,13 @@ func (sglangAdapter) Info(ctx context.Context, endpoint Endpoint) (Info, error) 
 }
 
 // storeServerInfo keeps /server_info redacted. Fields are redacted by name;
-// launch_command is one string whose flags may carry a key (--api-key), so its
-// arguments go through RedactArgs as container args do.
+// launch_command is a command line, whose credentials RedactJSON takes out as it
+// does from any string.
 func storeServerInfo(info *Info, serverInfo map[string]any) error {
 	if serverInfo == nil {
 		return nil
 	}
-	redacted, _ := RedactJSON(serverInfo).(map[string]any)
-	if command, ok := serverInfo["launch_command"].(string); ok {
-		redacted["launch_command"] = strings.Join(RedactArgs(strings.Fields(command)), " ")
-	}
-	encoded, err := json.MarshalIndent(redacted, "", "  ")
+	encoded, err := json.MarshalIndent(RedactJSON(serverInfo), "", "  ")
 	if err != nil {
 		return err
 	}
