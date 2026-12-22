@@ -251,6 +251,7 @@ export function useExperiment(name: string) {
   return useQuery({
     queryKey: ["experiment", name],
     queryFn: () => client.getExperiment(name),
+    refetchInterval: (state) => pollIntervalFor(state.state.data?.comparison.runs.map((run) => run.status)),
   });
 }
 
