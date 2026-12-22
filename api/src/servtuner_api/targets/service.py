@@ -104,9 +104,6 @@ class TargetService:
         if other is not None and other.id != target_id:
             raise TargetConflictError(f"a target named {body.name} already exists")
         allowed = set(slots_for(target))
-        dropped = [slot for slot in current.credentials if slot not in allowed]
-        for slot in dropped:
-            self._forget(current.credentials[slot])
         credentials = {k: v for k, v in current.credentials.items() if k in allowed}
         updated = self._repository.update_target(
             target_id,
@@ -119,6 +116,17 @@ class TargetService:
             updated_at=self._clock(),
         )
         assert updated is not None
+        # Last: a key is write-only, so one deleted for an edit that is then refused is lost.
+        for slot, stored in current.credentials.items():
+            if slot not in allowed:
+                try:
+                    self._forget(stored)
+                except Exception:  # the edit stands; the Secret is left for an admin to remove
+                    logger.exception(
+                        "target %s: Secret %s is no longer used and could not be deleted",
+                        updated.name,
+                        stored["secret_name"],
+                    )
         return updated
 
     def resource(self, row: TargetRow) -> TargetResource:
