@@ -402,6 +402,33 @@ describe("managed target page", () => {
     }
   });
 
+  it("shows the server stopped once the session that used it ends", async () => {
+    const state = serveTarget(deployed, ready);
+    const session = { id: "01JSESSION0000000000000000A", managed_target_id: deployed.id, experiment: "tune-qwen" };
+    let status = "running";
+    server.use(http.get(`${API}/tuning-sessions`, () => HttpResponse.json([{ ...session, status }])));
+    const { queryClient } = renderApp(PAGE);
+    expect(await screen.findByText("A tuning session is using this server")).toBeInTheDocument();
+    expect(await screen.findByText("Ready", { exact: true })).toBeInTheDocument();
+    status = "cancelled";
+    // The page's next poll of the sessions, without the wait for it. A cancelled session ends before its server
+    // is stopped: the first read still finds it deployed.
+    let reads = 0;
+    server.use(
+      http.get(ROUTE, () => {
+        reads += 1;
+        return HttpResponse.json(state.target);
+      }),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: ["tuning-sessions"] }));
+    await waitFor(() => expect(reads).toBe(1));
+    expect(screen.getByText("Ready", { exact: true })).toBeInTheDocument();
+    state.target = { ...deployed, deployment: { ...deployed.deployment!, scaled_down_at: "2026-11-24T10:00:00Z" } };
+    expect(await screen.findByText("Stopped", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByText("Ready", { exact: true })).toBeNull();
+    expect(screen.getByRole("button", { name: "Benchmark" })).toHaveAttribute("title", "Deploy it first");
+  });
+
   it("scales to zero, and deletes after confirming", async () => {
     const user = userEvent.setup();
     const state = serveTarget(deployed);
