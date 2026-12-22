@@ -6,7 +6,6 @@ import {
   Group,
   List,
   Loader,
-  NumberInput,
   PasswordInput,
   SegmentedControl,
   Select,
@@ -15,6 +14,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { parse } from "yaml";
@@ -100,7 +100,7 @@ function TuneModelForm({
   // The server once added: a refused session is retried on it, never added twice.
   const [added, setAdded] = useState<ManagedTarget | null>(null);
   const isHost = state.placement === "host";
-  const planned = { spec: { placement: state.placement, server: state.server, gpus: state.gpus } };
+  const planned = { spec: { placement: state.placement, server: state.server, gpus: state.gpus ?? undefined } };
   const { fitting, others } = rankForTarget(spaces.data ?? [], planned);
   const template = fitting[0] ?? fallbackSpace(others, planned);
   const missing = isChecked ? missingRequired(state) : {};
@@ -217,13 +217,13 @@ function TuneModelForm({
             />
           </>
         ) : (
-          <NumberInput
+          <NumberField
             label="GPUs"
             description="On one node"
             min={0}
             max={MAX_GPUS}
             value={state.gpus}
-            onChange={(value) => setState((current) => withGpus(current, Number(value) || 0))}
+            onChange={(gpus) => setState((current) => withGpus(current, gpus))}
             error={refused.gpus}
             disabled={added !== null}
             w={160}

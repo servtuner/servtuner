@@ -1,16 +1,5 @@
-import {
-  Alert,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  List,
-  Modal,
-  NumberInput,
-  Stack,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { Alert, Button, Code, CopyButton, Group, List, Modal, Stack, Text, TextInput } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useGate } from "../../api/auth";
@@ -56,7 +45,7 @@ function FollowupForm({
   recommendation: Recommendation;
   sourceExperiment: string;
 }) {
-  const [repeats, setRepeats] = useState(3);
+  const [repeats, setRepeats] = useState<number | null>(3);
   // This run's experiment when it has one; empty lets the API name it <run>-<knob>.
   const [experiment, setExperiment] = useState(sourceExperiment);
   const create = useCreateFollowup(runId);
@@ -82,14 +71,14 @@ function FollowupForm({
           value={experiment}
           onChange={(event) => setExperiment(event.currentTarget.value)}
         />
-        <NumberInput
+        <NumberField
           label="Repeats"
           description="Three or more give an interval to judge the difference by"
           min={1}
           max={10}
           w={200}
           value={repeats}
-          onChange={(value) => setRepeats(typeof value === "number" ? value : 3)}
+          onChange={setRepeats}
         />
         {create.isError && (
           <Text size="sm" c="red" role="alert">
@@ -99,7 +88,10 @@ function FollowupForm({
         <Group justify="flex-end">
           <Button
             loading={create.isPending}
+            disabled={repeats === null}
+            title={repeats === null ? "Set the repeats first" : undefined}
             onClick={() =>
+              repeats !== null &&
               create.mutate({
                 recommendation_id: recommendation.id,
                 repeats,
@@ -107,7 +99,7 @@ function FollowupForm({
               })
             }
           >
-            Create {repeats} {repeats === 1 ? "run" : "runs"}
+            {["Create", repeats, repeats === 1 ? "run" : "runs"].filter((word) => word !== null).join(" ")}
           </Button>
         </Group>
       </Stack>

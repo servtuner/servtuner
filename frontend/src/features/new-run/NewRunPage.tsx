@@ -6,7 +6,6 @@ import {
   Group,
   List,
   Loader,
-  NumberInput,
   Select,
   SimpleGrid,
   Stack,
@@ -17,6 +16,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { createContext, useContext, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
@@ -355,10 +355,7 @@ function SpecForm({
           w={140}
         />
       </Group>
-      <Stages
-        stages={(get(document, ["load", "stages"]) as { rate: number; duration: string }[] | undefined) ?? []}
-        edit={edit}
-      />
+      <Stages stages={(get(document, ["load", "stages"]) as Stage[] | undefined) ?? []} edit={edit} />
       <Title order={4}>SLOs</Title>
       <Group>
         <TextInput
@@ -394,14 +391,10 @@ function SpecForm({
   );
 }
 
-function Stages({
-  stages,
-  edit,
-}: {
-  stages: { rate: number; duration: string }[];
-  edit: (path: Path, value: unknown) => void;
-}) {
-  const set = (next: { rate: number; duration: string }[]) => edit(["load", "stages"], next);
+type Stage = { rate: number | null; duration: string };
+
+function Stages({ stages, edit }: { stages: Stage[]; edit: (path: Path, value: unknown) => void }) {
+  const set = (next: Stage[]) => edit(["load", "stages"], next);
   const problem = useProblem();
   return (
     // Only as wide as its inputs: RPS and duration side by side, not at the page's two ends.
@@ -421,14 +414,13 @@ function Stages({
           {stages.map((stage, index) => (
             <Table.Tr key={index}>
               <Table.Td>
-                <NumberInput
+                <NumberField
                   aria-label={`Stage ${index} RPS`}
                   min={0}
                   value={stage.rate}
                   error={problem(["load", "stages", index, "rate"])}
-                  onChange={(value) =>
-                    set(stages.map((s, i) => (i === index ? { ...s, rate: Number(value) || 0 } : s)))
-                  }
+                  // Emptied, it is null in the YAML, which servtuner validate refuses.
+                  onChange={(rate) => set(stages.map((s, i) => (i === index ? { ...s, rate } : s)))}
                   w={140}
                 />
               </Table.Td>

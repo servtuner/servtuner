@@ -247,6 +247,12 @@ describe("tuning", () => {
     const maxHours = screen.getByRole("textbox", { name: "Max hours" });
     await userEvent.clear(maxHours);
     expect(screen.getByText("To start, set the max hours.")).toBeInTheDocument();
+    const maxRuns = screen.getByRole("textbox", { name: "Max runs" });
+    await userEvent.clear(maxRuns);
+    expect(maxRuns).toHaveValue("");
+    expect(screen.getByText("To start, set the max runs and set the max hours.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start session" })).toBeDisabled();
+    await userEvent.type(maxRuns, "25");
     await userEvent.type(maxHours, "0.5");
     expect(maxHours).toHaveValue("0.5");
     await userEvent.click(screen.getByRole("button", { name: "Start session" }));
@@ -256,7 +262,7 @@ describe("tuning", () => {
       preset: "rag-prefill@1",
       slos: { ttft_p95: "2s", itl_p95: "60ms" },
       mode: "manual",
-      budget: { max_runs: 40, max_hours: 0.5 },
+      budget: { max_runs: 25, max_hours: 0.5 },
       stage_duration: "30s",
       warmup: "15s",
     });

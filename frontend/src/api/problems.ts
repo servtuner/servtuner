@@ -50,6 +50,7 @@ const PHRASES: [RegExp, string][] = [
   [/^Extra inputs are not permitted$/, "isn't a setting servtuner knows"],
   // JSON Schema's words, as servtuner validate writes them.
   [/^minLength: got 0, want 1$/, "is required"],
+  [/^got null, want \S+$/, "is required"],
   [/^minLength: got \d+, want (\d+)$/, "needs at least $1 characters"],
   [/^maxLength: got \d+, want (\d+)$/, "is too long (at most $1 characters)"],
   [/^'' does not match pattern .*$/s, "is required"],

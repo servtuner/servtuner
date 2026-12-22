@@ -57,7 +57,7 @@ export function estimateRequest(
   memoryTierGb?: number,
 ): FitEstimateRequest | null {
   const model = state.fields.model.trim();
-  if (!model) return null;
+  if (!model || state.gpus === null) return null;
   const lines = state.fields.baseFlags.split("\n").filter((line) => line.trim());
   const knobs = SIZE_KNOBS[state.server];
   const tensorParallel = flagNumber(lines, catalog.get(knobs.tensorParallel));

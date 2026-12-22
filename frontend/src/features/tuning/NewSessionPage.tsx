@@ -3,7 +3,6 @@ import {
   Anchor,
   Button,
   Group,
-  NumberInput,
   SegmentedControl,
   Select,
   SimpleGrid,
@@ -83,7 +82,7 @@ export function NewSessionPage() {
     fallbackSpace(others, target);
   const space = editedSpace ?? (template ? templateText(template) : "");
   const [reused, setReused] = useState<string[]>([]);
-  const [maxRuns, setMaxRuns] = useState<number>(DEFAULT_MAX_RUNS);
+  const [maxRuns, setMaxRuns] = useState<number | null>(DEFAULT_MAX_RUNS);
   const [maxHours, setMaxHours] = useState<number | null>(DEFAULT_MAX_HOURS);
   // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
   const [stageDuration, setStageDuration] = useState("");
@@ -120,11 +119,13 @@ export function NewSessionPage() {
     !preset && "choose a workload preset",
     spaceError !== null && "fix the search space YAML",
     hasKnobProblem && "fix the knobs marked above",
+    maxRuns === null && "set the max runs",
     maxHours === null && "set the max hours",
   ].filter(Boolean) as string[];
   const submit = () =>
     targetId &&
     preset &&
+    maxRuns !== null &&
     maxHours !== null &&
     create.mutate(
       {
@@ -293,14 +294,7 @@ export function NewSessionPage() {
         />
       )}
       <Group align="end">
-        <NumberInput
-          label="Max runs"
-          min={1}
-          max={500}
-          value={maxRuns}
-          onChange={(value) => setMaxRuns(Number(value) || 1)}
-          w={140}
-        />
+        <NumberField label="Max runs" min={1} max={500} value={maxRuns} onChange={setMaxRuns} w={140} />
         <NumberField label="Max hours" min={0.5} max={72} step={0.5} value={maxHours} onChange={setMaxHours} w={140} />
         <TextInput
           label="Stage duration"

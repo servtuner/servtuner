@@ -82,7 +82,7 @@ export type FormState = {
   fields: FormFields;
   placement: Placement;
   server: ModelServer;
-  gpus: number;
+  gpus: number | null; // null while the field is empty
   transport: CertificateSource;
 };
 
@@ -169,7 +169,7 @@ export function needsCpuImage(state: FormState): boolean {
   );
 }
 
-export const DEFAULT_GPUS = 1;
+const DEFAULT_GPUS = 1;
 export const MAX_GPUS = 8; // one node: the api's limit
 // The Secret key the form reads every token from (launcher token, vLLM key, Hugging Face token).
 const TOKEN_KEY = "token";
@@ -193,7 +193,8 @@ const GPU_SIZES = { cpu: "8", memory: "64Gi", cache: "200Gi" };
 const CPU_SIZES = { cpu: "2", memory: "8Gi", cache: "20Gi" };
 
 /** state with gpus, and the default sizes swapped to fit it while the user has not changed them. */
-export function withGpus(state: FormState, gpus: number): FormState {
+export function withGpus(state: FormState, gpus: number | null): FormState {
+  if (gpus === null) return { ...state, gpus };
   const [from, to] = gpus === 0 ? [GPU_SIZES, CPU_SIZES] : [CPU_SIZES, GPU_SIZES];
   const { cpu, memory, cache } = state.fields;
   const isDefault = cpu === from.cpu && memory === from.memory && cache === from.cache;
@@ -672,6 +673,7 @@ export function formError(state: FormState): string | undefined {
   if (offload) return offload;
   const checks: (ParsedPairs | ParsedTolerations)[] = [parseKeyValues(state.fields.env)];
   if (state.placement === "kubernetes") {
+    if (state.gpus === null) return "Set the number of GPUs";
     const { modelSource, mirrorEndpoint, modelClaim } = state.fields;
     if (modelSource === "mirror" && !/^https?:\/\/\S+$/.test(mirrorEndpoint.trim()))
       return "The mirror's URL starts with http:// or https://";

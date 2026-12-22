@@ -104,6 +104,16 @@ describe("Tune a model", () => {
     expect(JSON.stringify(sent[0]!.body)).not.toContain("secret-token");
   });
 
+  it("does not start with the GPUs empty, which would mean a server without one", async () => {
+    const user = userEvent.setup();
+    renderApp("/tune");
+    const gpus = await screen.findByRole("textbox", { name: "GPUs" });
+    await user.clear(gpus);
+    expect(gpus).toHaveValue("");
+    expect(screen.getByText("Set the number of GPUs")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
   it("starts SGLang on a host from an SGLang space, and says it is only the closest", async () => {
     const user = userEvent.setup();
     const sent = recordRequests();
