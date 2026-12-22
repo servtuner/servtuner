@@ -1,5 +1,12 @@
-import { isCancelledError, keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useMemo } from "react";
+import {
+  isCancelledError,
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { ApiError, type ApiClient } from "./client";
 import { pollIntervalFor } from "./runStatus";
 import { KV_OFFLOAD_KNOB } from "./kvOffload";
@@ -695,7 +702,7 @@ export const BOOTING_POLL_MS = 5000;
 export function useManagedTargetReadiness({ id, deployment }: Pick<ManagedTarget, "id" | "deployment">) {
   const client = useApiClient();
   return useQuery({
-    queryKey: ["managed-target-readiness", id, deployment?.deployed_at],
+    queryKey: [...readinessKeyOf(id), deployment?.deployed_at],
     queryFn: () => client.getManagedTargetReadiness(id),
     enabled: Boolean(deployment),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? BOOTING_POLL_MS : false),
@@ -736,20 +743,47 @@ export function useRunLog(
   });
 }
 
+// What a page shows of one managed target: its readiness, and the rest.
+const readinessKeyOf = (id: string) => ["managed-target-readiness", id];
+const otherKeysOf = (id: string) => [["managed-target", id], ["managed-target-logs", id], ["managed-targets"]];
+
+const invalidateAll = (queryClient: QueryClient, queryKeys: string[][]) =>
+  Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+
+// A cancelled session ends before its server is stopped, and a host's launcher gives vLLM 30 s to stop: a few
+// more reads after the first, the last past that.
+const READS_AFTER_SESSION_MS = [5_000, 15_000, 45_000];
+
+/** Reads a managed target again once the tuning session holding it (sessionId) ends, as the session redeployed it
+ * and stops it, and a few times after, for a server that is still stopping. */
+export function useRefreshAfterSession(id: string, sessionId: string | undefined) {
+  const queryClient = useQueryClient();
+  const heldBy = useRef(sessionId);
+  useEffect(() => {
+    const hasEnded = heldBy.current !== undefined && sessionId === undefined;
+    heldBy.current = sessionId;
+    if (!hasEnded) return;
+    void invalidateAll(queryClient, [readinessKeyOf(id), ...otherKeysOf(id)]);
+    const reads = READS_AFTER_SESSION_MS.map((delay) =>
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: ["managed-target", id] }), delay),
+    );
+    return () => reads.forEach(clearTimeout);
+  }, [queryClient, id, sessionId]);
+}
+
 /** Deploy, scale down, check the launcher of and delete one managed target; each refreshes it, its readiness and the list. */
 export function useManagedTargetActions(id: string) {
   const client = useApiClient();
   const queryClient = useQueryClient();
-  const readinessKey = ["managed-target-readiness", id];
-  const invalidate = (queryKeys: string[][]) =>
-    Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-  const others = [["managed-target", id], ["managed-target-logs", id], ["managed-targets"]];
-  const refresh = () => invalidate([readinessKey, ...others]);
+  const readinessKey = readinessKeyOf(id);
+  const others = otherKeysOf(id);
+  const refresh = () => invalidateAll(queryClient, [readinessKey, ...others]);
   return {
     deploy: useMutation({
       mutationFn: (knobs: VllmKnobs) => client.deployManagedTarget(id, knobs),
       // The old answer is about the pod being replaced: drop it, so the page never shows its Ready.
-      onSuccess: () => Promise.all([queryClient.resetQueries({ queryKey: readinessKey }), invalidate(others)]),
+      onSuccess: () =>
+        Promise.all([queryClient.resetQueries({ queryKey: readinessKey }), invalidateAll(queryClient, others)]),
     }),
     scaleDown: useMutation({ mutationFn: () => client.scaleDownManagedTarget(id), onSuccess: refresh }),
     // Read-only: reaches the host's launcher with its token; nothing to refresh.

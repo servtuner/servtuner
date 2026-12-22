@@ -23,6 +23,7 @@ import {
   useManagedTarget,
   useManagedTargetActions,
   useManagedTargetReadiness,
+  useRefreshAfterSession,
   useSaveManagedTarget,
 } from "../../api/hooks";
 import type { KnobDescription, ManagedTarget, ManagedTargetReadiness, VllmKnobs } from "../../api/types";
@@ -88,6 +89,7 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const tuningGate = useServerGate("tuning.write", target.id);
   const writeGate = useServerGate("targets.write", target.id);
   const holdingSession = useHoldingSession(target.id);
+  useRefreshAfterSession(target.id, holdingSession?.id);
   const update = useSaveManagedTarget(target.id);
   const location = useLocation();
   // What may still stop its deploy, from the save that just happened: an edit here, or New managed server's.
