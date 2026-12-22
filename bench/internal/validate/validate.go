@@ -107,6 +107,7 @@ func CheckWithResolution(runSpec spec.RunSpec, resolution prometheus.Resolution)
 	report.Errors = append(report.Errors, stageErrors...)
 	report.Errors = append(report.Errors, conversationProblems(runSpec)...)
 	report.Errors = append(report.Errors, sharedPrefixProblems(runSpec)...)
+	report.Errors = append(report.Errors, paddingProblems(runSpec)...)
 	report.Errors = append(report.Errors, shardProblems(runSpec)...)
 	return report
 }
@@ -161,6 +162,24 @@ func sharedPrefixProblems(runSpec spec.RunSpec) []string {
 	}
 	if runSpec.Workload.Api == spec.WorkloadApiEmbeddings {
 		problems = append(problems, "workload.dataset.shared_prefix needs a generating api (chat or completion), not embeddings")
+	}
+	return problems
+}
+
+// paddingProblems: only bench's own generator pads prompts, and only single-turn
+// ones. Elsewhere the padding would be left out and the run would measure a
+// smaller payload than it says.
+func paddingProblems(runSpec spec.RunSpec) []string {
+	dataset := runSpec.Workload.Dataset
+	if dataset == nil || dataset.PaddingBytes == 0 {
+		return nil
+	}
+	var problems []string
+	if runSpec.Engine.Type != spec.EngineTypeLoadgen {
+		problems = append(problems, fmt.Sprintf("workload.dataset.padding_bytes is added by the loadgen engine; engine %s builds its own requests", runSpec.Engine.Type))
+	}
+	if runSpec.Workload.Conversation != nil {
+		problems = append(problems, "workload.dataset.padding_bytes cannot be combined with workload.conversation")
 	}
 	return problems
 }

@@ -301,6 +301,34 @@ func TestSharedPrefixProblems(t *testing.T) {
 	}
 }
 
+func TestPaddingProblems(t *testing.T) {
+	padded := func(change func(*spec.RunSpec)) spec.RunSpec {
+		runSpec := spec.RunSpec{
+			Engine:   spec.Engine{Type: spec.EngineTypeLoadgen},
+			Workload: spec.Workload{Dataset: &spec.Dataset{PaddingBytes: 1024}},
+		}
+		change(&runSpec)
+		return runSpec
+	}
+	for name, c := range map[string]struct {
+		runSpec spec.RunSpec
+		want    string
+	}{
+		"loadgen": {padded(func(*spec.RunSpec) {}), ""},
+		"inference-perf": {padded(func(r *spec.RunSpec) { r.Engine.Type = spec.EngineTypeInferencePerf }),
+			"workload.dataset.padding_bytes is added by the loadgen engine"},
+		"conversation": {padded(func(r *spec.RunSpec) { r.Workload.Conversation = &spec.Conversation{Turns: 3} }),
+			"workload.dataset.padding_bytes cannot be combined with workload.conversation"},
+		"inference-perf without padding": {padded(func(r *spec.RunSpec) {
+			r.Engine.Type, r.Workload.Dataset.PaddingBytes = spec.EngineTypeInferencePerf, 0
+		}), ""},
+	} {
+		if got := strings.Join(Check(c.runSpec).Errors, "; "); c.want == "" && strings.Contains(got, "padding_bytes") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestMetricsAndWorkloadAreExclusive(t *testing.T) {
 	runSpec := runSpecWithStages("5m")
 	runSpec.Target = spec.Target{Endpoint: "http://vllm-host.invalid:8080/v1", Tls: spec.TlsDisabled{}}
