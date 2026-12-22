@@ -162,20 +162,48 @@ def test_rotated_certificate_is_served_without_a_restart(
         shutil.copy(rotated.key_file, served_certificate.key_file)
         shutil.copy(rotated.cert_file, served_certificate.cert_file)
         wait_until(
-            lambda: serves_common_name(authority, server.port, "api-second"),
+            lambda: served_common_name(authority, server.port) == "api-second",
             "the rotated certificate to be served",
         )
 
 
-def serves_common_name(authority: CertificateAuthority, port: int, expected: str) -> bool:
-    """True once the server presents the expected certificate. The test writes the new key and
-    certificate one file after the other, so a reload can briefly pair the new key with the old
-    certificate and fail the handshake; that is "not yet", not a failure. (Kubernetes swaps a
-    mounted Secret's files atomically, so a real rotation has no such window.)"""
-    try:
-        return served_common_name(authority, port) == expected
-    except ssl.SSLError, ConnectionError:
-        return False
+def test_a_certificate_without_its_key_leaves_the_previous_one_serving(
+    tmp_path: Path,
+    authority: CertificateAuthority,
+    served_certificate: IssuedCertificate,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """tls.crt and tls.key of a Secret replaced in two edits, seen between them."""
+    settings = mtls_settings(tmp_path, authority, served_certificate)
+    with running_server(settings) as server:
+        rotated = authority.issue("api-second")
+        shutil.copy(rotated.cert_file, served_certificate.cert_file)
+        wait_until(lambda: "certificate reload failed" in caplog.text, "the reload to fail")
+        assert served_common_name(authority, server.port) == "api-first"
+        shutil.copy(rotated.key_file, served_certificate.key_file)
+        wait_until(
+            lambda: served_common_name(authority, server.port) == "api-second",
+            "the rotated certificate to be served",
+        )
+
+
+def test_a_broken_client_ca_leaves_the_previous_certificate_serving(
+    tmp_path: Path,
+    authority: CertificateAuthority,
+    served_certificate: IssuedCertificate,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The new files are taken together or not at all."""
+    settings = mtls_settings(tmp_path, authority, served_certificate)
+    with running_server(settings) as server:
+        (tmp_path / "ca.crt").write_text("not a certificate")
+        rotated = authority.issue("api-second")
+        shutil.copy(rotated.key_file, served_certificate.key_file)
+        shutil.copy(rotated.cert_file, served_certificate.cert_file)
+        # A reload may be under way: the second failure from here read all three new files.
+        caplog.clear()
+        wait_until(lambda: caplog.text.count("reload failed") >= 2, "a reload of them to fail")
+        assert served_common_name(authority, server.port) == "api-first"
 
 
 def served_common_name(authority: CertificateAuthority, port: int) -> str:

@@ -81,10 +81,13 @@ class CertificateReloader:
         versions = self._current_versions()
         if versions == self._seen:
             return False
-        self._context.load_cert_chain(str(self._cert_file), str(self._key_file))
-        if self._client_ca_file is not None:
-            # load_verify_locations only adds CAs: a CA removed from the file needs a restart.
-            self._context.load_verify_locations(str(self._client_ca_file))
+        # A spare context first, so a bad file changes nothing on the live listener: load_cert_chain
+        # replaces the certificate before it finds that the key does not match.
+        for context in (ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), self._context):
+            context.load_cert_chain(str(self._cert_file), str(self._key_file))
+            if self._client_ca_file is not None:
+                # load_verify_locations only adds CAs: a CA removed from the file needs a restart.
+                context.load_verify_locations(str(self._client_ca_file))
         self._seen = versions
         logger.info("reloaded api certificate from %s", self._cert_file)
         return True
