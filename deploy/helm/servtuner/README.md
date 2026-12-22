@@ -8,7 +8,7 @@ Render tests: `deploy/helm/test.sh` (offline; contacts no cluster). Values are d
 the frontend, and the api path (prefix stripped) goes to the api. The api path is `<basePath>/api` by default (for
 example `/servtuner/api`), so the image's relative `config.json` default (`api`, resolved against the base URI) reaches it
 under any context path, including one a proxy adds with `X-Forwarded-Prefix`; `config.json` is not overridden. Setting
-`frontend.apiBaseUrl`, or an explicit `ingress.apiPath` (never `/`), writes `config.json` from the chart. When the ingress -> api connection uses
+`frontend.apiBaseUrl`, or an explicit `ingress.apiPath` (never `/`; the gateway's routes use it too), writes `config.json` from the chart. When the ingress -> api connection uses
 TLS, the api Ingress uses backend TLS: `backend-protocol: HTTPS`, `proxy-ssl-secret` is the chart's ingress
 certificate Secret (it must carry `ca.crt`; with `tls.source: secret` that is your responsibility),
 `proxy-ssl-verify: "on"`, and `proxy-ssl-name` is the api Service's `<name>.<namespace>.svc` certificate SAN. Without

@@ -164,9 +164,6 @@ connection and are never inferred.
   {{- if not $values.ingress.host -}}
     {{- $errors = append $errors "ingress.enabled is true but ingress.host is empty" -}}
   {{- end -}}
-  {{- if and $values.ingress.apiPath (not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $values.ingress.apiPath)) -}}
-    {{- $errors = append $errors (printf "ingress.apiPath %q must be a path such as /api (never /)" $values.ingress.apiPath) -}}
-  {{- end -}}
 {{- end -}}
 
 {{- if $values.ingress.enabled -}}
@@ -176,10 +173,17 @@ connection and are never inferred.
       {{- $errors = append $errors (printf "ingress.annotations.%s is set by the chart from tls.connections.ingressApi; remove it" $key) -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+
+{{- /* The api's path, which the Ingress and the gateway's routes share. */ -}}
+{{- if and $values.ingress.apiPath (or $values.ingress.enabled $values.gateway.enabled) -}}
+  {{- if not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $values.ingress.apiPath) -}}
+    {{- $errors = append $errors (printf "ingress.apiPath %q must be a path such as /api (never /)" $values.ingress.apiPath) -}}
+  {{- end -}}
   {{- /* An api path equal to, or a prefix of, the UI path would shadow the UI. */ -}}
   {{- $uiPath := include "servtuner.uiPath" $root -}}
   {{- $apiPath := include "servtuner.apiPath" $root -}}
-  {{- if and $values.ingress.apiPath (or (eq $uiPath $apiPath) (hasPrefix (printf "%s/" $apiPath) $uiPath)) -}}
+  {{- if or (eq $uiPath $apiPath) (hasPrefix (printf "%s/" $apiPath) $uiPath) -}}
     {{- $errors = append $errors (printf "ingress.apiPath %q is equal to or a prefix of the UI path %q (frontend.basePath), which would shadow the UI" $apiPath $uiPath) -}}
   {{- end -}}
 {{- end -}}

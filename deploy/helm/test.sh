@@ -200,6 +200,8 @@ rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_a
 check "gateway tls-off: two HTTPRoutes, no Ingress, no Backend" "$([ "$(count '^kind: HTTPRoute$')" -eq 2 ] && [ "$(count '^kind: (Ingress|Backend|BackendTLSPolicy)$')" -eq 0 ] && echo 0 || echo 1)"
 check "gateway tls-off: the api route strips its prefix to the plain Service" "$(grep -qF 'value: "/tools/servtuner/api"' <<<"$rendered" && grep -qF 'replacePrefixMatch: /' <<<"$rendered" && grep -qF -- '- {name: servtuner-api, port: 8080}' <<<"$rendered" && echo 0 || echo 1)"
 check "gateway: the NetworkPolicy admits the gateway's proxy namespace" "$(grep -qF 'kubernetes.io/metadata.name: envoy-gateway-system' <<<"$rendered" && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" "${gateway_caps[@]}" "${gateway_args[@]}" --set ingress.apiPath=/servtuner-api)"
+check "gateway: explicit apiPath routed and written to config.json" "$(grep -qF 'value: "/servtuner-api"' <<<"$rendered" && grep -qF 'apiBaseUrl\":\"/servtuner-api' <<<"$rendered" && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml" "${gateway_caps[@]}" "${gateway_args[@]}")"
 check "gateway mutual-tls: the api route goes to an Envoy Backend with the ingress client certificate" "$(grep -qF -- '- {group: gateway.envoyproxy.io, kind: Backend, name: servtuner-api}' <<<"$rendered" && grep -qF 'clientCertificateRef: {kind: Secret, name: "servtuner-ingress-tls"}' <<<"$rendered" && echo 0 || echo 1)"
 check "gateway mutual-tls: a BackendTLSPolicy checks the api's Service name" "$([ "$(count '^kind: BackendTLSPolicy$')" -eq 1 ] && grep -qF 'hostname: "servtuner-api.servtuner.svc"' <<<"$rendered" && echo 0 || echo 1)"
