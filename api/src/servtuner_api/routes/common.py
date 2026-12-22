@@ -15,6 +15,7 @@ from servtuner_api.database import RunRow
 from servtuner_api.deletion import DeleteBlockedError
 from servtuner_api.deployer.base import DeployInputError, OwnershipError
 from servtuner_api.deployer.launcher import LauncherError
+from servtuner_api.documents import check_storable
 from servtuner_api.errors import InvalidDocumentError
 from servtuner_api.ids import ULID_PATTERN
 from servtuner_api.managed_targets.service import DeployerUnavailableError
@@ -77,6 +78,14 @@ AnySecret = Annotated[bool, Depends(may_use_any_secret)]
 
 async def raw_body(request: Request) -> bytes:
     return await request.body()
+
+
+async def storable_body(request: Request) -> None:
+    """App-wide, so no route or model has to know what Postgres cannot store."""
+    try:
+        check_storable(await request.body())
+    except InvalidDocumentError as error:
+        raise unprocessable(error) from error
 
 
 # The untouched request body. Only reading it needs the event loop, so a route that takes it stays a
