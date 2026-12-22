@@ -1,16 +1,20 @@
 """POST/GET /runs against real Postgres, with a fake Runner."""
 
 import hashlib
+import inspect
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from servtuner_api.app import create_app
+from servtuner_api.app import ROUTERS, create_app
 from servtuner_api.database import RunRow
 from servtuner_api.routes import planning
 from servtuner_api.runner import LaunchRequest, RunHandle, RunnerState
@@ -285,3 +289,33 @@ def test_a_run_cancelled_before_it_launches_never_starts(
     monkeypatch.setattr(repository, "insert", then_cancelled)
     assert service.create_run(run_spec_bytes()).status == "cancelled"
     assert fake_runner.requests == {}
+
+
+def test_the_api_answers_while_a_run_launches(
+    client: TestClient, fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launching, answered = Event(), Event()
+    launch = fake_runner.launch
+
+    def held(request: LaunchRequest) -> RunHandle:
+        launching.set()
+        assert answered.wait(10), "GET /healthz waited for the launch"
+        return launch(request)
+
+    monkeypatch.setattr(fake_runner, "launch", held)
+    with ThreadPoolExecutor(1) as pool:
+        created = pool.submit(create, client, run_spec_bytes())
+        assert launching.wait(10)
+        assert client.get("/healthz").status_code == 200
+        answered.set()
+        assert status_of(client, created.result()["id"]) != "failed"
+
+
+def test_no_route_runs_on_the_event_loop() -> None:
+    """Services block, so a route is a plain function, run in a worker thread (common.RawBody)."""
+    routes = [route for router in ROUTERS for route in router.routes]
+    assert [
+        route.path
+        for route in routes
+        if isinstance(route, APIRoute) and inspect.iscoroutinefunction(route.endpoint)
+    ] == []

@@ -1,9 +1,14 @@
 """Tuning sessions: search a managed target's vLLM flags for a preset and SLOs."""
 
-from fastapi import APIRouter, Request, status
-from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, status
 
-from servtuner_api.routes.common import Service, json_body_schema, session_errors, target_errors
+from servtuner_api.routes.common import (
+    RawBody,
+    Service,
+    json_body_schema,
+    session_errors,
+    target_errors,
+)
 from servtuner_api.targets.common import parse_body
 from servtuner_api.tuning.models import SessionCreate, SessionResource
 
@@ -16,12 +21,11 @@ router = APIRouter()
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(SessionCreate),
 )
-async def create_tuning_session(request: Request, service: Service) -> SessionResource:
+def create_tuning_session(raw: RawBody, service: Service) -> SessionResource:
     """Start a session. One at a time (409 while another is active): they share the GPU."""
-    raw = await request.body()
     with target_errors(), session_errors():
         body = parse_body(raw, SessionCreate)
-        row = await run_in_threadpool(service.tuning.create, body)
+        row = service.tuning.create(body)
     return SessionResource.from_row(row)
 
 

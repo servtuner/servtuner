@@ -4,9 +4,8 @@ import logging
 import subprocess
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Query, Response, status
 from pydantic import ValidationError
-from starlette.concurrency import run_in_threadpool
 
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, MAX_LOG_TAIL_LINES
 from servtuner_api.managed_targets.estimate import EstimateRequest, EstimateView, estimate_fit
@@ -25,6 +24,7 @@ from servtuner_api.managed_targets.views import (
 from servtuner_api.models.generated.runspec_schema import Target
 from servtuner_api.resources.targets import CredentialInput
 from servtuner_api.routes.common import (
+    RawBody,
     Service,
     deploy_errors,
     json_body_schema,
@@ -56,14 +56,12 @@ def list_managed_targets(service: Service) -> list[ManagedTargetResource]:
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(ManagedTargetCreate),
 )
-async def create_managed_target(request: Request, service: Service) -> ManagedTargetResource:
+def create_managed_target(body: RawBody, service: Service) -> ManagedTargetResource:
     """Store a managed server; a Kubernetes one goes in the managed namespace
     (the chart's managedServers.namespace)."""
-    body = await request.body()
     warnings: list[str] = []
     with target_errors():
-        # A sidecar asks the cluster's DRA: off the event loop.
-        row = await run_in_threadpool(service.managed_targets.create, body, warnings)
+        row = service.managed_targets.create(body, warnings)
     return service.managed_targets.resource(row, warnings)
 
 
@@ -72,18 +70,17 @@ async def create_managed_target(request: Request, service: Service) -> ManagedTa
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(EstimateRequest),
 )
-async def estimate_managed_target(request: Request, service: Service) -> EstimateView:
+def estimate_managed_target(raw: RawBody, service: Service) -> EstimateView:
     """Whether a model fits a managed server's GPUs, before it is saved or deployed: a lower
     bound read with servtuner model-size from where its weights come from. Nothing is stored."""
-    raw = await request.body()
     with target_errors():
         body = parse_body(raw, EstimateRequest)
-        return await run_in_threadpool(_estimate, body, service)
+        return _estimate(body, service)
 
 
 def _estimate(body: EstimateRequest, service: RunService) -> EstimateView:
-    """The estimate, in the threadpool: it runs servtuner model-size, and the GPU catalog's
-    first read runs servtuner gpus."""
+    """The estimate: it runs servtuner model-size, and the GPU catalog's first read runs
+    servtuner gpus."""
     return estimate_fit(
         body,
         service.targets.checker,
@@ -123,9 +120,7 @@ def get_managed_target(target_id: str, service: Service) -> ManagedTargetResourc
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(ManagedTargetCreate),
 )
-async def update_managed_target(
-    target_id: str, request: Request, service: Service
-) -> ManagedTargetResource:
+def update_managed_target(target_id: str, body: RawBody, service: Service) -> ManagedTargetResource:
     """Replace the target. A host target's credential slots (spec.launcher_token, spec.auth and
     spec.kv_offload.api_key) are the exception: one the body leaves out keeps its stored
     credential, and an explicit null removes it (with a Secret servtuner made for it). Leaving
@@ -136,12 +131,11 @@ async def update_managed_target(
     knobs it runs and the whole new spec, so the body's other changes deploy too (the same changes
     without a move are only stored). The redeploy restarts the pod, and LMCache's cache starts
     empty. A redeploy that is refused answers 422 and changes nothing."""
-    body = await request.body()
     _refuse_while_tuning(service, target_id)
     warnings: list[str] = []
     # A change of LMCache's placement redeploys a running target, so deploy's errors too.
     with target_errors(), deploy_errors():
-        row = await run_in_threadpool(service.managed_targets.update, target_id, body, warnings)
+        row = service.managed_targets.update(target_id, body, warnings)
     return service.managed_targets.resource(row, warnings)
 
 
@@ -159,14 +153,13 @@ def delete_managed_target(target_id: str, service: Service) -> Response:
     status_code=status.HTTP_204_NO_CONTENT,
     openapi_extra=json_body_schema(CredentialInput),
 )
-async def set_managed_target_credential(
-    target_id: str, slot: str, request: Request, service: Service
+def set_managed_target_credential(
+    target_id: str, slot: str, body: RawBody, service: Service
 ) -> Response:
     """A host target's launcher_token, api_key, or (with kv_offload) lmcache_api_key, a copy of
     the key its launcher gives LMCache, which opens LMCache's frontend on the host's network at the
     next deploy: a pasted value servtuner keeps in a Secret it owns, or a Secret you name.
     Write-only: no route ever returns the value."""
-    body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors():
         service.managed_targets.set_credential(target_id, slot, body)
@@ -189,47 +182,40 @@ def clear_managed_target_credential(target_id: str, slot: str, service: Service)
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(DeployRequest),
 )
-async def deploy_managed_target(
-    target_id: str, request: Request, service: Service
-) -> ManagedTargetResource:
+def deploy_managed_target(target_id: str, body: RawBody, service: Service) -> ManagedTargetResource:
     """Apply the target with these vLLM knobs. Poll readiness before starting a run."""
-    body = await request.body()
     _refuse_while_tuning(service, target_id)
     with target_errors(), deploy_errors():
-        row = await run_in_threadpool(service.managed_targets.deploy, target_id, body)
+        row = service.managed_targets.deploy(target_id, body)
     return service.managed_targets.resource(row)
 
 
 @router.get("/managed-targets/{target_id}/readiness", response_model_exclude_none=True)
-async def managed_target_readiness(target_id: str, service: Service) -> ReadinessView:
+def managed_target_readiness(target_id: str, service: Service) -> ReadinessView:
     """One readiness poll: pending, ready, infeasible (a configuration result) or failed."""
     with target_errors(), deploy_errors():
-        return await run_in_threadpool(service.managed_targets.readiness, target_id)
+        return service.managed_targets.readiness(target_id)
 
 
 @router.post("/managed-targets/{target_id}/check-launcher", response_model_exclude_none=True)
-async def check_managed_target_launcher(target_id: str, service: Service) -> LauncherCheckView:
+def check_managed_target_launcher(target_id: str, service: Service) -> LauncherCheckView:
     """A host target's launcher: reached, token accepted, and what vLLM is doing there.
     Read-only, so it is allowed while a session tunes the target."""
     with target_errors(), deploy_errors():
-        return await run_in_threadpool(service.managed_targets.check_launcher, target_id)
+        return service.managed_targets.check_launcher(target_id)
 
 
 @router.get("/managed-targets/{target_id}/run-target", response_model_exclude_none=True)
-async def managed_target_run_target(target_id: str, service: Service) -> Target:
+def managed_target_run_target(target_id: str, service: Service) -> Target:
     """The RunSpec target of a run starting now (New run): the resource's run_target, and a host
     target's with the args its launcher reports (target.launcher, secrets redacted)."""
-
-    def read() -> Target:
+    with target_errors(), deploy_errors():
         managed = service.managed_targets
         return Target.model_validate(managed.run_target_now(managed.get(target_id)))
 
-    with target_errors(), deploy_errors():
-        return await run_in_threadpool(read)
-
 
 @router.get("/managed-targets/{target_id}/logs", response_model_exclude_none=True)
-async def managed_target_logs(
+def managed_target_logs(
     target_id: str,
     service: Service,
     tail_lines: Annotated[int, Query(ge=1, le=MAX_LOG_TAIL_LINES)] = LOG_TAIL_LINES,
@@ -239,8 +225,7 @@ async def managed_target_logs(
     launcher's; with container lmcache, LMCache's sidecar's. Read-only, so it is allowed while a
     session tunes the target."""
     with target_errors(), deploy_errors():
-        return await run_in_threadpool(
-            service.managed_targets.logs,
+        return service.managed_targets.logs(
             target_id,
             tail_lines,
             None if container is LogContainer.vllm else container.value,
@@ -252,14 +237,11 @@ async def managed_target_logs(
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(BootProbeRequest),
 )
-async def boot_probe_managed_target(
-    target_id: str, request: Request, service: Service
-) -> BootProbeView:
+def boot_probe_managed_target(target_id: str, body: RawBody, service: Service) -> BootProbeView:
     """Poll the deployed configuration as a boot probe: its KV capacity, or why it did not
     boot (a tuningBootResult for servtuner propose). No result while it is still starting."""
-    body = await request.body()
     with target_errors(), deploy_errors():
-        return await run_in_threadpool(service.managed_targets.boot_probe, target_id, body)
+        return service.managed_targets.boot_probe(target_id, body)
 
 
 @router.post("/managed-targets/{target_id}/scale-down", status_code=status.HTTP_204_NO_CONTENT)
