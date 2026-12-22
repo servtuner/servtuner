@@ -201,14 +201,14 @@ func quantityOr(quantities spec.ResourceQuantities, name string) float64 {
 // fitMemory relates a router container's working set to the requests in
 // flight per replica across the usable stages.
 func fitMemory(queue *queueing.Input, use usage) (queueing.MemoryFit, bool) {
-	if queue == nil || use.pods == 0 {
+	if queue == nil {
 		return queueing.MemoryFit{}, false
 	}
 	var points []queueing.MemoryPoint
 	// In stage order: map order would change the fit's last digits run to run.
 	for _, stage := range slices.Sorted(maps.Keys(use.stageMemory)) {
 		if inFlight, ok := queue.InFlightByStage[stage]; ok {
-			points = append(points, queueing.MemoryPoint{InFlight: inFlight / float64(use.pods), WorkingSetBytes: use.stageMemory[stage]})
+			points = append(points, queueing.MemoryPoint{InFlight: inFlight, WorkingSetBytes: use.stageMemory[stage]})
 		}
 	}
 	return queueing.FitMemory(points)

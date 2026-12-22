@@ -157,6 +157,79 @@ func TestConcurrencyIsAWholeNumberEvenWhenTheBoundIsNot(t *testing.T) {
 	}
 }
 
+// Replicas that take requests at random each see relatively larger peaks than
+// all of them together: of Poisson arrivals at 80 a second, whose p99 is 101,
+// one of two replicas sees Poisson arrivals at 40, whose p99 is 55, not 50.5.
+func TestAReplicasP99IsMoreThanItsShareOfTheFleets(t *testing.T) {
+	fleet := StageStats{ArrivalRate: 80, ArrivalsP99: 101, InFlightMean: 160, InFlightP99: 190, MeanSeconds: 2}
+	one := fleet.PerReplica(2)
+	if one.ArrivalRate != 40 || one.InFlightMean != 80 || one.MeanSeconds != 2 {
+		t.Errorf("one replica = %+v, want half the rate and the mean, and the same time", one)
+	}
+	arrivals, err := derive.PoissonQuantile(0.99, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(one.ArrivalsP99-arrivals) > 1 {
+		t.Errorf("p99 arrivals = %v, want about the %v of Poisson arrivals at 40/s", one.ArrivalsP99, arrivals)
+	}
+	if want := 80 + 30/math.Sqrt2; math.Abs(one.InFlightP99-want) > 1e-9 {
+		t.Errorf("p99 in flight = %v, want %v", one.InFlightP99, want)
+	}
+	if same := fleet.PerReplica(1); same != fleet {
+		t.Errorf("one replica of one = %+v, want %+v", same, fleet)
+	}
+}
+
+// One replica's share of a count need not be whole; C and B, which are knobs, must be.
+func TestCAndBAreWholeWhenTheMeasurementsAreNot(t *testing.T) {
+	in := workedExample()
+	in.Operating.ArrivalRate, in.Operating.MeanSeconds, in.Operating.P99Seconds = 8, 0.9, 1 // C_cons = 8
+	in.Operating.InFlightP99, in.Operating.ArrivalsP99 = 8.5, 20.3
+	graph := derive.NewGraph()
+	Add(graph, in)
+	result, err := graph.Evaluate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := result.Value(nodeConcurrency); c != 9 {
+		t.Errorf("C = %v, want ⌈8.5⌉ = 9", c)
+	}
+	if b, _ := result.Value(nodeQueue); b <= 0 || b != math.Trunc(b) {
+		t.Errorf("B = %v, want a whole number", b)
+	}
+}
+
+// With the ready replicas unknown the figures are of all of them, and say so.
+func TestTheFiguresSayWhoseTheyAre(t *testing.T) {
+	for replicas, c := range map[int]struct{ label, caveat string }{
+		0: {"for all replicas together", "The ready replicas are unknown"},
+		1: {"per replica", ""},
+		3: {"per replica", "one of the run's 3 replicas, assuming requests reach them at random"},
+	} {
+		in := workedExample()
+		in.Replicas = replicas
+		graph := derive.NewGraph()
+		recommendations := Add(graph, in)
+		result, err := graph.Evaluate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{nodeLambda, nodeEmpirical, nodeArrivalsP99, nodeConcurrency, nodeQueue} {
+			if node, _ := result.Node(id); !strings.HasSuffix(node.Label, c.label) {
+				t.Errorf("%d replicas: %s is labelled %q, want it %q", replicas, id, node.Label, c.label)
+			}
+		}
+		if got, known := result.Value(nodeReplicas); known != (replicas > 0) || got != float64(replicas) {
+			t.Errorf("%d replicas: the graph says %v, %v", replicas, got, known)
+		}
+		caveats := strings.Join(recommendations[0].Caveats, " ")
+		if c.caveat == "" && strings.Contains(caveats, "replicas") || !strings.Contains(caveats, c.caveat) {
+			t.Errorf("%d replicas: caveats %q, want %q", replicas, caveats, c.caveat)
+		}
+	}
+}
+
 func TestATargetWithoutTheKnobsGetsNodesButNoRecommendations(t *testing.T) {
 	in := workedExample()
 	in.Target = nil

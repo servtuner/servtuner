@@ -44,10 +44,9 @@ type usage struct {
 	// leakSlope is the working-set growth in bytes per second when it is
 	// significant in every usable stage, else 0.
 	leakSlope float64
-	// stageMemory is each usable stage's mean working set per pod, and pods
-	// how many pods had data: the inputs of bytes per in-flight request.
+	// stageMemory is each usable stage's mean working set per pod, for the
+	// bytes per in-flight request.
 	stageMemory map[int]float64
-	pods        int
 }
 
 // measurer reads one container's series.
@@ -77,15 +76,14 @@ func (m measurer) measure(container containerRef) (usage, error) {
 	}
 	result.throttle, result.throttleStage = m.highestInAnyStage(throttle)
 	result.leakSlope = m.leakSlope(memory)
-	result.stageMemory, result.pods = m.meanPerPod(memory)
+	result.stageMemory = m.meanPerPod(memory)
 	return result, nil
 }
 
 // meanPerPod is each usable stage's working set averaged over pods, after
 // the gauge's first interval.
-func (m measurer) meanPerPod(series []input.Series) (map[int]float64, int) {
+func (m measurer) meanPerPod(series []input.Series) map[int]float64 {
 	means := map[int]float64{}
-	pods := 0
 	for _, stage := range m.usable {
 		var total float64
 		var counted int
@@ -97,10 +95,9 @@ func (m measurer) meanPerPod(series []input.Series) (map[int]float64, int) {
 		}
 		if counted > 0 {
 			means[stage.Index] = total / float64(counted)
-			pods = max(pods, counted)
 		}
 	}
-	return means, pods
+	return means
 }
 
 func (m measurer) seriesOf(ref input.SeriesRef, container containerRef) ([]input.Series, error) {

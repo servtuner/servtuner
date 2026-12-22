@@ -64,6 +64,18 @@ func TestABurstThatFitsCPlusBIsSaidSo(t *testing.T) {
 	}
 }
 
+func TestABurstOfUnknownReplicasIsOfThemAll(t *testing.T) {
+	run, analysis, stages := burstRun(20)
+	analysis.Capacity.PerReplica = nil
+	outputs := burstOutputs(20, 4)
+	if err := checkBursts(run, analysis, stages, &outputs); err != nil {
+		t.Fatal(err)
+	}
+	if text := outputs.Recommendations.Recommendations[0].Evidence[0].Text; !strings.Contains(text, "peaked at 20 in flight for all replicas together") {
+		t.Errorf("evidence %q", text)
+	}
+}
+
 func TestABurstAboveCPlusBMakesTheQueueUrgent(t *testing.T) {
 	run, analysis, stages := burstRun(40) // 20 per replica
 	outputs := burstOutputs(8, 4)

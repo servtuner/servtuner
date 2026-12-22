@@ -35,6 +35,7 @@ export function QueueingTab({ runId, status }: { runId: string; status: RunStatu
               chart={document}
               concurrency={nodes.get("queue.C")?.value}
               queue={nodes.get("queue.B")?.value}
+              replicas={nodes.get("queue.replicas")?.value ?? 1}
               slotUntilFirstToken={nodes.get("queue.W_mean")?.label.includes("first token") ?? false}
             />
             <LittleChecks chart={document} />
@@ -54,17 +55,20 @@ function InFlightOverTime({
   chart,
   concurrency,
   queue,
+  replicas,
   slotUntilFirstToken,
 }: {
   chart: InFlightChart;
   concurrency?: number;
   queue?: number;
+  /** The replicas C and B are for one of; 1 when the run does not say, as C and B are then for them all. */
+  replicas: number;
   slotUntilFirstToken: boolean;
 }) {
   const palette = useChartPalette();
   const option = useMemo(
-    () => inFlightOption(chart, palette, concurrency, queue),
-    [chart, palette, concurrency, queue],
+    () => inFlightOption(chart, palette, concurrency && concurrency * replicas, queue && queue * replicas),
+    [chart, palette, concurrency, queue, replicas],
   );
   return (
     <Stack gap="xs">
@@ -80,7 +84,7 @@ function InFlightOverTime({
           : ""}
         .
         {concurrency != null &&
-          " The dashed lines are the recommended concurrency (C) and concurrency plus queue size (C + B)."}
+          ` The dashed lines are the recommended concurrency (C) and concurrency plus queue size (C + B)${replicas > 1 ? `, for all ${replicas} replicas together` : ""}.`}
         {concurrency != null &&
           slotUntilFirstToken &&
           " This line counts whole requests, but streaming through Bifrost a slot is held only until the first token, so C sits below it without the router being short of slots."}

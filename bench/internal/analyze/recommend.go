@@ -111,7 +111,7 @@ func queueInput(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 	}
 	queue := &queueing.Input{
 		SlotIsFirstToken: firstToken,
-		Operating:        measured, BurstFactor: resolved.BurstFactor, IsPoisson: run.Spec.Load.Pacing == spec.PacingPoisson,
+		Operating:        measured, Replicas: readyReplicas(analysis), BurstFactor: resolved.BurstFactor, IsPoisson: run.Spec.Load.Pacing == spec.PacingPoisson,
 		CurrentConcurrency: knobValue(run.CapturedKnobs, bifrostConcurrencyKnob),
 		CurrentBufferSize:  knobValue(run.CapturedKnobs, target.KnobBifrostBufferSize),
 	}
@@ -135,8 +135,16 @@ func queueInput(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 	return queue, nil
 }
 
-// inFlightByStage is the mean in flight of every usable, steady stage, for
-// the memory per in-flight request, and the mean request body over those
+// readyReplicas is how many replicas shared the run's load, 0 when unknown.
+func readyReplicas(analysis spec.AnalysisResult) int {
+	if per := analysis.Capacity.PerReplica; per != nil {
+		return per.ReadyReplicas
+	}
+	return 0
+}
+
+// inFlightByStage is the mean in flight of every usable, steady stage, per
+// replica when their number is known, for the memory per in-flight request, and the mean request body over those
 // stages, the payload size s it was measured at.
 func inFlightByStage(run input.Run, analysis spec.AnalysisResult, stages []input.Stage) (map[int]float64, float64, error) {
 	inFlight := map[int]float64{}
@@ -151,7 +159,7 @@ func inFlightByStage(run input.Run, analysis spec.AnalysisResult, stages []input
 			return nil, 0, err
 		}
 		if measured, ok := queueing.Measure(stage, rows); ok && measured.IsSteady() {
-			inFlight[stage.Index] = measured.InFlightMean
+			inFlight[stage.Index] = measured.InFlightMean / float64(max(readyReplicas(analysis), 1))
 			for _, row := range rows {
 				if row.RequestBytes != nil {
 					bytes += float64(*row.RequestBytes)

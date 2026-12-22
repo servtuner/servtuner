@@ -34,10 +34,8 @@ func checkBursts(run input.Run, analysis spec.AnalysisResult, stages []input.Sta
 	if recommendation == nil {
 		return nil
 	}
-	replicas := 1
-	if per := analysis.Capacity.PerReplica; per != nil && per.ReadyReplicas > 0 {
-		replicas = per.ReadyReplicas
-	}
+	replicas := readyReplicas(analysis)
+	scope := queueing.Scope(replicas)
 	slot := queueing.WholeRequest
 	if run.Spec.Target.Type == spec.TargetTypeBifrost && run.Spec.Workload.Streaming {
 		slot = queueing.UntilFirstToken
@@ -55,16 +53,16 @@ func checkBursts(run input.Run, analysis spec.AnalysisResult, stages []input.Sta
 		if !ok {
 			continue
 		}
-		perReplica := peak / float64(replicas)
+		inFlight := peak / float64(max(replicas, 1))
 		index := stage.Index
 		rate := analysis.Stages[stage.Index].OfferedRps
-		text := fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight per replica, within C + B = %s",
-			stage.Index, derive.FormatRate(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
-		if perReplica > capacity {
+		text := fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight %s, within C + B = %s",
+			stage.Index, derive.FormatRate(rate), derive.FormatNumber(inFlight), scope, derive.FormatNumber(capacity))
+		if inFlight > capacity {
 			urgent := true
 			recommendation.IsUrgent = &urgent
-			text = fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight per replica, above C + B = %s: with these settings requests would be dropped; raise B, or set analysis.burst_factor to the burst's ratio",
-				stage.Index, derive.FormatRate(rate), derive.FormatNumber(perReplica), derive.FormatNumber(capacity))
+			text = fmt.Sprintf("Burst stage %d at %s RPS peaked at %s in flight %s, above C + B = %s: with these settings requests would be dropped; raise B, or set analysis.burst_factor to the burst's ratio",
+				stage.Index, derive.FormatRate(rate), derive.FormatNumber(inFlight), scope, derive.FormatNumber(capacity))
 		}
 		recommendation.Evidence = append(recommendation.Evidence, spec.RecommendationEvidence{Text: text, StageIndex: &index})
 	}
