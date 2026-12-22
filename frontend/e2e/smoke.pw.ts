@@ -78,7 +78,7 @@ test("save a managed server and open its page", async ({ page }) => {
   await offload.click();
   await expect(page.getByRole("radio", { name: "In vLLM's container" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "In a sidecar" })).toBeDisabled();
-  await expect(page.getByLabel("Why no sidecar")).toContainText(/no deployer/);
+  await expect(page.getByLabel("Why no sidecar")).toContainText(/can.t deploy servers on Kubernetes/);
   await offload.click();
   // Saving opens the new server's page.
   await page.getByRole("button", { name: "Save managed server" }).click();
@@ -93,7 +93,7 @@ test("save a managed server and open its page", async ({ page }) => {
   // The smoke api has no deployer: Deploy is disabled, and the page says why before anyone clicks.
   await expect(page.getByRole("button", { name: "Deploy" })).toBeDisabled();
   await expect(page.getByText("This install can't deploy managed servers")).toBeVisible();
-  await expect(page.getByText(/For the operator: no deployer/)).toBeVisible();
+  await expect(page.getByText(/For the operator: This install can't deploy servers on Kubernetes/)).toBeVisible();
 
   await page.getByRole("button", { name: "Details" }).click();
   await page.getByRole("button", { name: "Edit" }).click();
