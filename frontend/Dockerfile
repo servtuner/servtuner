@@ -12,7 +12,7 @@ COPY src ./src
 ARG SERVTUNER_VERSION=0.0.0-dev
 RUN VITE_SERVTUNER_VERSION="$SERVTUNER_VERSION" npm run build
 
-# Runtime stage: unprivileged nginx, listening on 8080 (chart value frontend.port).
+# Runtime stage: unprivileged nginx, listening on 8080 (the chart's frontend.port is its Service's).
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24
 # The templates dir is rendered with envsubst at start. base-path.envsh runs first
 # and validates SERVTUNER_BASE_PATH (default "/"), the context path of the deployment.

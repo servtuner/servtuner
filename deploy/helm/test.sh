@@ -85,6 +85,8 @@ rendered="$(render -f "$chart/ci/tls-off.yaml")"
 check "frontend: SERVTUNER_BASE_PATH defaults to /" "$(grep -A1 'name: SERVTUNER_BASE_PATH' <<<"$rendered" | grep -q 'value: "/"' && echo 0 || echo 1)"
 rendered="$(render -f "$chart/ci/tls-off.yaml" --set frontend.basePath=/tools/servtuner/)"
 check "frontend: basePath passed as SERVTUNER_BASE_PATH" "$(grep -A1 'name: SERVTUNER_BASE_PATH' <<<"$rendered" | grep -q 'value: "/tools/servtuner/"' && echo 0 || echo 1)"
+rendered="$(render -f "$chart/ci/tls-off.yaml" --set frontend.port=80)"
+check "frontend.port sets the Service's port, never the container's (nginx listens on 8080)" "$(grep -qF -- '- {name: http, port: 80, targetPort: http}' <<<"$rendered" && grep -qF -- '- {name: http, containerPort: 8080}' <<<"$rendered" && echo 0 || echo 1)"
 
 # Optional Ingress and the chart-rendered config.json (both modes). Only the api Ingress differs.
 ingress_args=(--set ingress.enabled=true --set ingress.host=servtuner.example.test --set ingress.className=nginx --set frontend.basePath=/tools/servtuner/)
