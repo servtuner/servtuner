@@ -10077,6 +10077,7 @@
               }
             ],
             "default": null,
+            "description": "The share of requests that may fail. Absent beside a latency SLO: 0.01.",
             "title": "Max Error Rate"
           },
           "ttft_p95": {
@@ -13246,6 +13247,7 @@
               }
             ],
             "default": null,
+            "description": "The share of requests that may fail. Absent beside a latency SLO: 0.01.",
             "title": "Max Error Rate"
           },
           "ttft_p95": {
@@ -14718,6 +14720,7 @@
               }
             ],
             "default": null,
+            "description": "The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.",
             "title": "Max Error Rate"
           },
           "ttft_p95": {
@@ -19246,6 +19249,7 @@
                 "type": "null"
               }
             ],
+            "description": "The share of requests that may fail. Absent beside a latency SLO: 0.01.",
             "title": "Max Error Rate"
           },
           "ttft_p95": {
@@ -19360,6 +19364,7 @@
                 "type": "null"
               }
             ],
+            "description": "The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.",
             "title": "Max Error Rate"
           },
           "ttft_p95": {

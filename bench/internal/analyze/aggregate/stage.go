@@ -12,6 +12,23 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/stats"
 )
 
+// DefaultMaxErrorRate is the share of failed requests a stage may have when the
+// RunSpec sets no max_error_rate: 1%. The latency percentiles leave failed
+// requests out, so without a bound a target that fails half of them would meet
+// every latency SLO.
+const DefaultMaxErrorRate = 0.01
+
+// EffectiveSLOs is slos with DefaultMaxErrorRate filled in when it sets a
+// latency SLO and no max_error_rate. Without any SLO there is nothing to add to.
+func EffectiveSLOs(slos *spec.Slos) *spec.Slos {
+	if slos == nil || slos.MaxErrorRate != nil || (slos.TtftP95 == nil && slos.E2EP95 == nil && slos.ItlP95 == nil) {
+		return slos
+	}
+	effective, bound := *slos, DefaultMaxErrorRate
+	effective.MaxErrorRate = &bound
+	return &effective
+}
+
 // SLOThresholds are the RunSpec's SLOs in seconds (and a ratio for the error
 // rate). A nil member is not configured.
 type SLOThresholds struct {
@@ -19,6 +36,8 @@ type SLOThresholds struct {
 	E2EP95Seconds  *float64
 	ITLP95Seconds  *float64
 	MaxErrorRate   *float64
+	// IsDefaultErrorRate: MaxErrorRate is DefaultMaxErrorRate, which the RunSpec does not state.
+	IsDefaultErrorRate bool
 }
 
 // SLOThresholdsFromSpec converts the RunSpec's slos block.
@@ -46,7 +65,8 @@ func SLOThresholdsFromSpec(slos *spec.Slos) (SLOThresholds, error) {
 		seconds := parsed.Seconds()
 		*entry.target = &seconds
 	}
-	thresholds.MaxErrorRate = slos.MaxErrorRate
+	thresholds.MaxErrorRate = EffectiveSLOs(slos).MaxErrorRate
+	thresholds.IsDefaultErrorRate = slos.MaxErrorRate == nil && thresholds.MaxErrorRate != nil
 	return thresholds, nil
 }
 
@@ -290,7 +310,9 @@ func (t SLOThresholds) meetsLatency(row engine.RequestRow) bool {
 
 // evaluate judges the stage against each configured SLO. A latency SLO with
 // too few samples for its percentile has no observed value and is not met,
-// because it cannot be shown to hold.
+// because it cannot be shown to hold. The default error bound gives a result
+// only when the stage exceeds it: a stage whose latency could not be judged is
+// not judged by an SLO nobody set.
 func (t SLOThresholds) evaluate(aggregate spec.StageAggregate) []spec.SloResult {
 	var results []spec.SloResult
 	latency := func(name spec.SloName, threshold *float64, summary *spec.LatencySummary) {
@@ -314,7 +336,9 @@ func (t SLOThresholds) evaluate(aggregate spec.StageAggregate) []spec.SloResult 
 			result.Observed = &rate
 			result.IsMet = rate <= *t.MaxErrorRate
 		}
-		results = append(results, result)
+		if !t.IsDefaultErrorRate || (result.Observed != nil && !result.IsMet) {
+			results = append(results, result)
+		}
 	}
 	return results
 }

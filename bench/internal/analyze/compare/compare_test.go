@@ -231,13 +231,24 @@ func TestNotComparableIssuesNameWhatDiffersForPeople(t *testing.T) {
 	if got := workloadLabel(run); got != "chat-short@1" {
 		t.Errorf("workload label = %q", got)
 	}
-	if got := slosLabel(run); got != "TTFT p95 500ms" {
+	if got := slosLabel(run); got != "TTFT p95 500ms, error rate 1%" {
 		t.Errorf("SLOs label = %q", got)
 	}
 	other := run
 	other.ID, other.Spec.Slos = "B", &spec.Slos{TtftP95: &loose}
 	result, _ := comparability([]Run{run, other}, []Run{run, other})
-	if !hasIssue(result, spec.ComparisonIssueCodeSlosDiffer) || !strings.Contains(result.Issues[0].Message, "TTFT p95 500ms (A); TTFT p95 1s (B)") {
+	if !hasIssue(result, spec.ComparisonIssueCodeSlosDiffer) || !strings.Contains(result.Issues[0].Message, "TTFT p95 500ms, error rate 1% (A); TTFT p95 1s, error rate 1% (B)") {
+		t.Errorf("issues: %+v", result.Issues)
+	}
+}
+
+// The default error bound is the same SLO whether or not a RunSpec writes it out.
+func TestAStatedDefaultErrorRateIsComparable(t *testing.T) {
+	ttft, bound := spec.Duration("500ms"), 0.01
+	run := Run{ID: "A", Spec: spec.RunSpec{Slos: &spec.Slos{TtftP95: &ttft}}}
+	stated := run
+	stated.ID, stated.Spec.Slos = "B", &spec.Slos{TtftP95: &ttft, MaxErrorRate: &bound}
+	if result, _ := comparability([]Run{run, stated}, []Run{run, stated}); hasIssue(result, spec.ComparisonIssueCodeSlosDiffer) {
 		t.Errorf("issues: %+v", result.Issues)
 	}
 }

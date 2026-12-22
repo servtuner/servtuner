@@ -5334,6 +5334,7 @@ export interface components {
             itl_p95: components["schemas"]["Duration"] | null;
             /**
              * Max Error Rate
+             * @description The share of requests that may fail. Absent beside a latency SLO: 0.01.
              * @default null
              */
             max_error_rate: number | null;
@@ -6437,6 +6438,7 @@ export interface components {
             itl_p95: components["schemas"]["Duration"] | null;
             /**
              * Max Error Rate
+             * @description The share of requests that may fail. Absent beside a latency SLO: 0.01.
              * @default null
              */
             max_error_rate: number | null;
@@ -7021,6 +7023,7 @@ export interface components {
             itl_p95: components["schemas"]["Duration"] | null;
             /**
              * Max Error Rate
+             * @description The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.
              * @default null
              */
             max_error_rate: number | null;
@@ -8588,7 +8591,10 @@ export interface components {
             e2e_p95?: components["schemas"]["Duration"] | null;
             e2e_p99?: components["schemas"]["Duration"] | null;
             itl_p95?: components["schemas"]["Duration"] | null;
-            /** Max Error Rate */
+            /**
+             * Max Error Rate
+             * @description The share of requests that may fail. Absent beside a latency SLO: 0.01.
+             */
             max_error_rate?: number | null;
             ttft_p95?: components["schemas"]["Duration"] | null;
             ttft_p99?: components["schemas"]["Duration"] | null;
@@ -8613,7 +8619,10 @@ export interface components {
         servtuner_api__models__generated__runspec_schema__Slos: {
             e2e_p95?: components["schemas"]["Duration"] | null;
             itl_p95?: components["schemas"]["Duration"] | null;
-            /** Max Error Rate */
+            /**
+             * Max Error Rate
+             * @description The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.
+             */
             max_error_rate?: number | null;
             ttft_p95?: components["schemas"]["Duration"] | null;
         };

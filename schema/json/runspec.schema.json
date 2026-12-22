@@ -597,6 +597,7 @@
           "$ref": "common.schema.json#/definitions/duration"
         },
         "max_error_rate": {
+          "description": "The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.",
           "type": "number",
           "minimum": 0,
           "maximum": 1

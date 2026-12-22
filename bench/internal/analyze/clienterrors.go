@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -14,18 +15,14 @@ import (
 // own metrics say (or when nothing scraped them).
 const RuleClientErrors = "X2"
 
-// defaultErrorRateBound is the share of failed requests the rule tolerates when the RunSpec sets
-// no max_error_rate SLO: 1%, the bound LiteLLM's L4 and the docs use.
-const defaultErrorRateBound = 0.01
-
 // errorRateBound is the share of failed requests a stage may have before X2 flags it: the run's
-// max_error_rate SLO, else defaultErrorRateBound. analysis.json carries it so the web UI reads the
+// max_error_rate SLO, else aggregate.DefaultMaxErrorRate. analysis.json carries it so the web UI reads the
 // same bound.
 func errorRateBound(run input.Run) float64 {
 	if slos := run.Spec.Slos; slos != nil && slos.MaxErrorRate != nil {
 		return *slos.MaxErrorRate
 	}
-	return defaultErrorRateBound
+	return aggregate.DefaultMaxErrorRate
 }
 
 // adviseClientErrors adds X2 for the stage with the highest client error rate, when that rate is

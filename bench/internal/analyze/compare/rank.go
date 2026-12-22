@@ -92,11 +92,27 @@ func significant(best, runnerUp ranked, dir spec.ObjectiveDirection) (bool, stri
 	if dir == spec.ObjectiveDirectionMinimize {
 		separated = *b.CiHigh < *r.CiLow
 	}
-	intervals := fmt.Sprintf("%s's 95%% interval (%s to %s) and %s's (%s to %s)", best.id, format(*b.CiLow), format(*b.CiHigh), runnerUp.id, format(*r.CiLow), format(*r.CiHigh))
+	if *b.CiLow == *b.CiHigh && *r.CiLow == *r.CiHigh {
+		// Repeats replay one arrival schedule, so they can agree exactly: no interval to speak of.
+		values := fmt.Sprintf("every repeat of %s gave %s, and every repeat of %s gave %s", best.id, format(*b.CiLow), runnerUp.id, format(*r.CiLow))
+		if separated {
+			return true, values
+		}
+		return false, values + ": no configuration wins"
+	}
+	intervals := fmt.Sprintf("%s's 95%% interval (%s) and %s's (%s)", best.id, formatRange(*b.CiLow, *b.CiHigh), runnerUp.id, formatRange(*r.CiLow, *r.CiHigh))
 	if separated {
 		return true, intervals + " do not overlap"
 	}
 	return false, intervals + " overlap: no configuration wins"
+}
+
+// formatRange writes an interval, or its one value when every repeat gave the same.
+func formatRange(low, high float64) string {
+	if low == high {
+		return format(low) + " in every repeat"
+	}
+	return format(low) + " to " + format(high)
 }
 
 // relativeLead is how much better best is than runnerUp, as a fraction of

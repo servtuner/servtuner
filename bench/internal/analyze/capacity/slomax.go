@@ -82,6 +82,10 @@ func onlyUnderpowered(stage Stage) bool {
 // earlier than the others; the limiting SLO is then the first that fails.
 func crossing(passing, failed Stage) (limiting spec.SloName, fraction float64, canInterpolate bool) {
 	passingObserved := map[spec.SloName]float64{}
+	if passing.Aggregate.Requests > 0 {
+		// Known even without a result: a stage within the default error bound has none.
+		passingObserved[spec.SloNameMaxErrorRate] = float64(passing.Aggregate.Errors) / float64(passing.Aggregate.Requests)
+	}
 	for _, result := range passing.Aggregate.SloResults {
 		if result.Observed != nil {
 			passingObserved[result.Slo] = *result.Observed

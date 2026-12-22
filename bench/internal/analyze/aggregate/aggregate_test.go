@@ -229,6 +229,28 @@ func TestAggregateStageGoodputAndSLOResults(t *testing.T) {
 	}
 }
 
+// Failed requests are left out of the latency percentiles, so with a latency SLO and no stated
+// max_error_rate a stage over 1% failures misses it; one within the bound says nothing about it.
+func TestFailuresCountWithoutAStatedErrorRate(t *testing.T) {
+	ttft := spec.Duration("250ms")
+	slos, err := SLOThresholdsFromSpec(&spec.Slos{TtftP95: &ttft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct{ errors, results int }{{errors: 50, results: 2}, {errors: 1, results: 1}} {
+		results := slos.evaluate(spec.StageAggregate{Requests: 100, Errors: scenario.errors})
+		if len(results) != scenario.results {
+			t.Fatalf("%d of 100 failed: %+v", scenario.errors, results)
+		}
+		if last := results[len(results)-1]; scenario.results == 2 && (last.Slo != spec.SloNameMaxErrorRate || last.IsMet || last.Threshold != DefaultMaxErrorRate) {
+			t.Errorf("error result = %+v", last)
+		}
+	}
+	if none, err := SLOThresholdsFromSpec(&spec.Slos{}); err != nil || none.MaxErrorRate != nil {
+		t.Errorf("without a latency SLO there is no default: %+v, %v", none, err)
+	}
+}
+
 func TestSLOThresholdsFromSpec(t *testing.T) {
 	ttft := spec.Duration("250ms")
 	got, err := SLOThresholdsFromSpec(&spec.Slos{TtftP95: &ttft})
