@@ -153,6 +153,7 @@ class RunService:
             proposer or Proposer(None, store),
             self.workload_presets,
             default_prometheus,
+            checks_users=checks_users,
         )
         self._runner = runner
         self._store = store
