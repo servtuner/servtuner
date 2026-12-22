@@ -12,7 +12,7 @@
 {{- $pgDns := list $pgRw (printf "%s.%s" $pgRw $ns) (printf "%s.%s.svc" $pgRw $ns) (printf "%s-ro.%s.svc" (include "servtuner.postgresName" .) $ns) (printf "%s-r.%s.svc" (include "servtuner.postgresName" .) $ns) }}
 {{- $serverAndClient := list "digital signature" "key encipherment" "server auth" "client auth" }}
 {{- $client := list "digital signature" "key encipherment" "client auth" }}
-{{- if include "servtuner.roleNeeded" (dict "root" . "role" "api") }}
+{{- if include "servtuner.roleSecretNeeded" (dict "root" . "role" "api") }}
 ---
 {{ include "servtuner.certificate" (dict "root" . "role" "api" "namespace" $ns "commonName" $databaseUser "dnsNames" $apiDns "usages" $serverAndClient) }}
 {{- end }}
