@@ -58,7 +58,8 @@ spec:
           image: {{ include "servtuner.image" (dict "root" . "image" .Values.frontend.image) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
           ports:
-            - {name: http, containerPort: {{ .Values.frontend.port }}}
+            {{- /* nginx in the image always listens on 8080 (frontend/nginx.conf.template). */}}
+            - {name: http, containerPort: 8080}
           env:
             - {name: SERVTUNER_BASE_PATH, value: {{ .Values.frontend.basePath | quote }}}
           readinessProbe:

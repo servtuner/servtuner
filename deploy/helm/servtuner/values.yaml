@@ -82,7 +82,7 @@ bench:
 frontend:
   image: {repository: ghcr.io/servtuner/servtuner-frontend, tag: "", pullPolicy: IfNotPresent}
   replicas: 1
-  port: 8080
+  port: 8080               # the Service's port; the container always listens on 8080
   # Context path the UI is hosted under, such as /servtuner/. Becomes SERVTUNER_BASE_PATH.
   # Needs no rebuild; an ingress that strips the prefix can send X-Forwarded-Prefix instead.
   basePath: /
