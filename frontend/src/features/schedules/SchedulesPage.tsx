@@ -16,6 +16,7 @@ import {
   Textarea,
   Title,
 } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
@@ -105,7 +106,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   // with an SLO-max (a run without one could judge nothing); otherwise the schedule's first run.
   const [pickedBaseline, setPickedBaseline] = useState<string | null | undefined>(undefined);
   // Empty sends nothing: the api's default tolerance (a 10% drop) applies.
-  const [tolerancePercent, setTolerancePercent] = useState<number | "">("");
+  const [tolerancePercent, setTolerancePercent] = useState<number | null>(null);
   const [startAt, setStartAt] = useState("");
   const [specText, setSpecText] = useState(initialSpec);
   // A run's spec is the usual start, so its YAML stays folded; without a run, the user pastes one.
@@ -137,7 +138,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
         every_hours: everyHours,
         start_at: startAt ? new Date(startAt).toISOString() : undefined,
         ...(baselineId ? { baseline_run_id: baselineId } : {}),
-        ...(tolerancePercent !== "" ? { regression_tolerance: tolerancePercent / 100 } : {}),
+        ...(tolerancePercent !== null ? { regression_tolerance: tolerancePercent / 100 } : {}),
       },
       { onSuccess: (schedule) => navigate(`/schedules/${schedule.id}`) },
     );
@@ -199,7 +200,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           onChange={setPickedBaseline}
           w={420}
         />
-        <NumberInput
+        <NumberField
           label="Regression tolerance"
           description="A drop in SLO-max beyond this is a regression"
           placeholder="Default: 10%"
@@ -207,7 +208,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           min={MIN_TOLERANCE_PERCENT}
           max={MAX_TOLERANCE_PERCENT}
           value={tolerancePercent}
-          onChange={(value) => setTolerancePercent(typeof value === "number" ? value : "")}
+          onChange={setTolerancePercent}
           w={200}
         />
       </Group>

@@ -13,6 +13,7 @@ import {
   Textarea,
   Title,
 } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { parse } from "yaml";
@@ -82,7 +83,7 @@ export function NewSessionPage() {
   const space = editedSpace ?? (template ? templateText(template) : "");
   const [reused, setReused] = useState<string[]>([]);
   const [maxRuns, setMaxRuns] = useState<number>(DEFAULT_MAX_RUNS);
-  const [maxHours, setMaxHours] = useState<number>(DEFAULT_MAX_HOURS);
+  const [maxHours, setMaxHours] = useState<number | null>(DEFAULT_MAX_HOURS);
   // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
   const [stageDuration, setStageDuration] = useState("");
   const stageWarning = shortStageWarning(space, stageDuration);
@@ -118,10 +119,12 @@ export function NewSessionPage() {
     !preset && "choose a workload preset",
     spaceError !== null && "fix the search space YAML",
     hasKnobProblem && "fix the knobs marked above",
+    maxHours === null && "set the max hours",
   ].filter(Boolean) as string[];
   const submit = () =>
     targetId &&
     preset &&
+    maxHours !== null &&
     create.mutate(
       {
         managed_target_id: targetId,
@@ -292,15 +295,7 @@ export function NewSessionPage() {
           onChange={(value) => setMaxRuns(Number(value) || 1)}
           w={140}
         />
-        <NumberInput
-          label="Max hours"
-          min={0.5}
-          max={72}
-          step={0.5}
-          value={maxHours}
-          onChange={(value) => setMaxHours(Number(value) || 1)}
-          w={140}
-        />
+        <NumberField label="Max hours" min={0.5} max={72} step={0.5} value={maxHours} onChange={setMaxHours} w={140} />
         <TextInput
           label="Stage duration"
           description="Each ladder stage; shorter for a quick check"

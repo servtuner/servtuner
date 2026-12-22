@@ -244,6 +244,11 @@ describe("tuning", () => {
     // A quick check: short stages and warmup.
     await userEvent.type(screen.getByRole("textbox", { name: /^Stage duration/ }), "30s");
     await userEvent.type(screen.getByRole("textbox", { name: /^Warmup/ }), "15s");
+    const maxHours = screen.getByRole("textbox", { name: "Max hours" });
+    await userEvent.clear(maxHours);
+    expect(screen.getByText("To start, set the max hours.")).toBeInTheDocument();
+    await userEvent.type(maxHours, "0.5");
+    expect(maxHours).toHaveValue("0.5");
     await userEvent.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/tuning/${session.id}`));
     expect(created).toMatchObject({
@@ -251,7 +256,7 @@ describe("tuning", () => {
       preset: "rag-prefill@1",
       slos: { ttft_p95: "2s", itl_p95: "60ms" },
       mode: "manual",
-      budget: { max_runs: 40, max_hours: 8 },
+      budget: { max_runs: 40, max_hours: 0.5 },
       stage_duration: "30s",
       warmup: "15s",
     });

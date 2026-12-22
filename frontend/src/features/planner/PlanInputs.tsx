@@ -1,4 +1,5 @@
 import { MultiSelect, NumberInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useRuns } from "../../api/hooks";
 import type { PlanRequest } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
@@ -114,15 +115,16 @@ export function PlanInputs({
             />
           </>
         )}
-        <NumberInput
+        <NumberField
           label="Headroom"
           description={hasRouter ? "Spare capacity per replica" : "Capacity kept free under the SLO-max"}
           min={0}
           max={90}
           suffix="%"
           placeholder={`Default: ${DEFAULT_REPLICA_HEADROOM * 100}%`}
-          value={request.replica_headroom == null ? "" : Math.round(request.replica_headroom * 100)}
-          onChange={(value) => set({ replica_headroom: value === "" ? undefined : Number(value) / 100 })}
+          // 0.07 × 100 is 7.000000000000001: six digits hide floating point's noise, not the user's decimals.
+          value={request.replica_headroom == null ? null : Number((request.replica_headroom * 100).toPrecision(6))}
+          onChange={(value) => set({ replica_headroom: value === null ? undefined : value / 100 })}
         />
         <NumberInput
           label="Burst factor"

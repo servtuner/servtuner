@@ -250,6 +250,9 @@ describe("run detail tabs", () => {
     expect(within(covering).getByText(/100 RPS/)).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Your traffic/ }), "0");
     expect(screen.getByText(/900 RPS is beyond the table/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("textbox", { name: /Your traffic/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Your traffic/ }), "907.5");
+    expect(screen.getByText(/907\.5 RPS is beyond the table/)).toBeInTheDocument();
   });
 
   it("sizes a model server as one server: what it holds, whether traffic fits, what it costs", async () => {
