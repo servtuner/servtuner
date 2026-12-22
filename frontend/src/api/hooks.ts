@@ -650,21 +650,39 @@ export type ManagedTargetSave = {
   credentials: Partial<Record<HostCredentialSlot, string>>;
 };
 
+/** The target was saved, but a pasted credential was not (cause: the api's refusal). */
+export class CredentialsNotSavedError extends Error {
+  constructor(readonly cause: Error) {
+    super(cause.message);
+  }
+}
+
 /** Create (no id) or edit a managed target, then send any pasted credentials; returns it fresh. */
 export function useSaveManagedTarget(id?: string) {
   const client = useApiClient();
   const queryClient = useQueryClient();
+  // The target this added: when only its credentials failed, saving again edits it, never adds a second.
+  const addedId = useRef<string>(undefined);
   return useMutation({
     mutationFn: async ({ body, credentials }: ManagedTargetSave) => {
-      const saved = id ? await client.updateManagedTarget(id, body) : await client.createManagedTarget(body);
+      const existing = id ?? addedId.current;
+      const saved = existing
+        ? await client.updateManagedTarget(existing, body)
+        : await client.createManagedTarget(body);
+      addedId.current = saved.id;
       const pasted = Object.entries(credentials) as [HostCredentialSlot, string][];
-      for (const [slot, value] of pasted) await client.setManagedTargetCredential(saved.id, slot, value);
+      try {
+        for (const [slot, value] of pasted) await client.setManagedTargetCredential(saved.id, slot, value);
+      } catch (error) {
+        throw new CredentialsNotSavedError(error as Error);
+      }
       // The save's warnings come only with its response: the fresh read keeps them.
       return pasted.length > 0 ? { ...(await client.getManagedTarget(saved.id)), warnings: saved.warnings } : saved;
     },
-    onSuccess: (saved) =>
+    // Also after a failure: the target may be saved without its credentials.
+    onSettled: () =>
       Promise.all(
-        [["managed-targets"], ["managed-target", saved.id]].map((queryKey) =>
+        [["managed-targets"], ["managed-target", id ?? addedId.current]].map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),
         ),
       ),
