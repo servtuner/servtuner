@@ -75,6 +75,16 @@ def may_use_any_secret(request: Request) -> bool:
 AnySecret = Annotated[bool, Depends(may_use_any_secret)]
 
 
+def may_write_targets(request: Request) -> bool:
+    allowed: bool = request.state.principal.can(Action.TARGETS_WRITE)
+    return allowed
+
+
+# Whether the caller may set any flag of a managed server, or only performance knobs
+# (tuning/knob_use.py).
+AnyKnob = Annotated[bool, Depends(may_write_targets)]
+
+
 async def raw_body(request: Request) -> bytes:
     return await request.body()
 

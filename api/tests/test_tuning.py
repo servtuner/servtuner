@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
+from servtuner_api.auth.principal import Role
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.views import BootFailureView, BootProbeView, ReadinessView
 from servtuner_api.models import Comparison
@@ -25,6 +26,8 @@ from servtuner_api.models.generated.boot_results_schema import TuningBootResult
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 from servtuner_api.runner import RunnerState
 from servtuner_api.service import RunService
+from servtuner_api.specs import SpecValidator
+from servtuner_api.targets.common import TargetInputError
 from servtuner_api.tuning.models import (
     SESSION_LABEL,
     SessionConflictError,
@@ -34,6 +37,7 @@ from servtuner_api.tuning.models import (
 from servtuner_api.tuning.pool import pool_phrase
 from servtuner_api.tuning.service import TuningService
 from tests.conftest import build_service
+from tests.support.auth import auth_app, auth_settings
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import example_bytes, run_spec_bytes
 from tests.support.waiting import wait_until
@@ -269,7 +273,7 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
 ) -> None:
     proposer = ScriptedProposer(propose(BOOT), propose(BOOT), propose(RUN), DONE)
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     assert session.status == "running" and session.experiment.startswith("tune-qwen-")
     assert session.managed_target_name == "qwen"  # kept, so the session names it once it is deleted
 
@@ -348,16 +352,20 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
 
 def test_one_session_at_a_time(service: RunService) -> None:
     engine, _ = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT)))
-    first = engine.create(new_session(service))
+    first = engine.create(new_session(service), any_knob=True)
     with pytest.raises(SessionConflictError, match="one at a time"):
-        engine.create(SessionCreate.model_validate(new_session_body(first.managed_target_id)))
+        engine.create(
+            SessionCreate.model_validate(new_session_body(first.managed_target_id)), any_knob=True
+        )
 
 
 def test_cancel_cancels_the_running_run_before_freeing_the_gpu(
     service: RunService, runner: FakeRunner
 ) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
-    session = engine.create(new_session(service))  # the first answer is create's dry run
+    session = engine.create(
+        new_session(service), any_knob=True
+    )  # the first answer is create's dry run
     engine.tick(session.id)  # propose
     engine.tick(session.id)  # deploy
     managed.readiness_state = "ready"
@@ -372,7 +380,7 @@ def test_cancel_cancels_the_running_run_before_freeing_the_gpu(
 
 def test_manual_mode_waits_for_approval(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT)))
-    session = engine.create(new_session(service, mode="manual"))
+    session = engine.create(new_session(service, mode="manual"), any_knob=True)
     row = engine.tick(session.id)
     assert row.status == "awaiting_approval"
     assert (
@@ -403,7 +411,9 @@ def test_a_finished_session_carries_its_pareto_set(service: RunService) -> None:
     service.experiments.analyze = analyze  # type: ignore[method-assign]
     leader = {"config_id": "c-0000bbbb", "knobs": RUN["knobs"], "slo_max_rps": 12.0}
     engine, _ = tuning(service, ScriptedProposer(propose(BOOT), propose(RUN) | {"leader": leader}))
-    session = engine.create(new_session(service, budget={"max_runs": 1, "max_hours": 8}))
+    session = engine.create(
+        new_session(service, budget={"max_runs": 1, "max_hours": 8}), any_knob=True
+    )
     row = engine.tick(session.id)
     assert asked == [(row.experiment, ExperimentAnalyze(objective=None))]
     assert row.outcome["comparison"] == {  # type: ignore[index]
@@ -434,7 +444,7 @@ def test_a_session_reuses_an_earlier_sessions_evidence(service: RunService) -> N
     proposer = ScriptedProposer(*[propose(BOOT)] * 6)
     engine, _ = tuning(service, proposer, clock)
     first_body = new_session(service)
-    first = engine.create(first_body)
+    first = engine.create(first_body, any_knob=True)
     engine.cancel(first.id)
     feasible = {"knobs": {"vllm.tensor_parallel_size": 2}, "outcome": "feasible", "c_kv": 40.0}
     infeasible = {"knobs": {"vllm.tensor_parallel_size": 4}, "outcome": "infeasible"}
@@ -444,24 +454,24 @@ def test_a_session_reuses_an_earlier_sessions_evidence(service: RunService) -> N
     )
     clock.now += timedelta(minutes=5)
     reusing = first_body.model_copy(update={"reuse_from": [first.id]})
-    second = engine.create(reusing)
+    second = engine.create(reusing, any_knob=True)
     assert second.boot_results == [feasible, infeasible]
     assert proposer.calls[-1] == ([], [feasible, infeasible]), "the dry run sees the evidence"
 
     other_slos = reusing.model_copy(update={"slos": {"ttft_p95": "1s"}})
     with pytest.raises(SessionConflictError, match="SLOs differ"):
-        engine.create(other_slos)
+        engine.create(other_slos, any_knob=True)
     engine.cancel(second.id)
     repository = service._repository  # noqa: SLF001 - the test rewrites what was stored
     repository.update_tuning_session(first.id, request=first.request | {"preset": "chat-long@1"})
     with pytest.raises(SessionConflictError, match="preset chat-long@1, not chat-short@1"):
-        engine.create(reusing)
+        engine.create(reusing, any_knob=True)
     repository.update_tuning_session(first.id, request=first.request)
     repository.update_managed_target(  # an edit after the session started
         first.managed_target_id, updated_at=clock.now + timedelta(minutes=1)
     )
     with pytest.raises(SessionConflictError, match="edited since it started"):
-        engine.create(reusing)
+        engine.create(reusing, any_knob=True)
 
 
 def test_a_reusing_session_proposes_from_the_earlier_runs_too(
@@ -472,7 +482,7 @@ def test_a_reusing_session_proposes_from_the_earlier_runs_too(
     proposer = ScriptedProposer(*[propose(BOOT)] * 4)
     engine, _ = tuning(service, proposer, clock)
     first_body = new_session(service)
-    first = engine.create(first_body)
+    first = engine.create(first_body, any_knob=True)
     engine.cancel(first.id)
     earlier = service.create_run(
         run_spec_bytes(labels={SESSION_LABEL: first.id.lower()}), any_secret=True
@@ -480,7 +490,7 @@ def test_a_reusing_session_proposes_from_the_earlier_runs_too(
     runner.finish(earlier.id, RunnerState.SUCCEEDED, exit_code=0)
     wait_until(lambda: service.get_run(earlier.id).status == "succeeded", "the run to end")  # type: ignore[union-attr]
     clock.now += timedelta(minutes=5)
-    second = engine.create(first_body.model_copy(update={"reuse_from": [first.id]}))
+    second = engine.create(first_body.model_copy(update={"reuse_from": [first.id]}), any_knob=True)
     earlier_bundle = service.bundle_key(service.get_run(earlier.id))  # type: ignore[arg-type]
     assert proposer.calls[-1][0] == [earlier_bundle], "the dry run sees the earlier run"
     engine.tick(second.id)  # propose
@@ -495,11 +505,11 @@ def test_a_host_session_is_reused_only_on_the_same_vllm(service: RunService) -> 
     engine, managed = tuning(service, ScriptedProposer(*[propose(BOOT)] * 6), clock)
     host = service.managed_targets.create(json.dumps(HOST_TARGET).encode())
     body = SessionCreate.model_validate(new_session_body(host.id) | {"space": HOST_SPACE})
-    first = engine.create(body)
+    first = engine.create(body, any_knob=True)
     engine.cancel(first.id)
     reusing = body.model_copy(update={"reuse_from": [first.id]})
     with pytest.raises(SessionConflictError, match="recorded no vLLM version"):
-        engine.create(reusing)
+        engine.create(reusing, any_knob=True)
 
     boots = [
         {"knobs": {"vllm.max_num_seqs": 32}, "outcome": "feasible", "vllm_version": "0.33.0"},
@@ -507,19 +517,21 @@ def test_a_host_session_is_reused_only_on_the_same_vllm(service: RunService) -> 
     ]
     service._repository.update_tuning_session(first.id, boot_results=boots)  # noqa: SLF001
     with pytest.raises(SessionConflictError, match="ran vLLM 0.33.0; the host now has 0.34.0"):
-        engine.create(reusing)
+        engine.create(reusing, any_knob=True)
     managed.vllm_version = None
     with pytest.raises(SessionConflictError, match="did not report its vLLM version"):
-        engine.create(reusing)
+        engine.create(reusing, any_knob=True)
     managed.vllm_version = "0.33.0"
-    assert engine.create(reusing).boot_results == boots
+    assert engine.create(reusing, any_knob=True).boot_results == boots
 
 
 def test_the_budget_ends_the_session_with_the_leader(service: RunService) -> None:
     leader = {"config_id": "c-0000bbbb", "knobs": RUN["knobs"], "slo_max_rps": 12.0}
     over = propose(RUN) | {"leader": leader}
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), over))
-    session = engine.create(new_session(service, budget={"max_runs": 1, "max_hours": 8}))
+    session = engine.create(
+        new_session(service, budget={"max_runs": 1, "max_hours": 8}), any_knob=True
+    )
     row = engine.tick(session.id)
     assert row.status == "done"
     assert row.outcome["outcome"] == "budget"  # type: ignore[index]
@@ -530,7 +542,7 @@ def test_the_budget_ends_the_session_with_the_leader(service: RunService) -> Non
 
 def test_an_infeasible_run_step_becomes_a_boot_result(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)
     engine.tick(session.id)
     managed.readiness_state, managed.readiness_reason = "infeasible", "no-kv-blocks: no memory"
@@ -548,7 +560,7 @@ def test_a_transient_boot_is_booted_once_more_then_recorded_infeasible(
     """A boot another process disturbed (an inflated CUDA graph figure) is no result: the session
     restarts the same knobs once; failing so again, it is recorded as infeasible."""
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(proposed)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)  # propose
     engine.tick(session.id)  # deploy
     reason = "cuda-graph-memory-inflated: vLLM's memory profile likely counted"
@@ -570,7 +582,7 @@ def test_a_transient_boot_is_booted_once_more_then_recorded_infeasible(
 
 def test_a_transient_boot_that_boots_on_its_retry_runs(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)
     engine.tick(session.id)
     managed.readiness_state, managed.readiness_reason = "failed", "inflated"
@@ -586,7 +598,7 @@ def test_a_transient_boot_that_boots_on_its_retry_runs(service: RunService) -> N
 def test_a_failed_deploy_or_a_stuck_one_fails_the_session(service: RunService) -> None:
     clock = Clock()
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(RUN)), clock)
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)
     engine.tick(session.id)
     clock.now += timedelta(minutes=46)
@@ -599,12 +611,12 @@ def test_an_install_that_cannot_deploy_refuses_the_session(service: RunService) 
     engine, managed = tuning(service, ScriptedProposer(DONE))
     managed.unavailable = "This install can't deploy servers on Kubernetes"
     with pytest.raises(SessionConflictError, match="can't deploy servers on Kubernetes"):
-        engine.create(new_session(service))
+        engine.create(new_session(service), any_knob=True)
 
 
 def test_repeated_errors_fail_the_session_and_cancel_frees_the_gpu(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT), propose(BOOT)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)
     managed.deploy_error = RuntimeError("the API server is down")
     for _ in range(4):
@@ -612,7 +624,9 @@ def test_repeated_errors_fail_the_session_and_cancel_frees_the_gpu(service: RunS
     row = engine.tick(session.id)
     assert row.status == "failed" and "failed 5 times in a row" in row.outcome["reason"]  # type: ignore[index]
 
-    second = engine.create(SessionCreate.model_validate(new_session_body(row.managed_target_id)))
+    second = engine.create(
+        SessionCreate.model_validate(new_session_body(row.managed_target_id)), any_knob=True
+    )
     cancelled = engine.cancel(second.id)
     assert cancelled.status == "cancelled" and managed.scaled_down == 2
     with pytest.raises(SessionConflictError):
@@ -760,14 +774,17 @@ def test_kv_offload_and_lmcache_knobs_go_together(service: RunService) -> None:
     tuning_lmcache = {**SPACE, "knobs": [*SPACE["knobs"], lmcache_knob]}
     # A Kubernetes target with kv_offload is tuned, with LMCache's knobs or without them.
     body = new_session_body(with_offload.id)
-    first = engine.create(SessionCreate.model_validate({**body, "space": tuning_lmcache}))
+    first = engine.create(
+        SessionCreate.model_validate({**body, "space": tuning_lmcache}), any_knob=True
+    )
     engine.cancel(first.id)
-    assert engine.create(SessionCreate.model_validate(body)).id  # without them
+    assert engine.create(SessionCreate.model_validate(body), any_knob=True).id  # without them
     # LMCache's knobs need a target that runs LMCache.
     plain = service.managed_targets.create(json.dumps({**TARGET, "name": "plain"}).encode())
     with pytest.raises(SessionConflictError, match=r"tunes LMCache \(lmcache.l1_size_gb\)"):
         engine.create(
-            SessionCreate.model_validate({**new_session_body(plain.id), "space": tuning_lmcache})
+            SessionCreate.model_validate({**new_session_body(plain.id), "space": tuning_lmcache}),
+            any_knob=True,
         )
 
 
@@ -850,7 +867,7 @@ def test_a_sized_presets_pool_is_fixed_from_the_largest_boot(
     pool against it, and the request keeps it."""
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    session = engine.create(new_session(service, preset="prefix-overflow@1"), any_knob=True)
     service._repository.update_tuning_session(  # noqa: SLF001 - a boot the session already has
         session.id,
         boot_results=[
@@ -881,7 +898,7 @@ def test_a_sized_presets_pool_is_fixed_from_the_largest_boot(
 def test_without_a_boot_the_pool_comes_from_probing_the_first_run(service: RunService) -> None:
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    session = engine.create(new_session(service, preset="prefix-overflow@1"), any_knob=True)
     managed.readiness_state = "ready"
     managed.boot_result = FEASIBLE_BOOT | {"c_kv": 64.0}
     spec = start_run(engine, session.id)
@@ -892,7 +909,7 @@ def test_without_a_boot_the_pool_comes_from_probing_the_first_run(service: RunSe
 def test_a_sized_preset_without_a_capacity_fails_the_session(service: RunService) -> None:
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    session = engine.create(new_session(service, preset="prefix-overflow@1"), any_knob=True)
     managed.readiness_state = "ready"
     managed.boot_result = {"knobs": BOOT["knobs"], "outcome": "feasible"}  # no c_kv
     engine.tick(session.id)
@@ -905,13 +922,13 @@ def test_a_sized_preset_without_a_capacity_fails_the_session(service: RunService
 def test_an_unsized_session_names_no_pool(service: RunService) -> None:
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     managed.readiness_state = "ready"
     assert "pool" not in start_run(engine, session.id)["workload"]
     engine.cancel(session.id)
     named = SessionCreate.model_validate(session.request | {"pool": {"kv_capacity_tokens": 1000}})
     with pytest.raises(SessionConflictError, match="sizes its pool itself"):
-        engine.create(named)
+        engine.create(named, any_knob=True)
 
 
 def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> None:
@@ -919,7 +936,7 @@ def test_a_probe_that_finds_the_target_not_ready_waits(service: RunService) -> N
     session waits for the next tick instead of failing."""
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service, preset="prefix-overflow@1"))
+    session = engine.create(new_session(service, preset="prefix-overflow@1"), any_knob=True)
     managed.readiness_state = "ready"
     engine.tick(session.id)
     engine.tick(session.id)
@@ -938,7 +955,7 @@ def test_a_reusing_session_runs_the_pool_the_reused_runs_measured(service: RunSe
     body = new_session(service, preset="prefix-overflow@1")
     sessions = []
     for pool in (None, {"kv_capacity_tokens": 5000}, {"kv_capacity_tokens": 6000}):
-        session = engine.create(body)
+        session = engine.create(body, any_knob=True)
         engine.cancel(session.id)
         service._repository.update_tuning_session(  # noqa: SLF001 - the pool its runs fixed
             session.id, request=session.request | {"pool": pool}
@@ -946,11 +963,13 @@ def test_a_reusing_session_runs_the_pool_the_reused_runs_measured(service: RunSe
         sessions.append(session.id)
     never_ran, sized, other = sessions
     clock.now += timedelta(minutes=5)
-    reusing = engine.create(body.model_copy(update={"reuse_from": [never_ran, sized]}))
+    reusing = engine.create(
+        body.model_copy(update={"reuse_from": [never_ran, sized]}), any_knob=True
+    )
     assert reusing.request["pool"]["kv_capacity_tokens"] == 5000
     engine.cancel(reusing.id)
     with pytest.raises(SessionConflictError, match=f"cannot reuse session {other}: .*differently"):
-        engine.create(body.model_copy(update={"reuse_from": [sized, other]}))
+        engine.create(body.model_copy(update={"reuse_from": [sized, other]}), any_knob=True)
 
 
 def test_the_answer_names_the_pool_it_measured() -> None:
@@ -976,7 +995,7 @@ def cancel_during(engine: TuningService, session_id: str, owner: Any, method: st
 def test_a_cancel_while_a_tick_proposes_stands(service: RunService) -> None:
     proposer = ScriptedProposer(propose(RUN), propose(RUN))
     engine, managed = tuning(service, proposer)
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     cancel_during(engine, session.id, proposer, "propose")
     row = engine.tick(session.id)
     assert (row.status, row.step) == ("cancelled", None)
@@ -986,7 +1005,7 @@ def test_a_cancel_while_a_tick_proposes_stands(service: RunService) -> None:
 
 def test_a_cancel_while_a_tick_deploys_frees_the_gpu(service: RunService) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)  # propose
     cancel_during(engine, session.id, managed, "deploy")
     row = engine.tick(session.id)
@@ -999,7 +1018,7 @@ def test_a_cancel_while_a_tick_starts_a_run_cancels_that_run(
     service: RunService, runner: FakeRunner
 ) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)  # propose
     engine.tick(session.id)  # deploy
     managed.readiness_state = "ready"
@@ -1014,7 +1033,7 @@ def test_a_cancelled_session_says_when_its_server_could_not_be_stopped(
     service: RunService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
 
     def refuse(target_id: str) -> None:
         raise RuntimeError("the API server is down")
@@ -1029,14 +1048,16 @@ def test_a_tick_that_outlasts_its_cancel_leaves_a_newer_sessions_server(
     service: RunService,
 ) -> None:
     engine, managed = tuning(service, ScriptedProposer(*[propose(RUN)] * 4))
-    first = engine.create(new_session(service))
+    first = engine.create(new_session(service), any_knob=True)
     engine.tick(first.id)  # propose
     deploy = managed.deploy
 
     def overtaken(*args: Any, **kwargs: Any) -> Any:
         managed.deploy = deploy  # type: ignore[method-assign]
         engine.cancel(first.id)
-        engine.create(SessionCreate.model_validate(new_session_body(first.managed_target_id)))
+        engine.create(
+            SessionCreate.model_validate(new_session_body(first.managed_target_id)), any_knob=True
+        )
         return deploy(*args, **kwargs)
 
     managed.deploy = overtaken  # type: ignore[method-assign]
@@ -1048,7 +1069,7 @@ def test_an_ended_session_frees_the_gpu_when_a_run_cannot_be_cancelled(
     service: RunService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
-    session = engine.create(new_session(service))
+    session = engine.create(new_session(service), any_knob=True)
     engine.tick(session.id)  # propose
     engine.tick(session.id)  # deploy
     managed.readiness_state = "ready"
@@ -1059,3 +1080,35 @@ def test_an_ended_session_frees_the_gpu_when_a_run_cannot_be_cancelled(
     with pytest.raises(RuntimeError):
         engine.tick(session.id)
     assert managed.scaled_down == 2  # by the cancel, and after the run it could not stop
+
+
+def test_an_operators_session_is_held_to_performance_knobs(
+    service: RunService, bench_binary: Path
+) -> None:
+    service._validator = SpecValidator(bench_binary)  # noqa: SLF001 - the real knob catalog
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT)))
+    body = new_session(service)
+    plugin = {**SPACE, "base": {"vllm.tool_parser_plugin": "/tmp/plugin.py"}}
+    with pytest.raises(TargetInputError, match="only an admin can set vllm.tool_parser_plugin"):
+        engine.create(body.model_copy(update={"space": plugin}), any_knob=False)
+    assert service.tuning.list_sessions() == [] and managed.deployed == []
+    assert engine.create(body, any_knob=False).status == "running"
+
+
+@pytest.mark.parametrize(("role", "any_knob"), [(Role.OPERATOR, False), (Role.ADMIN, True)])
+def test_only_an_admin_starts_a_session_with_any_knob(
+    engine: Engine,
+    data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    role: Role,
+    any_knob: bool,
+) -> None:
+    create = Mock(side_effect=SessionConflictError("seen"))
+    monkeypatch.setattr(TuningService, "create", create)
+    with auth_app(engine, data_dir, auth_settings(tmp_path)) as app:
+        app.add_user("root", Role.ADMIN)  # setup is over once there is an admin
+        app.add_user("someone", role)
+        client = app.login("someone")
+        assert client.post("/tuning-sessions", json=new_session_body("x")).status_code == 409
+    assert create.call_args.kwargs == {"any_knob": any_knob}
