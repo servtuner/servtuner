@@ -30,14 +30,35 @@ export function poolChanges(preset: WorkloadPreset | undefined, kvTokens: number
   ];
 }
 
+type Slos = Record<string, unknown>;
+
+/**
+ * The SLOs a preset fills in, in place of the previous preset's: those go, also the ones the new preset does
+ * not name. An SLO that is not what the previous preset filled in is the user's, and stays.
+ */
+function sloChanges(preset: WorkloadPreset, slos: Slos, previous: WorkloadPreset | undefined): Change[] {
+  const next: Slos = preset.slos;
+  const filled: Slos = previous?.slos ?? {};
+  const isUsers = (name: string) => previous !== undefined && slos[name] != null && slos[name] !== filled[name];
+  return [...new Set([...Object.keys(filled), ...Object.keys(next)])]
+    .filter((name) => !isUsers(name))
+    .map((name) => [["slos", name], next[name] ?? undefined]);
+}
+
 /**
  * Choosing a preset: the workload becomes the
  * preset's name, with no explicit dataset, api or conversation (a preset is
  * never partly overridden); streaming stays the RunSpec's; the preset's SLOs
- * are filled in; and an engine the preset cannot run on is swapped for its
- * first one.
+ * replace the previous preset's; and an engine the preset cannot run on is
+ * swapped for its first one.
  */
-export function presetChanges(preset: WorkloadPreset, workload: Workload, engine: string): Change[] {
+export function presetChanges(
+  preset: WorkloadPreset,
+  workload: Workload,
+  engine: string,
+  slos: Slos = {},
+  previous?: WorkloadPreset,
+): Change[] {
   const changes: Change[] = [
     [["workload", "preset"], presetReference(preset)],
     [["workload", "dataset"], undefined],
@@ -45,10 +66,8 @@ export function presetChanges(preset: WorkloadPreset, workload: Workload, engine
     [["workload", "api"], undefined],
     [["workload", "pool"], undefined],
     [["workload", "streaming"], workload?.streaming ?? true],
+    ...sloChanges(preset, slos, previous),
   ];
-  for (const [name, value] of Object.entries(preset.slos)) {
-    if (value !== undefined && value !== null) changes.push([["slos", name], value]);
-  }
   if (!preset.engines.includes(engine as WorkloadPreset["engines"][number])) {
     changes.push([["engine", "type"], preset.engines[0]]);
   }

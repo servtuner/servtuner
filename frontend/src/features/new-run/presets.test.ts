@@ -22,6 +22,22 @@ describe("preset changes", () => {
     expect(changes).toContainEqual([["workload", "streaming"], true]);
   });
 
+  it("replaces the SLOs the previous preset filled in, and keeps the ones the user set", () => {
+    const [chat] = workloadPresets; // ttft_p95 500ms, itl_p95 50ms
+    const summarize = { ...rag, slos: { ttft_p95: "4s", e2e_p95: "30s" } };
+    const sloChanges = (slos: Record<string, unknown>) =>
+      presetChanges(summarize, undefined, "loadgen", slos, chat).filter(([path]) => path[0] === "slos");
+    expect(sloChanges({ ttft_p95: "500ms", itl_p95: "50ms" })).toEqual([
+      [["slos", "ttft_p95"], "4s"],
+      [["slos", "itl_p95"], undefined],
+      [["slos", "e2e_p95"], "30s"],
+    ]);
+    expect(sloChanges({ ttft_p95: "900ms", itl_p95: "50ms", max_error_rate: 0.01 })).toEqual([
+      [["slos", "itl_p95"], undefined],
+      [["slos", "e2e_p95"], "30s"],
+    ]);
+  });
+
   it("customizing writes the preset's workload out and removes its name", () => {
     const changes = new Map(customizeChanges(rag).map(([path, value]) => [path.join("."), value]));
     expect(changes.get("workload.preset")).toBeUndefined();

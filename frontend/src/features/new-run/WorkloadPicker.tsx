@@ -37,10 +37,12 @@ function shape(preset: WorkloadPreset): string {
 export function WorkloadPicker({
   workload,
   engine,
+  slos,
   kvTokens,
   edit,
 }: {
   workload: Workload;
+  slos: Record<string, unknown> | undefined;
   engine: string;
   /** The KV cache the last check of this target read, to size a sized preset's pool. */
   kvTokens: number | undefined;
@@ -74,7 +76,8 @@ export function WorkloadPicker({
           value={selected ?? CUSTOM}
           onChange={(value) => {
             const chosen = selectedPreset(presets.data, value);
-            if (chosen) edit([...presetChanges(chosen, workload, engine), ...poolChanges(chosen, kvTokens)]);
+            if (chosen)
+              edit([...presetChanges(chosen, workload, engine, slos, preset), ...poolChanges(chosen, kvTokens)]);
           }}
           allowDeselect={false}
           disabled={presets.isPending}

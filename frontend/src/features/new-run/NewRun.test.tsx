@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { managedTarget, succeededRun } from "../../test/fixtures";
+import { managedTarget, succeededRun, workloadPresets } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
 
@@ -169,6 +169,24 @@ describe("new run", () => {
   }
 
   const capacityField = () => screen.getByRole("textbox", { name: /^KV cache \(tokens\)/ });
+
+  it("drops the last preset's SLOs with it, and keeps one the user set", async () => {
+    const summarize = { ...workloadPresets[1]!, name: "summarize", slos: { ttft_p95: "4s", e2e_p95: "30s" } };
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/workload-presets`, () => HttpResponse.json([workloadPresets[0], summarize])),
+    );
+    renderApp("/runs/new");
+    const slo = (name: string) => screen.getByRole("textbox", { name });
+    await choosePreset("summarize@1"); // from chat-short@1, which the page starts with
+    expect(slo("TTFT p95")).toHaveValue("4s");
+    expect(slo("ITL p95")).toHaveValue("");
+    await userEvent.clear(slo("TTFT p95"));
+    await userEvent.type(slo("TTFT p95"), "3s");
+    await choosePreset("chat-short@1");
+    expect(slo("TTFT p95")).toHaveValue("3s");
+    expect(slo("ITL p95")).toHaveValue("50ms");
+    expect(slo("E2E p95")).toHaveValue("");
+  });
 
   it("sizes a sized preset's pool against the KV cache the target check read", async () => {
     const check = heldCheck(131072);
