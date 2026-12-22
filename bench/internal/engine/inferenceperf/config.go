@@ -166,7 +166,7 @@ func renderConfig(runSpec spec.RunSpec, inputs configInputs) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := renderData(runSpec.Workload.Dataset, inputs.Phases)
+	data, err := renderData(runSpec.Workload.Dataset, stages)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,8 @@ func wholeSeconds(duration time.Duration) (int, error) {
 // renderData maps the dataset to the random generator, or to shared_prefix
 // when the dataset has one. input_tokens is the whole prompt, so the
 // per-request question is input_tokens less the prefix, at least one token.
-func renderData(dataset *spec.Dataset, phases []engine.Phase) (dataSection, error) {
+// stages are the rendered ones, warmup included: its requests take prompts too.
+func renderData(dataset *spec.Dataset, stages []stageEntry) (dataSection, error) {
 	outputLengths, err := renderDistribution("workload.dataset.output_tokens", dataset.OutputTokens)
 	if err != nil {
 		return dataSection{}, err
@@ -307,8 +308,8 @@ func renderData(dataset *spec.Dataset, phases []engine.Phase) (dataSection, erro
 		return dataSection{}, err
 	}
 	planned := 0.0
-	for _, phase := range phases {
-		planned += phase.OfferedRPS * phase.Duration.Seconds()
+	for _, stage := range stages {
+		planned += stage.Rate * float64(stage.Duration)
 	}
 	perGroup := max(1, int(math.Ceil(planned*promptHeadroom/float64(prefix.Groups))))
 	return dataSection{Type: "shared_prefix", SharedPrefix: &sharedPrefixSection{

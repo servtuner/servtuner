@@ -82,6 +82,20 @@ func TestRenderedConfigSharedPrefix(t *testing.T) {
 	}
 }
 
+// TestSharedPrefixPromptsCoverWarmup: warmup is sent at the first stage's rate,
+// so its requests take prompts from the pool as the stages' do.
+func TestSharedPrefixPromptsCoverWarmup(t *testing.T) {
+	runSpec := loadSpec(t, "runspec-tls-off.yaml")
+	runSpec.Workload.Dataset.SharedPrefix = &spec.SharedPrefix{Tokens: 512, Groups: 4}
+	runSpec.Load.Warmup = "60s"
+	runSpec.Load.Stages = []spec.Stage{{Rate: 10, Duration: "60s"}}
+	e := prepared(t, Options{}, runSpec)
+	// 1200 requests and 10% headroom over 4 groups.
+	if want := "num_prompts_per_group: 330\n"; !strings.Contains(string(e.config), want) {
+		t.Errorf("the config lacks %q, for 600 warmup and 600 stage requests:\n%s", want, e.config)
+	}
+}
+
 func TestRenderedConfigPlatform(t *testing.T) {
 	e := prepared(t, Options{OutputDir: "/srv/servtuner/engine", NumWorkers: 2}, loadSpec(t, "runspec-tls-off.yaml"))
 	checkGolden(t, "config-tls-off.yaml", e.config)
