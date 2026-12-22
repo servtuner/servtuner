@@ -214,7 +214,11 @@ function TokenCostNote({ cost }: { cost: NonNullable<CapacityTable["token_cost"]
       </Text>
     );
   }
-  const source = cost.method === "router_metric" ? "the router's own cost" : `the datasheet (${cost.datasheet_key})`;
+  const source = {
+    router_metric: "the router's own cost",
+    datasheet: `the datasheet (${cost.datasheet_key})`,
+    manual: "the prices given for this target",
+  }[cost.method ?? "datasheet"];
   return (
     <Stack gap={2}>
       <Text size="sm">
