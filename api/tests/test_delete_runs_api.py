@@ -5,10 +5,12 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from servtuner_api.bundles import FileBundleStore
 from servtuner_api.database import (
     ExperimentAnalysisRow,
     ScenarioRow,
@@ -16,6 +18,7 @@ from servtuner_api.database import (
     create_session_factory,
 )
 from servtuner_api.datadir import run_bundle_dir
+from servtuner_api.errors import BundleDeleteError
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.runner import RunnerState
 from servtuner_api.service import RunService
@@ -284,3 +287,17 @@ def test_an_unfinished_run_blocks_its_experiment(client: TestClient) -> None:
     blocks = client.get("/experiments/concurrency/delete-impact").json()["blocks"]
     assert len(blocks) == 1 and blocks[0].endswith(": it is running: cancel it first")
     assert client.get("/experiments/nope/delete-impact").status_code == 404
+
+
+def test_a_run_whose_files_could_not_be_deleted_is_kept(
+    client: TestClient, fake_runner: FakeRunner, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = finished_run(client, fake_runner, data_dir)
+
+    def refuse(self: FileBundleStore, key: str) -> None:
+        raise BundleDeleteError("the object store refused")
+
+    monkeypatch.setattr(FileBundleStore, "delete", refuse)
+    refused = client.delete(f"/runs/{run_id}")
+    assert (refused.status_code, refused.json()["detail"]) == (502, "the object store refused")
+    assert client.get(f"/runs/{run_id}").status_code == 200

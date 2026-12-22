@@ -14,6 +14,10 @@ class ForeignStoreError(LookupError):
     """A run's bundle is in a store this api is not configured for."""
 
 
+class BundleDeleteError(RuntimeError):
+    """The store did not delete all of a bundle's files; the run stays, so a retry finishes it."""
+
+
 class InvalidBundleFileError(ValueError):
     """A bundle file exists but breaks its schema."""
 

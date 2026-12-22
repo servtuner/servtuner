@@ -6,7 +6,12 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from servtuner_api.comparer import CompareError, ComparerUnavailableError, MissingBundleFileError
 from servtuner_api.deletion import DeleteBlockedError
-from servtuner_api.errors import ForeignStoreError, NoAnalysableRunsError, UnknownRunsError
+from servtuner_api.errors import (
+    BundleDeleteError,
+    ForeignStoreError,
+    NoAnalysableRunsError,
+    UnknownRunsError,
+)
 from servtuner_api.ids import ULID_PATTERN
 from servtuner_api.resources.experiments import (
     ComparisonResource,
@@ -88,6 +93,8 @@ def delete_experiment(
         )
     except DeleteBlockedError as error:
         raise blocked("the experiment cannot be deleted", error) from error
+    except BundleDeleteError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
 
 
 @router.post(

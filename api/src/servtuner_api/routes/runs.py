@@ -14,6 +14,7 @@ from servtuner_api.bundles import BundlePathError
 from servtuner_api.deletion import DeleteBlockedError
 from servtuner_api.deployer.boot import LOG_TAIL_LINES, MAX_LOG_TAIL_LINES
 from servtuner_api.errors import (
+    BundleDeleteError,
     FollowupError,
     ForeignStoreError,
     InvalidBundleFileError,
@@ -184,6 +185,8 @@ def delete_run(run_id: str, service: Service) -> DeleteImpactResource:
         return DeleteImpactResource.of(service.delete_run(run))
     except DeleteBlockedError as error:
         raise blocked("the run cannot be deleted", error) from error
+    except BundleDeleteError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
 
 
 @router.get("/runs/{run_id}/files")
