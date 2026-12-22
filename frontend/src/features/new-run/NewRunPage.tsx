@@ -322,7 +322,13 @@ function SpecForm({
         onChange={(choice) => edit(["target", "tls"], tlsBlock(choice))}
       />
       <Title order={4}>Workload</Title>
-      <WorkloadPicker workload={workload} engine={text(["engine", "type"])} kvTokens={kvTokens} edit={editAll} />
+      <WorkloadPicker
+        workload={workload}
+        engine={text(["engine", "type"])}
+        slos={get(document, ["slos"]) as Record<string, unknown> | undefined}
+        kvTokens={kvTokens}
+        edit={editAll}
+      />
       <Title order={4}>Load</Title>
       <Group align="end">
         <Select
