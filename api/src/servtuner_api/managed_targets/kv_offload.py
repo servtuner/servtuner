@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from servtuner_api.managed_targets.fields import (
+    DNS_SUBDOMAIN,
     HOST_CREDENTIAL_ON_UPDATE,
     IMAGE,
+    MAX_DNS_SUBDOMAIN,
     SecretKeyRef,
     pinned_image,
     under_registry,
@@ -81,10 +83,6 @@ def default_sidecar_image(registry: str | None) -> str:
     return under_registry(DEFAULT_SIDECAR_IMAGE, registry)
 
 
-# A DNS subdomain: the name of a Kubernetes DeviceClass.
-DNS_SUBDOMAIN = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
-
-
 # The only transfer path between vLLM and a sidecar: the server pulls vLLM's KV cache through
 # device handles over the shared /dev/shm. engine_driven (and auto, which accepts it) is not the
 # sidecar's: only lmcache_driven was verified across two containers.
@@ -130,7 +128,9 @@ class KvOffloadSpec(BaseModel):
     # A sidecar's: the DRA device class its claim names, which gives vLLM's and LMCache's
     # containers the same GPUs (default DEFAULT_SIDECAR_DEVICE_CLASS), and LMCache's image
     # (default default_sidecar_image: DEFAULT_SIDECAR_IMAGE under the install's registry).
-    device_class: str | None = Field(default=None, pattern=DNS_SUBDOMAIN, max_length=253)
+    device_class: str | None = Field(
+        default=None, pattern=DNS_SUBDOMAIN, max_length=MAX_DNS_SUBDOMAIN
+    )
     sidecar_image: str | None = Field(default=None, pattern=IMAGE, max_length=512)
     # The memory tier, in GB of host RAM LMCache pins (--l1-size-gb); a knob
     # (lmcache.l1_size_gb) overrides it for one deploy.

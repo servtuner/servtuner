@@ -611,6 +611,17 @@ def test_an_unreachable_launcher_is_named(tmp_path: Path) -> None:
     assert result.status == "unreachable" and "http://vllm-host.example:9123" in result.message
 
 
+def test_a_host_credential_may_name_any_kubernetes_secret(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    api, _ = client
+    route = f"/managed-targets/{api.post('/managed-targets', json=HOST).json()['id']}"
+    dotted = {"external": {"name": "my.secret"}}
+    assert api.put(f"{route}/credentials/api_key", json=dotted).status_code == 204
+    auth = api.get(route).json()["run_target"]["auth"]
+    assert auth == {"secretRef": {"name": "my.secret", "key": "token"}}
+
+
 def test_a_deployed_host_server_keeps_its_launcher(
     client: tuple[TestClient, FakeLauncher],
 ) -> None:

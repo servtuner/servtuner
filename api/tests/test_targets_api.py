@@ -291,6 +291,16 @@ def test_an_edit_stands_when_a_dropped_key_cannot_be_deleted(
     assert f"Secret {secret} is no longer used" in caplog.text and KEY not in caplog.text
 
 
+@pytest.mark.parametrize("name", ["Foo Bar", "a/b", "..", "trailing.", "x" * 254])
+def test_an_external_secrets_name_is_one_kubernetes_accepts(targets: TestClient, name: str) -> None:
+    route = f"/targets/{create(targets)['id']}/credentials/api_key"
+    refused = targets.put(route, json={"external": {"name": name, "key": "token"}})
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["violations"][0].startswith("external.name: ")
+    dotted = {"name": "my.secret", "key": "token"}
+    assert targets.put(route, json={"external": dotted}).status_code == 204
+
+
 def test_without_a_secret_store_only_external_keys_are_accepted(
     engine: Engine, data_dir: Path, tmp_path: Path, record_dir: Path
 ) -> None:

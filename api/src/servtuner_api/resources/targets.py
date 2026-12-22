@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from servtuner_api.database import TargetRow
+from servtuner_api.managed_targets.fields import SecretName
 from servtuner_api.models import CheckTargetResult
 from servtuner_api.models.generated.runspec_schema import Prometheus, Target
 from servtuner_api.targets.pricing import RunPricing, TargetPricing
@@ -40,7 +41,7 @@ class ExternalSecret(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=253)
+    name: SecretName
     key: str | None = Field(default=None, description="api_key: the key holding the API key")
     token_key: str | None = Field(default=None, description="admin: the key holding a token")
     username_key: str | None = Field(default=None, description="admin: basic auth username key")
