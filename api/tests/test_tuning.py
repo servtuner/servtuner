@@ -11,6 +11,7 @@ from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -955,3 +956,104 @@ def test_the_answer_names_the_pool_it_measured() -> None:
         "pool sized to a 131,072-token KV cache"
     )
     assert pool_phrase({"groups": 64}) == "64 prefix groups"
+
+
+def cancel_during(engine: TuningService, session_id: str, owner: Any, method: str) -> None:
+    """Make the next call of ``owner.method`` find the session cancelled, as a request on another
+    thread does while a tick is in that call."""
+    real = getattr(owner, method)
+
+    def cancelled_first(*args: Any, **kwargs: Any) -> Any:
+        setattr(owner, method, real)
+        assert engine.cancel(session_id).status == "cancelled"
+        return real(*args, **kwargs)
+
+    setattr(owner, method, cancelled_first)
+
+
+def test_a_cancel_while_a_tick_proposes_stands(service: RunService) -> None:
+    proposer = ScriptedProposer(propose(RUN), propose(RUN))
+    engine, managed = tuning(service, proposer)
+    session = engine.create(new_session(service))
+    cancel_during(engine, session.id, proposer, "propose")
+    row = engine.tick(session.id)
+    assert (row.status, row.step) == ("cancelled", None)
+    assert engine.tick(session.id).status == "cancelled"
+    assert managed.deployed == []
+
+
+def test_a_cancel_while_a_tick_deploys_frees_the_gpu(service: RunService) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
+    session = engine.create(new_session(service))
+    engine.tick(session.id)  # propose
+    cancel_during(engine, session.id, managed, "deploy")
+    row = engine.tick(session.id)
+    assert (row.status, row.step) == ("cancelled", None)
+    assert len(managed.deployed) == 1
+    assert managed.scaled_down == 2  # by the cancel, and again after the deploy it overlapped
+
+
+def test_a_cancel_while_a_tick_starts_a_run_cancels_that_run(
+    service: RunService, runner: FakeRunner
+) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
+    session = engine.create(new_session(service))
+    engine.tick(session.id)  # propose
+    engine.tick(session.id)  # deploy
+    managed.readiness_state = "ready"
+    engine.tick(session.id)
+    cancel_during(engine, session.id, service, "create_run")
+    assert engine.tick(session.id).status == "cancelled"
+    (run_id,) = runner.requests
+    assert service.get_run(run_id).status == "cancelled"  # type: ignore[union-attr]
+
+
+def test_a_cancelled_session_says_when_its_server_could_not_be_stopped(
+    service: RunService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(RUN)))
+    session = engine.create(new_session(service))
+
+    def refuse(target_id: str) -> None:
+        raise RuntimeError("the API server is down")
+
+    monkeypatch.setattr(managed, "scale_down", refuse)
+    row = engine.cancel(session.id)
+    assert row.status == "cancelled"
+    assert row.outcome == {"reason": "cancelled", "scale_down_error": "the API server is down"}
+
+
+def test_a_tick_that_outlasts_its_cancel_leaves_a_newer_sessions_server(
+    service: RunService,
+) -> None:
+    engine, managed = tuning(service, ScriptedProposer(*[propose(RUN)] * 4))
+    first = engine.create(new_session(service))
+    engine.tick(first.id)  # propose
+    deploy = managed.deploy
+
+    def overtaken(*args: Any, **kwargs: Any) -> Any:
+        managed.deploy = deploy  # type: ignore[method-assign]
+        engine.cancel(first.id)
+        engine.create(SessionCreate.model_validate(new_session_body(first.managed_target_id)))
+        return deploy(*args, **kwargs)
+
+    managed.deploy = overtaken  # type: ignore[method-assign]
+    assert engine.tick(first.id).status == "cancelled"
+    assert managed.scaled_down == 1  # by the cancel, before the newer session
+
+
+def test_an_ended_session_frees_the_gpu_when_a_run_cannot_be_cancelled(
+    service: RunService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(RUN), propose(RUN)))
+    session = engine.create(new_session(service))
+    engine.tick(session.id)  # propose
+    engine.tick(session.id)  # deploy
+    managed.readiness_state = "ready"
+    engine.tick(session.id)
+    cancel_during(engine, session.id, service, "create_run")
+    down = Mock(side_effect=RuntimeError("the API server is down"))
+    monkeypatch.setattr(service, "cancel_run", down)
+    with pytest.raises(RuntimeError):
+        engine.tick(session.id)
+    assert managed.scaled_down == 2  # by the cancel, and after the run it could not stop
