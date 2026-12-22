@@ -177,7 +177,9 @@ GET    /managed-targets           and POST, GET/PUT/DELETE /managed-targets/{id}
                                   a PUT that moves it redeploys a running target first; a new sidecar, or one that names
                                   another class, is refused (422) on a cluster without DRA or without that DeviceClass,
                                   and saved with warnings when its GPUs may not be allocated now (none published, a
-                                  class whose selectors servtuner cannot read, DRA unreadable); other edits never ask
+                                  class whose selectors servtuner cannot read, DRA unreadable); other edits never ask;
+                                  a PUT that changes how a deployed (or scaled-down) one is found is refused (409):
+                                  placement, and on Kubernetes name or namespace, on a host launcher_url
 POST   /managed-targets/{id}/deploy  {knobs}: apply with these vLLM knobs (202); GET .../readiness polls once
                                   (pending | ready | infeasible | failed); POST .../scale-down frees the GPU
                                   and stamps deployment.scaled_down_at (a deploy clears it);

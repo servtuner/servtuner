@@ -611,6 +611,36 @@ def test_an_unreachable_launcher_is_named(tmp_path: Path) -> None:
     assert result.status == "unreachable" and "http://vllm-host.example:9123" in result.message
 
 
+def test_a_deployed_host_server_keeps_its_launcher(
+    client: tuple[TestClient, FakeLauncher],
+) -> None:
+    """Another launcher could never stop the server this one started."""
+    api, _ = client
+    route = f"/managed-targets/{api.post('/managed-targets', json=HOST).json()['id']}"
+    moved = {**HOST, "spec": {**HOST["spec"], "launcher_url": "http://other-host.example:9123"}}
+    assert api.put(route, json=moved).status_code == 200
+    assert api.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+    refused = api.put(route, json=HOST)
+    assert refused.status_code == 409 and "so its launcher_url" in refused.json()["detail"]
+
+
+def test_a_deployed_host_server_can_be_renamed(client: tuple[TestClient, FakeLauncher]) -> None:
+    """Its launcher finds the server; the name and the series' namespace label only describe it."""
+    api, launcher = client
+    route = f"/managed-targets/{api.post('/managed-targets', json=HOST).json()['id']}"
+    assert api.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+    same_launcher = {**HOST["spec"], "launcher_url": f"{HOST['spec']['launcher_url']}/"}
+    renamed = api.put(
+        route,
+        json={"name": "rtx3070-new", "namespace": "other-label", "spec": same_launcher},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["run_target"]["metrics"]["namespace"] == "other-label"
+    assert api.get(f"{route}/readiness").json()["state"] == "ready"
+    assert api.delete(route).status_code == 204
+    assert launcher.requests[-1][:2] == ("DELETE", "/server")
+
+
 def test_unknown_targets_and_slots_are_refused(client: tuple[TestClient, FakeLauncher]) -> None:
     api, _ = client
     bad = api.put(

@@ -154,11 +154,17 @@ class ManagedTargetService:
         other changes in the same body deploy with it, while the same changes without a move are
         only stored until the next deploy. The redeploy restarts the pod (with LMCache in a
         sidecar, its cache starts empty). Its runs record the placement from the spec, so the pod
-        must match it; a deploy the new spec cannot have leaves both unchanged. ``warnings`` as
-        for create."""
+        must match it; a deploy the new spec cannot have leaves both unchanged. A change that would
+        lose track of what is deployed is refused (``_moved``). ``warnings`` as for create."""
         row = self.get(target_id)
         body = self._checked(raw, current_id=target_id)
         stored = parse_spec(row.spec)
+        if row.deployment is not None and (moved := _moved(row, stored, body)):
+            raise TargetConflictError(
+                f"{row.name} has a deployment, running or scaled down, so its {', '.join(moved)}"
+                " cannot change: servtuner would lose track of what it deployed. Delete the server"
+                " and add it again instead"
+            )
         found = self._sidecar_warnings(body.spec, stored) + self._key_secret_warnings(
             body.spec, stored
         )
@@ -575,3 +581,20 @@ class ManagedTargetService:
         if refusal is not None:
             raise TargetInputError([f"spec.kv_offload.placement: {refusal}"])
         return [] if warning is None else [f"spec.kv_offload.placement: {warning}"]
+
+
+def _moved(
+    row: ManagedTargetRow, stored: ManagedTargetSpec | HostTargetSpec, body: ManagedTargetCreate
+) -> list[str]:
+    """What an update changes of how a deployment is found: a Kubernetes server's objects by name in
+    the namespace, a host's server through its launcher (its name and namespace only label it). A
+    deployment left behind would hold its GPU with nothing to stop it, a scaled-down one its
+    objects."""
+    ways: dict[str, tuple[str, str | None]] = {"placement": (stored.placement, body.spec.placement)}
+    if isinstance(stored, HostTargetSpec):
+        new_url = getattr(body.spec, "launcher_url", "")
+        ways["launcher_url"] = (stored.launcher_url.rstrip("/"), new_url.rstrip("/"))
+    else:
+        ways["name"] = (row.name, body.name)
+        ways["namespace"] = (row.namespace, body.namespace)
+    return [way for way, (current, new) in ways.items() if current != new]

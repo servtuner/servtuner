@@ -283,6 +283,73 @@ def test_deploy_poll_scale_down_and_teardown(deploying: TestClient, cluster: Fak
     assert {ref.kind for ref in cluster.deleted} == {"Deployment", "PodMonitor", "Service"}
 
 
+HOST_BODY: dict[str, Any] = {
+    "name": "qwen",
+    "namespace": MANAGED_NAMESPACE,
+    "spec": {
+        "placement": "host",
+        "launcher_url": "http://vllm-host.example:9123",
+        "endpoint": "http://vllm-host.example:8000/v1",
+        "model": "Qwen/Qwen3-32B",
+        "metrics": {"job": "servtuner-external", "pod": "vllm-lan"},
+    },
+}
+
+
+@pytest.mark.parametrize("scaled_down", [False, True])
+@pytest.mark.parametrize(
+    ("body", "changed"), [({**QWEN, "name": "qwen-new"}, "name"), (HOST_BODY, "placement")]
+)
+def test_a_deployed_server_keeps_what_its_objects_are_found_by(
+    deploying: TestClient,
+    cluster: FakeCluster,
+    body: dict[str, Any],
+    changed: str,
+    scaled_down: bool,
+) -> None:
+    """Its objects carry its name: renamed or moved, the Deployment would keep its GPU unseen."""
+    target = deploying.post("/managed-targets", json=QWEN).json()
+    route = f"/managed-targets/{target['id']}"
+    assert deploying.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+    if scaled_down:
+        assert deploying.post(f"{route}/scale-down").status_code == 204
+    before = deploying.get(route).json()
+    refused = deploying.put(route, json=body)
+    assert refused.status_code == 409, refused.text
+    assert f"so its {changed}" in refused.json()["detail"]
+    assert deploying.get(route).json() == before
+    # The server is still found, so deleting it removes its Deployment.
+    assert deploying.delete(route).status_code == 204
+    assert ObjectRef("apps/v1", "Deployment", NAMESPACE, NAME) not in cluster.objects
+
+
+def test_a_server_deployed_before_the_managed_namespace_changed_stays_where_it_is(
+    engine: Engine, data_dir: Path, deploying: TestClient
+) -> None:
+    target = deploying.post("/managed-targets", json=QWEN).json()
+    route = f"/managed-targets/{target['id']}"
+    assert deploying.post(f"{route}/deploy", json={"knobs": {}}).status_code == 202
+
+    def service_in_another_namespace():  # type: ignore[no-untyped-def]
+        service = build_service(engine, FakeRunner(), data_dir)
+        service.managed_targets = ManagedTargetService(
+            service._repository,  # noqa: SLF001 - the test assembles the service by hand
+            "another-namespace",
+        )
+        return service
+
+    with TestClient(create_app(service_in_another_namespace)) as moved:
+        refused = moved.put(route, json={**QWEN, "namespace": None})
+    assert refused.status_code == 409 and "so its namespace" in refused.json()["detail"]
+
+
+def test_a_server_never_deployed_may_be_renamed_and_moved(deploying: TestClient) -> None:
+    target = deploying.post("/managed-targets", json=QWEN).json()
+    moved = deploying.put(f"/managed-targets/{target['id']}", json={**HOST_BODY, "name": "other"})
+    assert moved.status_code == 200, moved.text
+    assert (moved.json()["name"], moved.json()["spec"]["placement"]) == ("other", "host")
+
+
 def test_deploy_refuses_an_unknown_knob_and_a_foreign_object(
     deploying: TestClient, cluster: FakeCluster
 ) -> None:
