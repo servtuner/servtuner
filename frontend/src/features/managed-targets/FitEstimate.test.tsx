@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FitEstimate, KnobDescription } from "../../api/types";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
@@ -86,6 +86,18 @@ describe("the fit estimate on the managed server form", () => {
     await waitFor(() => expect(sent).toHaveLength(1)); // once, after typing stopped
     expect(screen.queryByText(/can't hold the/)).toBeNull(); // 200Gi by default
     expect(screen.queryByText(/^Tight:/)).toBeNull(); // not tight: no line
+  });
+
+  it("sets no timer while the form is idle", async () => {
+    answer(estimate);
+    renderApp("/managed-targets/new?placement=kubernetes");
+    await typeModel("Qwen/Qwen3-8B");
+    await screen.findByLabelText("Fit estimate");
+    const timers = vi.spyOn(window, "setTimeout");
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // over two of its 600 ms waits
+    const waits = timers.mock.calls.filter(([, delay]) => delay === 600);
+    timers.mockRestore();
+    expect(waits).toEqual([]);
   });
 
   it("counts the KV offload tier as it is typed, and says when the memory does not fit", async () => {

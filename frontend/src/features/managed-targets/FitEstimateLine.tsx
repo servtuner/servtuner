@@ -1,5 +1,5 @@
 import { Anchor, Collapse, List, Stack, Text } from "@mantine/core";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useCan } from "../../api/auth";
@@ -23,7 +23,9 @@ export function FitEstimateLine({ state, memoryTierGb }: { state: FormState; mem
   // The estimate is for adding a server (targets.write): other roles would only get a refusal.
   const canEstimate = useCan("targets.write");
   const { catalog } = useKnobsByName(state.server);
-  const [request] = useDebouncedValue(estimateRequest(state, catalog, memoryTierGb), ESTIMATE_DEBOUNCE_MILLISECONDS);
+  // The same object until something changes: a new one on every render would start the wait again after each.
+  const wanted = useMemo(() => estimateRequest(state, catalog, memoryTierGb), [state, catalog, memoryTierGb]);
+  const [request] = useDebouncedValue(wanted, ESTIMATE_DEBOUNCE_MILLISECONDS);
   const estimate = useQuery({
     queryKey: ["managed-target-estimate", request],
     enabled: request !== null && canEstimate,
