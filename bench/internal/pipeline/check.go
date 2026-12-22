@@ -592,7 +592,7 @@ func (c *checker) metrics(ctx context.Context) {
 func (c *checker) gpuMetrics(ctx context.Context) {
 	started := time.Now()
 	asked := c.request.Prometheus != nil && slices.Contains(c.request.Prometheus.OptionalCatalogs, string(spec.CatalogNameDcgm))
-	if c.target.Type != spec.TargetTypeVllm && !asked {
+	if !c.target.Type.IsModelServer() && !asked {
 		c.record(spec.CheckNameGpuMetrics, spec.CheckStepStatusSkipped, time.Time{}, "Not a GPU server, and the dcgm catalog is not asked for.")
 		return
 	}

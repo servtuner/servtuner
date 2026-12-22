@@ -642,6 +642,17 @@ func TestWithoutTargetRPSThereIsNoReplicaCountOrHPAMaximum(t *testing.T) {
 	}
 }
 
+// A model server's load is on its GPU, so its CPU says nothing about when to scale.
+func TestAModelServerGetsNoHPACPUTarget(t *testing.T) {
+	for _, server := range []string{"vllm", "sglang"} {
+		f := newFixture()
+		f.targetType = server
+		if has(recommend(t, f), "cpu_utilization") {
+			t.Errorf("%s got an HPA CPU target", server)
+		}
+	}
+}
+
 func TestTheResourcesPatchIsReadyToApply(t *testing.T) {
 	f := newFixture()
 	f.targetType = "bifrost"
