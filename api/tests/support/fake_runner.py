@@ -22,7 +22,10 @@ class FakeRunner:
         return self._statuses.get(handle.run_id, RunnerStatus(RunnerState.RUNNING))
 
     def cancel(self, handle: RunHandle) -> None:
-        self.cancelled.append(handle.run_id)
+        if handle.run_id not in self.cancelled:
+            self.cancelled.append(handle.run_id)
+        # As a real runner: bench stops, unless it had already ended.
+        self._statuses.setdefault(handle.run_id, RunnerStatus(RunnerState.CANCELLED))
 
     def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         yield from (f"log of {handle.run_id}",)

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from servtuner_api.app import create_app
+from servtuner_api.database import RunRow
 from servtuner_api.routes import planning
-from servtuner_api.runner import RunnerState
+from servtuner_api.runner import LaunchRequest, RunHandle, RunnerState
+from servtuner_api.service import RunService
 from servtuner_api.version import DEV_VERSION, BuildInfo
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -249,3 +252,36 @@ def test_a_runs_log_comes_from_its_runner(client: TestClient) -> None:
     assert log.json() == {"source": "bench", "lines": [f"log of {run['id']}"]}
     assert client.get(f"/runs/{run['id']}/logs?tail_lines=0").status_code == 422
     assert client.get("/runs/01ARZ3NDEKTSV4RRFFQ69G5FAV/logs").status_code == 404
+
+
+def test_a_run_cancelled_while_it_launches_is_stopped(
+    service: RunService, fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runner knows nothing to stop when the cancel comes, then starts bench."""
+    launch = fake_runner.launch
+
+    def cancelled_first(request: LaunchRequest) -> RunHandle:
+        with monkeypatch.context() as unknown:
+            unknown.setattr(fake_runner, "cancel", Mock())
+            service.cancel_run(request.run_id)
+        return launch(request)
+
+    monkeypatch.setattr(fake_runner, "launch", cancelled_first)
+    run = service.create_run(run_spec_bytes())
+    wait_until(lambda: fake_runner.cancelled == [run.id], "bench to be stopped")
+    assert service.get_run(run.id).status == "cancelled"  # type: ignore[union-attr]
+
+
+def test_a_run_cancelled_before_it_launches_never_starts(
+    service: RunService, fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = service._repository  # noqa: SLF001 - the cancel lands between insert and launch
+    insert = repository.insert
+
+    def then_cancelled(run: RunRow) -> None:
+        insert(run)
+        service.cancel_run(run.id)
+
+    monkeypatch.setattr(repository, "insert", then_cancelled)
+    assert service.create_run(run_spec_bytes()).status == "cancelled"
+    assert fake_runner.requests == {}

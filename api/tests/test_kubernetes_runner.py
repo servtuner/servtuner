@@ -419,6 +419,20 @@ def test_cancel_deletes_the_job_and_reports_cancelled() -> None:
     assert runner.status(handle).state is RunnerState.CANCELLED
 
 
+def test_a_cancel_while_the_job_is_created_deletes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster = FakeCluster()
+    runner = KubernetesJobRunner(config(), cluster)
+    create = cluster.create_job
+
+    def cancelled_first(job: Job) -> OwnerReference:
+        runner.cancel(RunHandle(RUN_ID, NAME))  # finds no Job yet
+        return create(job)
+
+    monkeypatch.setattr(cluster, "create_job", cancelled_first)
+    runner.launch(LaunchRequest(RUN_ID, json.dumps({}).encode(), "run-token"))
+    assert cluster.get_job(NAME) is None
+
+
 def test_a_vanished_job_is_failed() -> None:
     cluster = FakeCluster()
     runner, handle = launch(cluster)

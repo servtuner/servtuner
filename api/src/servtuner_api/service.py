@@ -462,9 +462,10 @@ class RunService:
         """Launch the run's job with a run token minted now: unique to this launch, so a
         relaunch's token replaces the last one, and a run that never launched has none."""
         token = new_run_token()
-        self._repository.mark_launching(
+        if not self._repository.mark_launching(
             run_id, hash_run_token(token), token_expiry(self._run_token_ttl_seconds)
-        )
+        ):
+            return  # cancelled before it launched
         try:
             handle = self._runner.launch(LaunchRequest(run_id, spec_raw, token))
         except Exception as error:  # a failed launch must end the run, whatever went wrong
@@ -485,14 +486,17 @@ class RunService:
             logger.exception("indexing run %s failed", run_id)
 
     def _watch(self, handle: RunHandle) -> None:
-        """Poll the runner until it reports a final state; that state wins."""
+        """Poll the runner until it reports a final state; that state wins. A run cancelled
+        before the runner knew of it still has its bench going: it is stopped here."""
         while not self._stopping.is_set():
             try:
                 status = self._runner.status(handle)
-                self._repository.apply_runner_status(handle.run_id, status)
+                stored = self._repository.apply_runner_status(handle.run_id, status)
                 if status.is_final:
                     self._index_finished(handle.run_id)
                     return
+                if stored is RunStatus.CANCELLED:
+                    self._runner.cancel(handle)
             except Exception:  # keep watching: a transient database error must not orphan the run
                 logger.exception("polling run %s failed", handle.run_id)
             self._stopping.wait(self._runner_poll_seconds)

@@ -86,26 +86,31 @@ class RunRecords(Records):
             run.status = RunStatus.PENDING
             return True
 
-    def mark_launching(self, run_id: str, token_hash: str, token_expires_at: datetime) -> None:
-        """Pending to launching, with the run token of this launch."""
+    def mark_launching(self, run_id: str, token_hash: str, token_expires_at: datetime) -> bool:
+        """Pending to launching, with the run token of this launch; False when the run is no longer
+        pending (cancelled), so it must not launch."""
         with self._sessions.begin() as session:
             run = self._locked(session, run_id)
-            if run.status == RunStatus.PENDING:
-                run.status = RunStatus.LAUNCHING
+            if run.status != RunStatus.PENDING:
+                return False
+            run.status = RunStatus.LAUNCHING
             run.token_hash, run.token_expires_at = token_hash, token_expires_at
+            return True
 
-    def apply_runner_status(self, run_id: str, runner_status: RunnerStatus) -> None:
+    def apply_runner_status(self, run_id: str, runner_status: RunnerStatus) -> RunStatus:
+        """Record what the runner reports, unless the run has ended; return the run's status."""
         with self._sessions.begin() as session:
             run = self._locked(session, run_id)
             if is_final(run.status):
-                return
+                return RunStatus(run.status)
             if runner_status.state is RunnerState.RUNNING:
                 self._begin_running(run)
-                return
+                return RunStatus(run.status)
             run.status = RunStatus(runner_status.state.value)
             run.exit_code = runner_status.exit_code
             run.failure_message = runner_status.message
             run.finished_at = utc_now()
+            return RunStatus(run.status)
 
     def mark_launch_failed(self, run_id: str, message: str) -> None:
         self.apply_runner_status(run_id, RunnerStatus(RunnerState.FAILED, message=message))
