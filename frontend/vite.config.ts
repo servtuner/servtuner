@@ -13,6 +13,10 @@ const fixtureDirs = ["../schema/examples", "../bench/testdata/analysis"].map((di
 // Playwright smoke test (e2e/smoke.py) uses it.
 const devApi = process.env.SERVTUNER_DEV_API;
 
+// The limit of every test. Tests that type whole forms take 5 s here and 15 s on four busy cores, and one that
+// times out goes on typing into the next; 60 s is reached only by a test that is stuck.
+const TEST_TIMEOUT_MS = 60_000;
+
 export default defineConfig({
   base: "./",
   plugins: [react()],
@@ -24,6 +28,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
     css: false,
+    testTimeout: TEST_TIMEOUT_MS,
     exclude: ["e2e/**", "node_modules/**"],
   },
 });

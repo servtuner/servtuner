@@ -632,7 +632,7 @@ describe("managed server list", () => {
         },
       },
     });
-  }, 15_000); // types a whole form
+  });
 
   it("offers SGLang for a host target, and labels its fields by the chosen server", async () => {
     const user = userEvent.setup();
@@ -769,7 +769,7 @@ describe("managed server list", () => {
     expect(JSON.stringify(created)).not.toMatch(/secret-value/);
     expect(created?.spec).toMatchObject({ kv_offload: { kind: "lmcache", memory_tier_gb: 8 } });
     expect(pasted.lmcache_api_key).toEqual({ value: "lmcache-secret-value" });
-  }, 15_000); // typed steps
+  });
 
   it("keeps a typed endpoint when the launcher URL changes (a port proxy)", () => {
     const fields = { ...initialState().fields, launcherUrl: "http://a:9123", endpoint: "http://a:8080/v1" };

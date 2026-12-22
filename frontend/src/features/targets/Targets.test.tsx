@@ -386,5 +386,5 @@ describe("a saved target's prices", () => {
       hourly: { kind: "node_type", node_type: "g6.xlarge", gpu_count: 1, gpu_model: null },
       token: { source: "manual", usd_per_1m_input_tokens: 0.2, usd_per_1m_output_tokens: 0.8 },
     });
-  }, 15_000); // types a whole form
+  });
 });

@@ -198,7 +198,7 @@ describe("tuning", () => {
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: /^Managed server/ })).toHaveValue("rtx (Qwen/Qwen3-32B)"),
     );
-  }, 15_000); // types a whole host form
+  });
 
   it("starts from the only server and the first preset, with its SLOs", async () => {
     server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([target])));
@@ -208,7 +208,7 @@ describe("tuning", () => {
     expect(screen.getByRole("combobox", { name: /^Workload preset/ })).toHaveValue("chat-short@1");
     expect(screen.getByLabelText("TTFT p95")).toHaveValue("500ms");
     expect(screen.queryByText(/^To start,/)).toBeNull();
-  }, 15_000); // the whole session form renders
+  });
 
   it("says what is missing when Start session can't start", async () => {
     server.use(http.get(`${API}/managed-targets`, () => HttpResponse.json([])));
@@ -332,7 +332,7 @@ describe("tuning", () => {
       await within(fixed).findByRole("option", { name: /GPU memory utilization/, hidden: true }),
     ).toBeInTheDocument();
     expect(within(listbox).queryByText("LMCache")).toBeNull(); // a group with no match goes
-  }, 20_000); // typed steps
+  });
 
   it("shows no LMCache knobs for a server without KV offload", async () => {
     const user = userEvent.setup();
@@ -402,7 +402,7 @@ describe("tuning", () => {
         { name: "vllm.enable_prefix_caching", tier: "fine_tuning", values: [false, true] },
       ],
     });
-  }, 20_000); // many typed steps
+  });
 
   it("ranks by what the target can compute, cost included when it is priced", async () => {
     const user = userEvent.setup();
@@ -435,7 +435,7 @@ describe("tuning", () => {
     // Left empty, stage duration and warmup are not sent: the api's defaults apply.
     expect(created).not.toHaveProperty("stage_duration");
     expect(created).not.toHaveProperty("warmup");
-  }, 15_000);
+  });
 
   it("starts the probes from the target's own SLO-max for the preset, else the preset's hint", async () => {
     const user = userEvent.setup();
@@ -583,7 +583,7 @@ describe("tuning", () => {
     await waitFor(() => expect(created).toBeDefined());
     expect(created).toMatchObject({ reuse_from: [done.id] });
     expect(created).not.toHaveProperty("confirm_same_vllm");
-  }, 15_000);
+  });
 
   it("says when the repeats found no significant winner", async () => {
     // The RTX 3070 confirmation of 2026-11-24: 1024 and 2048 batched tokens overlapped.
@@ -864,6 +864,8 @@ describe("tuning", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Deploy this configuration" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/managed-targets/${target.id}`));
     expect(deployed).toEqual({ knobs: { "vllm.tensor_parallel_size": 2 } });
+    // Its page has loaded, so none of its requests reaches the next test's handlers.
+    expect(await screen.findByRole("heading", { name: target.name })).toBeInTheDocument();
   });
 
   it("knows its deleted server from the list, with no request for it", async () => {

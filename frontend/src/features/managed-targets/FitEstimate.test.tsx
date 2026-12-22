@@ -116,7 +116,7 @@ describe("the fit estimate on the managed server form", () => {
     await user.clear(screen.getByRole("textbox", { name: /^Image/ }));
     await user.type(screen.getByRole("textbox", { name: /^Image/ }), "lmsysorg/sglang:v0.5.23-runtime");
     expect(screen.getByRole("button", { name: "Save managed server" })).toBeEnabled(); // nothing to turn off
-  }, 15_000); // typed steps
+  });
 
   it("shows the api's refusal of the memory tier under its field, with Advanced left closed", async () => {
     const user = userEvent.setup();
@@ -146,7 +146,7 @@ describe("the fit estimate on the managed server form", () => {
     const tier = screen.getByRole("textbox", { name: /Memory tier \(GB\)/ });
     await waitFor(() => expect(tier).toHaveAccessibleDescription(/^Memory tier \(GB\) must be at most 4096/));
     expect(screen.getByRole("button", { name: /^Advanced:/ })).toHaveAttribute("aria-expanded", "false");
-  }, 15_000); // typed steps
+  });
 
   it("warns when a host's GPUs are too small, without blocking Save", async () => {
     answer({

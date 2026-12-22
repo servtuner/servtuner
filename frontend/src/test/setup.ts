@@ -24,9 +24,9 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
-// Lazy pages (Compare, Experiment: ECharts) load a chunk on first render. With every test file running
-// in parallel that can take longer than Testing Library's default 1 s, which made findBy* flaky.
-const ASYNC_UTIL_TIMEOUT_MS = 5000;
+// Lazy pages (Compare, Experiment: ECharts) load a chunk on first render, which takes over 5 s on four busy cores.
+// Well below the test's own limit (vite.config.ts), so a findBy* that never finds says what it looked for.
+const ASYNC_UTIL_TIMEOUT_MS = 20_000;
 configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));

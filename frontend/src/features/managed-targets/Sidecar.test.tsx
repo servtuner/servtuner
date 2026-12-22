@@ -122,7 +122,7 @@ describe("LMCache in a sidecar, on the form", () => {
       memory_tier_gb: 16,
       api_key: { name: "lmcache-key", key: "token" },
     });
-  }, 15_000); // types a whole form
+  });
 
   it("sends a typed device class, one the cluster does not list included", async () => {
     const user = userEvent.setup();
@@ -140,7 +140,7 @@ describe("LMCache in a sidecar, on the form", () => {
     await user.type(screen.getByRole("combobox", { name: /^GPU device class/ }), "gpu.example.com");
     await user.click(screen.getByRole("button", { name: "Save managed server" }));
     await waitFor(() => expect(created?.spec.kv_offload).toMatchObject({ device_class: "gpu.example.com" }));
-  }, 15_000); // types a whole form
+  });
 
   it("shows a stored device class the cluster does not list, and keeps it", async () => {
     const user = userEvent.setup();
