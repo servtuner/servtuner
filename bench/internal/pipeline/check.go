@@ -239,7 +239,7 @@ func (c *checker) transport(ctx context.Context) {
 	}
 	c.hop, c.client = hop, client
 	if !hop.TLS {
-		c.record(spec.CheckNameTls, spec.CheckStepStatusOk, started, "Plain HTTP, as tls.enabled false declares: servtuner does not encrypt this hop, so a service mesh or an encrypted network must.")
+		c.record(spec.CheckNameTls, spec.CheckStepStatusOk, started, "Plain HTTP, as the target says (TLS off): servtuner does not encrypt this hop, so a service mesh or an encrypted network must.")
 		return
 	}
 	config, err := tlsconfig.ClientConfig(hop)
@@ -321,6 +321,8 @@ func (c *checker) auth(ctx context.Context) {
 		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "%d from GET %s: the server needs an API key and the target has none (target.auth).", response.StatusCode, request.URL.Path)
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "%d from GET %s: the API key was rejected.", response.StatusCode, request.URL.Path)
+	case response.StatusCode == http.StatusNotFound && !strings.HasSuffix(strings.TrimRight(c.target.Endpoint, "/"), "/v1"):
+		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "GET %s returned 404: the endpoint does not end in /v1, where OpenAI-compatible servers usually serve their API. Add /v1 to the endpoint.", request.URL.Path)
 	default:
 		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "GET %s returned %d: %s", request.URL.Path, response.StatusCode, excerpt(body, token))
 	}
@@ -417,7 +419,7 @@ func (c *checker) generate(ctx context.Context) {
 // uses; the result is recorded as the workload check.
 func (c *checker) readWorkload(ctx context.Context) {
 	if c.target.Workload == nil {
-		c.workload = &spec.TargetCheck{Name: spec.CheckNameWorkload, Status: spec.CheckStepStatusSkipped, Message: "Not a Kubernetes workload (the target names no target.workload)."}
+		c.workload = &spec.TargetCheck{Name: spec.CheckNameWorkload, Status: spec.CheckStepStatusSkipped, Message: "Not a Kubernetes workload (the target names none)."}
 		return
 	}
 	started := time.Now()

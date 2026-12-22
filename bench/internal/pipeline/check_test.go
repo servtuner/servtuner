@@ -143,6 +143,15 @@ func TestCheckTargetWarnsWhenTheServerListsNoModels(t *testing.T) {
 	}
 }
 
+func TestCheckTargetSaysWhenTheEndpointLacksV1(t *testing.T) {
+	server := tlstest.NewPlainServer(t, fakeOpenAI("tiny"))
+	request := checkRequest(t, fmt.Sprintf(`{"target": %s}`, plainTarget(server.URL, "tiny", false)))
+	result := CheckTarget(context.Background(), CheckOptions{SecretsDir: t.TempDir()}, request)
+	if auth := checkNamed(t, result, spec.CheckNameAuth); auth.Status != spec.CheckStepStatusFailed || !strings.Contains(auth.Message, "Add /v1 to the endpoint") {
+		t.Errorf("auth: %s %q", auth.Status, auth.Message)
+	}
+}
+
 func TestCheckTargetSaysWhatIsWrongWithTheKeyOrModel(t *testing.T) {
 	server := tlstest.NewPlainServer(t, fakeOpenAI("tiny", "other"))
 	for _, scenario := range []struct {
