@@ -494,11 +494,9 @@ func (d *Deriver) cumulativeOf(entry input.SeriesRef, keep func(map[string]strin
 	if err != nil {
 		return nil, err
 	}
-	var born func(input.Series) input.Series
-	if entry.Catalog == spec.CatalogNameLmcache {
-		if born, err = d.lmcacheBirths(); err != nil {
-			return nil, err
-		}
+	born, err := d.births(entry.Catalog)
+	if err != nil {
+		return nil, err
 	}
 	var totals [][]input.Sample
 	for _, one := range series {
@@ -508,23 +506,31 @@ func (d *Deriver) cumulativeOf(entry input.SeriesRef, keep func(map[string]strin
 		if !d.isTargetOrUnlabelled(one.Labels) {
 			continue
 		}
-		if born != nil {
-			one = born(one)
-		}
-		totals = append(totals, runningTotal(one.Samples))
+		totals = append(totals, runningTotal(born(one).Samples))
 	}
 	return mergeCarryForward(totals), nil
 }
 
-// lmcacheBirths starts each LMCache counter series from zero when it was born
-// during the run. LMCache exports most counters only after their first event,
-// so a series' first sample already holds what happened since the scrape
-// before, which runningTotal would count as its baseline. Its memory tier fill
-// gauge is exported from boot: a counter series that first appears after the
-// gauge's first sample on the same pod was zero at the gauge's last sample
-// before, so that zero is put in front of it.
-func (d *Deriver) lmcacheBirths() (func(input.Series) input.Series, error) {
-	alive, err := d.matrix(LMCacheL1Usage)
+// bootGauges are, for the servers that export a counter only after its first
+// event, a gauge they export from boot: LMCache's memory tier fill and SGLang's
+// running requests.
+var bootGauges = map[spec.CatalogName]input.SeriesRef{
+	spec.CatalogNameLmcache: LMCacheL1Usage,
+	spec.CatalogNameSglang:  SGLangRunning,
+}
+
+// births starts each counter series of a server in bootGauges from zero when it
+// was born during the run; another server's series stay as they are. The first
+// sample of such a series already holds what happened since the scrape before,
+// which runningTotal would count as its baseline. A series that first appears
+// after the boot gauge's first sample on the same pod was zero at the gauge's
+// last sample before, so that zero is put in front of it.
+func (d *Deriver) births(catalog spec.CatalogName) (func(input.Series) input.Series, error) {
+	bootGauge, exportsLate := bootGauges[catalog]
+	if !exportsLate {
+		return func(counter input.Series) input.Series { return counter }, nil
+	}
+	alive, err := d.matrix(bootGauge)
 	if err != nil {
 		return nil, err
 	}
@@ -768,9 +774,13 @@ func (d *Deriver) sglangCumulative(entry input.SeriesRef) ([]input.Sample, error
 	if err != nil {
 		return nil, err
 	}
+	born, err := d.births(entry.Catalog)
+	if err != nil {
+		return nil, err
+	}
 	totals := make([][]input.Sample, 0, len(series))
 	for _, one := range series {
-		totals = append(totals, runningTotal(one.Samples))
+		totals = append(totals, runningTotal(born(one).Samples))
 	}
 	return mergeCarryForward(totals), nil
 }

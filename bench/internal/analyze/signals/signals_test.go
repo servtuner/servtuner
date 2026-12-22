@@ -465,29 +465,39 @@ func TestVLLMSeriesWinOverSGLangs(t *testing.T) {
 	}
 }
 
-// TestLMCacheCountersBornMidRunCountTheirFirstValue: LMCache exports a counter
-// only after its first event, so a series that first appears after the memory
-// tier gauge did was zero at the gauge's sample before. A series there from the
-// gauge's first sample, or on a pod without the gauge, keeps its first value as
-// its baseline.
-func TestLMCacheCountersBornMidRunCountTheirFirstValue(t *testing.T) {
+// TestCountersBornMidRunCountTheirFirstValue: LMCache and SGLang export a counter
+// only after its first event, so a series that first appears after the gauge
+// they export from boot was zero at the gauge's sample before. A series there
+// from the gauge's first sample, or on a pod without the gauge, keeps its first
+// value as its baseline.
+func TestCountersBornMidRunCountTheirFirstValue(t *testing.T) {
 	onPod := func(pod string, from int, values ...float64) input.Series {
 		series := input.Series{Labels: map[string]string{"pod": pod}, Samples: samples(append(make([]float64, from), values...)...)}
 		series.Samples = series.Samples[from:]
 		return series
 	}
-	gauge := onPod("vllm-0", 0, 0.1, 0.2, 0.3, 0.4)
-	// 7 allocation failures in the second interval: the series appears at 7.
-	born := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-0", 2, 7, 7)}}
-	if got := signal(t, derive(born), input.LMCacheAllocFailures); !equal(got, []float64{0, 7, 7}) {
-		t.Errorf("born mid-run = %v, want [0 7 7] (from the zero at the gauge's sample before)", got)
-	}
-	there := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-0", 0, 7, 7)}}
-	if got := signal(t, derive(there), input.LMCacheAllocFailures); !equal(got, []float64{0, 0}) {
-		t.Errorf("there from the start = %v, want [0 0]", got)
-	}
-	elsewhere := input.MapMatrix{LMCacheL1Usage: {gauge}, LMCacheNoAlloc: {onPod("vllm-1", 2, 7, 7)}}
-	if got := signal(t, derive(elsewhere), input.LMCacheAllocFailures); !equal(got, []float64{0, 0}) {
-		t.Errorf("no gauge on its pod = %v, want [0 0]", got)
+	for _, server := range []struct {
+		gauge, counter input.SeriesRef
+		signal         input.Signal
+	}{
+		{LMCacheL1Usage, LMCacheNoAlloc, input.LMCacheAllocFailures},
+		{SGLangRunning, SGLangRetracted, input.Preemptions},
+		{SGLangRunning, SGLangCached, input.PrefixCacheHits},
+	} {
+		for _, c := range []struct {
+			name    string
+			counter input.Series
+			want    []float64
+		}{
+			// 7 events in the second interval: the series appears at 7.
+			{"born mid-run, from the zero at the gauge's sample before", onPod("vllm-0", 2, 7, 7), []float64{0, 7, 7}},
+			{"there from the start", onPod("vllm-0", 0, 7, 7), []float64{0, 0}},
+			{"no gauge on its pod", onPod("vllm-1", 2, 7, 7), []float64{0, 0}},
+		} {
+			matrix := input.MapMatrix{server.gauge: {onPod("vllm-0", 0, 0.1, 0.2, 0.3, 0.4)}, server.counter: {c.counter}}
+			if got := signal(t, derive(matrix), server.signal); !equal(got, c.want) {
+				t.Errorf("%s, %s = %v, want %v", server.signal, c.name, got, c.want)
+			}
+		}
 	}
 }
