@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { createContext, useContext, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { isCollection, isMap, isSeq, parseDocument, type Document } from "yaml";
+import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
   useWorkloadPresets,
   useTargets,
@@ -37,7 +37,7 @@ import { runLabelFilter } from "../managed-targets/summary";
 import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults } from "./starter";
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
-import { type Change, TARGET_LABEL } from "./savedTarget";
+import { type Change, TARGET_LABEL, withChanges } from "./savedTarget";
 import { poolChanges, selectedPreset, type Workload } from "./presets";
 import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
@@ -245,28 +245,6 @@ function SpecEditor({
       <Actions text={text} document={document} isYaml={tab === "yaml"} refused={refused} onRefused={setRefused} />
     </Stack>
   );
-}
-
-/** text with changes applied (a value of undefined or "" deletes), or unchanged when it does not
- * parse; the changes may depend on the document as it then is. */
-function withChanges(text: string, changesOf: (document: Document) => Change[]): string {
-  const next = parseDocument(text);
-  if (next.errors.length > 0) return text;
-  const changes = changesOf(next);
-  if (changes.length === 0) return text;
-  for (const [path, value] of changes) {
-    if (value === undefined || value === "") {
-      if (next.hasIn(path)) next.deleteIn(path); // nothing there is nothing to delete
-      continue;
-    }
-    // A value on the way that is not a map or list (a bare `pool:`) cannot hold the path: it goes.
-    for (let depth = 1; depth < path.length; depth++) {
-      const prefix = path.slice(0, depth);
-      if (next.hasIn(prefix) && !isCollection(next.getIn(prefix))) next.deleteIn(prefix);
-    }
-    next.setIn(path, value);
-  }
-  return next.toString();
 }
 
 function get(document: Document, path: Path): unknown {

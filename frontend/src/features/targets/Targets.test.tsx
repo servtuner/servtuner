@@ -337,6 +337,30 @@ describe("new run with a saved target", () => {
     expect(spec.target.hardware).toEqual(hardware);
     expect(spec.analysis).toEqual({ infra_pricing: infra, token_pricing: token });
   });
+
+  it("leaves none of a target's prices for the next one picked, and keeps them for Custom", async () => {
+    const infra = { source: "static", static: { gpus: { "NVIDIA GeForce RTX 3070": { usd_per_hour: 0.12 } } } };
+    const token = { source: "manual", manual: { usd_per_1m_input_tokens: 0.2, usd_per_1m_output_tokens: 0.8 } };
+    const book = { source: "aws", aws: { region: "eu-central-1" } };
+    const priced = { ...saved, run_target: saved.target, run_analysis: { infra_pricing: infra, token_pricing: token } };
+    const unpriced = { ...saved, id: "01JTARGET0000000000000000Z", name: "unpriced", run_target: saved.target };
+    server.use(
+      http.get(`${API}/targets`, () => HttpResponse.json([priced, unpriced])),
+      http.get(`${API}/run-defaults`, () => HttpResponse.json({ infra_pricing: book })),
+    );
+    renderApp("/runs/new");
+    const analysisAfterPicking = async (option: RegExp) => {
+      await userEvent.click(await screen.findByRole("combobox", { name: "Saved target" }));
+      await userEvent.click(await screen.findByRole("option", { name: option, hidden: true }));
+      await userEvent.click(screen.getByRole("tab", { name: "YAML" }));
+      const { analysis } = parse((screen.getByLabelText("RunSpec YAML") as HTMLTextAreaElement).value);
+      await userEvent.click(screen.getByRole("tab", { name: "Form" }));
+      return analysis;
+    };
+    expect(await analysisAfterPicking(/^unpriced/)).toEqual({ infra_pricing: book });
+    expect(await analysisAfterPicking(/^vllm-lan/)).toEqual({ infra_pricing: infra, token_pricing: token });
+    expect(await analysisAfterPicking(/^Custom \(edit below/)).toEqual({ infra_pricing: infra, token_pricing: token });
+  });
 });
 
 describe("a saved target's prices", () => {
