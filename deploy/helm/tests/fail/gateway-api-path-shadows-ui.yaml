@@ -1,0 +1,7 @@
+# expect: is equal to or a prefix of the UI path
+# api-versions: gateway.networking.k8s.io/v1
+postgres: {auth: password, mode: external, external: {host: db.example.test, passwordSecretRef: {name: db}}}
+tls: {enabled: false}
+gateway: {enabled: true, hostname: a.example.test, parentRefs: [{name: eg}]}
+frontend: {basePath: /a/b/}
+ingress: {apiPath: /a}

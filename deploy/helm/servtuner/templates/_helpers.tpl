@@ -104,7 +104,7 @@ The api URL written to the UI's config.json; empty keeps the image's own relativ
 when set explicitly: frontend.apiBaseUrl, or an explicit ingress.apiPath (which may lie outside the base path).
 */}}
 {{- define "servtuner.frontendApiBaseUrl" -}}
-{{- if .Values.frontend.apiBaseUrl -}}{{ .Values.frontend.apiBaseUrl }}{{- else if and .Values.ingress.enabled .Values.ingress.apiPath -}}{{ .Values.ingress.apiPath }}{{- end -}}
+{{- if .Values.frontend.apiBaseUrl -}}{{ .Values.frontend.apiBaseUrl }}{{- else if and (or .Values.ingress.enabled .Values.gateway.enabled) .Values.ingress.apiPath -}}{{ .Values.ingress.apiPath }}{{- end -}}
 {{- end -}}
 
 {{- define "servtuner.postgresName" -}}

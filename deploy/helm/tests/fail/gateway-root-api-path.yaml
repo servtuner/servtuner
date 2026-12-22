@@ -1,0 +1,6 @@
+# expect: ingress.apiPath "/" must be a path such as /api (never /)
+# api-versions: gateway.networking.k8s.io/v1
+postgres: {auth: password, mode: external, external: {host: db.example.test, passwordSecretRef: {name: db}}}
+tls: {enabled: false}
+gateway: {enabled: true, hostname: a.example.test, parentRefs: [{name: eg}]}
+ingress: {apiPath: /}
