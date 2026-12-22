@@ -45,6 +45,38 @@ func TestASeriesBornInsideTheWindowCountsFromZero(t *testing.T) {
 	}
 }
 
+// A phase starts on a nanosecond and Prometheus rounds to the millisecond, so
+// with no warmup the first sample of a counter that already counted earlier
+// traffic can fall just after the start. It is the baseline all the same.
+func TestAFirstSampleRoundedPastTheStartIsTheBaseline(t *testing.T) {
+	begun := start.Add(-400 * time.Microsecond)
+	old := input.Series{Labels: map[string]string{nameLabel: "x_count"}, Samples: []input.Sample{
+		{At: start, Value: 1_000_000}, {At: start.Add(5 * time.Second), Value: 1_000_110},
+	}}
+	if got, _ := Increase([]input.Series{old}, countSuffix, begun, begun.Add(time.Minute)); got != 110 {
+		t.Errorf("increase = %v, want the 110 since the start", got)
+	}
+}
+
+// Stages that follow each other count every scrape step once, wherever the
+// scrapes fall against their boundaries.
+func TestStagesInARowCountEveryStepOnce(t *testing.T) {
+	const steps, perStep = 36, 10 // three minutes of scrapes, 5s apart
+	for _, offset := range []time.Duration{-time.Second, -400 * time.Microsecond, 0, 400 * time.Microsecond, time.Second} {
+		var samples []input.Sample
+		for i := -1; i <= steps+1; i++ {
+			samples = append(samples, input.Sample{At: start.Add(time.Duration(i)*5*time.Second + offset), Value: float64(1000 + i*perStep)})
+		}
+		series := []input.Series{{Labels: map[string]string{nameLabel: "x_count"}, Samples: samples}}
+		for stage := range 3 {
+			from := start.Add(time.Duration(stage) * time.Minute)
+			if got, _ := Increase(series, countSuffix, from, from.Add(time.Minute)); got != 12*perStep {
+				t.Errorf("scrapes %v off the boundaries, stage %d: increase = %v, want 12 steps of %d", offset, stage, got, perStep)
+			}
+		}
+	}
+}
+
 func TestMeanAndQuantile(t *testing.T) {
 	bucket := func(bound string, values ...float64) input.Series {
 		return counter("lat_bucket", map[string]string{"le": bound}, values...)
