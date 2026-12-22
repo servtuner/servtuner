@@ -361,3 +361,34 @@ func TestCheckTargetReadsTheKVCapacity(t *testing.T) {
 		})
 	}
 }
+
+// Some servers repeat the key they refuse, and the message is stored and shown.
+func TestCheckTargetNeverRepeatsTheKeyAServerEchoes(t *testing.T) {
+	for path, name := range map[string]spec.CheckName{"/v1/models": spec.CheckNameAuth, "/v1/chat/completions": spec.CheckNameGenerate} {
+		for _, answer := range []string{
+			"Incorrect API key provided: " + checkKey,
+			// The excerpt ends inside the key.
+			strings.Repeat("x ", maxBodyExcerpt/2-4) + checkKey,
+		} {
+			healthy := fakeOpenAI("tiny")
+			server := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == path {
+					http.Error(w, answer, http.StatusBadRequest)
+					return
+				}
+				healthy.ServeHTTP(w, r)
+			}))
+			secretsDir := t.TempDir()
+			writeSecret(t, secretsDir, "vllm-key", "token", []byte(checkKey))
+			request := checkRequest(t, fmt.Sprintf(`{"target": %s, "generate": true}`, plainTarget(server.URL+"/v1", "tiny", true)))
+
+			result := CheckTarget(context.Background(), CheckOptions{SecretsDir: secretsDir}, request)
+
+			assertNoSecret(t, result)
+			check := checkNamed(t, result, name)
+			if !strings.Contains(check.Message, "returned 400") || strings.Contains(check.Message, checkKey[:6]) {
+				t.Errorf("%s = %q, want the 400 without any of the key", name, check.Message)
+			}
+		}
+	}
+}

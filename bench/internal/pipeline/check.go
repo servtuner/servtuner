@@ -270,9 +270,11 @@ func (c *checker) url(path string) string {
 	return strings.TrimRight(c.target.Endpoint, "/") + path
 }
 
-// excerpt is the start of a response body for a message.
-func excerpt(body []byte) string {
-	text := strings.TrimSpace(string(body))
+// excerpt is the start of a response body for a message, its credentials
+// redacted first (some servers repeat the key they refuse), so a cut never
+// leaves part of one that is no longer recognised.
+func excerpt(body []byte, token string) string {
+	text := strings.TrimSpace(target.RedactText(string(body), token))
 	if len(text) > maxBodyExcerpt {
 		text = text[:maxBodyExcerpt] + "…"
 	}
@@ -320,7 +322,7 @@ func (c *checker) auth(ctx context.Context) {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "%d from GET %s: the API key was rejected.", response.StatusCode, request.URL.Path)
 	default:
-		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "GET %s returned %d: %s", request.URL.Path, response.StatusCode, excerpt(body))
+		c.record(spec.CheckNameAuth, spec.CheckStepStatusFailed, started, "GET %s returned %d: %s", request.URL.Path, response.StatusCode, excerpt(body, token))
 	}
 }
 
@@ -398,7 +400,7 @@ func (c *checker) generate(ctx context.Context) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		failure, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-		c.record(spec.CheckNameGenerate, spec.CheckStepStatusFailed, started, "POST %s returned %d: %s", request.URL.Path, response.StatusCode, excerpt(failure))
+		c.record(spec.CheckNameGenerate, spec.CheckStepStatusFailed, started, "POST %s returned %d: %s", request.URL.Path, response.StatusCode, excerpt(failure, token))
 		return
 	}
 	scanner := bufio.NewScanner(response.Body)
