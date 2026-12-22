@@ -219,6 +219,32 @@ describe("LMCache in a sidecar, on the form", () => {
     expect(await screen.findByRole("alert", { name: /Saved, with a warning/ })).toHaveTextContent(warning);
   });
 
+  it("shows the server starting after a save that moves LMCache, not the old pod's Ready", async () => {
+    const user = userEvent.setup();
+    let target = withOffload({ placement: "container" }, running);
+    let readiness = { state: "ready", reason: "vLLM answers" };
+    serveDefaults({});
+    serveTarget(target);
+    server.use(
+      http.get(ROUTE, () => HttpResponse.json(target)),
+      http.get(`${ROUTE}/readiness`, () => HttpResponse.json(readiness)),
+      http.put(ROUTE, () => {
+        target = withOffload({ placement: "sidecar" }, { ...running, deployed_at: "2026-11-24T10:00:00Z" });
+        readiness = { state: "pending", reason: "vLLM is starting" };
+        return HttpResponse.json(target);
+      }),
+    );
+    renderApp(PAGE);
+    expect(await screen.findByRole("link", { name: "Benchmark" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(screen.getByText("In a sidecar"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("vLLM is starting")).toBeInTheDocument();
+    expect(screen.queryByText("Ready", { exact: true })).toBeNull();
+    expect(screen.getByRole("button", { name: "Benchmark" })).toBeDisabled();
+  });
+
   it("never warns of a redeploy for a server that is not running", async () => {
     const user = userEvent.setup();
     serveDefaults({});

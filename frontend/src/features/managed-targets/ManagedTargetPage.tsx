@@ -69,7 +69,7 @@ function notReadyReason(readiness: ManagedTargetReadiness | undefined, error: Er
 function ManagedTargetView({ target }: { target: ManagedTarget }) {
   const serverName = serverLabel(target.spec.server ?? "vllm");
   const actions = useManagedTargetActions(target.id);
-  const readiness = useManagedTargetReadiness(target.id, Boolean(target.deployment));
+  const readiness = useManagedTargetReadiness(target);
   const navigate = useNavigate();
   const failedAction = [actions.scaleDown, actions.remove].find((action) => action.isError);
   // What this install can do: an action that could only fail is disabled, with the reason.

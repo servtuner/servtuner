@@ -7,6 +7,7 @@ import { withoutSessionProvenance } from "./labels";
 import type {
   HostCredentialSlot,
   LogContainer,
+  ManagedTarget,
   ManagedTargetCreate,
   HostCreate,
   HostReadInput,
@@ -688,14 +689,15 @@ export const BOOTING_POLL_MS = 5000;
 
 /**
  * One readiness poll per refetch (a servtuner check-target once the pods are up), so it runs only
- * while the target has a deployment and stops as soon as the boot has an answer.
+ * while the target has a deployment and stops as soon as the boot has an answer. The answer is about
+ * one deployment, so its time is in the key: a save that redeploys never keeps the old one's Ready.
  */
-export function useManagedTargetReadiness(id: string, isDeployed: boolean) {
+export function useManagedTargetReadiness({ id, deployment }: Pick<ManagedTarget, "id" | "deployment">) {
   const client = useApiClient();
   return useQuery({
-    queryKey: ["managed-target-readiness", id],
+    queryKey: ["managed-target-readiness", id, deployment?.deployed_at],
     queryFn: () => client.getManagedTargetReadiness(id),
-    enabled: isDeployed,
+    enabled: Boolean(deployment),
     refetchInterval: (query) => (query.state.data?.state === "pending" ? BOOTING_POLL_MS : false),
   });
 }
