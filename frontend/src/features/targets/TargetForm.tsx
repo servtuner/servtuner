@@ -108,8 +108,11 @@ function toBody(state: FormState, existing: SavedTarget | undefined, pricing: Pr
     tls: tlsBlock(state.tls),
   };
   if (state.type === "vllm" && state.kvOffload) {
+    // The form does not show the placement, so an edit keeps it.
+    const placement = existing?.target.kv_offload?.placement;
     target.kv_offload = {
       type: "lmcache",
+      ...(placement ? { placement } : {}),
       endpoint: state.kvOffloadEndpoint.trim(),
       tls: tlsBlock(state.kvOffloadTls),
     };
