@@ -1,7 +1,7 @@
 """Plans and scenarios, RunSpec validation, and the
 catalogs bench carries: presets, search spaces, knobs."""
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from servtuner_api.deployer.lmcache import released_image
 from servtuner_api.errors import ForeignStoreError, InvalidDocumentError, UnknownRunsError
@@ -11,7 +11,7 @@ from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer
 from servtuner_api.planner import MissingCapacityModelError, PlanError, PlannerUnavailableError
 from servtuner_api.resources.planning import PlanCreate, ScenarioCreate, ScenarioResource
 from servtuner_api.resources.runs import Capabilities, RunDefaults, SpecValidationResource
-from servtuner_api.routes.common import Service, json_body_schema, unprocessable
+from servtuner_api.routes.common import RawBody, Service, json_body_schema, unprocessable
 from servtuner_api.service import RunService
 from servtuner_api.specs import ValidatorUnavailableError
 from servtuner_api.version import build_info
@@ -19,10 +19,10 @@ from servtuner_api.version import build_info
 router = APIRouter()
 
 
-async def create_plan(request: Request, service: RunService) -> Plan:
+def create_plan(body: bytes, service: RunService) -> Plan:
     """POST /plans and POST /scenarios/evaluate: one body, one set of errors."""
     try:
-        return service.scenarios.plan(await request.body())
+        return service.scenarios.plan(body)
     except InvalidDocumentError as error:
         raise unprocessable(error) from error
     except (UnknownRunsError, MissingCapacityModelError, ForeignStoreError) as error:
@@ -34,9 +34,9 @@ async def create_plan(request: Request, service: RunService) -> Plan:
 
 
 @router.post("/plans", response_model_exclude_none=True, openapi_extra=json_body_schema(PlanCreate))
-async def plan(request: Request, service: Service) -> Plan:
+def plan(body: RawBody, service: Service) -> Plan:
     """Plan replicas, HPA and totals from the runs' capacity models."""
-    return await create_plan(request, service)
+    return create_plan(body, service)
 
 
 @router.post(
@@ -44,9 +44,9 @@ async def plan(request: Request, service: Service) -> Plan:
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(PlanCreate),
 )
-async def evaluate_scenario(request: Request, service: Service) -> Plan:
+def evaluate_scenario(body: RawBody, service: Service) -> Plan:
     """The workbench's recompute: the same as POST /plans (models, inputs, overrides)."""
-    return await create_plan(request, service)
+    return create_plan(body, service)
 
 
 @router.post(
@@ -55,10 +55,10 @@ async def evaluate_scenario(request: Request, service: Service) -> Plan:
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(ScenarioCreate),
 )
-async def save_scenario(request: Request, service: Service) -> ScenarioResource:
+def save_scenario(body: RawBody, service: Service) -> ScenarioResource:
     """Save a scenario under a name; its runs must exist and its request must be valid."""
     try:
-        row = service.scenarios.save(await request.body())
+        row = service.scenarios.save(body)
     except InvalidDocumentError as error:
         raise unprocessable(error) from error
     except UnknownRunsError as error:
@@ -97,10 +97,10 @@ def delete_scenario(scenario_id: str, service: Service) -> Response:
         }
     },
 )
-async def validate_spec(request: Request, service: Service) -> SpecValidationResource:
+def validate_spec(body: RawBody, service: Service) -> SpecValidationResource:
     """A dry run of servtuner validate on a RunSpec in YAML or JSON (nothing is stored)."""
     try:
-        report = service.validate_spec(await request.body())
+        report = service.validate_spec(body)
     except ValidatorUnavailableError as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     return SpecValidationResource(

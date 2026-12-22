@@ -1,10 +1,10 @@
 """The install's price book: what new runs are priced with, and the token-price
 datasheet the operator supplies."""
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from servtuner_api.price_book import PriceBook, PriceBookResource
-from servtuner_api.routes.common import Service, json_body_schema, target_errors
+from servtuner_api.routes.common import RawBody, Service, json_body_schema, target_errors
 
 router = APIRouter()
 
@@ -18,9 +18,8 @@ def get_price_book(service: Service) -> PriceBookResource:
 @router.put(
     "/price-book", response_model_exclude_none=True, openapi_extra=json_body_schema(PriceBook)
 )
-async def save_price_book(request: Request, service: Service) -> PriceBookResource:
+def save_price_book(body: RawBody, service: Service) -> PriceBookResource:
     """Replace the price book. Runs already made keep the prices they carry."""
-    body = await request.body()
     with target_errors():
         return service.price_book.save(body)
 
@@ -45,10 +44,9 @@ def get_datasheet(service: Service) -> Response:
         }
     },
 )
-async def upload_datasheet(request: Request, service: Service) -> PriceBookResource:
+def upload_datasheet(body: RawBody, service: Service) -> PriceBookResource:
     """Upload the token-price datasheet (LiteLLM's model-price JSON): runs priced by the datasheet
     fetch it from the api, so an install with no internet access can price by the token."""
-    body = await request.body()
     with target_errors():
         return service.price_book.save_datasheet(body)
 

@@ -8,7 +8,6 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel
-from starlette.concurrency import run_in_threadpool
 
 from servtuner_api.bundles import BundlePathError
 from servtuner_api.deletion import DeleteBlockedError
@@ -49,6 +48,7 @@ from servtuner_api.resources.runs import (
     event_from_row,
 )
 from servtuner_api.routes.common import (
+    RawBody,
     Service,
     blocked,
     json_body_schema,
@@ -116,9 +116,9 @@ def _run_document[T: BaseModel](
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(RunSpec),
 )
-async def create_run(request: Request, service: Service) -> RunResource:
+def create_run(body: RawBody, service: Service) -> RunResource:
     try:
-        run = service.create_run(await request.body())
+        run = service.create_run(body)
     except InvalidDocumentError as error:
         raise unprocessable(error) from error
     return service.resource(run)
@@ -156,7 +156,7 @@ def cancel_run(run_id: str, service: Service) -> RunResource:
 
 
 @router.get("/runs/{run_id}/logs", response_model_exclude_none=True)
-async def run_logs(
+def run_logs(
     run_id: str,
     service: Service,
     tail_lines: Annotated[int, Query(ge=1, le=MAX_LOG_TAIL_LINES)] = LOG_TAIL_LINES,
@@ -166,7 +166,7 @@ async def run_logs(
     run = service.get_run(run_id) if ULID_PATTERN.match(run_id) else None
     if run is None:
         raise run_not_found(run_id)
-    lines = await run_in_threadpool(service.run_log, run, tail_lines)
+    lines = service.run_log(run, tail_lines)
     return LogView(source="bench", lines=lines)
 
 
@@ -248,10 +248,10 @@ def get_run_datasheet(run_id: str, request: Request, service: Service) -> Respon
     status_code=status.HTTP_202_ACCEPTED,
     openapi_extra=json_body_schema(Event),
 )
-async def post_event(run_id: str, request: Request, service: Service) -> Response:
+def post_event(run_id: str, request: Request, body: RawBody, service: Service) -> Response:
     token = _bearer_token(request)
     try:
-        service.record_event(run_id, token, await request.body())
+        service.record_event(run_id, token, body)
     except InvalidRunTokenError as error:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,

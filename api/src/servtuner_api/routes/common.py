@@ -53,6 +53,16 @@ def service_of(request: Request) -> RunService:
 Service = Annotated[RunService, Depends(service_of)]
 
 
+async def raw_body(request: Request) -> bytes:
+    return await request.body()
+
+
+# The untouched request body. Only reading it needs the event loop, so a route that takes it stays a
+# plain function, which FastAPI runs in a worker thread: a service call blocks, and on the event
+# loop it would stop every other request.
+RawBody = Annotated[bytes, Depends(raw_body)]
+
+
 def unprocessable(error: InvalidDocumentError) -> HTTPException:
     return HTTPException(
         status.HTTP_422_UNPROCESSABLE_CONTENT,
