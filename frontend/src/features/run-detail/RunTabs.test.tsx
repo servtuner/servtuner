@@ -225,6 +225,15 @@ describe("run detail tabs", () => {
     expect(screen.getByText(/differ by 20\.0%/)).toBeInTheDocument();
   });
 
+  it("names prices given by hand as the source of a token cost, never a datasheet", async () => {
+    serveAnalysed();
+    const token_cost = { ...pricedCapacity.token_cost, method: "manual", datasheet_key: undefined };
+    server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json({ ...pricedCapacity, token_cost })));
+    renderApp(`/runs/${succeededRun.id}?tab=capacity`);
+    expect(await screen.findByText(/^Tokens cost .*, from the prices given for this target\./)).toBeInTheDocument();
+    expect(screen.queryByText(/datasheet/)).toBeNull();
+  });
+
   it("says on the overview what the run cost, or why it is unpriced", async () => {
     serveAnalysed();
     server.use(http.get(`${RUN}/capacity`, () => HttpResponse.json(pricedCapacity)));
