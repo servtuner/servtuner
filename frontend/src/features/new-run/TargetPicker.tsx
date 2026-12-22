@@ -36,7 +36,9 @@ export function TargetPicker({
   const [generate, setGenerate] = useState(false);
   const saved = targets.data?.find((one) => one.id === selected);
   // A result says nothing about a target edited since it was checked.
-  const isCheckCurrent = JSON.stringify(check.variables?.target) === JSON.stringify(target);
+  const checkedWith = (body: { target?: unknown; prometheus?: unknown } | undefined) =>
+    JSON.stringify([body?.target, body?.prometheus]);
+  const isCheckCurrent = checkedWith(check.variables) === checkedWith({ target, prometheus });
   const isMoved =
     saved !== undefined && (target as { endpoint?: unknown } | undefined)?.endpoint !== saved.run_target.endpoint;
   const options = [

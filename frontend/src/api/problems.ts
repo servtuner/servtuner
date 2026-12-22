@@ -36,6 +36,10 @@ const DURATION_PHRASE = "must be a duration such as 90s or 1m30s";
 // Patterns the api and the RunSpec schema share between fields, by how they start, and what they want.
 // The first that fits is used, so the longer ones come first.
 const KNOWN_PATTERNS: [string, string][] = [
+  [
+    "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.",
+    "must be lower case letters, digits, dashes and dots, starting and ending with a letter or digit",
+  ],
   ["^[a-z0-9]([-a-z0-9]", "must be lower case letters, digits and dashes (at most 63), with a dash at neither end"],
   ["^http://[^\\s]+/v1$", "must start with http:// and end in /v1"],
   ["^https?://[^/\\s]+/?$", "must be an address such as http://host:9123, with no path"],
