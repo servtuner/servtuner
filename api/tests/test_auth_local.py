@@ -2,7 +2,10 @@
 
 import hashlib
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from sqlalchemy import select
@@ -11,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from servtuner_api.auth import service as auth_service
 from servtuner_api.auth.principal import Role
-from servtuner_api.database import AuditEventRow, UserSessionRow
+from servtuner_api.auth.store import AuthStore
+from servtuner_api.database import AuditEventRow, UserSessionRow, create_session_factory
 from servtuner_api.settings.models import AuthSettings
 from tests.support.auth import PASSWORD, SETUP_TOKEN, AuthApp, auth_app, auth_settings
 from tests.support.specs import event_body, run_spec_bytes
@@ -324,3 +328,17 @@ def test_mode_none_has_no_user_routes(client: object) -> None:
     login = client.post("/auth/login", json=ADMIN)  # type: ignore[attr-defined]
     assert login.status_code == 404
     assert client.get("/auth/me").status_code == 404  # type: ignore[attr-defined]
+
+
+def test_first_failures_at_the_same_moment_are_all_counted(engine: Engine) -> None:
+    store = AuthStore(create_session_factory(engine))
+    now, attempts = datetime.now(UTC), 8
+    together = Barrier(attempts)
+
+    def fail(_: int) -> datetime | None:
+        together.wait()
+        return store.record_failure("user:nobody", now, attempts, timedelta(minutes=5))
+
+    with ThreadPoolExecutor(attempts) as pool:
+        locks = [locked for locked in pool.map(fail, range(attempts)) if locked is not None]
+    assert len(locks) == 1  # the last one locks: none was lost
