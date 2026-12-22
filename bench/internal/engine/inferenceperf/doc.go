@@ -39,7 +39,8 @@
 // linear and sine, target.auth (the CLI takes its API key only in the config
 // file or argv, which would put a secret in the bundle), stage or warmup
 // durations that are not whole seconds, a fixed length with a non-integer
-// mean, and the engine.options listed below.
+// mean, and the engine.options listed below. Validation refuses
+// dataset.padding_bytes, which only loadgen's generator adds.
 //
 // # Data generator
 //
