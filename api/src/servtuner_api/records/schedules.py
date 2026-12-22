@@ -43,8 +43,8 @@ class ScheduleRecords(Records):
             session.expunge(row)
             return row
 
-    def claim_due_schedules(self, now: datetime) -> list[tuple[str, bytes]]:
-        """Advance every due schedule past ``now``; return (id, spec) for each to launch.
+    def claim_due_schedules(self, now: datetime) -> list[ScheduleRow]:
+        """Advance every due schedule past ``now``; return those to launch.
 
         Rows are locked with SKIP LOCKED and advanced before anything launches,
         so two api replicas never launch one slot twice. A schedule whose last
@@ -55,7 +55,7 @@ class ScheduleRecords(Records):
             .where(ScheduleRow.is_enabled, ScheduleRow.next_run_at <= now)
             .with_for_update(skip_locked=True)
         )
-        claims: list[tuple[str, bytes]] = []
+        claims: list[ScheduleRow] = []
         with self._sessions.begin() as session:
             for schedule in session.scalars(query):
                 due = schedule.next_run_at
@@ -66,5 +66,5 @@ class ScheduleRecords(Records):
                         f"slot {due.isoformat()} skipped: run {last.id} was still {last.status}"
                     )
                     continue
-                claims.append((schedule.id, schedule.spec_raw))
+                claims.append(schedule)
         return claims

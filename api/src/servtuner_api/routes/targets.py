@@ -10,17 +10,23 @@ from servtuner_api.resources.targets import (
     TargetResource,
     UnsavedTargetCheck,
 )
-from servtuner_api.routes.common import RawBody, Service, json_body_schema, target_errors
+from servtuner_api.routes.common import (
+    AnySecret,
+    RawBody,
+    Service,
+    json_body_schema,
+    target_errors,
+)
 
 router = APIRouter()
 
 
 @router.post("/targets/check", openapi_extra=json_body_schema(UnsavedTargetCheck))
-def check_unsaved_target(body: RawBody, service: Service) -> TargetCheckView:
+def check_unsaved_target(body: RawBody, service: Service, any_secret: AnySecret) -> TargetCheckView:
     """Check an unsaved target block, as New run's YAML has it; its secretRefs resolve
-    as a run's would."""
+    as a run's would, and only an admin may name one no saved target uses this way."""
     with target_errors():
-        return service.targets.check_unsaved(body)
+        return service.targets.check_unsaved(body, any_secret=any_secret)
 
 
 @router.get("/targets", response_model_exclude_none=True)

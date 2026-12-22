@@ -75,7 +75,12 @@ def data_dir(tmp_path: Path) -> Path:
 
 
 def build_service(
-    engine: Engine, runner: FakeRunner, data_dir: Path, **overrides: float
+    engine: Engine,
+    runner: FakeRunner,
+    data_dir: Path,
+    *,
+    checks_users: bool = False,
+    **overrides: float,
 ) -> RunService:
     return RunService(
         repository=RunRepository(create_session_factory(engine)),
@@ -86,6 +91,7 @@ def build_service(
         # Tests drive schedules with explicit clocks (run_due_schedules), never the loop.
         scheduler_poll_seconds=SCHEDULER_POLL_SECONDS,
         tuning_poll_seconds=SCHEDULER_POLL_SECONDS,  # tests tick sessions explicitly
+        checks_users=checks_users,
     )
 
 

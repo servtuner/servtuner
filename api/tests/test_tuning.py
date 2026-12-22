@@ -474,7 +474,9 @@ def test_a_reusing_session_proposes_from_the_earlier_runs_too(
     first_body = new_session(service)
     first = engine.create(first_body)
     engine.cancel(first.id)
-    earlier = service.create_run(run_spec_bytes(labels={SESSION_LABEL: first.id.lower()}))
+    earlier = service.create_run(
+        run_spec_bytes(labels={SESSION_LABEL: first.id.lower()}), any_secret=True
+    )
     runner.finish(earlier.id, RunnerState.SUCCEEDED, exit_code=0)
     wait_until(lambda: service.get_run(earlier.id).status == "succeeded", "the run to end")  # type: ignore[union-attr]
     clock.now += timedelta(minutes=5)

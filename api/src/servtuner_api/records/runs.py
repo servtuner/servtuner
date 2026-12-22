@@ -53,6 +53,10 @@ class RunRecords(Records):
         with self._sessions() as session:
             return {user_id: username for user_id, username in session.execute(query)}
 
+    def user_role(self, user_id: str) -> str | None:
+        with self._sessions() as session:
+            return session.scalar(select(UserRow.role).where(UserRow.id == user_id))
+
     def get(self, run_id: str) -> RunRow | None:
         with self._sessions() as session:
             return session.get(RunRow, run_id)

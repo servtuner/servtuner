@@ -21,6 +21,15 @@ def run_spec_bytes(**changes: Any) -> bytes:
     return json.dumps(document | changes).encode()
 
 
+# A target that names no Secret, which every role that may create runs can name.
+OPEN_TARGET: dict[str, Any] = {
+    "type": "vllm",
+    "endpoint": "http://vllm.example:8000/v1",
+    "model": "example/model-8b",
+    "tls": {"enabled": False},
+}
+
+
 def event_body(run_id: str, sequence: int, state: str = "running", **changes: Any) -> bytes:
     document = {
         "run_id": run_id,

@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 
 from servtuner_api.auth.principal import Role
 from tests.support.auth import BOTH_METHODS, PASSWORD, SETUP_TOKEN, AuthApp, auth_app, auth_settings
-from tests.support.specs import run_spec_bytes
+from tests.support.specs import OPEN_TARGET, run_spec_bytes
 
 SETUP = {"X-Servtuner-Setup-Token": SETUP_TOKEN}
 ADMIN = {"username": "first-admin", "password": PASSWORD}
@@ -83,12 +83,13 @@ def test_a_role_change_signs_the_user_out(
     with auth_app(engine, data_dir, auth_settings(tmp_path, methods=BOTH_METHODS)) as other:
         other.clock.now = admin_app.clock.now
         other.login("promoted")
-        assert other.client.post("/runs", content=run_spec_bytes()).status_code == 403
+        body = run_spec_bytes(target=OPEN_TARGET)
+        assert other.client.post("/runs", content=body).status_code == 403
         response = admin_app.client.patch(f"/users/{user.id}", json={"role": "operator"})
         assert response.json()["role"] == "operator"
         assert other.client.get("/runs").status_code == 401
         other.login("promoted")
-        assert other.client.post("/runs", content=run_spec_bytes()).status_code == 201
+        assert other.client.post("/runs", content=body).status_code == 201
 
 
 def test_the_last_admin_cannot_be_demoted_or_disabled(admin_app: AuthApp) -> None:

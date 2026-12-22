@@ -41,6 +41,7 @@ from servtuner_api.runner import Runner, SubprocessRunner, SubprocessRunnerConfi
 from servtuner_api.secret_store import FileSecretStore, KubernetesSecretStore, SecretStore
 from servtuner_api.service import RunService
 from servtuner_api.settings.models import (
+    AuthMode,
     ConfigError,
     Connection,
     RunnerKind,
@@ -156,6 +157,7 @@ def build_app(settings: Settings, *, migrate: bool = True) -> FastAPI:
             offline=settings.offline,
             image_registry=settings.image_registry,
             bundled_mock=settings.bundled_mock,
+            checks_users=settings.auth.mode is AuthMode.LOCAL,
         )
 
     return create_app(build_service, build_auth)

@@ -335,7 +335,8 @@ class TuningService:
             self._prometheus,
             resource.run_analysis,
         )
-        created = self._runs.create_run(json.dumps(spec).encode())
+        # servtuner wrote this RunSpec, from the managed target an admin saved.
+        created = self._runs.create_run(json.dumps(spec).encode(), any_secret=True)
         return self._save(
             row, step={**step, "current": created.id}, runs_started=row.runs_started + 1
         )

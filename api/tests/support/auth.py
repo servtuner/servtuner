@@ -102,7 +102,7 @@ def auth_app(
     runner = FakeRunner()
     store = store_factory(engine)
     app = create_app(
-        lambda: build_service(engine, runner, data_dir),
+        lambda: build_service(engine, runner, data_dir, checks_users=True),
         lambda: AuthService(settings, store, clock),
     )
     with TestClient(app, base_url=BASE_URL) as client:

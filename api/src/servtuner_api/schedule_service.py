@@ -4,9 +4,10 @@ The rules (slots, labels, verdicts) are in ``schedules.py``; runs launch through
 """
 
 import json
-from collections.abc import Callable
 from datetime import datetime
+from typing import Protocol
 
+from servtuner_api.auth.principal import ROLE_ACTIONS, Action, Role
 from servtuner_api.database import RunRow, ScheduleRow
 from servtuner_api.errors import InvalidDocumentError, ScheduleBusyError, UnknownRunsError
 from servtuner_api.ids import new_ulid
@@ -42,38 +43,67 @@ def measurements(repository: RunRepository, run_ids: list[str]) -> dict[str, Mea
     }
 
 
+class CreateRun(Protocol):
+    def __call__(self, spec_raw: bytes, *, any_secret: bool) -> RunRow: ...
+
+
+class CheckSecrets(Protocol):
+    def __call__(self, document: object, *, any_secret: bool) -> None: ...
+
+
 class ScheduleService:
     """Schedules: create, change, trigger and judge; runs launch through
     RunService."""
 
-    def __init__(self, repository: RunRepository, create_run: Callable[[bytes], RunRow]) -> None:
+    def __init__(
+        self,
+        repository: RunRepository,
+        create_run: CreateRun,
+        check_secrets: CheckSecrets,
+        *,
+        checks_users: bool,
+    ) -> None:
         self._repository = repository
         self._create_run = create_run
+        self._check_secrets = check_secrets
+        self._checks_users = checks_users
 
     def run_due(self, now: datetime) -> list[str]:
         """Launch every schedule that is due at ``now``; return the new runs' ids."""
         return [
             run_id
-            for schedule_id, spec_raw in self._repository.claim_due_schedules(now)
-            if (run_id := self._launch(schedule_id, spec_raw)) is not None
+            for schedule in self._repository.claim_due_schedules(now)
+            if (run_id := self._launch(schedule)) is not None
         ]
 
-    def _launch(self, schedule_id: str, spec_raw: bytes) -> str | None:
+    def _launch(self, schedule: ScheduleRow) -> str | None:
         try:
-            run = self._create_run(labelled_spec(spec_raw, schedule_id))
-        except InvalidDocumentError as error:  # e.g. the schema moved on since it was saved
+            run = self._create_run(
+                labelled_spec(schedule.spec_raw, schedule.id),
+                any_secret=self._author_may_use_any_secret(schedule),
+            )
+        except InvalidDocumentError as error:  # e.g. the schema or its target moved on since
             note = "the RunSpec is no longer valid: " + "; ".join(error.violations)
-            self._repository.update_schedule(schedule_id, last_note=note)
+            self._repository.update_schedule(schedule.id, last_note=note)
             return None
-        self._repository.update_schedule(schedule_id, last_run_id=run.id, last_note=None)
+        self._repository.update_schedule(schedule.id, last_run_id=run.id, last_note=None)
         return run.id
 
-    def create(self, body: ScheduleCreate) -> ScheduleRow:
+    def _author_may_use_any_secret(self, schedule: ScheduleRow) -> bool:
+        """Whoever triggers it, a launch has the rights its author has now. An author nobody
+        recorded (a schedule from before user auth) is not taken for an admin."""
+        if not self._checks_users:
+            return True
+        role = self._repository.user_role(schedule.created_by) if schedule.created_by else None
+        return role is not None and Action.SECRETS_WRITE in ROLE_ACTIONS[Role(role)]
+
+    def create(self, body: ScheduleCreate, *, any_secret: bool) -> ScheduleRow:
         spec_raw = json.dumps(body.spec).encode()
         try:
             parse_run_spec(body.spec)
         except SchemaValidationError as error:
             raise InvalidDocumentError([f"spec: {v}" for v in error.violations]) from error
+        self._check_secrets(body.spec, any_secret=any_secret)
         self._check_baseline(body.baseline_run_id)
         now = utc_now()
         every_seconds = round(body.every_hours * SECONDS_PER_HOUR)
@@ -128,7 +158,7 @@ class ScheduleService:
         last = self._repository.get(schedule.last_run_id) if schedule.last_run_id else None
         if last is not None and not is_final(last.status):
             raise ScheduleBusyError(f"run {last.id} of this schedule is still {last.status}")
-        run_id = self._launch(schedule.id, schedule.spec_raw)
+        run_id = self._launch(schedule)
         if run_id is None:
             fresh = self._repository.get_schedule(schedule_id)
             raise InvalidDocumentError([fresh.last_note if fresh and fresh.last_note else "?"])

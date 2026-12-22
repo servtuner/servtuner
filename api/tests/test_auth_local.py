@@ -18,7 +18,7 @@ from servtuner_api.auth.store import AuthStore
 from servtuner_api.database import AuditEventRow, UserSessionRow, create_session_factory
 from servtuner_api.settings.models import AuthSettings
 from tests.support.auth import PASSWORD, SETUP_TOKEN, AuthApp, auth_app, auth_settings
-from tests.support.specs import event_body, run_spec_bytes
+from tests.support.specs import OPEN_TARGET, event_body, run_spec_bytes
 
 COOKIE = "__Host-servtuner_session"
 SETUP = {"X-Servtuner-Setup-Token": SETUP_TOKEN}
@@ -221,7 +221,7 @@ def test_roles_through_a_real_session(admin_app: AuthApp, role: Role, can_write:
     admin_app.add_user("someone", role)
     client = admin_app.login("someone")
     assert client.get("/runs").status_code == 200
-    created = client.post("/runs", content=run_spec_bytes())
+    created = client.post("/runs", content=run_spec_bytes(target=OPEN_TARGET))
     assert created.status_code == (201 if can_write else 403)
     users = client.delete("/runs/01ARZ3NDEKTSV4RRFFQ69G5FAV")
     assert users.status_code == (404 if role is Role.ADMIN else 403)

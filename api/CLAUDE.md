@@ -262,6 +262,12 @@ the label `servtuner.schedule=<id>`; the history is a label query. Rules:
 - **Roles are fixed sets of actions** (`auth/principal.py`): viewer reads; operator also
   runs, schedules, scenarios, tuning, target checks and logs; admin also target, host and
   managed-target writes, credentials, deletes, users. Routes check actions, never roles.
+- **Only an admin may name any Secret** (`secrets.write`). Everyone else's RunSpec, schedule,
+  follow-up or target check may use one only as an admin set it up: in a saved or managed target,
+  or the install's Prometheus, with the same address, `tls` and key (`targets/secret_use.py`),
+  because bench sends its value to that address. Every launch is checked with the caller's rights,
+  a schedule's with its author's, and a new RunSpec field that names a Secret is refused until
+  `secret_use.py` knows where its value goes.
 - **`SERVTUNER_AUTH_MODE`:** `local` (the default; fails closed: no setup token file, no admin)
   or `none` (checks nothing; `create_app`'s default, so tests that are not about auth keep
   their behaviour).

@@ -271,7 +271,7 @@ def test_a_run_cancelled_while_it_launches_is_stopped(
         return launch(request)
 
     monkeypatch.setattr(fake_runner, "launch", cancelled_first)
-    run = service.create_run(run_spec_bytes())
+    run = service.create_run(run_spec_bytes(), any_secret=True)
     wait_until(lambda: fake_runner.cancelled == [run.id], "bench to be stopped")
     assert service.get_run(run.id).status == "cancelled"  # type: ignore[union-attr]
 
@@ -287,7 +287,7 @@ def test_a_run_cancelled_before_it_launches_never_starts(
         service.cancel_run(run.id)
 
     monkeypatch.setattr(repository, "insert", then_cancelled)
-    assert service.create_run(run_spec_bytes()).status == "cancelled"
+    assert service.create_run(run_spec_bytes(), any_secret=True).status == "cancelled"
     assert fake_runner.requests == {}
 
 
