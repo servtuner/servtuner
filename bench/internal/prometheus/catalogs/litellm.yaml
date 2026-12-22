@@ -8,7 +8,9 @@
 # biased under errors; client numbers stay authoritative. litellm_overhead_latency_metric
 # is in SECONDS although its help text says milliseconds. Counters carry _total,
 # including litellm_deployment_total_requests_total. The request counters are
-# labelled requested_model, not model. Histograms are stored raw.
+# labelled requested_model, not model. Histograms are stored raw. The failure,
+# fallback and cooldown counters are labelled per event, so they have no series
+# until the first one (checked 2026-12-22): may_be_empty.
 name: litellm
 version: 1
 job_role: target
@@ -33,6 +35,7 @@ queries:
   - name: proxy_total_requests_total
     query: litellm_proxy_total_requests_metric_total{<<.Selector>>}
   - name: proxy_failed_requests_total
+    may_be_empty: true
     query: litellm_proxy_failed_requests_metric_total{<<.Selector>>}
   - name: spend_total
     # USD, from LiteLLM's own model cost map; the router's figure for the token
@@ -50,10 +53,13 @@ queries:
   - name: deployment_total_requests_total
     query: litellm_deployment_total_requests_total{<<.Selector>>}
   - name: deployment_failure_responses_total
+    may_be_empty: true
     query: litellm_deployment_failure_responses_total{<<.Selector>>}
   - name: deployment_successful_fallbacks_total
+    may_be_empty: true
     query: litellm_deployment_successful_fallbacks_total{<<.Selector>>}
   - name: deployment_cooled_down_total
+    may_be_empty: true
     query: litellm_deployment_cooled_down_total{<<.Selector>>}
 
   - name: in_flight_requests
