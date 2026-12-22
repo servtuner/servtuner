@@ -40,6 +40,7 @@ from servtuner_api.routes import (
     targets,
     tuning,
 )
+from servtuner_api.routes.common import storable_body
 from servtuner_api.service import RunService
 from servtuner_api.tuning.models import SessionCreate
 
@@ -110,7 +111,7 @@ def create_app(
         title="servtuner API",
         version="0.0.0",
         lifespan=lifespan,
-        dependencies=[Depends(authorize_request)],
+        dependencies=[Depends(authorize_request), Depends(storable_body)],
     )
     app.add_exception_handler(RequestValidationError, invalid_request)
     for router in ROUTERS:

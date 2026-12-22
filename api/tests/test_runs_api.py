@@ -5,6 +5,7 @@ import inspect
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 from threading import Event
 from unittest.mock import Mock
 
@@ -323,9 +324,21 @@ def test_no_route_runs_on_the_event_loop() -> None:
 
 @pytest.mark.parametrize("text", ["\ud800", "\0"])
 def test_text_the_database_cannot_store_is_refused(client: TestClient, text: str) -> None:
-    for labels in ({"a": text}, {text: "a"}):
-        response = client.post("/runs", content=run_spec_bytes(labels=labels))
-        assert response.status_code == 422, response.text
+    spec = json.loads(run_spec_bytes())
+    bodies: list[tuple[str, dict[str, Any]]] = [
+        ("/runs", {**spec, "labels": {"a": text}}),
+        ("/runs", {**spec, "labels": {text: "a"}}),
+        ("/schedules", {"name": text, "spec": spec, "every_hours": 24}),
+        ("/schedules", {"name": "s", "spec": {**spec, "labels": {"a": text}}, "every_hours": 24}),
+        ("/scenarios", {"name": "s", "scenario": {"request": {}, "run_ids": [text]}}),
+    ]
+    for path, body in bodies:
+        response = client.post(path, content=json.dumps(body))
+        assert response.status_code == 422, (path, response.text)
+        assert "cannot be stored" in response.text
+    # An escape that is text after all: a whole pair, and a backslash before "u0000".
+    whole = {**spec, "labels": {"a": "\U0001f600", "b": "\\u0000"}}
+    assert client.post("/runs", content=json.dumps(whole)).status_code == 201
 
 
 def test_a_refused_body_is_not_echoed(client: TestClient) -> None:
