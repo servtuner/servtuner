@@ -21,6 +21,8 @@ SUSPECT_ESCAPE = re.compile(rb"\\u(0000|[dD][89a-fA-F])")
 def check_storable(raw: bytes) -> None:
     """Refuse a JSON body with a string Postgres cannot store. Only an escape can write one, so
     most bodies are not parsed for it; one that is no JSON is left to its route."""
+    if b"\0" in raw:  # never in UTF-8 JSON, always in UTF-16 or UTF-32, which hide the escapes
+        raise InvalidDocumentError(["the body is not UTF-8 text"])
     if SUSPECT_ESCAPE.search(raw) is None:
         return
     try:
