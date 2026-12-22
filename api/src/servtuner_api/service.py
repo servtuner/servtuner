@@ -119,6 +119,7 @@ class RunService:
         offline: bool = False,
         image_registry: str | None = None,
         bundled_mock: bool = False,
+        checks_users: bool = False,
     ) -> None:
         # Air-gapped installs, and whether the mock is installed, for GET /run-defaults.
         self.offline = offline
@@ -132,11 +133,14 @@ class RunService:
             repository,
             None,
             TargetChecker(None, None, None, None, checked_from="the api process"),
+            default_prometheus,
         )
         self.managed_targets = managed_targets or ManagedTargetService(repository, None)
         self.hosts = HostService(repository)
         self.price_book = PriceBookService(repository, offline=offline)
-        self.schedules = ScheduleService(repository, self.create_run)
+        self.schedules = ScheduleService(
+            repository, self.create_run, self.check_secrets, checks_users=checks_users
+        )
         self.experiments = ExperimentService(
             repository, store, comparer or Comparer(None, store), self.resources
         )
@@ -157,13 +161,22 @@ class RunService:
         self._stopping = threading.Event()
         self._watchers: list[threading.Thread] = []
 
-    def create_run(self, spec_raw: bytes) -> RunRow:
-        """Validate, store the submitted bytes verbatim, and launch."""
+    def check_secrets(self, document: object, *, any_secret: bool) -> None:
+        """Refuse a valid RunSpec whose Secrets its author may not use: without ``any_secret``,
+        only what a saved target or the install already uses (targets/secret_use.py)."""
+        assert isinstance(document, dict)  # parse_run_spec validated the shape
+        if not any_secret and (problems := self.targets.refused_secrets(document)):
+            raise InvalidDocumentError(problems)
+
+    def create_run(self, spec_raw: bytes, *, any_secret: bool) -> RunRow:
+        """Validate, store the submitted bytes verbatim, and launch. ``any_secret``: see
+        check_secrets."""
         document = parse_json_document(spec_raw)
         try:
             spec = parse_run_spec(document)
         except SchemaValidationError as error:
             raise InvalidDocumentError(error.violations) from error
+        self.check_secrets(document, any_secret=any_secret)
         run = self._build_row(spec, document, spec_raw)
         self._repository.insert(run)
         self._launch(run.id, spec_raw)
@@ -323,7 +336,13 @@ class RunService:
             watcher.join()
 
     def create_followup(
-        self, run: RunRow, recommendation_id: str, repeats: int, experiment: str | None = None
+        self,
+        run: RunRow,
+        recommendation_id: str,
+        repeats: int,
+        experiment: str | None = None,
+        *,
+        any_secret: bool,
     ) -> tuple[list[RunRow], Recommendation, str | None]:
         """Create runs that test one knob recommendation (followups.py), waiting
         (awaiting_config) until the user confirms the change is applied. Returns the runs, the
@@ -334,6 +353,7 @@ class RunService:
         document, recommendation = followup_document(
             run, recommendations, recommendation_id, experiment
         )
+        self.check_secrets(document, any_secret=any_secret)
         runs = []
         for _ in range(repeats):
             spec_raw = json.dumps(document).encode()
@@ -367,15 +387,18 @@ class RunService:
         """The GPU catalog the bench binary carries."""
         return self._validator.gpu_catalog()
 
-    def confirm_applied(self, run_id: str) -> RunRow:
+    def confirm_applied(self, run_id: str, *, any_secret: bool) -> RunRow:
         """The user applied the change a follow-up run tests: launch it (its run token is minted
         at launch)."""
-        released = self._repository.release_awaiting(run_id)
         run = self._repository.get(run_id)
-        if not released or run is None:
+        if run is None or run.status != RunStatus.AWAITING_CONFIG:
             raise NotAwaitingError(f"run {run_id} is not waiting for a config change")
         # A run created by servtuner 0.1 kept its v1 RunSpec; bench reads only v2.
-        self._launch(run.id, upgrade_legacy_run_spec_raw(run.spec_raw))
+        spec_raw = upgrade_legacy_run_spec_raw(run.spec_raw)
+        self.check_secrets(json.loads(spec_raw), any_secret=any_secret)
+        if not self._repository.release_awaiting(run_id):  # another request was first
+            raise NotAwaitingError(f"run {run_id} is not waiting for a config change")
+        self._launch(run.id, spec_raw)
         return self._repository.get(run_id) or run
 
     def _build_row(self, spec: RunSpec, document: object, spec_raw: bytes) -> RunRow:

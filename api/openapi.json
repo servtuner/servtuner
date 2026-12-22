@@ -21090,6 +21090,7 @@
         "summary": "List Runs"
       },
       "post": {
+        "description": "Create a run and launch it. Only an admin may name a Secret no saved target uses this way.",
         "operationId": "create_run_runs_post",
         "requestBody": {
           "content": {
@@ -22497,7 +22498,7 @@
     },
     "/targets/check": {
       "post": {
-        "description": "Check an unsaved target block, as New run's YAML has it; its secretRefs resolve\nas a run's would.",
+        "description": "Check an unsaved target block, as New run's YAML has it; its secretRefs resolve\nas a run's would, and only an admin may name one no saved target uses this way.",
         "operationId": "check_unsaved_target_targets_check_post",
         "requestBody": {
           "content": {

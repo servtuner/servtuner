@@ -7,6 +7,8 @@ from typing import Any
 
 from servtuner_api.database import TargetRow
 from servtuner_api.ids import new_ulid
+from servtuner_api.managed_targets.runs import run_target
+from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.price_book import PriceBook, token_pricing
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.resources.targets import (
@@ -38,6 +40,7 @@ from servtuner_api.targets.common import (
     slots_for,
 )
 from servtuner_api.targets.pricing import HostHourly, NodeTypeHourly, TargetPricing, run_pricing
+from servtuner_api.targets.secret_use import refused_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +311,21 @@ class TargetService:
         if stored["source"] == "managed" and self._store is not None:
             self._store.delete(stored["secret_name"])
 
+    def refused_secrets(self, document: dict[str, Any]) -> list[str]:
+        """Why only an admin may submit this RunSpec or check request (targets/secret_use.py)."""
+        approved: list[dict[str, Any]] = [
+            {"target": row.target} for row in self._repository.list_targets()
+        ]
+        # What a deploy of each managed target would give, so a run saved while LMCache ran still
+        # matches after a deploy without it.
+        approved += [
+            {"target": run_target(row.name, row.namespace, parse_spec(row.spec))}
+            for row in self._repository.list_managed_targets()
+        ]
+        if self._default_prometheus is not None:
+            approved.append({"prometheus": self._default_prometheus})
+        return refused_secrets(document, approved)
+
     # --- checks
 
     def check_saved(self, target_id: str, raw: bytes) -> TargetCheckView:
@@ -327,10 +345,12 @@ class TargetService:
             self._repository.update_target(target_id, last_check=view.model_dump(mode="json"))
         return view
 
-    def check_unsaved(self, raw: bytes) -> TargetCheckView:
+    def check_unsaved(self, raw: bytes, *, any_secret: bool) -> TargetCheckView:
         body = parse_body(raw, UnsavedTargetCheck)
         request = body.model_dump(mode="json", exclude_none=True)
         check_target_shape(request["target"], request.get("prometheus"))
+        if not any_secret and (problems := self.refused_secrets(request)):
+            raise TargetInputError(problems)
         if "prometheus" not in request and self._default_prometheus is not None:
             request["prometheus"] = self._default_prometheus
         return self._checker.check(request)

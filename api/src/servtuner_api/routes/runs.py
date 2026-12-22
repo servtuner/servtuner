@@ -48,6 +48,7 @@ from servtuner_api.resources.runs import (
     event_from_row,
 )
 from servtuner_api.routes.common import (
+    AnySecret,
     RawBody,
     Service,
     blocked,
@@ -116,9 +117,10 @@ def _run_document[T: BaseModel](
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(RunSpec),
 )
-def create_run(body: RawBody, service: Service) -> RunResource:
+def create_run(body: RawBody, service: Service, any_secret: AnySecret) -> RunResource:
+    """Create a run and launch it. Only an admin may name a Secret no saved target uses this way."""
     try:
-        run = service.create_run(body)
+        run = service.create_run(body, any_secret=any_secret)
     except InvalidDocumentError as error:
         raise unprocessable(error) from error
     return service.resource(run)
@@ -329,11 +331,13 @@ def get_histograms(run_id: str, service: Service) -> LatencyHistograms:
     status_code=status.HTTP_201_CREATED,
     response_model_exclude_none=True,
 )
-def create_followup(run_id: str, body: FollowupCreate, service: Service) -> FollowupResource:
+def create_followup(
+    run_id: str, body: FollowupCreate, service: Service, any_secret: AnySecret
+) -> FollowupResource:
     run = run_or_404(service, run_id)
     try:
         runs, recommendation, patch = service.create_followup(
-            run, body.recommendation_id, body.repeats, body.experiment
+            run, body.recommendation_id, body.repeats, body.experiment, any_secret=any_secret
         )
     except FollowupError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -354,10 +358,12 @@ def create_followup(run_id: str, body: FollowupCreate, service: Service) -> Foll
 
 
 @router.post("/runs/{run_id}/confirm-applied", response_model_exclude_none=True)
-def confirm_applied(run_id: str, service: Service) -> RunResource:
+def confirm_applied(run_id: str, service: Service, any_secret: AnySecret) -> RunResource:
     """The change this follow-up run tests is applied: launch it."""
     run_or_404(service, run_id)
     try:
-        return service.resource(service.confirm_applied(run_id))
+        return service.resource(service.confirm_applied(run_id, any_secret=any_secret))
     except NotAwaitingError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    except InvalidDocumentError as error:
+        raise unprocessable(error) from error

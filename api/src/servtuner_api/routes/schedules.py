@@ -12,7 +12,7 @@ from servtuner_api.resources.schedules import (
     ScheduleResource,
     ScheduleUpdate,
 )
-from servtuner_api.routes.common import Service, unprocessable
+from servtuner_api.routes.common import AnySecret, Service, unprocessable
 from servtuner_api.service import RunService
 
 router = APIRouter()
@@ -26,10 +26,12 @@ def found(service: RunService, schedule_id: str) -> ScheduleRow:
 
 
 @router.post("/schedules", status_code=status.HTTP_201_CREATED, response_model_exclude_none=True)
-def create_schedule(body: ScheduleCreate, service: Service) -> ScheduleResource:
+def create_schedule(
+    body: ScheduleCreate, service: Service, any_secret: AnySecret
+) -> ScheduleResource:
     """Keep a RunSpec to launch every every_hours; its first run is due at start_at."""
     try:
-        row = service.schedules.create(body)
+        row = service.schedules.create(body, any_secret=any_secret)
     except InvalidDocumentError as error:
         raise unprocessable(error) from error
     except UnknownRunsError as error:

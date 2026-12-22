@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request, status
 from lightkube import ApiError
 from pydantic import BaseModel
 
+from servtuner_api.auth.principal import Action
 from servtuner_api.database import RunRow
 from servtuner_api.deletion import DeleteBlockedError
 from servtuner_api.deployer.base import DeployInputError, OwnershipError
@@ -62,6 +63,16 @@ def service_of(request: Request) -> RunService:
 
 
 Service = Annotated[RunService, Depends(service_of)]
+
+
+def may_use_any_secret(request: Request) -> bool:
+    allowed: bool = request.state.principal.can(Action.SECRETS_WRITE)
+    return allowed
+
+
+# Whether the caller may name any Secret in a RunSpec, or only as a saved target does
+# (targets/secret_use.py).
+AnySecret = Annotated[bool, Depends(may_use_any_secret)]
 
 
 async def raw_body(request: Request) -> bytes:

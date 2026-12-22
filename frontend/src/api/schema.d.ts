@@ -755,7 +755,10 @@ export interface paths {
         /** List Runs */
         get: operations["list_runs_runs_get"];
         put?: never;
-        /** Create Run */
+        /**
+         * Create Run
+         * @description Create a run and launch it. Only an admin may name a Secret no saved target uses this way.
+         */
         post: operations["create_run_runs_post"];
         delete?: never;
         options?: never;
@@ -1346,7 +1349,7 @@ export interface paths {
         /**
          * Check Unsaved Target
          * @description Check an unsaved target block, as New run's YAML has it; its secretRefs resolve
-         *     as a run's would.
+         *     as a run's would, and only an admin may name one no saved target uses this way.
          */
         post: operations["check_unsaved_target_targets_check_post"];
         delete?: never;
