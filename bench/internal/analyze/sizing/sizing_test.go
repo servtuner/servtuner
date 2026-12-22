@@ -401,6 +401,39 @@ func TestAnOOMKillWithoutALimitAndOtherRestartsUseOneAndAHalfTimesThePeak(t *tes
 	}
 }
 
+// Each pod is compared with itself: a second pod that was OOM-killed before the
+// run did not restart during it, and a pod new since the first snapshot did
+// when it has any restart.
+func TestRestartsAreComparedPodByPod(t *testing.T) {
+	reason := oomKilledReason
+	snapshot := func(restarts map[string]int) *spec.TargetSnapshot {
+		workload := spec.Workload_2{Role: spec.WorkloadRoleTarget, TargetType: spec.TargetTypeOpenaiCompatible}
+		for _, name := range []string{"a", "b"} {
+			if count, exists := restarts[name]; exists {
+				workload.Pods = append(workload.Pods, spec.Pod{Name: name, Containers: []spec.Container{
+					{Name: "router", RestartCount: &count, LastTerminationReason: &reason},
+				}})
+			}
+		}
+		return &spec.TargetSnapshot{Workloads: []spec.Workload_2{workload}}
+	}
+	runSpec := newFixture().input(t).RunSpec
+	for _, c := range []struct {
+		name      string
+		pre, post map[string]int
+		restarted bool
+	}{
+		{"an old restart of the second pod", map[string]int{"a": 0, "b": 5}, map[string]int{"a": 0, "b": 5}, false},
+		{"the second pod restarts", map[string]int{"a": 5, "b": 0}, map[string]int{"a": 5, "b": 1}, true},
+		{"a new pod restarts", map[string]int{"a": 5}, map[string]int{"a": 5, "b": 1}, true},
+	} {
+		refs := containersOf(runSpec, snapshot(c.pre), snapshot(c.post))
+		if len(refs) != 1 || refs[0].restarted != c.restarted || refs[0].wasOOMKilled != c.restarted {
+			t.Errorf("%s: %+v, want restarted and OOM-killed %v", c.name, refs, c.restarted)
+		}
+	}
+}
+
 func TestGoTargetsGetGOMEMLIMITAndAGOMAXPROCSHypothesis(t *testing.T) {
 	f := newFixture()
 	f.targetType = "bifrost"

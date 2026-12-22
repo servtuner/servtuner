@@ -69,7 +69,7 @@ func containersOf(runSpec spec.RunSpec, pre, post *spec.TargetSnapshot) []contai
 					Namespace: namespace, Container: &name,
 				},
 			}
-			ref.wasOOMKilled, ref.restarted = restartsOf(container, post, workload.Role, workload.UpstreamIndex)
+			ref.wasOOMKilled, ref.restarted = restartsOf(name, workload, post)
 			refs = append(refs, ref)
 		}
 	}
@@ -92,26 +92,30 @@ func namespaceOf(runSpec spec.RunSpec, workload spec.Workload_2) (string, bool) 
 	return runSpec.Target.Upstreams[index].Workload.Namespace, true
 }
 
-// restartsOf compares a container's restart count before and after the run,
-// and looks for an OOM kill in its last termination.
-func restartsOf(before spec.Container, post *spec.TargetSnapshot, role spec.WorkloadRole, upstream *int) (oomKilled, restarted bool) {
+// restartsOf compares the named container's restart count in each pod before
+// and after the run, and looks for an OOM kill in its last termination.
+func restartsOf(name string, before spec.Workload_2, post *spec.TargetSnapshot) (oomKilled, restarted bool) {
 	if post == nil {
 		return false, false
 	}
-	beforeRestarts := 0
-	if before.RestartCount != nil {
-		beforeRestarts = *before.RestartCount
+	restartsBefore := map[string]int{} // by pod; a pod new since then had none
+	for _, pod := range before.Pods {
+		for _, container := range pod.Containers {
+			if container.Name == name && container.RestartCount != nil {
+				restartsBefore[pod.Name] = *container.RestartCount
+			}
+		}
 	}
 	for _, workload := range post.Workloads {
-		if workload.Role != role || !sameIndex(workload.UpstreamIndex, upstream) {
+		if workload.Role != before.Role || !sameIndex(workload.UpstreamIndex, before.UpstreamIndex) {
 			continue
 		}
 		for _, pod := range workload.Pods {
 			for _, container := range pod.Containers {
-				if container.Name != before.Name {
+				if container.Name != name {
 					continue
 				}
-				if container.RestartCount == nil || *container.RestartCount <= beforeRestarts {
+				if container.RestartCount == nil || *container.RestartCount <= restartsBefore[pod.Name] {
 					continue // a termination reason from before the run is not this run's
 				}
 				restarted = true
