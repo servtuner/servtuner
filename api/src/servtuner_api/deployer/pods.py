@@ -119,8 +119,10 @@ def pending_reason(pods: list[dict[str, Any]]) -> str:
         for condition in (pod.get("status") or {}).get("conditions") or []:
             if condition.get("type") == "PodScheduled" and condition.get("status") == "False":
                 # The scheduler ends its message with a period; the UI adds its own.
-                reason = condition.get("message", condition.get("reason", ""))
-                return f"not scheduled: {reason.rstrip('.')}"
+                reason = condition.get("message", condition.get("reason", "")).rstrip(".")
+                if "Insufficient nvidia.com/gpu" in reason:
+                    return f"not scheduled, no node has enough free GPUs: {reason}"
+                return f"not scheduled: {reason}"
     for pod in pods:
         sidecar = container_status(pod, SIDECAR_CONTAINER)
         if sidecar is not None and not sidecar.get("started"):
