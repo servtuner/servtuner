@@ -56,7 +56,7 @@ describe("hosts", () => {
       },
       price: { kind: "owned", purchase_usd: 500, amortization_hours: 8760, watts: 220, usd_per_kwh: 0.087 },
     });
-  }, 15_000); // types a whole form
+  });
 
   it("shows what the machine is and costs, reads it from the launcher, and is kept while used", async () => {
     const user = userEvent.setup();

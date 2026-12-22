@@ -66,5 +66,5 @@ describe("signing out", () => {
     );
     expect(await screen.findByRole("button", { name: "Sign in" }, { timeout: SLOW_MS })).toBeInTheDocument();
     expect(afterSignOut.filter((r) => !r.endsWith("/auth/status") && !r.endsWith("/auth/logout"))).toEqual([]);
-  }, 15_000);
+  });
 });
