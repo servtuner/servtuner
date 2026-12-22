@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { Host, HostCreate } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
 import { QueryError } from "../../components/QueryError";
-import { type HostFields, hostBody, hostFields, hostFormError } from "./summary";
+import { type HostFields, hostBody, hostFields, hostFormError, hostNumberErrors } from "./summary";
 
 /** Create or edit a host: its name, what the machine is, and what it costs per hour. */
 export function HostForm({
@@ -29,6 +29,8 @@ export function HostForm({
       setFields((current) => ({ ...current, [key]: value }));
     },
   });
+  const errors = hostNumberErrors(fields);
+  const number = (key: keyof typeof errors) => ({ ...field(key), error: errors[key] });
   const problem = hostFormError(fields);
   return (
     <Stack gap="sm" maw={900}>
@@ -44,10 +46,10 @@ export function HostForm({
       </Text>
       <SimpleGrid cols={{ base: 1, md: 3 }} style={FIELD_GRID_STYLE}>
         <TextInput label="GPU model" placeholder="e.g. NVIDIA GeForce RTX 3070" {...field("gpuModel")} />
-        <TextInput label="GPUs" inputMode="numeric" {...field("gpuCount")} />
-        <TextInput label="GPU memory (GiB)" inputMode="decimal" {...field("gpuMemoryGib")} />
-        <TextInput label="CPU cores" inputMode="numeric" {...field("cpuCores")} />
-        <TextInput label="Memory (GiB)" inputMode="decimal" {...field("memoryGib")} />
+        <TextInput label="GPUs" inputMode="numeric" {...number("gpuCount")} />
+        <TextInput label="GPU memory (GiB)" inputMode="decimal" {...number("gpuMemoryGib")} />
+        <TextInput label="CPU cores" inputMode="numeric" {...number("cpuCores")} />
+        <TextInput label="Memory (GiB)" inputMode="decimal" {...number("memoryGib")} />
       </SimpleGrid>
       <Stack gap={4}>
         <Text size="sm" fw={500}>
@@ -71,20 +73,20 @@ export function HostForm({
           description="The whole machine: a rental's rate, or your own figure"
           inputMode="decimal"
           w={240}
-          {...field("usdPerHour")}
+          {...number("usdPerHour")}
         />
       )}
       {fields.priceKind === "owned" && (
         <SimpleGrid cols={{ base: 1, md: 4 }} style={FIELD_GRID_STYLE}>
-          <TextInput label="Purchase (USD)" inputMode="decimal" {...field("purchaseUsd")} />
+          <TextInput label="Purchase (USD)" inputMode="decimal" {...number("purchaseUsd")} />
           <TextInput
             label="Spread over (hours)"
             description="8760 is a year"
             inputMode="decimal"
-            {...field("amortizationHours")}
+            {...number("amortizationHours")}
           />
-          <TextInput label="Power (W)" description="The machine under load" inputMode="decimal" {...field("watts")} />
-          <TextInput label="Electricity (USD/kWh)" inputMode="decimal" {...field("usdPerKwh")} />
+          <TextInput label="Power (W)" description="The machine under load" inputMode="decimal" {...number("watts")} />
+          <TextInput label="Electricity (USD/kWh)" inputMode="decimal" {...number("usdPerKwh")} />
         </SimpleGrid>
       )}
       {error && <QueryError title="Not saved" error={error} />}
