@@ -43,6 +43,28 @@ func TestEveryCatalogLoadsAndNamesComeFromTheSchemaEnum(t *testing.T) {
 	}
 }
 
+// A LiteLLM that never failed, fell back or cooled a deployment down has no
+// series for those counters: that is a healthy run, not a gap in its data.
+func TestLiteLLMFailureCountersMayBeEmpty(t *testing.T) {
+	catalog, err := CatalogFor(spec.CatalogNameLitellm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mayBeEmpty := map[spec.MetricName]bool{}
+	for _, entry := range catalog.Queries {
+		mayBeEmpty[entry.Name] = entry.MayBeEmpty
+	}
+	for name, want := range map[spec.MetricName]bool{
+		"proxy_failed_requests_total": true, "deployment_failure_responses_total": true,
+		"deployment_successful_fallbacks_total": true, "deployment_cooled_down_total": true,
+		"proxy_total_requests_total": false, "deployment_total_requests_total": false,
+	} {
+		if mayBeEmpty[name] != want {
+			t.Errorf("%s: may_be_empty = %v, want %v", name, mayBeEmpty[name], want)
+		}
+	}
+}
+
 func TestCatalogRolesAndOptionality(t *testing.T) {
 	wantRole := map[spec.CatalogName]spec.JobRole{
 		spec.CatalogNameKubernetes: spec.JobRoleCadvisor,
