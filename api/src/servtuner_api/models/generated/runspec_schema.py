@@ -163,7 +163,14 @@ class Slos(BaseModel):
     ttft_p95: common_schema.Duration | None = None
     e2e_p95: common_schema.Duration | None = None
     itl_p95: common_schema.Duration | None = None
-    max_error_rate: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    max_error_rate: Annotated[
+        float | None,
+        Field(
+            description="The share of a stage's requests that may fail. Absent beside a latency SLO: 0.01, since the latency percentiles leave failed requests out.",
+            ge=0.0,
+            le=1.0,
+        ),
+    ] = None
 
 
 class ExtraQuery(BaseModel):

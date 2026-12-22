@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -50,8 +51,8 @@ func TestClientErrorsUseTheMaxErrorRateSLO(t *testing.T) {
 // TestErrorRateBound: analysis.json carries the bound X2 uses, the max_error_rate SLO or else 1%, so
 // the web UI reads the same one.
 func TestErrorRateBound(t *testing.T) {
-	if got := errorRateBound(input.Run{}); got != defaultErrorRateBound {
-		t.Errorf("no SLO: %v, want %v", got, defaultErrorRateBound)
+	if got := errorRateBound(input.Run{}); got != aggregate.DefaultMaxErrorRate {
+		t.Errorf("no SLO: %v, want %v", got, aggregate.DefaultMaxErrorRate)
 	}
 	slo := 0.05
 	if got := errorRateBound(input.Run{Spec: spec.RunSpec{Slos: &spec.Slos{MaxErrorRate: &slo}}}); got != slo {

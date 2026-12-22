@@ -93,6 +93,20 @@ func TestAnSLOLooserThanEveryStageIsAFloor(t *testing.T) {
 
 // A stage where the target fell behind is not usable, but it is where the run's
 // ladder ended: the SLO-max is bracketed by it, not a floor.
+// A plan counts failed requests as the runs' own SLO-max does: over 1% misses, unless it says otherwise.
+func TestFailuresLimitAPlanThatStatesNoErrorRate(t *testing.T) {
+	failing := model()
+	failing.Stages[1].ErrorRate, failing.Stages[2].ErrorRate = 0.5, 0.5
+	tier := makePlan(t, `{"peak_rps": 40, "slos": {"ttft_p95": "5s"}}`, failing).Tiers[0]
+	if *tier.RpsPerReplica >= 52 || *tier.LimitingSlo != "max_error_rate" {
+		t.Errorf("tier = %+v", tier)
+	}
+	tolerant := makePlan(t, `{"peak_rps": 40, "slos": {"ttft_p95": "5s", "max_error_rate": 0.6}}`, failing).Tiers[0]
+	if *tolerant.RpsPerReplica != 150 {
+		t.Errorf("with a 60%% bound: %v", *tolerant.RpsPerReplica)
+	}
+}
+
 func TestASaturatedStageEndsTheLadder(t *testing.T) {
 	saturated := true
 	for name, c := range map[string]struct {

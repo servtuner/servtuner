@@ -410,7 +410,7 @@ func comparability(all, included []Run) (result spec.Comparability, sameApartFro
 	}
 	breaking(spec.ComparisonIssueCodeWorkloadDiffers, "workloads", workloadHash, workloadLabel)
 	breaking(spec.ComparisonIssueCodeArrivalDiffers, "arrival processes", func(run Run) string { return string(run.Spec.Load.Pacing) })
-	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(run.Spec.Slos) }, slosLabel)
+	breaking(spec.ComparisonIssueCodeSlosDiffer, "SLOs", func(run Run) string { return canonical(aggregate.EffectiveSLOs(run.Spec.Slos)) }, slosLabel)
 	if slices.ContainsFunc(included, reusesKVCache) {
 		// A cold start measures a cache filling; a primed run, a full one. Set
 		// side by side, the gap would read as the configuration's.
@@ -567,7 +567,7 @@ func workloadLabel(run Run) string {
 
 // slosLabel writes a run's SLOs as the run page names them: "TTFT p95 500ms, E2E p95 5s".
 func slosLabel(run Run) string {
-	slos := run.Spec.Slos
+	slos := aggregate.EffectiveSLOs(run.Spec.Slos)
 	if slos == nil {
 		return "none"
 	}

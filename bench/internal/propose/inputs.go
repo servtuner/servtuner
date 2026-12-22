@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 )
 
@@ -59,7 +60,7 @@ var comparedFields = []comparedField{
 	}},
 	{"workload preset", func(r compare.Run) string { return encoded(r.Spec.WorkloadPreset) }},
 	{"arrival process", func(r compare.Run) string { return string(r.Spec.Load.Pacing) }},
-	{"SLOs", func(r compare.Run) string { return encoded(r.Spec.Slos) }},
+	{"SLOs", func(r compare.Run) string { return encoded(aggregate.EffectiveSLOs(r.Spec.Slos)) }},
 	{"GPU count", func(r compare.Run) string {
 		if replica := r.Analysis.Capacity.PerReplica; replica != nil && replica.TotalGpus != nil {
 			return fmt.Sprint(*replica.TotalGpus)

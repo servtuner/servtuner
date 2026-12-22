@@ -647,6 +647,9 @@ func TestAModelServerGetsNoHPACPUTarget(t *testing.T) {
 	for _, server := range []string{"vllm", "sglang"} {
 		f := newFixture()
 		f.targetType = server
+		if has(recommend(t, f), "min_replicas") {
+			t.Errorf("%s: nothing balances between copies of a model, so no minimum of 2", server)
+		}
 		if has(recommend(t, f), "cpu_utilization") {
 			t.Errorf("%s got an HPA CPU target", server)
 		}

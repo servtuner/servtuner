@@ -7935,7 +7935,7 @@ type PlanRequestSlos struct {
 	// ItlP95 corresponds to the JSON schema field "itl_p95".
 	ItlP95 *Duration `json:"itl_p95,omitempty,omitzero"`
 
-	// MaxErrorRate corresponds to the JSON schema field "max_error_rate".
+	// The share of requests that may fail. Absent beside a latency SLO: 0.01.
 	MaxErrorRate *float64 `json:"max_error_rate,omitempty,omitzero"`
 
 	// TtftP95 corresponds to the JSON schema field "ttft_p95".
@@ -11912,7 +11912,8 @@ type Slos struct {
 	// ItlP95 corresponds to the JSON schema field "itl_p95".
 	ItlP95 *Duration `json:"itl_p95,omitempty,omitzero"`
 
-	// MaxErrorRate corresponds to the JSON schema field "max_error_rate".
+	// The share of a stage's requests that may fail. Absent beside a latency SLO:
+	// 0.01, since the latency percentiles leave failed requests out.
 	MaxErrorRate *float64 `json:"max_error_rate,omitempty,omitzero"`
 
 	// TtftP95 corresponds to the JSON schema field "ttft_p95".

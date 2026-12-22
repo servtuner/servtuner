@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/derive"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -54,8 +55,14 @@ func thresholdsOf(slos spec.PlanRequestSlos) ([]threshold, error) {
 			return nil, err
 		}
 	}
-	if slos.MaxErrorRate != nil {
-		thresholds = append(thresholds, threshold{name: "max_error_rate", limit: *slos.MaxErrorRate, value: func(stage spec.ModelStage) (float64, bool) {
+	maxErrorRate := slos.MaxErrorRate
+	if maxErrorRate == nil && len(thresholds) > 0 {
+		// The runs' own SLO-max counts failures against the same default.
+		bound := aggregate.DefaultMaxErrorRate
+		maxErrorRate = &bound
+	}
+	if maxErrorRate != nil {
+		thresholds = append(thresholds, threshold{name: "max_error_rate", limit: *maxErrorRate, value: func(stage spec.ModelStage) (float64, bool) {
 			return stage.ErrorRate, true
 		}})
 	}

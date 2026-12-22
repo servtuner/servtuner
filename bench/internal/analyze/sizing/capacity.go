@@ -75,15 +75,22 @@ func (p capacityPlan) add(graph *derive.Graph) []spec.Recommendation {
 	recommend := func(rule, kind, name, unit, node string, evidence, caveats []string) {
 		recommendations = append(recommendations, p.recommendation(rule, kind, name, unit, node, evidence, caveats))
 	}
-	recommend(ruleHPAMinimum, "hpa", "min_replicas", "replicas", nodeMinimumReplicas, nil,
-		[]string{"For anything that must survive a pod or node loss; 1 is enough for a non-critical target."})
+	// A model server is sized as one server (the planner): nothing balances between copies of a
+	// model, so it gets no autoscaling advice.
+	isAutoscaled := !p.target.TargetType.IsModelServer()
+	if isAutoscaled {
+		recommend(ruleHPAMinimum, "hpa", "min_replicas", "replicas", nodeMinimumReplicas, nil,
+			[]string{"For anything that must survive a pod or node loss; 1 is enough for a non-critical target."})
+	}
 	if p.targetRPS != nil {
 		graph.AddParameter(nodeTargetRPS, "Target traffic", "requests/s", *p.targetRPS, &derive.Bounds{Min: &zero}, "RunSpec analysis.target_rps")
 		graph.AddDerived(nodeReplicas, "Replicas at the target traffic", "replicas", strings.ReplaceAll(replicasFormula, "target_rps", nodeTargetRPS))
 		evidence := []string{fmt.Sprintf("One replica met the SLOs at %s RPS", derive.FormatRate(p.perReplica.RpsPerReplica))}
 		recommend(ruleReplicas, "replicas", "replicas", "replicas", nodeReplicas, evidence, nil)
-		recommend(ruleHPAMaximum, "hpa", "max_replicas", "replicas", nodeReplicas, evidence,
-			[]string{"The replicas the target traffic needs; raise it once the real peak is known."})
+		if isAutoscaled {
+			recommend(ruleHPAMaximum, "hpa", "max_replicas", "replicas", nodeReplicas, evidence,
+				[]string{"The replicas the target traffic needs; raise it once the real peak is known."})
+		}
 	}
 	if utilization := p.cpuUtilizationFormula(); utilization != "" {
 		node := string(p.target.Role) + ".hpa.cpu_utilization"
@@ -163,7 +170,10 @@ func (p capacityPlan) table(result *derive.Result, analyzerVersion string) (spec
 	if p.gpusPerUnit > 0 {
 		document.GpusPerReplica = &p.gpusPerUnit
 	}
-	document.Caveats = append([]string{"Linear scale-out is assumed: per-replica RPS is unverified until runs at two or more replica counts agree within 10%."}, p.runCaveats...)
+	if !p.target.TargetType.IsModelServer() {
+		document.Caveats = append(document.Caveats, "Linear scale-out is assumed: per-replica RPS is unverified until runs at two or more replica counts agree within 10%.")
+	}
+	document.Caveats = append(document.Caveats, p.runCaveats...)
 	expr, err := derive.Parse(replicasFormula)
 	if err != nil {
 		return spec.CapacityTable{}, err

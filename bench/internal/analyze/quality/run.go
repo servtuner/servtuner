@@ -60,7 +60,7 @@ func Check(in RunInput) (RunResult, error) {
 	if len(in.Stages) > 0 && !hasBenchSeries {
 		quality.Issues = append(quality.Issues, spec.QualityIssue{
 			Code:    spec.QualityIssueCodeCatalogMissing,
-			Message: "the bench pod's CPU series (kubernetes catalog) were not collected, or its CPU usage could not be related to a CPU limit because it has none, so client_bound rests on send-lag records alone",
+			Message: "the load generator's CPU use against its limit is unknown (Prometheus has no series for it, or it has no limit), so only its send lag says whether it kept up",
 		})
 	}
 	for _, stage := range quality.Stages {

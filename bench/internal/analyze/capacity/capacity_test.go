@@ -125,6 +125,19 @@ func TestSLOMaxRPSNeverExceedsTheFailedStage(t *testing.T) {
 	}
 }
 
+// A stage within the default error bound has no result for it, and its rate still places the
+// crossing towards the stage that exceeds it.
+func TestSLOMaxInterpolatesTheDefaultErrorBound(t *testing.T) {
+	passing, failing := ladderStage(0, 10, 0.1), ladderStage(1, 20, 0.1)
+	passing.Aggregate.Requests, passing.Aggregate.Errors = 1000, 0
+	observed := 0.02
+	failing.Aggregate.SloResults = append(failing.Aggregate.SloResults, spec.SloResult{Slo: spec.SloNameMaxErrorRate, Threshold: 0.01, Observed: &observed})
+	got := sloMax([]Stage{passing, failing})
+	if got == nil || got.Rps != 15 || got.LimitingSlo == nil || *got.LimitingSlo != spec.SloNameMaxErrorRate {
+		t.Errorf("slo max = %+v", got)
+	}
+}
+
 func TestExcludedStagesNeverContribute(t *testing.T) {
 	stages := []Stage{ladderStage(0, 6, 0.2), ladderStage(1, 10, 0.3), ladderStage(2, 14, 0.9), ladderStage(3, 18, 0.3)}
 	stages[2].IsExcluded = true // its failure must not bracket the capacity
