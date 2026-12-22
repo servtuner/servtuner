@@ -24,6 +24,13 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
+{{/* A number in full. Helm reads a values file's numbers as floats and writes one of a million or more as
+2.592e+06, which neither the api nor Kubernetes takes as a whole number. Anything that is not a whole
+number passes through, for the api to refuse. */}}
+{{- define "servtuner.wholeNumber" -}}
+{{- if and (kindIs "float64" .) (eq (floor .) .) }}{{ int64 . }}{{ else }}{{ . }}{{ end -}}
+{{- end -}}
+
 {{/* Pass (dict "root" . "component" "api"). */}}
 {{- define "servtuner.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "servtuner.name" .root }}

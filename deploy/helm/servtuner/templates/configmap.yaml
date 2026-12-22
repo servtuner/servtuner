@@ -10,7 +10,7 @@ metadata:
   labels:
     {{- include "servtuner.labels" . | nindent 4 }}
 data:
-  SERVTUNER_API_PORT: {{ .Values.api.port | quote }}
+  SERVTUNER_API_PORT: {{ include "servtuner.wholeNumber" .Values.api.port | quote }}
   SERVTUNER_RUNNER: {{ .Values.runner | quote }}
   SERVTUNER_SECRET_STORE: {{ .Values.secretStore | quote }}
   {{- /* A memory-backed emptyDir (api.yaml): where a subprocess run or a target check gets its keys. */}}
@@ -27,12 +27,12 @@ data:
   SERVTUNER_BENCH_CPU: {{ .Values.bench.resources.cpu | quote }}
   SERVTUNER_BENCH_MEMORY: {{ .Values.bench.resources.memory | quote }}
   SERVTUNER_BENCH_TARGET_ANTI_AFFINITY: {{ .Values.bench.targetAntiAffinity | quote }}
-  SERVTUNER_BENCH_JOB_TTL_SECONDS: {{ .Values.bench.jobTtlSeconds | quote }}
-  SERVTUNER_BENCH_START_TIMEOUT_SECONDS: {{ .Values.bench.startTimeoutSeconds | quote }}
+  SERVTUNER_BENCH_JOB_TTL_SECONDS: {{ include "servtuner.wholeNumber" .Values.bench.jobTtlSeconds | quote }}
+  SERVTUNER_BENCH_START_TIMEOUT_SECONDS: {{ include "servtuner.wholeNumber" .Values.bench.startTimeoutSeconds | quote }}
   SERVTUNER_BENCH_NODE_SELECTOR: {{ .Values.bench.nodeSelector | toJson | quote }}
   SERVTUNER_BENCH_TOLERATIONS: {{ .Values.bench.tolerations | toJson | quote }}
   SERVTUNER_IMAGE_PULL_SECRETS: {{ include "servtuner.imagePullSecretNames" . | quote }}
-  SERVTUNER_DATA_FS_GROUP: {{ .Values.api.fsGroup | quote }}
+  SERVTUNER_DATA_FS_GROUP: {{ include "servtuner.wholeNumber" .Values.api.fsGroup | quote }}
   {{- end }}
   SERVTUNER_PROMETHEUS_URL: {{ .Values.prometheus.url | quote }}
   {{- /* User auth; durations in seconds. */}}
@@ -42,10 +42,10 @@ data:
   {{- if eq .mode "local" }}
   SERVTUNER_AUTH_SETUP_TOKEN_FILE: {{ printf "/etc/servtuner/auth/setup-token/%s" .setupToken.key | quote }}
   {{- end }}
-  SERVTUNER_AUTH_SESSION_IDLE_SECONDS: {{ .session.idleTimeoutSeconds | quote }}
-  SERVTUNER_AUTH_SESSION_ABSOLUTE_SECONDS: {{ .session.absoluteLifetimeSeconds | quote }}
-  SERVTUNER_AUTH_LOCKOUT_MAX_FAILURES: {{ .lockout.maxFailures | quote }}
-  SERVTUNER_AUTH_LOCKOUT_WINDOW_SECONDS: {{ .lockout.windowSeconds | quote }}
+  SERVTUNER_AUTH_SESSION_IDLE_SECONDS: {{ include "servtuner.wholeNumber" .session.idleTimeoutSeconds | quote }}
+  SERVTUNER_AUTH_SESSION_ABSOLUTE_SECONDS: {{ include "servtuner.wholeNumber" .session.absoluteLifetimeSeconds | quote }}
+  SERVTUNER_AUTH_LOCKOUT_MAX_FAILURES: {{ include "servtuner.wholeNumber" .lockout.maxFailures | quote }}
+  SERVTUNER_AUTH_LOCKOUT_WINDOW_SECONDS: {{ include "servtuner.wholeNumber" .lockout.windowSeconds | quote }}
   SERVTUNER_AUTH_FORWARD_USER_HEADER: {{ .forwardHeader.userHeader | quote }}
   SERVTUNER_AUTH_FORWARD_DISPLAY_NAME_HEADER: {{ .forwardHeader.displayNameHeader | quote }}
   SERVTUNER_AUTH_FORWARD_EMAIL_HEADER: {{ .forwardHeader.emailHeader | quote }}
@@ -68,7 +68,7 @@ data:
   SERVTUNER_S3_PREFIX: {{ .Values.storage.s3.prefix | quote }}
   SERVTUNER_S3_FORCE_PATH_STYLE: {{ .Values.storage.s3.forcePathStyle | quote }}
   SERVTUNER_S3_CHECKSUM_MODE: {{ .Values.storage.s3.checksumMode | quote }}
-  SERVTUNER_S3_PART_SIZE_MIB: {{ .Values.storage.s3.partSizeMiB | quote }}
+  SERVTUNER_S3_PART_SIZE_MIB: {{ include "servtuner.wholeNumber" .Values.storage.s3.partSizeMiB | quote }}
   SERVTUNER_S3_PRESIGN: {{ .Values.storage.s3.presign | quote }}
   SERVTUNER_S3_CREDENTIALS_SOURCE: {{ .Values.storage.s3.credentials.source | quote }}
   {{- if eq .Values.storage.s3.credentials.source "secret" }}
@@ -105,7 +105,7 @@ data:
   {{- end }}
   {{- end }}
   SERVTUNER_DATABASE_HOST: {{ ternary (printf "%s-rw.%s.svc" (include "servtuner.postgresName" .) .Release.Namespace) .Values.postgres.external.host (eq .Values.postgres.mode "cnpg") | quote }}
-  SERVTUNER_DATABASE_PORT: {{ ternary 5432 .Values.postgres.external.port (eq .Values.postgres.mode "cnpg") | quote }}
+  SERVTUNER_DATABASE_PORT: {{ include "servtuner.wholeNumber" (ternary 5432 .Values.postgres.external.port (eq .Values.postgres.mode "cnpg")) | quote }}
   SERVTUNER_DATABASE_NAME: {{ ternary .Values.postgres.cnpg.database .Values.postgres.external.database (eq .Values.postgres.mode "cnpg") | quote }}
   SERVTUNER_DATABASE_USER: {{ ternary .Values.postgres.cnpg.owner .Values.postgres.external.user (eq .Values.postgres.mode "cnpg") | quote }}
   SERVTUNER_DATABASE_SSLMODE: {{ ternary "verify-full" "disable" (eq $postgresTls "true") | quote }}

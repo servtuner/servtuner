@@ -1,0 +1,7 @@
+# Every whole number of the api's ConfigMap that is not a port, large enough for Helm to write it as a float.
+bench: {jobTtlSeconds: 2000001, startTimeoutSeconds: 2000002}
+api: {fsGroup: 2000003}
+auth:
+  session: {idleTimeoutSeconds: 2000004, absoluteLifetimeSeconds: 2000005}
+  lockout: {maxFailures: 2000006, windowSeconds: 2000007}
+storage: {s3: {partSizeMiB: 2000008}}

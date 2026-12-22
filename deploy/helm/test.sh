@@ -248,6 +248,10 @@ check "an HTTPS:// Prometheus (schemes are case-insensitive) renders with TLS" "
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml")"
 check "no Prometheus by default: an empty URL" "$(grep -qF 'SERVTUNER_PROMETHEUS_URL: ""' <<<"$rendered" && echo 0 || echo 1)"
 
+# Whole numbers of a million or more, from a values file (--set would parse them as integers).
+rendered="$(render -f "$chart/ci/s3-separate-namespace.yaml" -f "$here/tests/large-numbers.yaml")"
+check "large whole numbers render in full in the api's settings and its pod" "$([ "$(count '^  SERVTUNER_[A-Z0-9_]+: "20000[0-9]{2}"$')" -eq 8 ] && grep -qE '^ +fsGroup: 2000003$' <<<"$rendered" && [ "$(count '[0-9]e\+[0-9]')" -eq 0 ] && echo 0 || echo 1)"
+
 # TLS on one connection alone: the api pod takes the CA from a Secret the chart issues beside it, and is given a
 # certificate only when a connection uses it (the api refuses one that none does).
 ca_source_issued() { # reads $rendered: the ca-source volume's Secret is a Certificate in the api's namespace
