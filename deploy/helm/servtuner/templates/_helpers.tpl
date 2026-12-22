@@ -183,6 +183,15 @@ validation never disagree.
 {{- if $found -}}true{{- end -}}
 {{- end -}}
 
+{{/* Pass (dict "root" . "role" "api"); "true" when the role's Secret must exist: a connection uses its
+     certificate, or (api) the pods take the private CA from it (caSourceSecretName). A Secret that only
+     carries the CA is not a certificate the api uses, and the api refuses one it does not use, so its
+     mount and settings ask roleNeeded. */}}
+{{- define "servtuner.roleSecretNeeded" -}}
+{{- if include "servtuner.roleNeeded" . -}}true
+{{- else if and (eq .role "api") (include "servtuner.anyTls" .root) (not .root.Values.tls.caSecretRef) -}}true{{- end -}}
+{{- end -}}
+
 {{/* Pass (dict "root" . "role" "api"). cert-manager names the Secret; source: secret uses the user's name. */}}
 {{- define "servtuner.tlsSecretName" -}}
 {{- if eq .root.Values.tls.source "cert-manager" -}}

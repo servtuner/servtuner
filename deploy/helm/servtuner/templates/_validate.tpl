@@ -74,7 +74,7 @@ connection and are never inferred.
 
   {{- /* Cert Secrets set for a role no connection uses (for example with TLS off). */ -}}
   {{- range $role, $secretName := $tls.secrets -}}
-    {{- if and $secretName (not (include "servtuner.roleNeeded" (dict "root" $root "role" $role))) -}}
+    {{- if and $secretName (not (include "servtuner.roleSecretNeeded" (dict "root" $root "role" $role))) -}}
       {{- $errors = append $errors (printf "tls.secrets.%s is set but no connection uses it (a connection without TLS must not carry certificate Secrets)" $role) -}}
     {{- end -}}
   {{- end -}}
@@ -85,7 +85,7 @@ connection and are never inferred.
   {{- /* Connections with TLS need certificates from the chosen source. */ -}}
   {{- if eq $tls.source "secret" -}}
     {{- range $role := list "api" "bench" "ingress" "postgres" "postgresReplication" -}}
-      {{- if and (include "servtuner.roleNeeded" (dict "root" $root "role" $role)) (not (get $tls.secrets $role)) -}}
+      {{- if and (include "servtuner.roleSecretNeeded" (dict "root" $root "role" $role)) (not (get $tls.secrets $role)) -}}
         {{- $errors = append $errors (printf "tls.source is secret and a connection with TLS needs tls.secrets.%s, which is empty" $role) -}}
       {{- end -}}
     {{- end -}}

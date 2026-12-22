@@ -248,6 +248,27 @@ check "an HTTPS:// Prometheus (schemes are case-insensitive) renders with TLS" "
 rendered="$(render -f "$chart/ci/mutual-tls-cert-manager.yaml")"
 check "no Prometheus by default: an empty URL" "$(grep -qF 'SERVTUNER_PROMETHEUS_URL: ""' <<<"$rendered" && echo 0 || echo 1)"
 
+# TLS on one connection alone: the api pod takes the CA from a Secret the chart issues beside it, and is given a
+# certificate only when a connection uses it (the api refuses one that none does).
+ca_source_issued() { # reads $rendered: the ca-source volume's Secret is a Certificate in the api's namespace
+  local secret; secret="$(grep -A2 -- '- name: ca-source$' <<<"$rendered" | sed -n 's/^ *secretName: "\(.*\)"$/\1/p')"
+  [ -n "$secret" ] && grep -A3 '^kind: Certificate$' <<<"$rendered" | grep -A1 "^  name: $secret\$" | grep -q "namespace: $namespace\$"
+}
+one_connection_args=(-f "$chart/ci/s3-separate-namespace.yaml" --set tls.enabled=false --set postgres.auth=password --set storage.s3.endpoint=http://s3.example.internal)
+for connections in benchPrometheus postgres objectStore benchApi,ingressApi; do
+  args=("${one_connection_args[@]}")
+  for connection in ${connections//,/ }; do args+=(--set "tls.connections.$connection=true"); done
+  [ "$connections" = objectStore ] && args+=(--set storage.s3.endpoint=https://s3.example.internal)
+  rendered="$(render "${args[@]}")"
+  check "TLS on $connections alone: the api pod's CA Secret is issued" "$(ca_source_issued && echo 0 || echo 1)"
+  case "$connections" in benchPrometheus|postgres) expected=0 ;; *) expected=1 ;; esac
+  check "TLS on $connections alone: the api gets its certificate only when a connection uses it" "$([ "$(count 'SERVTUNER_TLS_CERT_FILE')" -eq "$expected" ] && [ "$(count 'mountPath: /etc/servtuner/tls/api,')" -eq "$expected" ] && echo 0 || echo 1)"
+done
+rendered="$(render "${one_connection_args[@]}" --set tls.connections.postgres=true --set postgres.mode=external --set postgres.external.host=db.example.internal --set postgres.external.passwordSecretRef.name=db)"
+check "TLS on an external Postgres alone: the api pod's CA Secret is issued" "$(ca_source_issued && echo 0 || echo 1)"
+rendered="$(render "${one_connection_args[@]}" --set tls.connections.benchPrometheus=true --set tls.source=secret --set tls.secrets.bench=my-bench-tls --set tls.caSecretRef.name=my-private-ca)"
+check "TLS on benchPrometheus alone with tls.caSecretRef: the CA is that Secret's, with no api Secret asked for" "$(grep -qF 'secretName: "my-private-ca"' <<<"$rendered" && echo 0 || echo 1)"
+
 # Each failure case must fail, and with its message. Header lines: "# expect: <text>" and
 # optionally "# api-versions: <comma list>" to replace the default simulated capabilities.
 for file in "$here"/tests/fail/*.yaml; do
