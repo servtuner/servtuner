@@ -9,8 +9,11 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from lightkube import ApiError
+from lightkube.models.meta_v1 import Status
 from sqlalchemy import Engine, text
 
 from servtuner_api.app import create_app
@@ -365,6 +368,61 @@ def test_deploy_refuses_an_unknown_knob_and_a_foreign_object(
     foreign = deploying.post(f"/managed-targets/{target['id']}/deploy", json={"knobs": {}})
     assert foreign.status_code == 409
     assert cluster.applied == []
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "reason"),
+    [
+        (
+            ApiError(status=Status(code=422, message="spec is immutable after creation")),
+            422,
+            "Kubernetes refused it: spec is immutable after creation",
+        ),
+        (
+            ApiError(status=Status(code=403, message="exceeded quota: gpus")),
+            422,
+            "Kubernetes refused it: exceeded quota: gpus",
+        ),
+        (
+            ApiError(status=Status(code=500, message="etcdserver: request timed out")),
+            503,
+            "the Kubernetes API server failed: etcdserver: request timed out",
+        ),
+        *(
+            (
+                ApiError(status=Status(code=code, message="not now")),
+                503,
+                "the Kubernetes API server failed: not now",
+            )
+            for code in (401, 408, 429)
+        ),
+        (
+            httpx2.ConnectError("connection refused"),
+            503,
+            "the Kubernetes API server failed: connection refused",
+        ),
+    ],
+)
+def test_a_deploy_kubernetes_refuses_says_why(
+    deploying: TestClient,
+    cluster: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    code: int,
+    reason: str,
+) -> None:
+    target = deploying.post("/managed-targets", json=QWEN).json()
+
+    def refuse(manifest: dict[str, Any]) -> None:
+        raise error
+
+    cluster.apply = refuse  # type: ignore[method-assign]
+    response = deploying.post(f"/managed-targets/{target['id']}/deploy", json={"knobs": {}})
+    assert response.status_code == code, response.text
+    detail = response.json()["detail"]
+    assert (detail["violations"] if code == 422 else [detail]) == [reason]
+    status = error.status.code if isinstance(error, ApiError) else "none"
+    assert f"Kubernetes call failed (status {status}): " in caplog.text
 
 
 def vllm_pod(name: str, created: str, state: dict[str, Any]) -> dict[str, Any]:

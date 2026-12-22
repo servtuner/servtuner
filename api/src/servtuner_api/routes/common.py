@@ -1,10 +1,13 @@
 """What the routers share: the service dependency, request-body docs and error mappings."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Any
 
+import httpx2
 from fastapi import Depends, HTTPException, Request, status
+from lightkube import ApiError
 from pydantic import BaseModel
 
 from servtuner_api.database import RunRow
@@ -24,6 +27,14 @@ from servtuner_api.targets.common import (
 )
 from servtuner_api.tuning.models import SessionConflictError, SessionNotFoundError
 from servtuner_api.tuning.proposer import ProposeError
+
+logger = logging.getLogger(__name__)
+
+# 4xx answers of the API server that are no verdict on the request: servtuner's own token was not
+# accepted, a timeout, and throttling.
+NOT_A_REFUSAL = frozenset(
+    {httpx2.codes.UNAUTHORIZED, httpx2.codes.REQUEST_TIMEOUT, httpx2.codes.TOO_MANY_REQUESTS}
+)
 
 JSON_CONTENT_TYPE = "application/json"
 
@@ -111,17 +122,30 @@ def session_errors() -> Iterator[None]:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
 
 
+def _cannot_deploy(problems: list[str]) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={"message": "cannot deploy", "violations": problems},
+    )
+
+
 @contextmanager
 def deploy_errors() -> Iterator[None]:
-    """Map the deployer's errors to HTTP."""
+    """Map the deployer's errors to HTTP, and the Kubernetes client's: what the API server refuses
+    (a quota, an admission webhook, missing RBAC, an immutable field) is said in its own words."""
     try:
         yield
     except DeployInputError as error:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"message": "cannot deploy", "violations": error.problems},
-        ) from None
+        raise _cannot_deploy(error.problems) from None
     except OwnershipError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
     except (DeployerUnavailableError, LauncherError) as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
+    except httpx2.HTTPError as error:  # lightkube's errors: its ApiError is one
+        code = (error.status.code or 0) if isinstance(error, ApiError) else 0
+        logger.warning("Kubernetes call failed (status %s): %r", code or "none", error)
+        if httpx2.codes.is_client_error(code) and code not in NOT_A_REFUSAL:
+            raise _cannot_deploy([f"Kubernetes refused it: {error}"]) from None
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, f"the Kubernetes API server failed: {error}"
+        ) from None

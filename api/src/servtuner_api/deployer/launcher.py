@@ -332,7 +332,7 @@ class LauncherDeployer(BootProbes):
         ) as client:
             try:
                 return client.request(method, path, **kwargs)
-            except httpx2.TransportError as error:
+            except httpx2.RequestError as error:
                 raise LauncherError(
                     f"the launcher at {launcher_url} is unreachable: {error}"
                 ) from None
@@ -359,7 +359,7 @@ class LauncherDeployer(BootProbes):
         ) as client:
             try:
                 response = client.get(f"{endpoint}/version")
-            except httpx2.TransportError as error:
+            except httpx2.RequestError as error:
                 return (
                     f"LMCache's frontend at {endpoint} is not reachable from servtuner ({error}):"
                     " the host's firewall must let servtuner and Prometheus reach"
