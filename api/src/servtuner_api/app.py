@@ -7,7 +7,9 @@ guard and has an entry in ``auth/access.py``.
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from servtuner_api.auth import routes as auth_routes
 from servtuner_api.auth import users as user_routes
@@ -77,6 +79,14 @@ REQUEST_MODELS = (
 )
 
 
+def invalid_request(_request: Request, error: Exception) -> JSONResponse:
+    """FastAPI's 422 without the input it echoes: a body that is not UTF-8 cannot be written back
+    as JSON, and one with a password should not be."""
+    assert isinstance(error, RequestValidationError)
+    detail = [{key: issue[key] for key in ("type", "loc", "msg")} for issue in error.errors()]
+    return JSONResponse({"detail": detail}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 def create_app(
     service_factory: Callable[[], RunService],
     auth_factory: Callable[[], AuthService] = AuthService.unchecked,
@@ -102,6 +112,7 @@ def create_app(
         lifespan=lifespan,
         dependencies=[Depends(authorize_request)],
     )
+    app.add_exception_handler(RequestValidationError, invalid_request)
     for router in ROUTERS:
         app.include_router(router)
     publish_request_models(app, list(REQUEST_MODELS))

@@ -319,3 +319,17 @@ def test_no_route_runs_on_the_event_loop() -> None:
         for route in routes
         if isinstance(route, APIRoute) and inspect.iscoroutinefunction(route.endpoint)
     ] == []
+
+
+@pytest.mark.parametrize("text", ["\ud800", "\0"])
+def test_text_the_database_cannot_store_is_refused(client: TestClient, text: str) -> None:
+    for labels in ({"a": text}, {text: "a"}):
+        response = client.post("/runs", content=run_spec_bytes(labels=labels))
+        assert response.status_code == 422, response.text
+
+
+def test_a_refused_body_is_not_echoed(client: TestClient) -> None:
+    """With no JSON content type FastAPI hands over the raw bytes, which may be no text at all."""
+    response = client.post("/schedules", content=b'{"name": "\xff"}')
+    assert response.status_code == 422
+    assert [sorted(issue) for issue in response.json()["detail"]] == [["loc", "msg", "type"]]
