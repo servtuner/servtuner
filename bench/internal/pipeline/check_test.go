@@ -277,14 +277,14 @@ func TestCheckTargetTLSVerifiesTheServerWithoutAClientCertificate(t *testing.T) 
 	}
 }
 
-// fakePrometheus answers instant queries: the vllm marker with one series, and
+// fakePrometheus answers instant queries: the vllm and sglang markers with one series, and
 // DCGM queries with none or one.
 func fakePrometheus(t *testing.T, withDCGM bool) string {
 	t.Helper()
 	server := tlstest.NewPlainServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.FormValue("query")
 		result := `[]`
-		if strings.Contains(query, "vllm:") || (withDCGM && strings.Contains(query, "DCGM_")) {
+		if strings.Contains(query, "vllm:") || strings.Contains(query, "sglang:") || (withDCGM && strings.Contains(query, "DCGM_")) {
 			result = fmt.Sprintf(`[{"metric":{"__name__":"x"},"value":[%d,"1"]}]`, time.Now().Unix())
 		}
 		fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":%s}}`, result)
@@ -296,23 +296,27 @@ func TestCheckTargetFindsTheTargetsSeriesInPrometheus(t *testing.T) {
 	server := tlstest.NewPlainServer(t, fakeOpenAI("tiny"))
 	secretsDir := t.TempDir()
 	writeSecret(t, secretsDir, "vllm-key", "token", []byte(checkKey))
-	offCluster := fmt.Sprintf(`{"type": "vllm", "endpoint": %q, "model": "tiny",
-		"auth": {"secretRef": {"name": "vllm-key", "key": "token"}},
-		"metrics": {"namespace": "servtuner-external", "pod": "vllm-lan", "node": "vllm-lan-gpu"},
-		"tls": {"enabled": false}}`, server.URL+"/v1")
-	for _, withDCGM := range []bool{true, false} {
+	for _, c := range []struct {
+		serverType string
+		withDCGM   bool
+	}{{"vllm", true}, {"vllm", false}, {"sglang", true}, {"sglang", false}} {
+		withDCGM := c.withDCGM
+		offCluster := fmt.Sprintf(`{"type": %q, "endpoint": %q, "model": "tiny",
+			"auth": {"secretRef": {"name": "vllm-key", "key": "token"}},
+			"metrics": {"namespace": "servtuner-external", "pod": "vllm-lan", "node": "vllm-lan-gpu"},
+			"tls": {"enabled": false}}`, c.serverType, server.URL+"/v1")
 		prometheusURL := fakePrometheus(t, withDCGM)
 		request := checkRequest(t, fmt.Sprintf(`{"target": %s, "prometheus": {"url": %q, "tls": {"enabled": false}}}`, offCluster, prometheusURL))
 		result := CheckTarget(context.Background(), CheckOptions{SecretsDir: secretsDir}, request)
 		if got := checkNamed(t, result, spec.CheckNameMetrics); got.Status != spec.CheckStepStatusOk {
-			t.Errorf("the vllm marker is found: %+v", got)
+			t.Errorf("the %s marker is found: %+v", c.serverType, got)
 		}
 		gpu := checkNamed(t, result, spec.CheckNameGpuMetrics)
 		switch {
 		case withDCGM && gpu.Status != spec.CheckStepStatusOk:
-			t.Errorf("DCGM series are found for the node: %+v", gpu)
+			t.Errorf("%s: DCGM series are found for the node: %+v", c.serverType, gpu)
 		case !withDCGM && (gpu.Status != spec.CheckStepStatusWarning || result.Status != spec.CheckStatusWarning):
-			t.Errorf("missing GPU series are a warning, not a failure: %+v, overall %s", gpu, result.Status)
+			t.Errorf("%s: missing GPU series are a warning, not a failure: %+v, overall %s", c.serverType, gpu, result.Status)
 		}
 	}
 }

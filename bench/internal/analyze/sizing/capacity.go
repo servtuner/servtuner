@@ -97,10 +97,10 @@ func (p capacityPlan) add(graph *derive.Graph) []spec.Recommendation {
 
 // cpuUtilizationFormula is the HPA target: the pod's CPU at the operating
 // point as a share of its requests (the HPA's own definition of utilization),
-// less the replica headroom. Empty for vLLM, where CPU is a poor scaling
-// signal.
+// less the replica headroom. Empty for a model server, where CPU is a poor
+// scaling signal.
 func (p capacityPlan) cpuUtilizationFormula() string {
-	if p.target.TargetType == spec.TargetTypeVllm || len(p.keys) == 0 {
+	if p.target.TargetType.IsModelServer() || len(p.keys) == 0 {
 		return ""
 	}
 	usage, requests := make([]string, len(p.keys)), make([]string, len(p.keys))

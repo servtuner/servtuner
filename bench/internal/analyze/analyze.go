@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.55.0" // 1.55.0: the queueing model's rates and counts, C and B are per ready replica; a counter's first sample within a millisecond of a stage's start is its baseline; free GPU memory is read; sizing compares each pod's restarts with its own; an SGLang counter that appears during the run counts from zero; the capacity model marks a saturated stage; a knee needs RPS to grow past run-to-run noise; the memory at C + B holds streams past their first token
+const AnalyzerVersion = "1.55.0" // 1.55.0: the queueing model's rates and counts, C and B are per ready replica; a counter's first sample within a millisecond of a stage's start is its baseline; free GPU memory is read; sizing compares each pod's restarts with its own; an SGLang counter that appears during the run counts from zero; the capacity model marks a saturated stage; a knee needs RPS to grow past run-to-run noise; the memory at C + B holds streams past their first token; SGLang gets no HPA CPU target
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as
