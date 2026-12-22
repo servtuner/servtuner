@@ -9,6 +9,7 @@ import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import boto3
 import pytest
@@ -16,6 +17,7 @@ from botocore.config import Config
 from testcontainers.core.container import DockerContainer
 
 from servtuner_api.bundles import BundlePathError, S3BundleStore, read_bundle_json
+from servtuner_api.errors import BundleDeleteError
 from servtuner_api.settings.models import (
     ChecksumMode,
     CredentialsSource,
@@ -182,3 +184,16 @@ def test_a_deleted_bundle_leaves_its_neighbours(endpoint: str) -> None:
     assert store.list_files(store.key(doomed)) == []
     assert len(store.list_files(store.key(neighbour))) == 2
     store.delete(store.key(doomed))  # already gone: a retried delete finishes quietly
+
+
+def test_a_file_s3_refuses_to_delete_fails_the_delete(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S3 answers 200 and lists what it refused in the body."""
+    key = f"runs/{RUN_ID}/manifest.json"
+    admin_client(endpoint).put_object(Bucket=BUCKET, Key=key, Body=b"{}")
+    store = store_for(endpoint)
+    refusal = {"Errors": [{"Key": key, "Code": "AccessDenied", "Message": "Access Denied"}]}
+    monkeypatch.setattr(store._client, "delete_objects", Mock(return_value=refusal))  # noqa: SLF001
+    with pytest.raises(BundleDeleteError, match=rf"{key} \(AccessDenied\)"):
+        store.delete(store.key(RUN_ID))

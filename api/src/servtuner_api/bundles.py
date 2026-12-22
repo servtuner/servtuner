@@ -17,7 +17,7 @@ from botocore.exceptions import ClientError
 
 from servtuner_api.database import RunRow
 from servtuner_api.datadir import run_bundle_dir
-from servtuner_api.errors import ForeignStoreError
+from servtuner_api.errors import BundleDeleteError, ForeignStoreError
 from servtuner_api.settings.models import Connection, S3Settings, TlsSettings
 
 MANIFEST_FILE = "manifest.json"
@@ -210,9 +210,17 @@ class S3BundleStore:
             objects = [{"Key": item["Key"]} for item in page.get("Contents", [])]
             # A listing page holds at most 1000 keys, delete_objects' own limit.
             if objects:
-                self._client.delete_objects(
+                response = self._client.delete_objects(
                     Bucket=self._settings.bucket, Delete={"Objects": objects, "Quiet": True}
                 )
+                # S3 answers 200 and lists here what it refused to delete.
+                if errors := response.get("Errors"):
+                    first = errors[0]
+                    raise BundleDeleteError(
+                        f"the object store refused to delete {len(errors)} of the bundle's files, "
+                        f"first {first.get('Key')} ({first.get('Code')}): the run is "
+                        "kept, so delete it again once that is fixed"
+                    )
 
     def _object_key(self, key: str, path: str) -> str:
         relative = PurePosixPath(path)
