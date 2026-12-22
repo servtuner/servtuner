@@ -1,5 +1,5 @@
 import { TABLE_MIN_WIDTH } from "../../components/layout";
-import { showsData } from "../../api/queryClient";
+import { awaitsAnswer, showsData } from "../../api/queryClient";
 import {
   Select,
   Alert,
@@ -85,7 +85,7 @@ export function SchedulesPage() {
           No schedules yet. Pick a run to repeat below.
         </Text>
       )}
-      {from && clone.isPending ? (
+      {from && awaitsAnswer(clone) ? (
         <Loader size="sm" aria-label="Loading the run's spec" />
       ) : (
         <NewScheduleForm key={from ?? "new"} from={from} initialSpec={(from && clone.data) || ""} />

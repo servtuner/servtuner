@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -136,6 +136,24 @@ describe("schedules", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Create schedule" }));
     await screen.findByRole("heading", { name: "nightly vllm" });
     expect(created[0]).not.toHaveProperty("baseline_run_id");
+  });
+
+  it("fills the spec of the run to repeat once it exists, though an earlier visit found none", async () => {
+    let spec: string | null = null;
+    server.use(
+      http.get(`${API}/schedules`, () => HttpResponse.json([])),
+      http.get(`${API}/runs/:id/files/spec.yaml`, () =>
+        spec === null ? new HttpResponse(null, { status: 404 }) : HttpResponse.text(spec),
+      ),
+    );
+    const page = `/schedules?from=${succeededRun.id}`;
+    const { router } = renderApp(page);
+    expect(await screen.findByText(/pick a run to repeat/)).toBeInTheDocument();
+    await act(() => router.navigate("/runs"));
+    spec = "name: picked\n";
+    await act(() => router.navigate(page));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the spec" }));
+    expect(screen.getByRole("textbox", { name: /RunSpec/ })).toHaveValue(spec);
   });
 
   it("deletes a schedule only after asking", async () => {
