@@ -39,7 +39,7 @@ spec:
       {{- include "servtuner.imagePullSecrets" . | nindent 6 }}
       securityContext:
         runAsNonRoot: true
-        fsGroup: {{ .Values.api.fsGroup }}
+        fsGroup: {{ include "servtuner.wholeNumber" .Values.api.fsGroup }}
         seccompProfile: {type: RuntimeDefault}
       {{- if include "servtuner.anyTls" . }}
       initContainers:
