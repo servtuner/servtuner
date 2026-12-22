@@ -56,6 +56,7 @@ import {
   VLLM_DEFAULT_PORT,
   withRegistry,
   withLauncherUrl,
+  withPlacement,
   withServer,
   withGpus,
 } from "./form";
@@ -220,6 +221,7 @@ function FormBody({
     },
   });
   const isHost = state.placement === "host";
+  const images = { registry, lmcacheImage };
   const targets = useManagedTargets();
   const rename = () => {
     const taken = (targets.data ?? []).map((target) => target.name);
@@ -238,7 +240,10 @@ function FormBody({
         </Text>
         <SegmentedControl
           value={state.placement}
-          onChange={(value) => update({ placement: value as Placement })}
+          onChange={(value) => {
+            touch();
+            setState((current) => withPlacement(current, value as Placement, images));
+          }}
           data={[
             { value: "kubernetes", label: "Kubernetes" },
             { value: "host", label: "A host with servtuner launcher" },
@@ -263,7 +268,7 @@ function FormBody({
           value={state.server}
           onChange={(value) => {
             touch();
-            setState((current) => withServer(current, value as ModelServer, registry, lmcacheImage));
+            setState((current) => withServer(current, value as ModelServer, images));
           }}
           data={[
             { value: "vllm", label: "vLLM" },
@@ -312,7 +317,7 @@ function FormBody({
           state={state}
           update={update}
           existing={existing}
-          images={{ registry, lmcacheImage }}
+          images={images}
           sidecar={sidecar}
         />
       )}

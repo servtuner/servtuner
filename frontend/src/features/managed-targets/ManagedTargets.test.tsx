@@ -601,6 +601,16 @@ describe("managed server list", () => {
     expect(image).toHaveValue("registry.example.internal:5000/team/vllm-lmcache:custom");
   });
 
+  it("offers the LMCache image when KV offload was turned on for a host, then Kubernetes chosen", async () => {
+    const user = userEvent.setup();
+    const lmcacheImage = "ghcr.io/servtuner/servtuner-vllm-lmcache:0.4.0";
+    server.use(http.get(`${API}/run-defaults`, () => HttpResponse.json({ lmcache_image: lmcacheImage })));
+    renderApp("/managed-targets/new?placement=host");
+    await user.click(await screen.findByRole("switch", { name: /KV offload with LMCache/ }));
+    await user.click(screen.getByText("Kubernetes"));
+    expect(await screen.findByLabelText(/^Image/)).toHaveValue(lmcacheImage);
+  });
+
   it("lists targets linking to their pages, and saves a Kubernetes target", async () => {
     let created: ManagedTargetCreate | undefined;
     server.use(

@@ -13,8 +13,10 @@ import {
   withGpus,
   parseTolerations,
   pastedCredentials,
+  VLLM_CPU_IMAGE,
   withKvOffload,
   withLMCachePlacement,
+  withPlacement,
   withServer,
 } from "./form";
 
@@ -133,7 +135,7 @@ describe("managed target form body", () => {
     expect(pastedCredentials(state)).toEqual({ launcher_token: "t" }); // offload off: the api would refuse the slot
     state.fields = { ...state.fields, kvOffload: "lmcache", memoryTierGb: "8" };
     expect(pastedCredentials(state)).toEqual({ launcher_token: "t", lmcache_api_key: "lmcache-secret" });
-    expect(pastedCredentials(withServer(state, "sglang"))).toEqual({ launcher_token: "t" });
+    expect(pastedCredentials(withServer(state, "sglang", {}))).toEqual({ launcher_token: "t" });
     expect(pastedCredentials({ ...state, placement: "kubernetes" })).toEqual({}); // there it names a Secret
   });
 
@@ -155,9 +157,27 @@ describe("managed target form body", () => {
   it("moves the LMCache image to SGLang's when the server changes, as it does vLLM's", () => {
     const images = { registry: "reg:5000", lmcacheImage: "reg:5000/servtuner/servtuner-vllm-lmcache:0.4.0" };
     const on = withKvOffload(initialState(undefined, "kubernetes", "reg:5000"), true, images);
-    expect(withServer(on, "sglang", "reg:5000", images.lmcacheImage).fields.image).toBe(
-      "reg:5000/lmsysorg/sglang:v0.5.23-runtime",
-    );
+    expect(withServer(on, "sglang", images).fields.image).toBe("reg:5000/lmsysorg/sglang:v0.5.23-runtime");
+  });
+
+  it("keeps the LMCache image with KV offload through SGLang and back, and from a host to Kubernetes", () => {
+    const images = { registry: "reg:5000", lmcacheImage: "reg:5000/servtuner/servtuner-vllm-lmcache:0.4.0" };
+    const on = withKvOffload(initialState(undefined, "kubernetes", "reg:5000"), true, images);
+    expect(withServer(withServer(on, "sglang", images), "vllm", images)).toEqual(on);
+    const host = withKvOffload(initialState(undefined, "host", "reg:5000"), true, images);
+    expect(withPlacement(host, "kubernetes", images).fields.image).toBe(images.lmcacheImage);
+    // The CPU build suits vLLM without KV offload; an image the user typed suits whatever they say.
+    const cpu = { ...host, fields: { ...host.fields, kvOffload: "off" as const, image: VLLM_CPU_IMAGE } };
+    expect(withPlacement(cpu, "kubernetes", images).fields.image).toBe(VLLM_CPU_IMAGE);
+    const typed = { ...host, fields: { ...host.fields, image: "my/vllm:custom" } };
+    expect(withPlacement(typed, "kubernetes", images).fields.image).toBe("my/vllm:custom");
+  });
+
+  it("returns to vLLM's CPU build when KV offload is turned off on a server with no GPU", () => {
+    const images = { registry: "reg:5000", lmcacheImage: "reg:5000/servtuner/servtuner-vllm-lmcache:0.4.0" };
+    const state = withGpus(initialState(undefined, "kubernetes", "reg:5000"), 0);
+    const cpu = { ...state, fields: { ...state.fields, image: `reg:5000/${VLLM_CPU_IMAGE}` } };
+    expect(withKvOffload(withKvOffload(cpu, true, images), false, images)).toEqual(cpu);
   });
 
   it("names a host's LMCache key Secret in the spec, and shows only a Secret the user named on edit", () => {
@@ -347,11 +367,13 @@ describe("managed target form body", () => {
 
   it("moves a default image to the chosen server's, and keeps one the user typed", () => {
     const state = initialState(undefined, "kubernetes", "registry.example.internal:5000");
-    const sglang = withServer(state, "sglang", "registry.example.internal:5000");
+    const sglang = withServer(state, "sglang", { registry: "registry.example.internal:5000" });
     expect(sglang.fields.image).toBe("registry.example.internal:5000/lmsysorg/sglang:v0.5.23-runtime");
-    expect(withServer(sglang, "vllm", "registry.example.internal:5000").fields.image).toBe(state.fields.image);
+    expect(withServer(sglang, "vllm", { registry: "registry.example.internal:5000" }).fields.image).toBe(
+      state.fields.image,
+    );
     const typed = { ...state, fields: { ...state.fields, image: "my/vllm:custom" } };
-    expect(withServer(typed, "sglang").fields.image).toBe("my/vllm:custom");
+    expect(withServer(typed, "sglang", {}).fields.image).toBe("my/vllm:custom");
   });
 
   it("builds a new Kubernetes target, leaving cleared optional fields out", () => {

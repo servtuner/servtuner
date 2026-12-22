@@ -15,6 +15,7 @@ import {
   CREDENTIAL_SET_HINT,
   DEFAULT_MEMORY_TIER_GB,
   type FormState,
+  type InstallImages,
   LMCACHE_DEFAULT_PORTS,
   withKvOffload,
   withLMCachePlacement,
@@ -49,7 +50,7 @@ export function KvOffloadFields({
   update: (change: Partial<FormState>) => void;
   existing?: ManagedTarget;
   /** The install's registry and the release's vLLM with LMCache image, which turning it on offers. */
-  images: { registry?: string | null; lmcacheImage?: string | null };
+  images: InstallImages;
   sidecar: SidecarDefaults;
 }) {
   const isOn = state.fields.kvOffload === KV_OFFLOAD_ON;

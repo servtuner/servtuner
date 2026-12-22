@@ -93,45 +93,48 @@ export const VLLM_CPU_IMAGE = "vllm/vllm-openai-cpu:v0.34.0-x86_64";
 // The SGLang version its knob catalog is read from, as its serving (runtime) image (deploy/release/images.lock).
 export const SGLANG_IMAGE = "lmsysorg/sglang:v0.5.23-runtime";
 
-/** The state with another server: a blank or default image follows it to that server's image. */
-export function withServer(
-  state: FormState,
-  server: ModelServer,
-  registry?: string | null,
-  lmcacheImage?: string | null,
-): FormState {
-  const defaults = [VLLM_GPU_IMAGE, VLLM_CPU_IMAGE, SGLANG_IMAGE].flatMap((image) => [
-    image,
-    withRegistry(image, registry),
-  ]);
-  // KV offload's image too: SGLang has no KV offload, so a server switched to it leaves LMCache's image.
-  if (lmcacheImage) defaults.push(lmcacheImage);
-  const image = state.fields.image.trim();
-  const followsServer = image === "" || defaults.includes(image);
-  const next = server === "sglang" ? SGLANG_IMAGE : VLLM_GPU_IMAGE;
-  return {
-    ...state,
-    server,
-    fields: followsServer ? { ...state.fields, image: withRegistry(next, registry) } : state.fields,
-  };
+/** The install's registry and the release's vLLM with LMCache image (GET /run-defaults), which default images follow. */
+export type InstallImages = { registry?: string | null; lmcacheImage?: string | null };
+
+const isKvOffloadOn = (state: FormState) => state.server === "vllm" && state.fields.kvOffload === KV_OFFLOAD_ON;
+
+/** The default images that suit the server and KV offload, the one to start from first. */
+function suitingImages(state: FormState, { registry, lmcacheImage }: InstallImages): string[] {
+  // LMCache runs in vLLM's container or attaches to it, so vLLM's image must carry it.
+  if (isKvOffloadOn(state) && lmcacheImage) return [lmcacheImage];
+  const vllm = state.gpus === 0 ? [VLLM_CPU_IMAGE, VLLM_GPU_IMAGE] : [VLLM_GPU_IMAGE, VLLM_CPU_IMAGE];
+  return (state.server === "sglang" ? [SGLANG_IMAGE] : vllm).flatMap((image) => [withRegistry(image, registry), image]);
 }
 
-/** The state with KV offload turned on or off. On Kubernetes LMCache runs in vLLM's container, so a
- * default vLLM image moves to the release's vLLM with LMCache image (GET /run-defaults lmcache_image)
- * and back; an image the user typed stays. */
-export function withKvOffload(
-  state: FormState,
-  isOn: boolean,
-  images: { registry?: string | null; lmcacheImage?: string | null },
-): FormState {
-  const fields: FormFields = { ...state.fields, kvOffload: isOn ? KV_OFFLOAD_ON : "off" };
-  const { lmcacheImage } = images;
-  if (state.placement !== "kubernetes" || !lmcacheImage) return { ...state, fields };
-  const vllmImage = withRegistry(VLLM_GPU_IMAGE, images.registry);
+/** The state after a change, its image following on Kubernetes (a host has none): a blank or default image that
+ * no longer suits becomes the one that does; an image the user typed stays. */
+function withSuitingImage(state: FormState, images: InstallImages): FormState {
+  if (state.placement !== "kubernetes") return state;
   const image = state.fields.image.trim();
-  if (isOn && (image === "" || image === VLLM_GPU_IMAGE || image === vllmImage)) fields.image = lmcacheImage;
-  if (!isOn && image === lmcacheImage) fields.image = vllmImage;
-  return { ...state, fields };
+  const suiting = suitingImages(state, images);
+  const defaults = [VLLM_GPU_IMAGE, VLLM_CPU_IMAGE, SGLANG_IMAGE].flatMap((name) => [
+    name,
+    withRegistry(name, images.registry),
+  ]);
+  const isTyped = image !== "" && image !== images.lmcacheImage && !defaults.includes(image);
+  if (isTyped || suiting.includes(image)) return state;
+  return { ...state, fields: { ...state.fields, image: suiting[0]! } };
+}
+
+/** The state with another server. */
+export function withServer(state: FormState, server: ModelServer, images: InstallImages): FormState {
+  return withSuitingImage({ ...state, server }, images);
+}
+
+/** The state in another placement. */
+export function withPlacement(state: FormState, placement: Placement, images: InstallImages): FormState {
+  return withSuitingImage({ ...state, placement }, images);
+}
+
+/** The state with KV offload turned on or off. */
+export function withKvOffload(state: FormState, isOn: boolean, images: InstallImages): FormState {
+  const fields: FormFields = { ...state.fields, kvOffload: isOn ? KV_OFFLOAD_ON : "off" };
+  return withSuitingImage({ ...state, fields }, images);
 }
 
 /** The state with LMCache moved between vLLM's container and a sidecar. A sidecar with no image of its own runs
@@ -148,8 +151,7 @@ export function movesRunningLMCache(state: FormState, existing: ManagedTarget | 
   return (
     stored != null &&
     state.placement === "kubernetes" &&
-    state.server === "vllm" &&
-    state.fields.kvOffload === KV_OFFLOAD_ON &&
+    isKvOffloadOn(state) &&
     (stored.placement ?? "container") !== state.fields.lmcachePlacement
   );
 }
@@ -340,7 +342,7 @@ function kvOffloadFields(existing: ManagedTarget): Partial<FormFields> {
 
 /** The memory tier the form asks for, in GB; null while KV offload is off, beside SGLang, or not a size the api takes. */
 export function memoryTierOf(state: FormState): number | null {
-  if (state.fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return null;
+  if (!isKvOffloadOn(state)) return null;
   return parsedTier(state.fields.memoryTierGb);
 }
 
@@ -397,7 +399,7 @@ export function buildBody(state: FormState, existing?: ManagedTarget): ManagedTa
  * runs beside LMCache: with SGLang the layer goes. */
 function kvOffloadOf(state: FormState, kept: unknown): Record<string, unknown> | null | undefined {
   const { fields } = state;
-  if (fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return kept ? null : undefined;
+  if (!isKvOffloadOn(state)) return kept ? null : undefined;
   const stored = (kept ?? {}) as Record<string, unknown>;
   const port = (text: string) => (text.trim() ? Number(text.trim()) : undefined);
   return dropUndefined({
@@ -647,7 +649,7 @@ export function missingRequired(state: FormState): MissingFields {
 function kvOffloadError(state: FormState): string | undefined {
   const { fields } = state;
   // SGLang has no KV offload: the section hides and the save drops the layer, so nothing to check.
-  if (fields.kvOffload !== KV_OFFLOAD_ON || state.server !== "vllm") return undefined;
+  if (!isKvOffloadOn(state)) return undefined;
   if (parsedTier(fields.memoryTierGb) === null)
     return `The memory tier is a size in GB, above 0 and at most ${MAX_MEMORY_TIER_GB}`;
   if (fields.diskTierGb.trim() && parsedTier(fields.diskTierGb) === null)

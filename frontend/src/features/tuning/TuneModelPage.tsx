@@ -39,6 +39,7 @@ import {
   pastedCredentials,
   serverLabel,
   withLauncherUrl,
+  withPlacement,
   withServer,
   type FormState,
   type ModelServer,
@@ -174,7 +175,7 @@ function TuneModelForm({
         <SegmentedControl
           aria-label="Model server"
           value={state.server}
-          onChange={(server) => setState((current) => withServer(current, server as ModelServer, registry))}
+          onChange={(server) => setState((current) => withServer(current, server as ModelServer, { registry }))}
           data={(["vllm", "sglang"] as const).map((server) => ({ value: server, label: serverLabel(server) }))}
           disabled={added !== null}
         />
@@ -183,7 +184,7 @@ function TuneModelForm({
         <SegmentedControl
           aria-label="Where it runs"
           value={state.placement}
-          onChange={(placement) => setState((current) => ({ ...current, placement: placement as Placement }))}
+          onChange={(placement) => setState((current) => withPlacement(current, placement as Placement, { registry }))}
           data={[
             { value: "kubernetes", label: "Kubernetes", disabled: Boolean(blocks.kubernetes) },
             { value: "host", label: "A host", disabled: Boolean(blocks.host) },
