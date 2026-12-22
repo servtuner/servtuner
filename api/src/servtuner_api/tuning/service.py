@@ -14,6 +14,7 @@ from servtuner_api.deployer.lmcache import MEMORY_TIER_KNOB
 from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem
 from servtuner_api.managed_targets.spec import parse_spec
+from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.records.base import (
     ACTIVE_SESSION_STATUSES,
     FINAL_STATUSES,
@@ -23,7 +24,9 @@ from servtuner_api.records.base import (
     RunStatus,
 )
 from servtuner_api.records.repository import RunRepository
+from servtuner_api.targets.common import TargetInputError
 from servtuner_api.tuning.evidence import reused_evidence, reused_pool, session_bundles
+from servtuner_api.tuning.knob_use import admin_knobs
 from servtuner_api.tuning.models import (
     SESSION_LABEL,
     SessionConflictError,
@@ -78,7 +81,8 @@ class TuningService:
 
     # --- the api
 
-    def create(self, body: SessionCreate) -> TuningSessionRow:
+    def create(self, body: SessionCreate, *, any_knob: bool) -> TuningSessionRow:
+        """Start a session. Without ``any_knob`` it may set only performance knobs (knob_use.py)."""
         target = self._managed.get(body.managed_target_id)
         spec = parse_spec(target.spec)
         # Said now, not after the session's ticks fail.
@@ -86,6 +90,15 @@ class TuningService:
             raise SessionConflictError(problem)
         if problem := kv_offload_session_problem(spec, body.space):
             raise SessionConflictError(problem)
+        if not any_knob:
+            catalog = self._runs.knob_catalog(KnobServer(spec.server))
+            if refused := admin_knobs(body.space, catalog):
+                raise TargetInputError(
+                    [
+                        f"space: only an admin can set {', '.join(refused)}: ask an admin to start "
+                        "this session, or to add it to the server's base flags"
+                    ]
+                )
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
         self._preset(body.preset)  # an unknown preset fails now, not at the first run

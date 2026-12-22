@@ -1439,6 +1439,7 @@ export interface paths {
         /**
          * Create Tuning Session
          * @description Start a session. One at a time (409 while another is active): they share the GPU.
+         *     Its knobs become the server's flags, so one that is no performance knob needs an admin.
          */
         post: operations["create_tuning_session_tuning_sessions_post"];
         delete?: never;

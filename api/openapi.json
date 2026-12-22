@@ -22806,7 +22806,7 @@
         "summary": "List Tuning Sessions"
       },
       "post": {
-        "description": "Start a session. One at a time (409 while another is active): they share the GPU.",
+        "description": "Start a session. One at a time (409 while another is active): they share the GPU.\nIts knobs become the server's flags, so one that is no performance knob needs an admin.",
         "operationId": "create_tuning_session_tuning_sessions_post",
         "requestBody": {
           "content": {

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, status
 
 from servtuner_api.routes.common import (
+    AnyKnob,
     RawBody,
     Service,
     json_body_schema,
@@ -21,11 +22,12 @@ router = APIRouter()
     response_model_exclude_none=True,
     openapi_extra=json_body_schema(SessionCreate),
 )
-def create_tuning_session(raw: RawBody, service: Service) -> SessionResource:
-    """Start a session. One at a time (409 while another is active): they share the GPU."""
+def create_tuning_session(raw: RawBody, service: Service, any_knob: AnyKnob) -> SessionResource:
+    """Start a session. One at a time (409 while another is active): they share the GPU.
+    Its knobs become the server's flags, so one that is no performance knob needs an admin."""
     with target_errors(), session_errors():
         body = parse_body(raw, SessionCreate)
-        row = service.tuning.create(body)
+        row = service.tuning.create(body, any_knob=any_knob)
     return SessionResource.from_row(row)
 
 
