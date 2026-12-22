@@ -1,7 +1,7 @@
 import { Badge, Button, Checkbox, Group, Select, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useCheckUnsavedTarget, useTargets } from "../../api/hooks";
+import { useCheckUnsavedTarget, useRunDefaults, useTargets } from "../../api/hooks";
 import { CheckResults } from "../../components/CheckResults";
 
 import { type Change, savedTargetChanges, TARGET_LABEL } from "./savedTarget";
@@ -29,6 +29,7 @@ export function TargetPicker({
 }) {
   const checkGate = useGate("targets.check");
   const targets = useTargets();
+  const defaults = useRunDefaults().data;
   const check = useCheckUnsavedTarget(({ result }, body) => {
     if (result.kv_capacity_tokens) onKVCapacity(result.kv_capacity_tokens, body.target);
   });
@@ -56,11 +57,8 @@ export function TargetPicker({
           onChange={(value) => {
             check.reset();
             const picked = targets.data?.find((one) => one.id === value);
-            if (!picked) {
-              edit([[["labels", TARGET_LABEL], undefined]]);
-              return;
-            }
-            edit(savedTargetChanges(picked));
+            // Custom keeps the target and its prices, for the user to edit.
+            edit(picked ? savedTargetChanges(picked, defaults) : [[["labels", TARGET_LABEL], undefined]]);
           }}
         />
         {saved &&
