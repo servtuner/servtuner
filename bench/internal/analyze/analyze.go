@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.54.0" // 1.54.0: a stage where every request failed is excluded (no_successful_requests); the memory limit holds the working set at the queue advice's C + B; byte amounts read as KiB/MiB/GiB
+const AnalyzerVersion = "1.55.0" // 1.55.0: the queueing model's rates and counts, C and B are per ready replica
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as

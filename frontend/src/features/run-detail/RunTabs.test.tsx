@@ -443,13 +443,15 @@ describe("run detail tabs", () => {
   });
 
   it("shows L(t), Little's law per stage and how C and B were sized", async () => {
-    serveAnalysed();
+    serveAnalysed(goldenAnalysis);
     server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(bifrostRecommendations)));
     renderApp(`/runs/${succeededRun.id}?tab=queueing`);
     expect(await screen.findByRole("img", { name: /requests in flight over time/ })).toBeInTheDocument();
+    // The chart counts both replicas' requests; C and B are one replica's.
+    expect(await screen.findByText(/for all 2 replicas together/)).toBeInTheDocument();
     const stage0 = screen.getByRole("row", { name: /^0 10\/s/ });
     expect(within(stage0).getByText("2%")).toBeInTheDocument();
-    expect(await screen.findByText("Recommended concurrency C")).toBeInTheDocument();
+    expect(await screen.findByText("Recommended concurrency C per replica")).toBeInTheDocument();
     expect(screen.getByText(/^max\(1, clamp\(/)).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "How concurrency (C) and queue size (B) were sized" }),
@@ -457,6 +459,17 @@ describe("run detail tabs", () => {
     const key = screen.getByLabelText("What C and B mean");
     expect(within(key).getByText("C · concurrency")).toBeInTheDocument();
     expect(within(key).getByText("B · queue size")).toBeInTheDocument();
+  });
+
+  it("draws C and B as they are when the run does not say how many replicas they are one of", async () => {
+    serveAnalysed(goldenAnalysis);
+    // Bundles from before analyzer 1.55.0, whose C and B are for all replicas, have no queue.replicas.
+    const older = structuredClone(bifrostRecommendations);
+    older.derivation!.nodes = older.derivation!.nodes.filter((node) => node.id !== "queue.replicas");
+    server.use(http.get(`${RUN}/recommendations`, () => HttpResponse.json(older)));
+    renderApp(`/runs/${succeededRun.id}?tab=queueing`);
+    expect(await screen.findByText(/The dashed lines are the recommended concurrency/)).toBeInTheDocument();
+    expect(screen.queryByText(/replicas together/)).toBeNull();
   });
 
   it("explains C and B on the recommendations that use them", async () => {

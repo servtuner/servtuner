@@ -49,6 +49,20 @@ type StageStats struct {
 // IsSteady says whether the stage passes Little's law within 5%.
 func (s StageStats) IsSteady() bool { return s.Requests > 0 && s.LittleError <= littleTolerance }
 
+// PerReplica is the statistics of one of the replicas, assuming requests reach
+// them at random. Its rate and mean are its share, and a time is the same. A
+// p99 is not divided like them: the spread of a random share of a count shrinks
+// with the square root of the share, so the excess of the p99 over the mean does.
+func (s StageStats) PerReplica(replicas int) StageStats {
+	share := 1 / float64(replicas)
+	p99 := func(mean, fleet float64) float64 { return mean*share + (fleet-mean)*math.Sqrt(share) }
+	s.InFlightP99 = p99(s.InFlightMean, s.InFlightP99)
+	s.ArrivalsP99 = p99(s.ArrivalRate, s.ArrivalsP99)
+	s.ArrivalRate *= share
+	s.InFlightMean *= share
+	return s
+}
+
 // Measure computes a stage's statistics from its records. ok is false when
 // the stage has no completed requests or too short a window for L(t).
 func Measure(stage input.Stage, rows []engine.RequestRow) (StageStats, bool) {

@@ -11,6 +11,7 @@ import (
 
 // Node ids. The prefix keeps them apart from the sizing's.
 const (
+	nodeReplicas        = "queue.replicas"
 	nodeLambda          = "queue.lambda"
 	nodeMeanW           = "queue.W_mean"
 	nodeP99W            = "queue.W_p99"
@@ -58,7 +59,12 @@ const (
 // Input is the operating-point stage's queueing statistics and what the RunSpec
 // says about the SLO and bursts.
 type Input struct {
+	// Operating is the whole stage's. Each Bifrost instance has its own workers
+	// and queue, so C and B are sized for one replica's share of it.
 	Operating StageStats
+	// Replicas is how many ready replicas shared the load; 0 when unknown, and
+	// then C and B are for all of them together, and labelled so.
+	Replicas int
 	// SLOSeconds and SLOPercentile are the E2E SLO (e2e_p95 → 0.95); zero
 	// SLOSeconds when the RunSpec sets none.
 	SLOSeconds    float64
@@ -81,8 +87,8 @@ type Input struct {
 	CurrentConcurrency, CurrentBufferSize spec.RecommendationValue
 	Confidence                            spec.RecommendationConfidence
 	Caveats                               []string
-	// InFlightByStage is each usable, steady stage's mean in flight (all
-	// replicas), for the memory fit.
+	// InFlightByStage is each usable, steady stage's mean in flight per
+	// replica, for the memory fit.
 	InFlightByStage map[int]float64
 	// RequestBytesMean is the mean request body over those stages, the s of
 	// m(s); 0 when the engine reported no sizes.
@@ -100,6 +106,27 @@ func HasKnobs(targetType spec.TargetType) bool {
 	return targetType == spec.TargetTypeBifrost
 }
 
+// Scope says whose the figures are: one replica's, or every replica's when their
+// number is unknown (0).
+func Scope(replicas int) string {
+	if replicas == 0 {
+		return "for all replicas together"
+	}
+	return "per replica"
+}
+
+// scopeCaveat is what a reader must know about the figures' scope; "" when one
+// replica took the whole load.
+func scopeCaveat(replicas int) string {
+	switch replicas {
+	case 0:
+		return "The ready replicas are unknown, so C and B are for all replicas together: each replica has its own, so divide them by the number of replicas."
+	case 1:
+		return ""
+	}
+	return fmt.Sprintf("C and B are for one of the run's %d replicas, assuming requests reach them at random: its p99s are its share of the mean, plus the excess over the mean ÷ √%d.", replicas, replicas)
+}
+
 // Add puts the queueing nodes into the graph and returns the C and B
 // recommendations (only for targets that have the knobs). Nothing is added
 // when the operating stage fails Little's law: it is not in steady state.
@@ -109,23 +136,29 @@ func Add(graph *derive.Graph, in Input) []spec.Recommendation {
 		return nil
 	}
 	source := &derive.Source{StageIndex: &stage.Stage.Index, File: "requests.parquet"}
-	graph.AddMeasured(nodeLambda, "Arrival rate λ", "requests/s", stage.ArrivalRate, source)
+	scope := Scope(in.Replicas)
+	if in.Replicas > 0 {
+		stage = stage.PerReplica(in.Replicas)
+		graph.AddMeasured(nodeReplicas, "Ready replicas that shared the load", "replicas", float64(in.Replicas), &derive.Source{StageIndex: &stage.Stage.Index, File: "analysis.json"})
+	}
+	graph.AddMeasured(nodeLambda, "Arrival rate λ "+scope, "requests/s", stage.ArrivalRate, source)
 	held := "the whole E2E"
 	if in.SlotIsFirstToken {
 		held = "until the first token, TTFT"
 	}
 	graph.AddMeasured(nodeMeanW, fmt.Sprintf("Mean time a request holds a slot W (%s)", held), "s", stage.MeanSeconds, source)
 	graph.AddMeasured(nodeP99W, "p99 time a request holds a slot", "s", stage.P99Seconds, source)
-	graph.AddMeasured(nodeEmpirical, "p99 of in-flight L(t)", "requests", stage.InFlightP99, source)
-	graph.AddMeasured(nodeArrivalsP99, "p99 arrivals in one second", "requests", stage.ArrivalsP99, source)
+	graph.AddMeasured(nodeEmpirical, "p99 of in-flight L(t) "+scope, "requests", stage.InFlightP99, source)
+	graph.AddMeasured(nodeArrivalsP99, "p99 arrivals in one second "+scope, "requests", stage.ArrivalsP99, source)
 	one, two, ten := 1.0, 2.0, 10.0
 	graph.AddParameter(nodeSafety, "Safety factor on C", "", defaultSafety, &derive.Bounds{Min: &one, Max: &two}, "queueing model")
 	graph.AddParameter(nodeBurstFactor, "Burst factor on B_min", "", in.BurstFactor, &derive.Bounds{Min: &one, Max: &ten}, "queueing model assumption; RunSpec analysis.burst_factor")
 	graph.AddDerived(nodePoisson, "Poisson p99 in flight", "requests", fmt.Sprintf("poisson_q(0.99, %s * %s)", nodeLambda, nodeMeanW))
-	// Counts of requests are whole: the bound is rounded up, and C is at least 1.
+	// C is whole and at least 1: its bounds are rounded up, as a replica's share of
+	// the requests in flight need not be whole.
 	graph.AddDerived(nodeConservative, "Conservative bound ⌈λ·p99(W)⌉", "requests", fmt.Sprintf("ceil(%s * %s)", nodeLambda, nodeP99W))
-	graph.AddDerived(nodeConcurrency, "Recommended concurrency C", "requests",
-		fmt.Sprintf("max(1, clamp(ceil(max(%s, %s) * %s), %s, max(%s, %s)))", nodeEmpirical, nodePoisson, nodeSafety, nodeEmpirical, nodeEmpirical, nodeConservative))
+	graph.AddDerived(nodeConcurrency, "Recommended concurrency C "+scope, "requests",
+		fmt.Sprintf("max(1, clamp(ceil(max(%s, %s) * %s), ceil(%s), max(ceil(%s), %s)))", nodeEmpirical, nodePoisson, nodeSafety, nodeEmpirical, nodeEmpirical, nodeConservative))
 	graph.AddDerived(nodeUtilization, "Utilization ρ = λ·mean(W) / C", "", fmt.Sprintf("%s * %s / %s", nodeLambda, nodeMeanW, nodeConcurrency))
 	graph.AddDerived(nodeWaitProbability, "P(wait), Erlang-C (approximate)", "", fmt.Sprintf("erlang_c(%s, %s * %s)", nodeConcurrency, nodeLambda, nodeMeanW))
 	graph.AddDerived(nodeDrainRate, "Drain rate μ = C / mean(W)", "requests/s", fmt.Sprintf("%s / %s", nodeConcurrency, nodeMeanW))
@@ -142,7 +175,7 @@ func Add(graph *derive.Graph, in Input) []spec.Recommendation {
 		graph.AddMeasured(nodeSLOW, fmt.Sprintf("%s %s", percentile, name), "s", in.SLOWSeconds, source)
 		graph.AddDerived(nodeWaitBudget, "Wait budget W_q_max = SLO − W", "s", fmt.Sprintf("max(0, %s - %s)", nodeSLO, nodeSLOW))
 		graph.AddDerived(nodeQueueMaximum, "B_max = μ × W_q_max", "requests", fmt.Sprintf("floor(%s * %s)", nodeDrainRate, nodeWaitBudget))
-		graph.AddDerived(nodeQueue, "Recommended queue size B", "requests",
+		graph.AddDerived(nodeQueue, "Recommended queue size B "+scope, "requests",
 			fmt.Sprintf("max(%s, min(%s, 2 * %s))", nodeQueueMinimum, nodeQueueMaximum, nodeQueueMinimum))
 	}
 	addMemoryCheck(graph, in, hasSLO, source)
@@ -150,10 +183,13 @@ func Add(graph *derive.Graph, in Input) []spec.Recommendation {
 		return nil
 	}
 	evidence := []spec.RecommendationEvidence{{
-		Text:       fmt.Sprintf("Little's law holds within %.1f%%: mean in flight %.1f = λ %.2f × mean W %.3fs", 100*stage.LittleError, stage.InFlightMean, stage.ArrivalRate, stage.MeanSeconds),
+		Text:       fmt.Sprintf("Little's law holds within %.1f%%: mean in flight %s %.1f = λ %.2f × mean W %.3fs", 100*stage.LittleError, scope, stage.InFlightMean, stage.ArrivalRate, stage.MeanSeconds),
 		StageIndex: &stage.Stage.Index,
 	}}
 	caveats := append([]string{}, in.Caveats...)
+	if caveat := scopeCaveat(in.Replicas); caveat != "" {
+		caveats = append(caveats, caveat)
+	}
 	if in.SlotIsFirstToken {
 		caveats = append(caveats, "Streaming through Bifrost: a provider slot is held until the upstream sends its first token, not for the whole response, so C is sized from TTFT (measured on kind: 32 slots completed ~160 RPS at TTFT 0.2 s).")
 	}
