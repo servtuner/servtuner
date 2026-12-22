@@ -62,7 +62,7 @@ export function SetupPage({ status }: { status: AuthStatus }) {
               <PasswordInput
                 label="Password"
                 minLength={MIN_PASSWORD_LENGTH}
-                description="At least 12 characters"
+                description={`At least ${MIN_PASSWORD_LENGTH} characters`}
                 autoComplete="new-password"
                 required
                 value={password}

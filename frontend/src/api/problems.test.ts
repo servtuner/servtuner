@@ -15,6 +15,12 @@ describe("what the api refused, in words", () => {
     expect(
       describeSpecErrors(["at '/name': 'My Run' does not match pattern '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'"]).problems,
     ).toEqual(["Name must be lower case letters, digits and dashes (at most 63), with a dash at neither end."]);
+    // A Secret's name may have dots, unlike a server's.
+    expect(
+      describeViolation(
+        "external.name: String should match pattern '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'",
+      ),
+    ).toBe("Name must be lower case letters, digits, dashes and dots, starting and ending with a letter or digit.");
     expect(describeViolation("other: String should match pattern '^x+$'")).toBe("Other isn't in the expected format.");
     expect(describeViolation("spec.kubernetes.gpus: Input should be greater than or equal to 0")).toBe(
       "GPUs must be at least 0.",
