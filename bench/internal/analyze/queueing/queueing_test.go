@@ -322,6 +322,29 @@ func TestTheWorkingSetAtCPlusBCarriesHeadroom(t *testing.T) {
 	}
 }
 
+// Memory per request is fitted on whole requests, so when a slot is held only
+// until the first token the check also holds the streams still sending.
+func TestTheMemoryCheckCountsStreamsPastTheirFirstToken(t *testing.T) {
+	in := workedExample()
+	in.SlotIsFirstToken, in.MeanE2ESeconds = true, 40 // five times the 8 s a slot is held
+	in.Memory = &MemoryFit{BytesPerInFlight: 4e6, BaselineBytes: 200e6, Stages: 3}
+	in.MemoryLimitNode = "target.bifrost.memory.limit"
+	graph := derive.NewGraph()
+	graph.AddParameter(limitHeadroom, "", "", 0, nil, "")
+	graph.AddMeasured(in.MemoryLimitNode, "", "bytes", 1e9, nil)
+	Add(graph, in)
+	result, err := graph.Evaluate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 209 busy slots are 209 × 40 ÷ 8 = 1045 requests in flight, with 10 or 209 queued.
+	for node, want := range map[string]float64{NodeMemoryAtLimit: 200e6 + 4e6*(1045+10), nodeMemoryAtMaximum: 200e6 + 4e6*(1045+209)} {
+		if got, _ := result.Value(node); math.Abs(got-want) > 1 {
+			t.Errorf("%s = %v, want %v", node, got, want)
+		}
+	}
+}
+
 func TestTheQueueCarriesBMaxAndIsUrgentPastIt(t *testing.T) {
 	for _, tc := range []struct {
 		current  float64

@@ -33,6 +33,8 @@ const (
 	nodeQueue           = NodeQueue
 	nodeBytesPerRequest = "queue.m"
 	nodeBaselineMemory  = "queue.WS0"
+	nodeMeanE2E         = "queue.E2E_mean"
+	nodeInFlightAtC     = "queue.L_C"
 	NodeMemoryAtLimit   = "queue.memory_at_C_B"
 	nodeMemoryAtMaximum = "queue.memory_at_C_B_max"
 	mebibyte            = 1048576 // bytes in one MiB (1024 × 1024)
@@ -76,7 +78,10 @@ type Input struct {
 	// SlotIsFirstToken: a slot is held until the first token (streaming
 	// through Bifrost), so W is the TTFT, not the whole request.
 	SlotIsFirstToken bool
-	BurstFactor      float64
+	// MeanE2ESeconds is the mean whole request, for the streams past their first
+	// token in the memory check; read only with SlotIsFirstToken.
+	MeanE2ESeconds float64
+	BurstFactor    float64
 	// IsPoisson: the run's arrivals were Poisson, so sizes are for
 	// Poisson-like traffic.
 	IsPoisson bool
@@ -210,16 +215,26 @@ func Add(graph *derive.Graph, in Input) []spec.Recommendation {
 }
 
 // addMemoryCheck adds the working set the recommended C and B could reach,
-// with the limit's headroom: WS0 + m × (C + B), times 1 + h_lim.
+// with the limit's headroom: WS0 + m × (C + B), times 1 + h_lim. m is fitted on
+// whole requests in flight, so when a slot is held only until the first token,
+// C counts as the requests in flight while C slots are busy: C × mean(E2E) ÷
+// mean(W), the streams still sending among them.
 func addMemoryCheck(graph *derive.Graph, in Input, hasSLO bool, source *derive.Source) {
 	if in.Memory == nil || in.MemoryLimitNode == "" {
 		return
 	}
 	graph.AddMeasured(nodeBytesPerRequest, fmt.Sprintf("Bytes per in-flight request, fitted over %d stages", in.Memory.Stages), "bytes", in.Memory.BytesPerInFlight, source)
 	graph.AddMeasured(nodeBaselineMemory, "Working set with nothing in flight", "bytes", in.Memory.BaselineBytes, source)
-	held := nodeConcurrency
+	inFlight := nodeConcurrency
+	if in.SlotIsFirstToken {
+		graph.AddMeasured(nodeMeanE2E, "Mean whole request, E2E", "s", in.MeanE2ESeconds, source)
+		graph.AddDerived(nodeInFlightAtC, "Requests in flight with C slots busy, streams past their first token included", "requests",
+			fmt.Sprintf("%s * %s / %s", nodeConcurrency, nodeMeanE2E, nodeMeanW))
+		inFlight = nodeInFlightAtC
+	}
+	held := inFlight
 	if hasSLO {
-		held = fmt.Sprintf("(%s + %s)", nodeConcurrency, nodeQueue)
+		held = fmt.Sprintf("(%s + %s)", inFlight, nodeQueue)
 	}
 	graph.AddDerived(NodeMemoryAtLimit, "Working set at C + B, with the limit's headroom", "bytes",
 		fmt.Sprintf("(%s + %s * %s) * (1 + %s)", nodeBaselineMemory, nodeBytesPerRequest, held, limitHeadroom))
@@ -227,7 +242,7 @@ func addMemoryCheck(graph *derive.Graph, in Input, hasSLO bool, source *derive.S
 		// The other end of the buffer trade-off: a queue as deep as the SLO
 		// allows, for bursts, and the memory it would hold.
 		graph.AddDerived(nodeMemoryAtMaximum, "Working set at C + B_max, with the limit's headroom", "bytes",
-			fmt.Sprintf("(%s + %s * (%s + %s)) * (1 + %s)", nodeBaselineMemory, nodeBytesPerRequest, nodeConcurrency, nodeQueueMaximum, limitHeadroom))
+			fmt.Sprintf("(%s + %s * (%s + %s)) * (1 + %s)", nodeBaselineMemory, nodeBytesPerRequest, inFlight, nodeQueueMaximum, limitHeadroom))
 	}
 }
 

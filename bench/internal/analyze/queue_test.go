@@ -1,6 +1,7 @@
 package analyze_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze"
@@ -40,5 +41,14 @@ func TestTheQueueingModelIsPerReplica(t *testing.T) {
 	// 5.2 + 1.6 ÷ √2 = 6.3, and C a whole number.
 	if nodes["queue.C"] != 7 {
 		t.Errorf("C = %v, want one replica's 7", nodes["queue.C"])
+	}
+}
+
+// The scenario streams, its TTFT a quarter of its end-to-end time: C slots mean
+// four times as many requests in flight for the memory check.
+func TestTheMemoryCheckReadsTheWholeRequestOfTheRun(t *testing.T) {
+	nodes := queueNodes(t, analyzetest.ScenarioNamed("bifrost-concurrency-bound"))
+	if ratio := nodes["queue.L_C"] / nodes["queue.C"]; math.Abs(ratio-4) > 0.05 {
+		t.Errorf("requests in flight at C = %v for C = %v, want four times", nodes["queue.L_C"], nodes["queue.C"])
 	}
 }
