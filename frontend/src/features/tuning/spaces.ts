@@ -13,25 +13,31 @@ export type SpaceFit = {
   };
 };
 
+/** Whether a starting space tunes the target's server: the first deploy refuses another server's knobs. A space
+ * that names no servers is vLLM's. */
+function tunesServerOf(template: SearchSpaceTemplate, target: SpaceFit): boolean {
+  return (template.fits.servers ?? ["vllm"]).includes(target.spec.server ?? "vllm");
+}
+
 /** Whether a starting space suits the target: its server, its placement, KV offload (a space with
  * LMCache's knobs for a target with it, only), and a Kubernetes target's GPUs. */
 export function fitsTarget(template: SearchSpaceTemplate, target: SpaceFit): boolean {
   const { fits } = template;
   if (Boolean(fits.kv_offload) !== Boolean(target.spec.kv_offload)) return false;
-  const server = target.spec.placement === "host" ? "vllm" : (target.spec.server ?? "vllm");
-  if (!(fits.servers ?? ["vllm"]).includes(server)) return false;
+  if (!tunesServerOf(template, target)) return false;
   if (!fits.placements.includes(target.spec.placement ?? "kubernetes")) return false;
   if (target.spec.placement === "host") return true; // a host declares no GPU count
   const gpus = target.spec.gpus ?? 0;
   return (fits.min_gpus == null || gpus >= fits.min_gpus) && (fits.max_gpus == null || gpus <= fits.max_gpus);
 }
 
-/** The templates that fit the target first, each group in the catalog's order. */
+/** The templates of the target's server, those that fit it first, each group in the catalog's order. */
 export function rankForTarget(templates: SearchSpaceTemplate[], target: SpaceFit | undefined) {
   if (!target) return { fitting: [], others: templates };
+  const ofServer = templates.filter((template) => tunesServerOf(template, target));
   return {
-    fitting: templates.filter((template) => fitsTarget(template, target)),
-    others: templates.filter((template) => !fitsTarget(template, target)),
+    fitting: ofServer.filter((template) => fitsTarget(template, target)),
+    others: ofServer.filter((template) => !fitsTarget(template, target)),
   };
 }
 
@@ -41,6 +47,9 @@ export function fallbackSpace(others: SearchSpaceTemplate[], target: SpaceFit | 
   const offloaded = Boolean(target?.spec.kv_offload);
   return others.find((template) => Boolean(template.fits.kv_offload) === offloaded);
 }
+
+/** Said beside fallbackSpace's answer. */
+export const NO_SPACE_FITS = "No starting space is made for this server's setup, so this is the closest one.";
 
 export const templateKey = (template: SearchSpaceTemplate) => `${template.name}@${template.version}`;
 

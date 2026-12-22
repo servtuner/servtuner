@@ -17,6 +17,11 @@ import {
 const [oneGpu, hostOnly] = searchSpaces as [(typeof searchSpaces)[0], (typeof searchSpaces)[0]];
 const withGpus = (gpus: number) => ({ ...managedTarget, spec: { ...managedTarget.spec, gpus } }) as ManagedTarget;
 const host = { ...managedTarget, spec: { placement: "host" } } as ManagedTarget;
+const sglangSpace = {
+  ...oneGpu,
+  name: "sglang-single-gpu",
+  fits: { ...oneGpu.fits, placements: ["kubernetes" as const], servers: ["sglang" as const] },
+};
 
 describe("starting search spaces", () => {
   it("fit by placement, and by a Kubernetes target's GPU count", () => {
@@ -28,7 +33,6 @@ describe("starting search spaces", () => {
   });
 
   it("fit by server: an SGLang space suits an SGLang target only, and a space without servers is vLLM's", () => {
-    const sglangSpace = { ...oneGpu, fits: { ...oneGpu.fits, servers: ["sglang" as const] } };
     const sglangTarget = { ...withGpus(1), spec: { ...withGpus(1).spec, server: "sglang" } } as ManagedTarget;
     expect(fitsTarget(sglangSpace, sglangTarget)).toBe(true);
     expect(fitsTarget(sglangSpace, withGpus(1))).toBe(false);
@@ -55,6 +59,13 @@ describe("starting search spaces", () => {
       spec: { ...plain.spec, kv_offload: { kind: "lmcache", memory_tier_gb: 16 } },
     } as ManagedTarget;
     expect(fallbackSpace([lmcacheSpace, hostOnly], offloaded)).toBe(lmcacheSpace);
+  });
+
+  it("offer an SGLang host SGLang's spaces only, though none is made for a host", () => {
+    const sglangHost = { spec: { placement: "host" as const, server: "sglang" as const } };
+    const ranked = rankForTarget([...searchSpaces, sglangSpace], sglangHost);
+    expect(ranked).toEqual({ fitting: [], others: [sglangSpace] });
+    expect(fallbackSpace(ranked.others, sglangHost)).toBe(sglangSpace);
   });
 
   it("list the fitting ones first", () => {

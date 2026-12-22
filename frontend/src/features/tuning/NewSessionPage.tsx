@@ -41,6 +41,7 @@ import {
   DEFAULT_STAGE_DURATION,
   rankForTarget,
   fallbackSpace,
+  NO_SPACE_FITS,
   shortStageWarning,
   templateKey,
   templateText,
@@ -220,6 +221,11 @@ export function NewSessionPage() {
         }}
         allowDeselect={false}
       />
+      {target && template && fitting.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {NO_SPACE_FITS}
+        </Text>
+      )}
       {target && (target.session_objectives?.length ?? 0) > 0 && (
         <Select
           label="Rank by"
