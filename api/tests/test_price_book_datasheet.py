@@ -72,6 +72,15 @@ def test_an_upload_is_kept_byte_for_byte_and_priced_runs_fetch_it_from_the_api(
         (b'{"m": 1}', "m: not an object"),
         (b'{"m": {"input_cost_per_token": "0.1"}}', "m: a token cost is not a number"),
         (b'{"m": {"provider": "x"}}', "prices no model"),
+        # What Python's JSON parser reads and Go's does not.
+        (b"\xef\xbb\xbf" + SHEET, "a byte order mark: save it as UTF-8 without one"),
+        (SHEET.decode().encode("utf-16"), "not UTF-8 text"),
+        (b'{"m": {"input_cost_per_token": NaN}}', "the datasheet holds NaN"),
+        (b'{"m": {"input_cost_per_token": true}}', "m: a token cost is not a number"),
+        (b'{"m": {"input_cost_per_token": 1e999}}', "m: a token cost is not a number"),
+        (b'{"m": {"input_cost_per_token": 1' + b"0" * 400 + b"}}", "m: a token cost is not"),
+        (b'{"m": {"input_cost_per_token": 1' + b"0" * 5000 + b"}}", "not JSON servtuner can read"),
+        (b'{"m": {"provider": 1, "input_cost_per_token": 1}}', "m: provider is not text"),
     ],
 )
 def test_refuses_a_datasheet_bench_cannot_read(

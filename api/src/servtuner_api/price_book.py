@@ -9,8 +9,10 @@ It also holds the token-price datasheet an operator supplies: an uploaded file t
 to runs (GET /runs/{id}/datasheet), or the URL of an internal copy. servtuner bundles no price data.
 """
 
+import codecs
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -133,15 +135,40 @@ def token_pricing(book: PriceBook, uploaded: bool) -> dict[str, object] | None:
     return None
 
 
+def _refuse_constant(name: str) -> None:
+    raise TargetInputError([f"the datasheet holds {name}, which JSON has no number for"])
+
+
+def _is_price(cost: object) -> bool:
+    """Whether bench reads this cost: a JSON number (a bool is an int to Python) that a 64-bit float
+    holds. Python reads 1e999 as infinity, and an integer of any size."""
+    if isinstance(cost, bool) or not isinstance(cost, int | float):
+        return False
+    try:
+        return math.isfinite(cost)
+    except OverflowError:
+        return False
+
+
 def check_datasheet(raw: bytes) -> tuple[int, int]:
     """(entries, entries with a token price) of a datasheet bench can read, or the reasons it
-    cannot: a JSON object of objects whose token costs are numbers (bench's ParseDatasheet)."""
+    cannot: a JSON object of objects whose token costs are numbers and whose provider is text
+    (bench's ParseDatasheet). Go's JSON decoder is stricter than Python's, which reads UTF-16, a
+    byte order mark and NaN, and counts true as a number."""
     if len(raw) > MAX_DATASHEET_BYTES:
         raise TargetInputError([f"the datasheet is over {MAX_DATASHEET_BYTES} bytes"])
+    if raw.startswith(codecs.BOM_UTF8):
+        raise TargetInputError(
+            ["the datasheet starts with a byte order mark: save it as UTF-8 without one"]
+        )
     try:
-        sheet = json.loads(raw)
-    except ValueError:
-        raise TargetInputError(["the datasheet is not JSON"]) from None
+        sheet = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
+    except UnicodeDecodeError:
+        raise TargetInputError(["the datasheet is not UTF-8 text"]) from None
+    except TargetInputError:  # _refuse_constant's, a ValueError too
+        raise
+    except ValueError:  # not JSON, or an integer longer than Python parses
+        raise TargetInputError(["the datasheet is not JSON servtuner can read"]) from None
     if not isinstance(sheet, dict):
         raise TargetInputError(["the datasheet must be a JSON object of models"])
     priced = 0
@@ -151,8 +178,10 @@ def check_datasheet(raw: bytes) -> tuple[int, int]:
             problems.append(f"{key}: not an object")
             continue
         costs = [entry.get(name) for name in ("input_cost_per_token", "output_cost_per_token")]
-        if any(cost is not None and not isinstance(cost, int | float) for cost in costs):
-            problems.append(f"{key}: a token cost is not a number")
+        if any(cost is not None and not _is_price(cost) for cost in costs):
+            problems.append(f"{key}: a token cost is not a number bench can read")
+        elif not isinstance(entry.get("provider"), str | None):
+            problems.append(f"{key}: provider is not text")
         elif any(cost is not None for cost in costs):
             priced += 1
     if problems:
