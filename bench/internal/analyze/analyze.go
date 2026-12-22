@@ -17,7 +17,7 @@ import (
 
 // AnalyzerVersion is written into analysis.json and recommendations.json. Change it whenever a result
 // can differ for the same bundle, so a stale analysis.json is recognisable.
-const AnalyzerVersion = "1.55.0" // 1.55.0: the queueing model's rates and counts, C and B are per ready replica
+const AnalyzerVersion = "1.55.0" // 1.55.0: the queueing model's rates and counts, C and B are per ready replica; a counter's first sample within a millisecond of a stage's start is its baseline
 
 // expectsLevelHitShare is true when the workload's prefix-cache hit share should stay level across
 // stages: shared prefixes, or conversation slots at staggered turns with at least as many slots as
