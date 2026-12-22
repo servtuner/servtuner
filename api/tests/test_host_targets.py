@@ -641,6 +641,30 @@ def test_a_deployed_host_server_can_be_renamed(client: tuple[TestClient, FakeLau
     assert launcher.requests[-1][:2] == ("DELETE", "/server")
 
 
+def test_a_launchers_broken_answer_is_not_blamed_on_kubernetes(
+    engine: Engine, data_dir: Path, tmp_path: Path
+) -> None:
+    def garbled(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.DecodingError("incorrect header check", request=request)
+
+    def service_with_hosts():  # type: ignore[no-untyped-def]
+        service = build_service(engine, FakeRunner(), data_dir)
+        host_deployer = deployer(tmp_path, FakeLauncher())
+        host_deployer.transport = httpx2.MockTransport(garbled)
+        service.managed_targets = ManagedTargetService(
+            service._repository,  # noqa: SLF001 - the test assembles the service by hand
+            None,
+            host_deployer=host_deployer,
+        )
+        return service
+
+    with TestClient(create_app(service_with_hosts)) as api:
+        target = api.post("/managed-targets", json=HOST).json()
+        response = api.post(f"/managed-targets/{target['id']}/deploy", json={"knobs": {}})
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("the launcher at http://vllm-host.example:9123")
+
+
 def test_unknown_targets_and_slots_are_refused(client: tuple[TestClient, FakeLauncher]) -> None:
     api, _ = client
     bad = api.put(
