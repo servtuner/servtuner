@@ -341,6 +341,13 @@ def test_text_the_database_cannot_store_is_refused(client: TestClient, text: str
     assert client.post("/runs", content=json.dumps(whole)).status_code == 201
 
 
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-32"])
+def test_another_encoding_hides_no_unstorable_text(client: TestClient, encoding: str) -> None:
+    schedule = {"name": "a\0b", "spec": json.loads(run_spec_bytes()), "every_hours": 24}
+    response = client.post("/schedules", content=json.dumps(schedule).encode(encoding))
+    assert response.status_code == 422, response.text
+
+
 def test_a_refused_body_is_not_echoed(client: TestClient) -> None:
     """With no JSON content type FastAPI hands over the raw bytes, which may be no text at all."""
     response = client.post("/schedules", content=b'{"name": "\xff"}')
