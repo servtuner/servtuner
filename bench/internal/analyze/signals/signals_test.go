@@ -397,13 +397,17 @@ func TestAShardPodCountsAsBenchSoItsSaturationShows(t *testing.T) {
 }
 
 func TestFramebufferFreeIsOfTheFullestTargetGPU(t *testing.T) {
-	gpu := func(pod, index string, values ...float64) input.Series {
-		return input.Series{Labels: map[string]string{"pod": pod, "gpu": index}, Samples: samples(values...)}
+	// Labels as dcgm-exporter and Prometheus give them, the metric's name among them.
+	gpu := func(metric, pod, index string, values ...float64) input.Series {
+		return input.Series{Labels: map[string]string{
+			"__name__": metric, "pod": pod, "gpu": index, "UUID": "GPU-" + pod + index, "hostname": "node-0", "modelName": "NVIDIA A100",
+		}, Samples: samples(values...)}
 	}
+	const used, free = "DCGM_FI_DEV_FB_USED_BYTES", "DCGM_FI_DEV_FB_FREE_BYTES"
 	const gib = 1073741824 // bytes per GiB
 	matrix := input.MapMatrix{
-		DCGMFBUsed: {gpu("vllm-0", "0", 6*gib, 7*gib), gpu("vllm-0", "1", 2*gib, 2*gib), gpu("other-0", "0", 8*gib, 8*gib)},
-		DCGMFBFree: {gpu("vllm-0", "0", 2*gib, 1*gib), gpu("vllm-0", "1", 6*gib, 6*gib), gpu("other-0", "0", 0, 0)},
+		DCGMFBUsed: {gpu(used, "vllm-0", "0", 6*gib, 7*gib), gpu(used, "vllm-0", "1", 2*gib, 2*gib), gpu(used, "other-0", "0", 8*gib, 8*gib)},
+		DCGMFBFree: {gpu(free, "vllm-0", "0", 2*gib, 1*gib), gpu(free, "vllm-0", "1", 6*gib, 6*gib), gpu(free, "other-0", "0", 0, 0)},
 	}
 	d := derive(matrix)
 	if got := signal(t, d, input.GPUMemoryFreeFraction); !equal(got, []float64{0.25, 0.125}) {

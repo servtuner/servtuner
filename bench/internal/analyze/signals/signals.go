@@ -609,10 +609,16 @@ func (d *Deriver) framebufferFree() ([]input.Sample, error) {
 	return merge(fractions, smallest), nil
 }
 
-// sameLabels is the series whose labels equal labels, or nil.
+// sameLabels is the series whose labels equal labels apart from the metric's
+// name, which is a label too and always differs between two metrics, or nil.
 func sameLabels(series []input.Series, labels map[string]string) []input.Sample {
+	unnamed := func(labels map[string]string) map[string]string {
+		rest := maps.Clone(labels)
+		delete(rest, "__name__")
+		return rest
+	}
 	for _, one := range series {
-		if maps.Equal(one.Labels, labels) {
+		if maps.Equal(unnamed(one.Labels), unnamed(labels)) {
 			return one.Samples
 		}
 	}
