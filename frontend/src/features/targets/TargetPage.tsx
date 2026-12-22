@@ -108,12 +108,19 @@ export function TargetPage() {
             isSetting={actions.setCredential.isPending && actions.setCredential.variables?.slot === slot}
             isTesting={actions.check.isPending && Boolean(actions.check.variables?.api_key)}
             error={
-              actions.setCredential.isError && actions.setCredential.variables?.slot === slot
-                ? actions.setCredential.error.message
-                : undefined
+              (actions.setCredential.variables?.slot === slot && actions.setCredential.error?.message) ||
+              (actions.clearCredential.variables === slot && actions.clearCredential.error?.message) ||
+              undefined
             }
-            onSet={(body, done) => actions.setCredential.mutate({ slot, body }, { onSuccess: done })}
-            onClear={() => actions.clearCredential.mutate(slot)}
+            // Each clears the other's failure: only the last thing tried is told.
+            onSet={(body, done) => {
+              actions.clearCredential.reset();
+              actions.setCredential.mutate({ slot, body }, { onSuccess: done });
+            }}
+            onClear={() => {
+              actions.setCredential.reset();
+              actions.clearCredential.mutate(slot);
+            }}
             onTest={
               slot === "api_key"
                 ? (key) => actions.check.mutate({ api_key: key, generate }, { onSuccess: (view) => setShown(view) })
@@ -150,6 +157,7 @@ export function TargetPage() {
         )}
       </Stack>
 
+      {actions.remove.isError && <QueryError title="Not deleted" error={actions.remove.error} />}
       <Group>
         <ConfirmButton
           label="Delete target"

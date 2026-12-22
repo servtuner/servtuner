@@ -196,6 +196,23 @@ describe("targets", () => {
     expect(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
   });
 
+  it("says why a key was not removed and why the target was not deleted", async () => {
+    const refuse = (detail: string) => () => HttpResponse.json({ detail }, { status: 503 });
+    server.use(
+      http.get(`${API}/targets/${ID}`, () => HttpResponse.json(withKey)),
+      http.delete(`${API}/targets/${ID}/credentials/api_key`, refuse("the Secret could not be deleted")),
+      http.delete(`${API}/targets/${ID}`, refuse("the api cannot reach Kubernetes")),
+    );
+    const { router } = renderApp(`/targets/${ID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("The Secret could not be deleted.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete target" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    const alert = await screen.findByRole("alert", { name: "Not deleted" });
+    expect(alert).toHaveTextContent("The api cannot reach Kubernetes.");
+    expect(router.state.location.pathname).toBe(`/targets/${ID}`);
+  });
+
   it("leaves an operator the key test but not setting or removing a key", async () => {
     signedInAs("operator");
     server.use(http.get(`${API}/targets/${ID}`, () => HttpResponse.json(withKey)));
