@@ -151,6 +151,27 @@ func TestKneeSlopeRatioMustExceedTwo(t *testing.T) {
 	}
 }
 
+func TestStagesWithinTheNoiseFloorOfEachOtherShowNoKnee(t *testing.T) {
+	// The same rate twice: RPS +0.2% and p95 +1% is a ratio of 5, and noise.
+	if model := build(t, []Stage{ladderStage(0, 10, 0.2), ladderStage(1, 10.02, 0.202)}, nil); model.Knee != nil {
+		t.Errorf("a repeated rate made a knee: %+v", model.Knee)
+	}
+	// Steps of 4% are measured against a stage far enough below: from 10 to
+	// 10.8 RPS (8%) the p95 grew 50%.
+	model := build(t, []Stage{ladderStage(0, 10, 0.2), ladderStage(1, 10.4, 0.21), ladderStage(2, 10.8, 0.3)}, nil)
+	if model.Knee == nil || model.Knee.StageIndex != 2 || math.Abs(*model.Knee.SlopeRatio-6.25) > 1e-9 {
+		t.Errorf("knee = %+v, want stage 2 against stage 0", model.Knee)
+	}
+}
+
+func TestKneeIsMeasuredFromTheNearestRateNotTheStageBefore(t *testing.T) {
+	// 22 RPS after 20 and then 10: p95 grew 5% for 10% more RPS than at 20,
+	// though it is over four times the p95 at 10.
+	if model := build(t, []Stage{ladderStage(0, 20, 0.2), ladderStage(1, 10, 0.05), ladderStage(2, 22, 0.21)}, nil); model.Knee != nil {
+		t.Errorf("knee = %+v, want none against the stage at 20 RPS", model.Knee)
+	}
+}
+
 func TestKneeIgnoresExcludedStagesWhenMeasuringTheSlope(t *testing.T) {
 	stages := []Stage{ladderStage(0, 8, 0.2), ladderStage(1, 10, 0.21), ladderStage(2, 12, 5), ladderStage(3, 14, 0.22)}
 	stages[2].IsExcluded = true

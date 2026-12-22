@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
+	"github.com/servtuner/servtuner/bench/internal/analyze/compare"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -12,8 +13,8 @@ import (
 // series exist. It returns nil when no stage qualifies.
 func findKnee(usable []Stage, signals *signalReader) (*spec.Knee, error) {
 	for i, stage := range usable {
-		if i > 0 {
-			if ratio, isKnee := latencySlopeRatio(usable[i-1], stage); isKnee {
+		if lighter := lighterStage(usable[:i], stage); lighter != nil {
+			if ratio, isKnee := latencySlopeRatio(*lighter, stage); isKnee {
 				return &spec.Knee{StageIndex: stage.Window.Index, Reason: spec.KneeReasonLatencySlope, SlopeRatio: &ratio}, nil
 			}
 		}
@@ -35,18 +36,29 @@ func findKnee(usable []Stage, signals *signalReader) (*spec.Knee, error) {
 	return nil, nil
 }
 
-// latencySlopeRatio is the largest, over TTFT, ITL and E2E, of the relative
-// growth of p95 latency divided by the relative growth of achieved RPS between
-// two consecutive usable stages. isKnee is true above KneeSlopeRatio.
-func latencySlopeRatio(previous, current Stage) (ratio float64, isKnee bool) {
-	rpsGrowth := relativeGrowth(previous.Aggregate.AchievedRps, current.Aggregate.AchievedRps)
-	if rpsGrowth <= 0 {
-		return 0, false
+// lighterStage is the earlier stage nearest below current in RPS by more than
+// run-to-run noise, the later of two at one rate, or nil without one. Between
+// stages closer than that, any latency noise divides into a steep slope.
+func lighterStage(earlier []Stage, current Stage) *Stage {
+	var nearest *Stage
+	for i, stage := range earlier {
+		rps := stage.Aggregate.AchievedRps
+		if relativeGrowth(rps, current.Aggregate.AchievedRps) > compare.NoiseFloor && (nearest == nil || rps >= nearest.Aggregate.AchievedRps) {
+			nearest = &earlier[i]
+		}
 	}
+	return nearest
+}
+
+// latencySlopeRatio is the largest, over TTFT, ITL and E2E, of the relative
+// growth of p95 latency divided by the relative growth of achieved RPS from a
+// lighter stage to the current one. isKnee is true above KneeSlopeRatio.
+func latencySlopeRatio(lighter, current Stage) (ratio float64, isKnee bool) {
+	rpsGrowth := relativeGrowth(lighter.Aggregate.AchievedRps, current.Aggregate.AchievedRps)
 	for _, pair := range [][2]*spec.LatencySummary{
-		{previous.Aggregate.Ttft, current.Aggregate.Ttft},
-		{previous.Aggregate.Itl, current.Aggregate.Itl},
-		{previous.Aggregate.E2E, current.Aggregate.E2E},
+		{lighter.Aggregate.Ttft, current.Aggregate.Ttft},
+		{lighter.Aggregate.Itl, current.Aggregate.Itl},
+		{lighter.Aggregate.E2E, current.Aggregate.E2E},
 	} {
 		before, after := p95Of(pair[0]), p95Of(pair[1])
 		if before == nil || after == nil || *before <= 0 {
