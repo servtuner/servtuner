@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/servtuner/servtuner/bench/internal/analyze/quality"
 	"github.com/servtuner/servtuner/bench/internal/analyze/queueing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
@@ -79,7 +80,7 @@ func modelMemory(queue *queueing.Input, recommendations spec.Recommendations) *s
 
 // modelStage is one stage per replica. With no known replica count the run's
 // totals are kept, and ready_replicas 0 says they cannot be scaled.
-func modelStage(stage spec.StageAggregate, quality spec.StageQuality, replicas int) spec.ModelStage {
+func modelStage(stage spec.StageAggregate, verdict spec.StageQuality, replicas int) spec.ModelStage {
 	perReplica := stage.AchievedRps
 	if replicas > 0 {
 		perReplica /= float64(replicas)
@@ -88,10 +89,14 @@ func modelStage(stage spec.StageAggregate, quality spec.StageQuality, replicas i
 	if stage.Requests > 0 {
 		errorRate = float64(stage.Errors) / float64(stage.Requests)
 	}
-	return spec.ModelStage{
-		StageIndex: stage.StageIndex, RpsPerReplica: perReplica, IsUsable: quality.IsValid && !quality.IsExcluded, ErrorRate: errorRate,
+	model := spec.ModelStage{
+		StageIndex: stage.StageIndex, RpsPerReplica: perReplica, IsUsable: verdict.IsValid && !verdict.IsExcluded, ErrorRate: errorRate,
 		TtftSeconds: latencyPoint(stage.Ttft), E2ESeconds: latencyPoint(stage.E2E), ItlSeconds: latencyPoint(stage.Itl),
 	}
+	if saturated := quality.IsTargetSaturated(verdict); saturated {
+		model.IsTargetSaturated = &saturated
+	}
+	return model
 }
 
 func latencyPoint(summary *spec.LatencySummary) *spec.LatencyPoint {

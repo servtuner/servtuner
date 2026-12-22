@@ -41,6 +41,29 @@ func TestTheCapacityModelIsWrittenPerReplica(t *testing.T) {
 	}
 }
 
+// The planner sees only the model, so the model says which excluded stage the
+// target fell behind in: the run's own SLO-max counts it as the failing stage.
+func TestTheCapacityModelMarksASaturatedStage(t *testing.T) {
+	excluded := func(index int, code spec.QualityIssueCode) spec.StageQuality {
+		return spec.StageQuality{StageIndex: index, IsExcluded: true, Issues: []spec.QualityIssue{{Code: code}}}
+	}
+	analysis := spec.AnalysisResult{
+		Stages: []spec.StageAggregate{{StageIndex: 0}, {StageIndex: 1}, {StageIndex: 2}},
+		Quality: spec.RunQuality{Stages: []spec.StageQuality{
+			{StageIndex: 0, IsValid: true}, excluded(1, spec.QualityIssueCodeClientBound), excluded(2, spec.QualityIssueCodeTargetSaturated),
+		}},
+	}
+	model, err := analyze.BuildCapacityModel(spec.RunSpec{}, "run", "", analysis, analyze.Outputs{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{false, false, true} {
+		if marked := model.Stages[i].IsTargetSaturated; (marked != nil && *marked) != want {
+			t.Errorf("stage %d: is_target_saturated %v, want %v", i, marked, want)
+		}
+	}
+}
+
 func TestTheWorkloadHashIgnoresTheSeedButNotTheMix(t *testing.T) {
 	var workload spec.Workload
 	if err := json.Unmarshal([]byte(`{"streaming": true, "dataset": {"type": "synthetic", "input_tokens": {"mean": 128}, "output_tokens": {"mean": 32}}}`), &workload); err != nil {

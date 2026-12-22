@@ -107,9 +107,15 @@ class ModelStage(BaseModel):
     is_usable: Annotated[
         bool,
         Field(
-            description="Valid and not excluded: only usable stages may be interpolated between."
+            description="Valid and not excluded: only usable stages may be interpolated between, but for the one that ends the ladder (is_target_saturated)."
         ),
     ]
+    is_target_saturated: Annotated[
+        bool | None,
+        Field(
+            description="The stage was excluded because the target fell behind (target_saturated): it measures nothing at its rate, but the target could not sustain it, so it ends the ladder as a failed stage, as in the run's own SLO-max. Absent when false."
+        ),
+    ] = None
     error_rate: Annotated[float, Field(ge=0.0, le=1.0)]
     ttft_seconds: LatencyPoint | None = None
     e2e_seconds: LatencyPoint | None = None

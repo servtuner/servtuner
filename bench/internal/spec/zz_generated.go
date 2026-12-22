@@ -6631,7 +6631,13 @@ type ModelStage struct {
 	// ErrorRate corresponds to the JSON schema field "error_rate".
 	ErrorRate float64 `json:"error_rate"`
 
-	// Valid and not excluded: only usable stages may be interpolated between.
+	// The stage was excluded because the target fell behind (target_saturated): it
+	// measures nothing at its rate, but the target could not sustain it, so it ends
+	// the ladder as a failed stage, as in the run's own SLO-max. Absent when false.
+	IsTargetSaturated *bool `json:"is_target_saturated,omitempty,omitzero"`
+
+	// Valid and not excluded: only usable stages may be interpolated between, but for
+	// the one that ends the ladder (is_target_saturated).
 	IsUsable bool `json:"is_usable"`
 
 	// ItlSeconds corresponds to the JSON schema field "itl_seconds".

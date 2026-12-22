@@ -76,10 +76,18 @@ type capacity struct {
 // last stage that meets every SLO before the first that fails one, moved
 // linearly towards the failing stage up to where the limiting SLO is crossed.
 // It never goes past a measured stage (guard rail 1). A stage whose curve
-// lacks a percentile the SLO needs cannot be judged and is skipped.
+// lacks a percentile the SLO needs cannot be judged and is skipped. A stage
+// where the target fell behind ends the ladder as a failed one, as it does for
+// the run's own SLO-max; when it breaks no SLO, or served less than the passing
+// stage, there is no crossing to move to and the passing stage's load stands.
 func sloMaxPerReplica(model spec.RunCapacityModel, thresholds []threshold) (capacity, error) {
 	var stages []spec.ModelStage
-	for _, stage := range model.Stages {
+	var saturated *spec.ModelStage
+	for i, stage := range model.Stages {
+		if stage.IsTargetSaturated != nil && *stage.IsTargetSaturated {
+			saturated = &model.Stages[i]
+			break
+		}
 		if stage.IsUsable && stage.RpsPerReplica > 0 {
 			stages = append(stages, stage)
 		}
@@ -105,7 +113,12 @@ func sloMaxPerReplica(model spec.RunCapacityModel, thresholds []threshold) (capa
 	if passing == nil {
 		return capacity{}, fmt.Errorf("no usable stage has the percentiles the SLO needs")
 	}
-	return capacity{rps: passing.RpsPerReplica, stageIndex: passing.StageIndex, isAtLeast: true}, nil
+	if saturated != nil && saturated.RpsPerReplica > passing.RpsPerReplica {
+		if crossed := interpolate(*passing, *saturated, thresholds); crossed.limitingSLO != "" {
+			return crossed, nil
+		}
+	}
+	return capacity{rps: passing.RpsPerReplica, stageIndex: passing.StageIndex, isAtLeast: saturated == nil}, nil
 }
 
 func meetsAll(stage spec.ModelStage, thresholds []threshold) (meets, judged bool) {

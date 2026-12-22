@@ -101,7 +101,8 @@
       "properties": {
         "stage_index": { "type": "integer", "minimum": 0 },
         "rps_per_replica": { "type": "number", "minimum": 0 },
-        "is_usable": { "description": "Valid and not excluded: only usable stages may be interpolated between.", "type": "boolean" },
+        "is_usable": { "description": "Valid and not excluded: only usable stages may be interpolated between, but for the one that ends the ladder (is_target_saturated).", "type": "boolean" },
+        "is_target_saturated": { "description": "The stage was excluded because the target fell behind (target_saturated): it measures nothing at its rate, but the target could not sustain it, so it ends the ladder as a failed stage, as in the run's own SLO-max. Absent when false.", "type": "boolean" },
         "error_rate": { "type": "number", "minimum": 0, "maximum": 1 },
         "ttft_seconds": { "$ref": "#/definitions/latencyPoint" },
         "e2e_seconds": { "$ref": "#/definitions/latencyPoint" },
