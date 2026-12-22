@@ -118,19 +118,18 @@ func queueInput(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 	if queue.InFlightByStage, queue.RequestBytesMean, err = inFlightByStage(run, analysis, stages); err != nil {
 		return nil, err
 	}
+	whole := measured
+	if firstToken {
+		whole, _ = queueing.Measure(*operating, rows) // its times are known whenever a slot's are
+		queue.MeanE2ESeconds = whole.MeanSeconds
+	}
 	switch {
 	case firstToken && slos.TTFTP95Seconds != nil:
 		// A request's wait for a slot shows in its TTFT, so the TTFT SLO bounds the queue.
 		queue.SLOSeconds, queue.SLOPercentile, queue.SLOWSeconds, queue.SLOName = *slos.TTFTP95Seconds, 0.95, measured.P95Seconds, "TTFT"
-	case firstToken:
-		// No TTFT SLO: the wait still adds to every E2E, measured on the whole request.
-		if slos.E2EP95Seconds != nil {
-			if whole, ok := queueing.Measure(*operating, rows); ok {
-				queue.SLOSeconds, queue.SLOPercentile, queue.SLOWSeconds, queue.SLOName = *slos.E2EP95Seconds, 0.95, whole.P95Seconds, "E2E"
-			}
-		}
 	case slos.E2EP95Seconds != nil:
-		queue.SLOSeconds, queue.SLOPercentile, queue.SLOWSeconds, queue.SLOName = *slos.E2EP95Seconds, 0.95, measured.P95Seconds, "E2E"
+		// The wait adds to every E2E, so without a TTFT SLO it is measured on the whole request.
+		queue.SLOSeconds, queue.SLOPercentile, queue.SLOWSeconds, queue.SLOName = *slos.E2EP95Seconds, 0.95, whole.P95Seconds, "E2E"
 	}
 	return queue, nil
 }
