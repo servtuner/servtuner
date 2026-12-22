@@ -772,6 +772,20 @@ describe("managed server list", () => {
     });
   });
 
+  it("marks an empty launcher URL on Save, and clears its mark and the endpoint's as it is typed", async () => {
+    const user = userEvent.setup();
+    renderApp("/managed-targets/new?placement=host");
+    await user.type(await screen.findByLabelText(/^Model/), "Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    const launcherUrl = screen.getByLabelText(/^Launcher URL/);
+    const endpoint = screen.getByLabelText(/^vLLM endpoint/);
+    expect(launcherUrl).toHaveAccessibleDescription(/Launcher URL is required/);
+    expect(endpoint).toHaveAccessibleDescription(/Endpoint is required/);
+    await user.type(launcherUrl, "http://gpu-host.localtest.me:9123");
+    expect(launcherUrl).toBeValid();
+    expect(endpoint).toBeValid();
+  });
+
   it("tries a failed token again on the server it already added", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];

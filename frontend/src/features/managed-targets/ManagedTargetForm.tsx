@@ -303,9 +303,11 @@ function FormBody({
           field={field}
           state={state}
           existing={existing}
-          setLauncherUrl={(launcherUrl) =>
-            setState((current) => ({ ...current, fields: withLauncherUrl(current.fields, launcherUrl) }))
-          }
+          setLauncherUrl={(launcherUrl) => {
+            touch("launcherUrl");
+            touch("endpoint"); // it follows the URL
+            setState((current) => ({ ...current, fields: withLauncherUrl(current.fields, launcherUrl) }));
+          }}
           setHostId={(hostId) => setState((current) => ({ ...current, fields: { ...current.fields, hostId } }))}
         />
       ) : (
@@ -627,7 +629,7 @@ function HostFields({
           label="Launcher URL"
           description="Where servtuner launcher listens, e.g. http://gpu-host.localtest.me:9123"
           required
-          value={state.fields.launcherUrl}
+          {...field("launcherUrl")}
           onChange={(event) => setLauncherUrl(event.currentTarget.value)}
         />
         <PasswordInput
