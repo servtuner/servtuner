@@ -55,6 +55,26 @@ const plain = `{"peak_rps": 400, "slos": {"ttft_p95": "500ms"}}`
 // "what if messages were 10 MB?".
 const tenMegabytes = `{"peak_rps": 400, "slos": {"ttft_p95": "500ms"}, "overrides": [{"node": "bifrost.payload_bytes", "kind": "hypothetical", "value": 10485760}]}`
 
+// Memory per request is fitted on whole requests, so with slots held only until
+// the first token the check counts the streams still sending, as the run's own
+// page does. A model without the field is read as it was.
+func TestTheMemoryCheckCountsWholeRequestsWhenStreaming(t *testing.T) {
+	for name, c := range map[string]struct {
+		e2e     *float64
+		streams float64 // whole requests per busy slot
+	}{"no e2e_mean_seconds": {nil, 1}, "streaming, 4 s requests holding a slot for 1 s": {float(4), 4}} {
+		streaming := withMemory(model(), "run-1", 8000, 40000)
+		queueing := *streaming.Queueing
+		queueing.E2EMeanSeconds = c.e2e
+		streaming.Queueing = &queueing
+		tier := planWithSeries(t, plain, streaming).Tiers[0]
+		want := (0.4*(1<<30) + 40000*(c.streams*float64(tier.Queue.Concurrency)+10)) * 1.3
+		if math.Abs(tier.Memory.WorkingSetBytes-want) > 1 {
+			t.Errorf("%s: working set = %v, want %v for C = %d", name, tier.Memory.WorkingSetBytes, want, tier.Queue.Concurrency)
+		}
+	}
+}
+
 func TestTheMeasuredSizeNeedsNoAssumption(t *testing.T) {
 	result := planWithSeries(t, plain, withMemory(model(), "run-1", 8000, 40000))
 	memory := result.Tiers[0].Memory

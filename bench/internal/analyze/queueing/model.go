@@ -214,6 +214,13 @@ func Add(graph *derive.Graph, in Input) []spec.Recommendation {
 	return recommendations
 }
 
+// InFlightFormula is the whole requests in flight while slots, each held for
+// slotSeconds of a request of requestSeconds, are busy. The run's memory check
+// and the planner's both count them so; the arguments are derivation nodes.
+func InFlightFormula(slots, requestSeconds, slotSeconds string) string {
+	return fmt.Sprintf("%s * %s / %s", slots, requestSeconds, slotSeconds)
+}
+
 // addMemoryCheck adds the working set the recommended C and B could reach,
 // with the limit's headroom: WS0 + m × (C + B), times 1 + h_lim. m is fitted on
 // whole requests in flight, so when a slot is held only until the first token,
@@ -229,7 +236,7 @@ func addMemoryCheck(graph *derive.Graph, in Input, hasSLO bool, source *derive.S
 	if in.SlotIsFirstToken {
 		graph.AddMeasured(nodeMeanE2E, "Mean whole request, E2E", "s", in.MeanE2ESeconds, source)
 		graph.AddDerived(nodeInFlightAtC, "Requests in flight with C slots busy, streams past their first token included", "requests",
-			fmt.Sprintf("%s * %s / %s", nodeConcurrency, nodeMeanE2E, nodeMeanW))
+			InFlightFormula(nodeConcurrency, nodeMeanE2E, nodeMeanW))
 		inFlight = nodeInFlightAtC
 	}
 	held := inFlight

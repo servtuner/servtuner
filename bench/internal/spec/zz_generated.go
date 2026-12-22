@@ -6091,6 +6091,12 @@ type ModelQueueing struct {
 	// Cv corresponds to the JSON schema field "cv".
 	Cv float64 `json:"cv"`
 
+	// Mean whole request, when W is only the time to its first token (streaming
+	// through Bifrost, a slot is held until then): the requests in flight are then C
+	// × this ÷ w_mean_seconds. Absent when a slot is held for the whole request, and
+	// in a model written before the field.
+	E2EMeanSeconds *float64 `json:"e2e_mean_seconds,omitempty,omitzero"`
+
 	// WMeanSeconds corresponds to the JSON schema field "w_mean_seconds".
 	WMeanSeconds float64 `json:"w_mean_seconds"`
 
@@ -6120,6 +6126,9 @@ func (j *ModelQueueing) UnmarshalJSON(value []byte) error {
 	}
 	if 0 > plain.Cv {
 		return fmt.Errorf("field %s: must be >= %v", "cv", 0)
+	}
+	if plain.E2EMeanSeconds != nil && 0 >= *plain.E2EMeanSeconds {
+		return fmt.Errorf("field %s: must be > %v", "e2e_mean_seconds", 0)
 	}
 	if 0 >= plain.WMeanSeconds {
 		return fmt.Errorf("field %s: must be > %v", "w_mean_seconds", 0)
