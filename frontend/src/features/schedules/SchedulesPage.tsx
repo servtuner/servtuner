@@ -25,6 +25,7 @@ import { QueryError, QueryFailure } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { describeInterval } from "./verdicts";
 import { PageIntro } from "../../components/PageIntro";
+import { withChanges } from "../new-run/savedTarget";
 
 const DEFAULT_EVERY_HOURS = 24;
 const MIN_EVERY_HOURS = 1;
@@ -88,11 +89,19 @@ export function SchedulesPage() {
       {from && awaitsAnswer(clone) ? (
         <Loader size="sm" aria-label="Loading the run's spec" />
       ) : (
-        <NewScheduleForm key={from ?? "new"} from={from} initialSpec={(from && clone.data) || ""} />
+        <NewScheduleForm
+          key={from ?? "new"}
+          from={from}
+          initialSpec={from && clone.data ? withoutExperiment(clone.data) : ""}
+        />
       )}
     </Stack>
   );
 }
+
+/** A schedule's runs have their own history and baseline: in the source run's experiment, each would
+ * put its comparison out of date. */
+const withoutExperiment = (spec: string) => withChanges(spec, () => [[["experiment"], undefined]]);
 
 function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSpec: string }) {
   const navigate = useNavigate();

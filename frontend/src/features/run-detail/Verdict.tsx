@@ -8,6 +8,7 @@ import { formatNumber } from "../../components/format";
 import { SLO_NAMES, noSloMaxReason, type SloMax } from "./sloText";
 import { Allowed } from "../auth/Allowed";
 import { recommendationValue } from "./tabs/recommendationValue";
+import { subjectName } from "./subjectName";
 
 type Recommendation = Recommendations["recommendations"][number];
 
@@ -29,7 +30,9 @@ export function Verdict({ run }: { run: RunDetail }) {
       ) : run.status !== "succeeded" ? (
         <Text>
           {run.status === "cancelled" ? "Cancelled" : "Failed"}
-          {run.failure_message ? `: ${run.failure_message}` : ", so there is no answer."}
+          {run.failure_message && run.failure_message !== run.status
+            ? `: ${run.failure_message}`
+            : ", so there is no answer."}
           {run.exit_code != null && ` (exit code ${run.exit_code})`}
         </Text>
       ) : sloMax ? (
@@ -93,12 +96,14 @@ function describe(recommendation: Recommendation): string {
   // Advice with no value to set (a direction to explore) reads as its first sentence of advice, never "–".
   if (recommendation.recommended == null) {
     const advice = recommendation.caveats[0] ?? recommendation.evidence[0]?.text;
-    return advice ? `${recommendation.subject.name}: ${String(advice)}` : recommendation.subject.name;
+    return advice
+      ? `${subjectName(recommendation.subject.name)}: ${String(advice)}`
+      : subjectName(recommendation.subject.name);
   }
   const to = recommendationValue(recommendation.recommended, recommendation.unit);
-  if (recommendation.current == null) return `${recommendation.subject.name} ${to}`;
+  if (recommendation.current == null) return `${subjectName(recommendation.subject.name)} ${to}`;
   const from = recommendationValue(recommendation.current, recommendation.unit === "bytes" ? "bytes" : null);
-  return `${recommendation.subject.name} from ${from} to ${to}`;
+  return `${subjectName(recommendation.subject.name)} from ${from} to ${to}`;
 }
 
 /**

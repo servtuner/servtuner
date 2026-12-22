@@ -15,6 +15,7 @@ export function ConfirmButton({
   isPending,
   isConfirmDisabled = false,
   gate,
+  keepLabel = "Cancel",
   onOpenChange,
   onConfirm,
 }: {
@@ -26,6 +27,8 @@ export function ConfirmButton({
   isConfirmDisabled?: boolean;
   /** The trigger disabled, with its reason, for a user who may not do it (useGate). */
   gate?: { disabled: boolean; title?: string };
+  /** The way out, where "Cancel" would read as the action itself. */
+  keepLabel?: string;
   onOpenChange?: (isOpen: boolean) => void;
   onConfirm: () => void;
 }) {
@@ -51,7 +54,7 @@ export function ConfirmButton({
           {typeof message === "string" ? <Text size="sm">{message}</Text> : message}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setIsOpen(false)}>
-              Cancel
+              {keepLabel}
             </Button>
             <Button
               color="red"

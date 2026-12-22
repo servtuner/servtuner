@@ -251,7 +251,7 @@ function ParetoCard({
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Knobs</Table.Th>
-                  <Table.Th>{objective ?? "Objective"}</Table.Th>
+                  <Table.Th>{objective ? label : "Objective"}</Table.Th>
                   <Table.Th>p95 TTFT</Table.Th>
                   <Table.Th>Runs</Table.Th>
                 </Table.Tr>

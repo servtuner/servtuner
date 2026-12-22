@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml";
-import type { ManagedTarget, RunDefaults, RunTarget, SavedTarget, WorkloadPreset } from "../../api/types";
+import type { ManagedTarget, RunDefaults, RunTarget, WorkloadPreset } from "../../api/types";
 import { presetChanges } from "./presets";
-import { savedTargetChanges, withChanges } from "./savedTarget";
+import { withChanges } from "./savedTarget";
 
 // The template a new run starts from: the mock target on kind, which is valid
 // as it is (a test checks bench accepts it), so Validate passes before any edit.
@@ -42,16 +42,12 @@ slos:
 const EMPTY_TARGET = { type: "openai-compatible", endpoint: "", model: "", tls: { enabled: false } };
 
 /**
- * Where a new run starts: the user's first saved target (or an empty one to fill in), and the
+ * Where a new run starts: no target, since a run sends load and the user says where, and the
  * first workload preset with its suggested SLOs, so nothing in it is an example value.
  * STARTER_SPEC, the bundled mock on kind, stays one link away (?example=mock).
  */
-export function newRunStarter(targets: SavedTarget[] | undefined, presets: WorkloadPreset[] | undefined): string {
-  const [target] = targets ?? [];
-  // The install's defaults, its price book's among them, are filled in after (withRunDefaults).
-  let text = withChanges(STARTER_SPEC, () =>
-    target ? savedTargetChanges(target, undefined) : [[["target"], EMPTY_TARGET]],
-  );
+export function newRunStarter(presets: WorkloadPreset[] | undefined): string {
+  let text = withChanges(STARTER_SPEC, () => [[["target"], EMPTY_TARGET]]);
   const [preset] = presets ?? [];
   if (preset) {
     const document = parseDocument(text);
@@ -66,6 +62,9 @@ export function newRunStarter(targets: SavedTarget[] | undefined, presets: Workl
 // configuration (servtuner propose's screen_factors): below, at and above the knee.
 const CAPACITY_FACTORS = [0.7, 1, 1.3];
 const STAGE_DURATION = "60s";
+// With a Prometheus a stage must last ten scrape intervals to count (concepts/metrics): 150 s covers
+// the common intervals up to 15 s. Longer ones are the user's to lengthen for.
+const SCRAPED_STAGE_DURATION = "150s";
 
 /**
  * The template pointed at a managed server: its run target (runTarget, read as the run starts:
@@ -99,8 +98,8 @@ export function starterForManagedTarget(
 
 /**
  * A new RunSpec with the install's defaults where it names none (GET /run-defaults): its
- * Prometheus, the one tuning sessions' runs use, so the run collects server-side series too, and
- * its price book as analysis.infra_pricing, so the run is priced.
+ * Prometheus, the one tuning sessions' runs use, so the run collects server-side series too (and its
+ * starting stages last long enough for them), and its price book as analysis.infra_pricing, so the run is priced.
  */
 export function withRunDefaults(text: string, defaults: Partial<RunDefaults> | undefined): string {
   const document = parseDocument(text);
@@ -108,6 +107,11 @@ export function withRunDefaults(text: string, defaults: Partial<RunDefaults> | u
   let changed = false;
   if (defaults.prometheus && !document.has("prometheus")) {
     document.set("prometheus", document.createNode(defaults.prometheus));
+    const stages = (document.toJSON() as { load?: { stages?: { duration?: string }[] } }).load?.stages ?? [];
+    stages.forEach((stage, index) => {
+      if (stage.duration === STAGE_DURATION)
+        document.setIn(["load", "stages", index, "duration"], SCRAPED_STAGE_DURATION);
+    });
     changed = true;
   }
   if (defaults.infra_pricing && !document.hasIn(["analysis", "infra_pricing"])) {

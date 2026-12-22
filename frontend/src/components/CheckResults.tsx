@@ -54,7 +54,7 @@ export function CheckResults({ view }: { view: TargetCheckView }) {
                   {step.duration_seconds > 0 && (
                     <Text size="xs" c="dimmed" span>
                       {" "}
-                      · {formatSeconds(step.duration_seconds)}
+                      · {step.duration_seconds < 0.001 ? "under 1 ms" : formatSeconds(step.duration_seconds)}
                     </Text>
                   )}
                   <Text size="sm" c={step.status === "skipped" ? "dimmed" : undefined}>

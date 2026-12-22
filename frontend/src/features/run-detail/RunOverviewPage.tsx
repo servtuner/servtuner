@@ -233,7 +233,12 @@ export function RunOverviewPage() {
           </Allowed>
         </Group>
       </Group>
-      <QualityNotice status={status} grade={run.data.quality_grade} analysis={analysis.data} />
+      <QualityNotice
+        status={status}
+        grade={run.data.quality_grade}
+        analysis={analysis.data}
+        isBrief={tab !== "overview"}
+      />
       <AwaitingConfigBanner run={run.data} />
       <Tabs
         value={tab}

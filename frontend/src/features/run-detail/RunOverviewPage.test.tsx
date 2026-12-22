@@ -201,6 +201,10 @@ describe("run overview", () => {
     expect(await screen.findByText("Degraded: some measurements are less certain")).toBeInTheDocument();
     expect(screen.getByText("dcgm was not collected")).toBeInTheDocument();
     expect(screen.getByText("Stage 2: send lag grew across the stage")).toBeInTheDocument();
+    // The other tabs point back to the list instead of repeating it.
+    await userEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(screen.getByText(/^Degraded: .* on the Overview tab/)).toBeInTheDocument();
+    expect(screen.queryByText("dcgm was not collected")).toBeNull();
   });
 
   it("shows no quality notice on a good run", async () => {

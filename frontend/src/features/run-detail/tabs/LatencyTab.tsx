@@ -69,13 +69,16 @@ function PercentilesOverTime({ series }: { series: ClientTimeseries }) {
   );
 }
 
+const PERCENTILE_LINES = { p50: "dotted", p95: "solid", p99: "dashed" } as const;
+
 function percentilesOption(series: ClientTimeseries, metric: Metric, palette: ChartPalette): ChartOption {
   const line = (name: "p50" | "p95" | "p99") => ({
     name,
     type: "line",
     showSymbol: false,
     connectNulls: false,
-    lineStyle: { width: name === "p99" ? 2 : 1.5 },
+    // Dashes, not colour alone: with few requests in a bucket p99 lies on p95.
+    lineStyle: { width: name === "p99" ? 2 : 1.5, type: PERCENTILE_LINES[name] },
     color: palette.percentiles[name],
     data: series.buckets.map((bucket) => [bucket.offset_seconds, bucket[metric]?.[name] ?? null]),
   });

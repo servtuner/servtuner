@@ -87,7 +87,9 @@ describe("schedules", () => {
       http.get(`${API}/schedules`, () => HttpResponse.json([])),
       // With an SLO-max, so it can be the baseline.
       http.get(`${API}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: 20 }])),
-      http.get(`${API}/runs/:id/files/spec.yaml`, () => HttpResponse.text("name: picked\nlabels: {}\n")),
+      http.get(`${API}/runs/:id/files/spec.yaml`, () =>
+        HttpResponse.text("name: picked\nexperiment: ab\nlabels: {}\n"),
+      ),
       http.post(`${API}/schedules`, async ({ request }) => {
         created.push((await request.json()) as ScheduleCreate);
         return HttpResponse.json(schedule, { status: 201 });
@@ -119,8 +121,9 @@ describe("schedules", () => {
     await userEvent.type(every, "6");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
+    // Not in the source run's experiment, whose comparison each scheduled run would put out of date.
+    expect(created[0]?.spec).toEqual({ name: "picked", labels: {} });
     expect(created[0]).toMatchObject({
-      spec: { name: "picked", labels: {} },
       every_hours: 6,
       baseline_run_id: succeededRun.id,
       regression_tolerance: 0.075,

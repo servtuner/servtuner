@@ -212,7 +212,7 @@ function StartingRuns() {
   return (
     <Stack gap={4}>
       <Text size="sm" c="dimmed">
-        Start from a recent run:
+        Start from a recent run (a router&apos;s or API&apos;s needs its Kubernetes workload, to count its replicas):
       </Text>
       {analysed.map((run) => (
         <Anchor key={run.id} component={Link} to={`/planner?runs=${encodeURIComponent(run.id)}`} size="sm">

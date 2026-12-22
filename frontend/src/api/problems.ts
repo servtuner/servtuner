@@ -33,6 +33,19 @@ const BRANCHES = new Set(["body", "spec", "kubernetes", "host", "target", "trans
 // falls back to the generic "isn't in the expected format", never to a wrong one.
 const DURATION_PHRASE = "must be a duration such as 90s or 1m30s";
 
+// Patterns the api and the RunSpec schema share between fields, by how they start, and what they want.
+// The first that fits is used, so the longer ones come first.
+const KNOWN_PATTERNS: [string, string][] = [
+  ["^[a-z0-9]([-a-z0-9]", "must be lower case letters, digits and dashes (at most 63), with a dash at neither end"],
+  ["^http://[^\\s]+/v1$", "must start with http:// and end in /v1"],
+  ["^https?://[^/\\s]+/?$", "must be an address such as http://host:9123, with no path"],
+  ["^https?://", "must start with http:// or https://"],
+];
+
+/** Matches a whole message that has ``lead`` and then ``pattern``'s start, taken literally. */
+const startsWith = (lead: string, pattern: string) =>
+  new RegExp(`^.*${(lead + pattern).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.*$`, "s");
+
 const PHRASES: [RegExp, string][] = [
   [/^String should have at least 1 character$/, "is required"],
   [/^Field required$/i, "is required"],
@@ -40,6 +53,10 @@ const PHRASES: [RegExp, string][] = [
   [/^String should have at most (\d+) characters$/, "is too long (at most $1 characters)"],
   // The schema's one duration pattern (common.schema.json), recognised by its units: say what it wants.
   [/^String should match pattern .*\(ns\|us\|ms\|s\|m\|h\).*$/, DURATION_PHRASE],
+  ...KNOWN_PATTERNS.map(([start, phrase]): [RegExp, string] => [
+    startsWith("String should match pattern '", start),
+    phrase,
+  ]),
   [/^String should match pattern .*$/, "isn't in the expected format"],
   [/^Input should be greater than or equal to (\S+)$/, "must be at least $1"],
   [/^Input should be greater than (\S+)$/, "must be more than $1"],
@@ -55,6 +72,10 @@ const PHRASES: [RegExp, string][] = [
   [/^maxLength: got \d+, want (\d+)$/, "is too long (at most $1 characters)"],
   [/^'' does not match pattern .*$/s, "is required"],
   [/^'.*' does not match pattern .*\(ns\|us\|ms\|s\|m\|h\).*$/s, DURATION_PHRASE],
+  ...KNOWN_PATTERNS.map(([start, phrase]): [RegExp, string] => [
+    startsWith("' does not match pattern '", start),
+    phrase,
+  ]),
   [/^'.*' does not match pattern .*$/s, "isn't in the expected format"],
   [/^minimum: got \S+, want (\S+)$/, "must be at least $1"],
   [/^maximum: got \S+, want (\S+)$/, "must be at most $1"],
