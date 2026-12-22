@@ -33,9 +33,11 @@ var fixedTime = time.Date(2026, 10, 28, 7, 0, 0, 0, time.UTC)
 
 func fixedNow() time.Time { return fixedTime }
 
-// putRecorder remembers the order of Put calls and can fail one key.
+// putRecorder remembers the order of Put calls and can fail one key. A sharded
+// run's followers call it at the same time.
 type putRecorder struct {
 	storage.BundleStore
+	mutex  sync.Mutex
 	keys   []string
 	failOn string
 }
@@ -44,7 +46,9 @@ func (s *putRecorder) Put(ctx context.Context, key string, content io.Reader) er
 	if key == s.failOn {
 		return errors.New("injected disk failure")
 	}
+	s.mutex.Lock()
 	s.keys = append(s.keys, key)
+	s.mutex.Unlock()
 	return s.BundleStore.Put(ctx, key, content)
 }
 
