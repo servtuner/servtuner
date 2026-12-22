@@ -70,27 +70,25 @@ func (p capacityPlan) add(graph *derive.Graph) []spec.Recommendation {
 	zero, almostOne, one := 0.0, 0.95, 1.0
 	graph.AddMeasured(nodeRPSPerReplica, "SLO-max RPS per replica", "requests/s", p.perReplica.RpsPerReplica, &derive.Source{StageIndex: &p.stageIndex, File: "analysis.json"})
 	graph.AddParameter(nodeReplicaHeadroom, "Replica headroom under the SLO-max", "", p.headroom, &derive.Bounds{Min: &zero, Max: &almostOne}, "sizing policy: replicas and HPA")
+	if p.target.TargetType.IsModelServer() {
+		// Sized as one server (the planner): nothing balances between copies of a model, so there is
+		// no replica count or autoscaling to advise.
+		return nil
+	}
 	graph.AddParameter(nodeMinimumReplicas, "Minimum replicas for availability", "replicas", availabilityMinimumReplicas, &derive.Bounds{Min: &one}, "sizing policy: survive a pod or node loss")
 	var recommendations []spec.Recommendation
 	recommend := func(rule, kind, name, unit, node string, evidence, caveats []string) {
 		recommendations = append(recommendations, p.recommendation(rule, kind, name, unit, node, evidence, caveats))
 	}
-	// A model server is sized as one server (the planner): nothing balances between copies of a
-	// model, so it gets no autoscaling advice.
-	isAutoscaled := !p.target.TargetType.IsModelServer()
-	if isAutoscaled {
-		recommend(ruleHPAMinimum, "hpa", "min_replicas", "replicas", nodeMinimumReplicas, nil,
-			[]string{"For anything that must survive a pod or node loss; 1 is enough for a non-critical target."})
-	}
+	recommend(ruleHPAMinimum, "hpa", "min_replicas", "replicas", nodeMinimumReplicas, nil,
+		[]string{"For anything that must survive a pod or node loss; 1 is enough for a non-critical target."})
 	if p.targetRPS != nil {
 		graph.AddParameter(nodeTargetRPS, "Target traffic", "requests/s", *p.targetRPS, &derive.Bounds{Min: &zero}, "RunSpec analysis.target_rps")
 		graph.AddDerived(nodeReplicas, "Replicas at the target traffic", "replicas", strings.ReplaceAll(replicasFormula, "target_rps", nodeTargetRPS))
 		evidence := []string{fmt.Sprintf("One replica met the SLOs at %s RPS", derive.FormatRate(p.perReplica.RpsPerReplica))}
 		recommend(ruleReplicas, "replicas", "replicas", "replicas", nodeReplicas, evidence, nil)
-		if isAutoscaled {
-			recommend(ruleHPAMaximum, "hpa", "max_replicas", "replicas", nodeReplicas, evidence,
-				[]string{"The replicas the target traffic needs; raise it once the real peak is known."})
-		}
+		recommend(ruleHPAMaximum, "hpa", "max_replicas", "replicas", nodeReplicas, evidence,
+			[]string{"The replicas the target traffic needs; raise it once the real peak is known."})
 	}
 	if utilization := p.cpuUtilizationFormula(); utilization != "" {
 		node := string(p.target.Role) + ".hpa.cpu_utilization"
@@ -104,10 +102,9 @@ func (p capacityPlan) add(graph *derive.Graph) []spec.Recommendation {
 
 // cpuUtilizationFormula is the HPA target: the pod's CPU at the operating
 // point as a share of its requests (the HPA's own definition of utilization),
-// less the replica headroom. Empty for a model server, where CPU is a poor
-// scaling signal.
+// less the replica headroom.
 func (p capacityPlan) cpuUtilizationFormula() string {
-	if p.target.TargetType.IsModelServer() || len(p.keys) == 0 {
+	if len(p.keys) == 0 {
 		return ""
 	}
 	usage, requests := make([]string, len(p.keys)), make([]string, len(p.keys))
@@ -170,7 +167,9 @@ func (p capacityPlan) table(result *derive.Result, analyzerVersion string) (spec
 	if p.gpusPerUnit > 0 {
 		document.GpusPerReplica = &p.gpusPerUnit
 	}
-	if !p.target.TargetType.IsModelServer() {
+	if p.target.TargetType.IsModelServer() {
+		document.Caveats = append(document.Caveats, "servtuner sizes a model server as one server: rows with more replicas assume linear scale-out and something to balance between them.")
+	} else {
 		document.Caveats = append(document.Caveats, "Linear scale-out is assumed: per-replica RPS is unverified until runs at two or more replica counts agree within 10%.")
 	}
 	document.Caveats = append(document.Caveats, p.runCaveats...)

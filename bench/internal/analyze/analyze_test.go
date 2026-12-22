@@ -159,6 +159,10 @@ func TestGoldenBundles(t *testing.T) {
 			grade:  spec.QualityGradeGood,
 			sloMax: &sloExpectation{validStage: 0, failedStage: 1, isInterpolated: true, limiting: spec.SloNameMaxErrorRate},
 		},
+		"errors-without-an-error-slo": {
+			grade:  spec.QualityGradeGood,
+			sloMax: &sloExpectation{validStage: 0, failedStage: 1, isInterpolated: true, limiting: spec.SloNameMaxErrorRate},
+		},
 		// Where prompt tokens came from is checked by the golden analysis itself.
 		"kv-offload-token-sources": {
 			grade: spec.QualityGradeGood, sloMax: &sloExpectation{validStage: 2, failedStage: -1},

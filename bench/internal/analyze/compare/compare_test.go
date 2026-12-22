@@ -242,6 +242,26 @@ func TestNotComparableIssuesNameWhatDiffersForPeople(t *testing.T) {
 	}
 }
 
+// An analysis stored before failures counted by default says a target that fails half its requests
+// held its SLOs: compare says to analyse it again instead of ranking it.
+func TestAnOldAnalysisThatIgnoredFailuresIsNotRanked(t *testing.T) {
+	ttft := spec.Duration("500ms")
+	run := fixture{id: "A", sloMax: 80}.run()
+	run.Spec.Slos = &spec.Slos{TtftP95: &ttft}
+	if rps, reason := sloMax(run); rps != 80 || reason != "" {
+		t.Fatalf("a run without failures: %v, %q", rps, reason)
+	}
+	run.Analysis.Stages[run.Analysis.Capacity.SloMax.ValidStageIndex].Errors = 1000
+	if _, reason := sloMax(run); !strings.Contains(reason, "50% of stage 0's requests failed") {
+		t.Errorf("reason = %q", reason)
+	}
+	tolerant := 0.6
+	run.Spec.Slos.MaxErrorRate = &tolerant
+	if _, reason := sloMax(run); reason != "" {
+		t.Errorf("within a stated bound: %q", reason)
+	}
+}
+
 // The default error bound is the same SLO whether or not a RunSpec writes it out.
 func TestAStatedDefaultErrorRateIsComparable(t *testing.T) {
 	ttft, bound := spec.Duration("500ms"), 0.01

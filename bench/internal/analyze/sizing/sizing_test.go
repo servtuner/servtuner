@@ -642,16 +642,20 @@ func TestWithoutTargetRPSThereIsNoReplicaCountOrHPAMaximum(t *testing.T) {
 	}
 }
 
-// A model server's load is on its GPU, so its CPU says nothing about when to scale.
-func TestAModelServerGetsNoHPACPUTarget(t *testing.T) {
+// Nothing balances between copies of a model, so a model server is sized as one server.
+func TestAModelServerGetsNoReplicaAdvice(t *testing.T) {
 	for _, server := range []string{"vllm", "sglang"} {
 		f := newFixture()
 		f.targetType = server
-		if has(recommend(t, f), "min_replicas") {
-			t.Errorf("%s: nothing balances between copies of a model, so no minimum of 2", server)
+		f.analysis = `{"target_rps": 130}`
+		outputs := recommendAll(t, f)
+		for _, name := range []string{"replicas", "min_replicas", "max_replicas", "cpu_utilization"} {
+			if has(outputs.Recommendations, name) {
+				t.Errorf("%s got %s", server, name)
+			}
 		}
-		if has(recommend(t, f), "cpu_utilization") {
-			t.Errorf("%s got an HPA CPU target", server)
+		if caveats := strings.Join(outputs.Capacity.Caveats, " "); !strings.Contains(caveats, "as one server") {
+			t.Errorf("%s: its replica rows need their caveat: %q", server, caveats)
 		}
 	}
 }

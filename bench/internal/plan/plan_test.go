@@ -91,8 +91,6 @@ func TestAnSLOLooserThanEveryStageIsAFloor(t *testing.T) {
 	}
 }
 
-// A stage where the target fell behind is not usable, but it is where the run's
-// ladder ended: the SLO-max is bracketed by it, not a floor.
 // A plan counts failed requests as the runs' own SLO-max does: over 1% misses, unless it says otherwise.
 func TestFailuresLimitAPlanThatStatesNoErrorRate(t *testing.T) {
 	failing := model()
@@ -107,6 +105,8 @@ func TestFailuresLimitAPlanThatStatesNoErrorRate(t *testing.T) {
 	}
 }
 
+// A stage where the target fell behind is not usable, but it is where the run's
+// ladder ended: the SLO-max is bracketed by it, not a floor.
 func TestASaturatedStageEndsTheLadder(t *testing.T) {
 	saturated := true
 	for name, c := range map[string]struct {
