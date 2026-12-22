@@ -49,15 +49,15 @@ when `subprocess.secrets` is set under another runner.
 - `auth.methods` lists `local` (passwords and a session cookie) and `forward_header` (a proxy
   in front names the user in `auth.forwardHeader.userHeader`). The api trusts that header from
   whatever reaches it, so the proxy must overwrite client copies.
-- Only an admin can name any Secret in a RunSpec. An operator's runs, schedules and target checks can use one
-  only through a saved or managed target (or the install's Prometheus), with its endpoint, `tls` and key
-  unchanged. A schedule runs with its author's rights; one whose Secret is refused says so in its last note.
   - Example, oauth2-proxy with ingress-nginx: annotate the api Ingress with
     `nginx.ingress.kubernetes.io/auth-url: http://oauth2-proxy.<ns>.svc/oauth2/auth`,
     `auth-signin: https://<host>/oauth2/start?rd=$escaped_request_uri` and
     `auth-response-headers: X-Auth-Request-User`, and set
     `auth.forwardHeader.userHeader: X-Auth-Request-User`.
   - Client certificates: let the ingress verify them and pass the subject DN in the user header.
+- Only an admin can name any Secret in a RunSpec. An operator's runs, schedules and target checks can use one
+  only through a saved or managed target (or the install's Prometheus), with its endpoint, `tls` and key
+  unchanged. A schedule runs with its author's rights; one whose Secret is refused says so in its last note.
 - **Gateway certificate** (`gateway.certificate.secretName`): a cert-manager Certificate for
   `gateway.hostname`, from `tls.certManager.issuerRef`, into the Secret the Gateway's HTTPS listener serves
   (the helmfile sets it). Empty: none.

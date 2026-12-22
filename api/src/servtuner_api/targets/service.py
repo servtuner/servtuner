@@ -5,6 +5,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from servtuner_api.database import TargetRow
 from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.runs import run_target
@@ -19,7 +21,7 @@ from servtuner_api.resources.targets import (
     TargetResource,
     UnsavedTargetCheck,
 )
-from servtuner_api.secret_store import SecretStore
+from servtuner_api.secret_store import SecretStore, secret_names_in
 from servtuner_api.targets.checker import TargetChecker
 from servtuner_api.targets.common import (
     BEARER_KEY_SLOTS,
@@ -313,15 +315,20 @@ class TargetService:
 
     def refused_secrets(self, document: dict[str, Any]) -> list[str]:
         """Why only an admin may submit this RunSpec or check request (targets/secret_use.py)."""
+        if not secret_names_in(document):
+            return []
         approved: list[dict[str, Any]] = [
             {"target": row.target} for row in self._repository.list_targets()
         ]
-        # What a deploy of each managed target would give, so a run saved while LMCache ran still
-        # matches after a deploy without it.
-        approved += [
-            {"target": run_target(row.name, row.namespace, parse_spec(row.spec))}
-            for row in self._repository.list_managed_targets()
-        ]
+        for row in self._repository.list_managed_targets():
+            try:
+                spec = parse_spec(row.spec)
+            except ValidationError:  # one unreadable row must not stop runs of the others
+                logger.warning("managed target %s: its stored spec is unreadable", row.name)
+                continue
+            # What a deploy of it would give, so a run saved while LMCache ran still matches after
+            # a deploy without it.
+            approved.append({"target": run_target(row.name, row.namespace, spec)})
         if self._default_prometheus is not None:
             approved.append({"prometheus": self._default_prometheus})
         return refused_secrets(document, approved)

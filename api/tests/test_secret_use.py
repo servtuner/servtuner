@@ -10,11 +10,13 @@ import pytest
 from sqlalchemy.engine import Engine
 
 from servtuner_api.auth.principal import Role
+from servtuner_api.database import create_session_factory
+from servtuner_api.records.repository import RunRepository
 from servtuner_api.targets.secret_use import refused_secrets
 from tests.conftest import build_service
 from tests.support.auth import AuthApp, auth_app, auth_settings
 from tests.support.fake_runner import FakeRunner
-from tests.support.specs import run_spec_bytes
+from tests.support.specs import OPEN_TARGET, run_spec_bytes
 from tests.test_followup_api import recommendations_with_knob
 
 PLAIN = {"enabled": False}
@@ -77,6 +79,11 @@ def test_what_an_admin_set_up_may_be_repeated(document: dict[str, Any]) -> None:
         ({"prometheus": {"url": TARGET["endpoint"], "tls": MUTUAL}}, "prometheus"),
         ({"engine": {"options": {"x": [KEY]}}}, "only an admin can use Secret vllm-key"),
         ({"target": {**TARGET, "new_field": KEY}}, "only an admin can use Secret vllm-key"),
+        ({"prometheus": {**PROMETHEUS, "new": KEY}}, "only an admin can use Secret vllm-key"),
+        (
+            {"target": {**TARGET, "kv_offload": {**OFFLOAD, "new": KEY}}},
+            "only an admin can use Secret vllm-key",
+        ),
     ],
 )
 def test_a_secret_is_refused_anywhere_an_admin_did_not_put_it(
@@ -145,7 +152,7 @@ def test_an_operator_runs_a_saved_target_but_not_with_its_key_elsewhere(
     assert app.client.post("/runs", json=spec_for({**saved, "auth": OTHER})).status_code == 201
 
 
-def test_an_operator_runs_a_managed_target_with_its_key(app: AuthApp) -> None:
+def test_an_operator_runs_a_managed_target_with_its_key(app: AuthApp, engine: Engine) -> None:
     app.login("root")
     spec = {
         "placement": "host",
@@ -165,6 +172,29 @@ def test_an_operator_runs_a_managed_target_with_its_key(app: AuthApp) -> None:
     assert app.client.post("/runs", json=spec_for(target)).status_code == 201
     stolen = {**target, "auth": {"secretRef": spec["launcher_token"]}}
     assert app.client.post("/runs", json=spec_for(stolen)).status_code == 422
+
+    # A stored spec this version cannot read approves nothing, and stops nobody else's runs.
+    repository = RunRepository(create_session_factory(engine))
+    repository.update_managed_target(created.json()["id"], spec={"placement": "host"})
+    assert app.client.post("/runs", json=spec_for(target)).status_code == 422
+    assert app.client.post("/runs", json=spec_for(OPEN_TARGET)).status_code == 201
+
+
+def test_an_operator_uses_the_installs_prometheus_only_where_it_is(app: AuthApp) -> None:
+    app.login("op")
+    service = app.client.app.state.service  # type: ignore[attr-defined]
+    service.targets._default_prometheus = PROMETHEUS  # noqa: SLF001 - as the install sets it
+    spec = {**spec_for(OPEN_TARGET), "prometheus": PROMETHEUS}
+    assert app.client.post("/runs", json=spec).status_code == 201
+    spec["prometheus"] = {**PROMETHEUS, "url": EVIL}
+    assert app.client.post("/runs", json=spec).status_code == 422
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-8-sig"])
+def test_a_run_body_bench_cannot_read_is_refused(app: AuthApp, encoding: str) -> None:
+    app.login("op")
+    body = json.dumps(spec_for(OPEN_TARGET)).encode(encoding)
+    assert app.client.post("/runs", content=body).status_code == 422
 
 
 def test_a_run_body_with_a_repeated_key_is_refused(app: AuthApp, saved: dict[str, Any]) -> None:

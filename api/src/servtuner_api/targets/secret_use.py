@@ -3,7 +3,8 @@
 bench sends a Secret's value to the address beside it in the RunSpec, so whoever writes both
 can read any Secret in the runs namespace. An admin may (``secrets.write``). Anyone else may only
 repeat a connection an admin set up: a saved or managed target's, or the install's Prometheus,
-with the same address, tls block and Secret.
+with the same address, tls block and Secret. A private CA's Secret (``caSecretRef``) counts too:
+bench reads only its ca.crt, but the whole Secret is mounted beside it.
 """
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -39,12 +40,22 @@ def _connections(document: Mapping[str, Any]) -> Iterator[tuple[str, Connection]
     yield from connection("prometheus", document.get("prometheus", {}), "url", "tls")
 
 
+def _without(block: Mapping[str, Any], *keys: str) -> dict[str, Any]:
+    return {key: value for key, value in block.items() if key not in keys}
+
+
 def _elsewhere(document: Mapping[str, Any]) -> list[str]:
-    """The Secrets named outside the connections above (engine.options, say)."""
-    covered = {"endpoint", "tls", "auth", "admin", "kv_offload", "upstreams"}
-    target = {key: value for key, value in document.get("target", {}).items() if key not in covered}
-    rest = {key: value for key, value in document.items() if key != "prometheus"}
-    return secret_names_in({**rest, "target": target})
+    """The Secrets named outside the connections above (engine.options, or a field added to the
+    schema since)."""
+    target = document.get("target", {})
+    return secret_names_in(
+        [
+            _without(document, "target", "prometheus"),
+            _without(target, "endpoint", "tls", "auth", "admin", "kv_offload", "upstreams"),
+            _without(target.get("kv_offload", {}), "endpoint", "tls", "auth"),
+            _without(document.get("prometheus", {}), "url", "tls"),
+        ]
+    )
 
 
 def refused_secrets(
@@ -55,8 +66,8 @@ def refused_secrets(
     allowed = [used for source in approved for _, used in _connections(source)]
     problems = [
         f"{field}: only an admin can use Secret {', '.join(secret_names_in(used[1]))} here. "
-        "Use a saved target with its endpoint, tls and keys unchanged, or ask an admin to save "
-        "this one"
+        "Keep the address, tls and keys as an admin set them up (a saved target, or the "
+        "install's Prometheus), or ask an admin to save this target"
         for field, used in _connections(document)
         if used not in allowed
     ]
