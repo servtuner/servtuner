@@ -19,6 +19,7 @@ from servtuner_api.errors import InvalidDocumentError
 from servtuner_api.ids import ULID_PATTERN
 from servtuner_api.managed_targets.service import DeployerUnavailableError
 from servtuner_api.service import RunService
+from servtuner_api.specs import ValidatorUnavailableError
 from servtuner_api.targets.common import (
     CheckUnavailableError,
     SecretStoreUnavailableError,
@@ -149,7 +150,7 @@ def session_errors() -> Iterator[None]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
     except SessionConflictError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
-    except ProposeError as error:
+    except (ProposeError, ValidatorUnavailableError) as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
 
 

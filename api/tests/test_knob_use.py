@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from servtuner_api.managed_targets.kv_offload import space_knob_names
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer
 from servtuner_api.specs import SpecValidator
 from servtuner_api.tuning.knob_use import admin_knobs
@@ -23,7 +24,7 @@ def test_the_starting_search_spaces_need_no_admin(bench_binary: Path) -> None:
         space: dict[str, Any] = template.space.model_dump(mode="json", exclude_none=True)
         is_sglang = "sglang." in json.dumps(space)
         server = KnobCatalogServer.sglang if is_sglang else KnobCatalogServer.vllm
-        assert admin_knobs(space, catalogs[server]) == [], template.name
+        assert admin_knobs(space_knob_names(space), catalogs[server]) == [], template.name
 
 
 @pytest.mark.parametrize(
@@ -49,6 +50,7 @@ def test_the_starting_search_spaces_need_no_admin(bench_binary: Path) -> None:
                 "otlp_traces_endpoint",
                 "tool_server",
                 "spec_model",
+                "spec_method",
                 "a_flag_of_a_later_version",
             ],
         ),
@@ -74,8 +76,14 @@ def test_what_loads_code_or_names_an_address_needs_an_admin(
     known = {knob.name for knob in catalog.knobs}
     for name in (f"{server.value}.{name}" for name in names):
         assert name in known or name.endswith("later_version"), f"{name} is no knob: a typo here?"
-        assert admin_knobs({"base": {name: "x"}, "knobs": []}, catalog) == [name]
-        assert admin_knobs({"knobs": [{"name": name, "values": ["x"]}]}, catalog) == [name]
+        assert admin_knobs([name], catalog) == [name]
+
+
+def test_a_space_names_its_fixed_and_its_tuned_knobs() -> None:
+    assert space_knob_names({"base": {"a": 1}, "knobs": [{"name": "b"}]}) == ["b", "a"]
+    shapeless_spaces: list[dict[str, Any]] = [{}, {"base": None, "knobs": None}, {"base": 5}]
+    for shapeless in shapeless_spaces:
+        assert space_knob_names(shapeless) == []
 
 
 def test_performance_knobs_stay_open(bench_binary: Path) -> None:
@@ -89,4 +97,4 @@ def test_performance_knobs_stay_open(bench_binary: Path) -> None:
         "kv_offload": "none",
         "lmcache.l1_size_gb": 8,
     }
-    assert admin_knobs({"base": base, "knobs": []}, catalog) == []
+    assert admin_knobs(base, catalog) == []

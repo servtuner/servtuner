@@ -187,6 +187,15 @@ KV_OFFLOAD_KNOB = "kv_offload"
 KV_OFFLOAD_ON, KV_OFFLOAD_OFF = "lmcache", "none"
 
 
+def space_knob_names(space: Mapping[str, Any]) -> list[str]:
+    """The knobs a search space names, tuned then fixed. servtuner propose checks its shape later,
+    so anything else in it is left to that."""
+    knobs, base = space.get("knobs"), space.get("base")
+    tuned = knobs if isinstance(knobs, list) else []
+    names = [str(knob.get("name", "")) for knob in tuned if isinstance(knob, dict)]
+    return names + ([str(name) for name in base] if isinstance(base, dict) else [])
+
+
 def kv_offload_session_problem(
     spec: ManagedTargetSpec | HostTargetSpec, space: Mapping[str, Any]
 ) -> str | None:
@@ -194,14 +203,7 @@ def kv_offload_session_problem(
     a host's LMCache needs its key, and LMCache knobs need a target that runs LMCache."""
     if spec.placement == "host" and spec.kv_offload is not None and spec.kv_offload.api_key is None:
         return KV_OFFLOAD_NOT_TUNED_ON_HOST
-    # The space is checked by servtuner propose later; here only its names count.
-    knobs, base = space.get("knobs"), space.get("base")
-    names = (
-        [str(knob.get("name", "")) for knob in knobs if isinstance(knob, dict)]
-        if isinstance(knobs, list)
-        else []
-    )
-    names += [str(name) for name in base] if isinstance(base, dict) else []
+    names = space_knob_names(space)
     lmcache = sorted(
         {name for name in names if name.startswith(LMCACHE_KNOB_PREFIX) or name == KV_OFFLOAD_KNOB}
     )

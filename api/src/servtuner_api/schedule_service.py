@@ -7,7 +7,8 @@ import json
 from datetime import datetime
 from typing import Protocol
 
-from servtuner_api.auth.principal import ROLE_ACTIONS, Action, Role
+from servtuner_api.auth.authorship import author_may
+from servtuner_api.auth.principal import Action
 from servtuner_api.database import RunRow, ScheduleRow
 from servtuner_api.errors import InvalidDocumentError, ScheduleBusyError, UnknownRunsError
 from servtuner_api.ids import new_ulid
@@ -80,7 +81,13 @@ class ScheduleService:
         try:
             run = self._create_run(
                 labelled_spec(schedule.spec_raw, schedule.id),
-                any_secret=self._author_may_use_any_secret(schedule),
+                # Whoever triggers it, a launch has its author's rights.
+                any_secret=author_may(
+                    self._repository,
+                    schedule.created_by,
+                    Action.SECRETS_WRITE,
+                    checks_users=self._checks_users,
+                ),
             )
         except InvalidDocumentError as error:  # e.g. the schema or its target moved on since
             note = "the RunSpec is no longer valid: " + "; ".join(error.violations)
@@ -88,15 +95,6 @@ class ScheduleService:
             return None
         self._repository.update_schedule(schedule.id, last_run_id=run.id, last_note=None)
         return run.id
-
-    def _author_may_use_any_secret(self, schedule: ScheduleRow) -> bool:
-        """Whoever triggers it, a launch has the rights of its author's role now (an admin whose
-        account is disabled still wrote it as an admin). An author nobody recorded (a schedule
-        from before user auth) is not taken for an admin."""
-        if not self._checks_users:
-            return True
-        role = self._repository.user_role(schedule.created_by) if schedule.created_by else None
-        return role is not None and Action.SECRETS_WRITE in ROLE_ACTIONS[Role(role)]
 
     def create(self, body: ScheduleCreate, *, any_secret: bool) -> ScheduleRow:
         spec_raw = json.dumps(body.spec).encode()

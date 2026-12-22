@@ -8,11 +8,13 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from servtuner_api.auth.authorship import author_may
+from servtuner_api.auth.principal import Action
 from servtuner_api.database import TuningSessionRow
 from servtuner_api.deployer.boot import LMCACHE_TIER_RULES
 from servtuner_api.deployer.lmcache import MEMORY_TIER_KNOB
 from servtuner_api.ids import new_ulid
-from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem
+from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem, space_knob_names
 from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.records.base import (
@@ -70,7 +72,10 @@ class TuningService:
         presets: Callable[[], list[Any]],
         prometheus: Mapping[str, Any] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        *,
+        checks_users: bool,
     ) -> None:
+        self._checks_users = checks_users
         self._repository = repository
         self._runs = runs
         self._managed = managed
@@ -92,13 +97,8 @@ class TuningService:
             raise SessionConflictError(problem)
         if not any_knob:
             catalog = self._runs.knob_catalog(KnobServer(spec.server))
-            if refused := admin_knobs(body.space, catalog):
-                raise TargetInputError(
-                    [
-                        f"space: only an admin can set {', '.join(refused)}: ask an admin to start "
-                        "this session, or to add it to the server's base flags"
-                    ]
-                )
+            if refused := admin_knobs(space_knob_names(body.space), catalog):
+                raise TargetInputError([f"space: {_only_an_admin(refused)}"])
         objectives = self._managed.resource(target).session_objectives
         body = body.model_copy(update={"space": checked_space(body.space, objectives)})
         self._preset(body.preset)  # an unknown preset fails now, not at the first run
@@ -254,6 +254,16 @@ class TuningService:
         self, row: TuningSessionRow, step: dict[str, Any], restart: bool = False
     ) -> TuningSessionRow:
         knobs = step["proposed"]["knobs"]
+        # Again here, whatever the proposal was made from: this is where knobs become flags.
+        if not author_may(
+            self._repository,
+            row.created_by,
+            Action.TARGETS_WRITE,
+            checks_users=self._checks_users,
+        ):
+            server = parse_spec(self._managed.get(row.managed_target_id).spec).server
+            if refused := admin_knobs(knobs, self._runs.knob_catalog(KnobServer(server))):
+                return self._finish(row, "failed", {"reason": _only_an_admin(refused)})
         body = json.dumps({"knobs": knobs}).encode()
         self._managed.deploy(row.managed_target_id, body, restart=restart)
         started = self._clock().isoformat()
@@ -499,6 +509,13 @@ class TuningService:
 
     def _elapsed_hours(self, row: TuningSessionRow) -> float:
         return (self._clock() - row.created_at).total_seconds() / 3600
+
+
+def _only_an_admin(knobs: list[str]) -> str:
+    return (
+        f"only an admin can set {', '.join(knobs)}: ask an admin to start this session, or to add "
+        "it to the server's base flags"
+    )
 
 
 def infeasible_result(proposed: dict[str, Any], readiness: Any) -> dict[str, Any]:

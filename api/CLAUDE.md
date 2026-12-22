@@ -271,7 +271,9 @@ the label `servtuner.schedule=<id>`; the history is a label query. Rules:
   `secret_use.py` knows where its value goes.
 - **A session's knobs become a server's flags**, so without `targets.write` it may set only
   performance knobs: numbers, the settings the knob catalog marks `built_in`, and LMCache's
-  (`tuning/knob_use.py`). A flag outside those is refused until servtuner knows it.
+  (`tuning/knob_use.py`). Checked when a session starts and again at each deploy, by its author's
+  role, because a proposal also takes knobs from evidence. Only runs a session made are evidence:
+  its label alone, which any RunSpec can carry, is not enough (`tuning/evidence.py`).
 - **`SERVTUNER_AUTH_MODE`:** `local` (the default; fails closed: no setup token file, no admin)
   or `none` (checks nothing; `create_app`'s default, so tests that are not about auth keep
   their behaviour).

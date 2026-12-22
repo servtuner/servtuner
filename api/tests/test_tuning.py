@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from servtuner_api.app import create_app
+from servtuner_api.auth.attribution import acting_user_id
 from servtuner_api.auth.principal import Role
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.views import BootFailureView, BootProbeView, ReadinessView
@@ -25,6 +26,7 @@ from servtuner_api.models import Comparison
 from servtuner_api.models.generated.boot_results_schema import TuningBootResult
 from servtuner_api.resources.experiments import ExperimentAnalysisResource, ExperimentAnalyze
 from servtuner_api.runner import RunnerState
+from servtuner_api.schedules import SCHEDULE_LABEL
 from servtuner_api.service import RunService
 from servtuner_api.specs import SpecValidator
 from servtuner_api.targets.common import TargetInputError
@@ -232,7 +234,10 @@ def service(engine: Engine, runner: FakeRunner, data_dir: Path) -> Iterator[RunS
 
 
 def tuning(
-    service: RunService, proposer: ScriptedProposer, clock: Clock | None = None
+    service: RunService,
+    proposer: ScriptedProposer,
+    clock: Clock | None = None,
+    checks_users: bool = False,
 ) -> tuple[TuningService, ScriptedManaged]:
     managed = ScriptedManaged(service.managed_targets)
     service.tuning = TuningService(
@@ -243,6 +248,7 @@ def tuning(
         lambda: [PRESET, SIZED_PRESET],
         None,
         clock or Clock(),
+        checks_users=checks_users,
     )
     return service.tuning, managed
 
@@ -1093,6 +1099,40 @@ def test_an_operators_session_is_held_to_performance_knobs(
         engine.create(body.model_copy(update={"space": plugin}), any_knob=False)
     assert service.tuning.list_sessions() == [] and managed.deployed == []
     assert engine.create(body, any_knob=False).status == "running"
+
+
+def test_a_deploy_checks_the_knobs_again(service: RunService, bench_binary: Path) -> None:
+    """A proposal takes knobs from its evidence too, so what the space names is not all of them."""
+    service._validator = SpecValidator(bench_binary)  # noqa: SLF001 - the real knob catalog
+    loaded = {**BOOT, "knobs": {**BOOT["knobs"], "vllm.tokenizer": "other/repo"}}
+    proposer = ScriptedProposer(propose(BOOT), propose(loaded))
+    engine, managed = tuning(service, proposer, checks_users=True)
+    session = engine.create(new_session(service), any_knob=False)
+    engine.tick(session.id)  # propose
+    ended = engine.tick(session.id)  # deploy
+    assert ended.status == "failed" and managed.deployed == []
+    assert "only an admin can set vllm.tokenizer" in ended.outcome["reason"]  # type: ignore[index]
+
+
+@pytest.mark.parametrize("forged", [{"author": "op"}, {"labels": {SCHEDULE_LABEL: "s"}}])
+def test_a_run_with_a_sessions_label_is_no_evidence(
+    service: RunService, runner: FakeRunner, forged: dict[str, Any]
+) -> None:
+    """Anyone who may create a run or a schedule can write the label."""
+    proposer = ScriptedProposer(*[propose(BOOT)] * 2)
+    engine, _ = tuning(service, proposer)
+    body = new_session(service)
+    session = engine.create(body, any_knob=True)
+    labels = {SESSION_LABEL: session.id.lower(), **forged.get("labels", {})}
+    token = acting_user_id.set(forged.get("author"))
+    try:
+        run = service.create_run(run_spec_bytes(labels=labels), any_secret=True)
+    finally:
+        acting_user_id.reset(token)
+    runner.finish(run.id, RunnerState.SUCCEEDED, exit_code=0)
+    wait_until(lambda: service.get_run(run.id).status == "succeeded", "the run to end")  # type: ignore[union-attr]
+    engine.tick(session.id)  # propose
+    assert proposer.calls[-1][0] == []
 
 
 @pytest.mark.parametrize(("role", "any_knob"), [(Role.OPERATOR, False), (Role.ADMIN, True)])

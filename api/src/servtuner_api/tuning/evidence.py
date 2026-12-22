@@ -9,6 +9,7 @@ from servtuner_api.database import ManagedTargetRow, RunRow, TuningSessionRow
 from servtuner_api.managed_targets.spec import HostTargetSpec, parse_spec
 from servtuner_api.records.base import RunFilters, RunStatus
 from servtuner_api.records.repository import RunRepository
+from servtuner_api.schedules import SCHEDULE_LABEL
 from servtuner_api.tuning.models import (
     FEASIBILITY_TIER,
     MAX_SESSION_RUNS,
@@ -32,12 +33,18 @@ def _vllm_version_problem(prior: TuningSessionRow, current: str) -> str | None:
 def session_bundles(
     repository: RunRepository, bundle_key: Callable[[RunRow], str], session_id: str
 ) -> list[str]:
-    """A session's succeeded runs' bundle keys, oldest first."""
+    """A session's succeeded runs' bundle keys, oldest first. A session proposes configurations from
+    these, so only runs it made count: anyone who may create a run can write its label, but such a
+    run has an author, or its schedule's label, and a session's has neither."""
     runs = repository.list_runs(
         RunFilters(label=(SESSION_LABEL, session_id.lower()), status=RunStatus.SUCCEEDED),
         MAX_SESSION_RUNS,
     )
-    return [bundle_key(run) for run in reversed(runs)]
+    return [
+        bundle_key(run)
+        for run in reversed(runs)
+        if run.created_by is None and SCHEDULE_LABEL not in run.labels
+    ]
 
 
 def reused_evidence(
