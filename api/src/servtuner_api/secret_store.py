@@ -78,7 +78,7 @@ class SecretStore(Protocol):
         ...
 
     def delete(self, name: str) -> None:
-        """Remove the Secret; a missing one is not an error."""
+        """Remove a Secret ``put`` made; a missing one is not an error."""
         ...
 
 
@@ -120,6 +120,10 @@ class KubernetesSecretStore:
     def delete(self, name: str) -> None:
 
         try:
+            labels = (self._client.get(Secret, name).metadata or ObjectMeta()).labels or {}
+            if labels.get(MANAGED_BY_LABEL) != MANAGED_BY:
+                logger.warning("Secret %s is not servtuner's: left alone", name)
+                return
             self._client.delete(Secret, name)
         except ApiError as error:
             if error.status.code != HTTP_NOT_FOUND:

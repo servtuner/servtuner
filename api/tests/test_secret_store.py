@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 from lightkube.core.exceptions import ApiError
+from lightkube.models.meta_v1 import ObjectMeta
+from lightkube.resources.core_v1 import Secret
 
 from servtuner_api.secret_store import (
     FileSecretStore,
@@ -100,6 +102,17 @@ def _not_found() -> ApiError:
     error = ApiError.__new__(ApiError)
     error.status = SimpleNamespace(code=404)  # type: ignore[assignment]
     return error
+
+
+def test_kubernetes_store_leaves_a_secret_it_did_not_make() -> None:
+    client = FakeClient()
+    store = KubernetesSecretStore("servtuner", client=client)  # type: ignore[arg-type]
+    for name, labels in (("unlabelled", None), ("helms", {"app.kubernetes.io/managed-by": "Helm"})):
+        client.secrets[name] = Secret(
+            apiVersion="v1", kind="Secret", metadata=ObjectMeta(name=name, labels=labels)
+        )
+        store.delete(name)
+        assert name in client.secrets
 
 
 def test_kubernetes_store_applies_labelled_secrets_and_reads_them_back() -> None:
