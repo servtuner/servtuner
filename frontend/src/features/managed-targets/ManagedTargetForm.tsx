@@ -27,7 +27,7 @@ import {
 } from "../../api/hooks";
 import type { HostCredentialSlot, ManagedTarget } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
-import { QueryError } from "../../components/QueryError";
+import { SaveError } from "./SaveError";
 import { unknownFlags } from "../knobs/baseFlags";
 import { generateName } from "./names";
 import {
@@ -372,7 +372,7 @@ function FormBody({
           {problem}
         </Text>
       )}
-      {shownError && <QueryError title="Not saved" error={shownError} />}
+      {shownError && <SaveError title="Not saved" error={shownError} />}
       {movesRunningLMCache(state, existing) && (
         <Alert color="yellow" title="Saving redeploys it" role="note">
           Moving LMCache {state.fields.lmcachePlacement === "sidecar" ? "into a sidecar" : "into vLLM's container"}{" "}

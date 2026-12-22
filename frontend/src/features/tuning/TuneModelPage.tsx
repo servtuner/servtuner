@@ -29,6 +29,7 @@ import {
 import type { ManagedTarget, WorkloadPreset } from "../../api/types";
 import { PageIntro } from "../../components/PageIntro";
 import { QueryError } from "../../components/QueryError";
+import { SaveError } from "../managed-targets/SaveError";
 import {
   MAX_GPUS,
   buildBody,
@@ -300,7 +301,7 @@ function TuneModelForm({
         </Alert>
       )}
       {spaces.isError && <QueryError title="Could not load the search spaces" error={spaces.error} />}
-      {save.isError && <QueryError title="The server was not added" error={save.error} />}
+      {save.isError && <SaveError title="The server was not added" error={save.error} />}
       {added && create.isError && (
         <Alert color="orange" title="The session did not start">
           <Stack gap={4}>

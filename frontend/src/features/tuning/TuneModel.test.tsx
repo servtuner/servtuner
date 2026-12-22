@@ -103,6 +103,37 @@ describe("Tune a model", () => {
     expect(JSON.stringify(sent[0]!.body)).not.toContain("secret-token");
   });
 
+  it("tries a failed token again on the server it added, then starts the session", async () => {
+    const user = userEvent.setup();
+    const sent = recordRequests();
+    server.use(
+      http.put(
+        `${API}/managed-targets/:id/credentials/:slot`,
+        () => HttpResponse.json({ detail: "no secret store is configured" }, { status: 503 }),
+        { once: true },
+      ),
+      http.put(`${API}/managed-targets/:id`, async ({ request }) => {
+        sent.push({ path: "edit", body: await request.json() });
+        return HttpResponse.json(managedTarget);
+      }),
+    );
+    renderApp("/tune");
+    await user.type(await screen.findByRole("textbox", { name: /^Model/ }), "Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("radio", { name: "A host" }));
+    await user.type(screen.getByRole("textbox", { name: /^Launcher URL/ }), "http://gpu-box.example:9123");
+    await user.type(screen.getByLabelText("Launcher token"), "secret-token");
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("The server was saved, but not its credentials")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(sent.map((request) => request.path)).toContain("tuning-sessions"));
+    expect(sent.map((request) => request.path)).toEqual([
+      "managed-targets",
+      "edit",
+      "credentials/launcher_token",
+      "tuning-sessions",
+    ]);
+  });
+
   it("says why when the install can't deploy", async () => {
     const reason = "no deployer: the api needs the kubernetes runner";
     server.use(

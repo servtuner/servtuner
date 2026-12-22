@@ -762,6 +762,39 @@ describe("managed server list", () => {
     });
   });
 
+  it("tries a failed token again on the server it already added", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    let canKeepTokens = false;
+    server.use(
+      http.post(`${API}/managed-targets`, () => {
+        calls.push("create");
+        return HttpResponse.json(managedTarget, { status: 201 });
+      }),
+      http.put(ROUTE, () => {
+        calls.push("edit");
+        return HttpResponse.json(managedTarget);
+      }),
+      http.put(`${ROUTE}/credentials/:slot`, ({ params }) => {
+        calls.push(`credential ${params.slot as string}`);
+        return canKeepTokens
+          ? new HttpResponse(null, { status: 204 })
+          : HttpResponse.json({ detail: "no secret store is configured" }, { status: 503 });
+      }),
+    );
+    const { router } = renderApp("/managed-targets/new?placement=host");
+    await user.type(await screen.findByLabelText(/^Model/), "Qwen/Qwen2.5-0.5B-Instruct");
+    await user.type(screen.getByLabelText(/^Launcher URL/), "http://gpu-host.localtest.me:9123");
+    await user.type(screen.getByLabelText(/^Launcher token$/), "launcher-secret-value");
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    const alert = await screen.findByRole("alert", { name: "The server was saved, but not its credentials" });
+    expect(alert).toHaveTextContent("No secret store is configured.");
+    canKeepTokens = true;
+    await user.click(screen.getByRole("button", { name: "Save managed server" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(PAGE));
+    expect(calls).toEqual(["create", "credential launcher_token", "edit", "credential launcher_token"]);
+  });
+
   it("sends a host's LMCache key write-only after the target, once KV offload is on", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
