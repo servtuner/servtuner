@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { ManagedTargetCreate, TuningSessionCreate } from "../../api/types";
+import { searchSpaces } from "../../test/bundles";
 import { managedTarget } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { server, TEST_API_BASE_URL } from "../../test/server";
@@ -101,6 +102,31 @@ describe("Tune a model", () => {
       "tuning-sessions",
     ]);
     expect(JSON.stringify(sent[0]!.body)).not.toContain("secret-token");
+  });
+
+  it("starts SGLang on a host from an SGLang space, and says it is only the closest", async () => {
+    const user = userEvent.setup();
+    const sent = recordRequests();
+    const space = { knobs: [{ name: "sglang.max_running_requests", tier: "scheduler", min: 16, max: 512 }] };
+    const sglangSpace = {
+      ...searchSpaces[0]!,
+      name: "sglang-single-gpu",
+      title: "SGLang on one GPU",
+      fits: { placements: ["kubernetes"], min_gpus: 1, max_gpus: 1, servers: ["sglang"] },
+      space,
+    };
+    server.use(http.get(`${API}/search-spaces`, () => HttpResponse.json([...searchSpaces, sglangSpace])));
+    renderApp("/tune");
+    await user.type(await screen.findByRole("textbox", { name: /^Model/ }), "Qwen/Qwen2.5-0.5B-Instruct");
+    await user.click(screen.getByRole("radio", { name: "A host" }));
+    await user.click(screen.getByRole("radio", { name: "SGLang" }));
+    await user.type(screen.getByRole("textbox", { name: /^Launcher URL/ }), "http://gpu-box.example:9123");
+    await user.click(screen.getByRole("button", { name: "What servtuner will do" }));
+    expect(await screen.findByText(/SGLang on one GPU/)).toBeInTheDocument();
+    expect(screen.getByText(/No starting space is made for this server's setup/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(sent.map((request) => request.path)).toContain("tuning-sessions"));
+    expect((sent.at(-1)!.body as TuningSessionCreate).space).toEqual(space);
   });
 
   it("tries a failed token again on the server it added, then starts the session", async () => {

@@ -49,7 +49,7 @@ import {
 import { FitEstimateLine } from "../managed-targets/FitEstimateLine";
 import { presetReference } from "../new-run/presets";
 import { DEFAULT_MAX_HOURS, DEFAULT_MAX_RUNS, SLO_FIELDS, filledSlos, slosOf } from "./session";
-import { rankForTarget, fallbackSpace, templateText } from "./spaces";
+import { rankForTarget, fallbackSpace, NO_SPACE_FITS, templateText } from "./spaces";
 import { useGate } from "../../api/auth";
 
 /** Four questions, then servtuner adds the managed server and starts a session on it with the
@@ -100,11 +100,9 @@ function TuneModelForm({
   // The server once added: a refused session is retried on it, never added twice.
   const [added, setAdded] = useState<ManagedTarget | null>(null);
   const isHost = state.placement === "host";
-  const template = (() => {
-    const target = { spec: { placement: state.placement, server: state.server, gpus: state.gpus } };
-    const { fitting, others } = rankForTarget(spaces.data ?? [], target);
-    return fitting[0] ?? fallbackSpace(others, target);
-  })();
+  const planned = { spec: { placement: state.placement, server: state.server, gpus: state.gpus } };
+  const { fitting, others } = rankForTarget(spaces.data ?? [], planned);
+  const template = fitting[0] ?? fallbackSpace(others, planned);
   const missing = isChecked ? missingRequired(state) : {};
   const refused = save.error instanceof ApiError ? save.error.fields : {};
   const problem = formError(state);
@@ -280,6 +278,7 @@ function TuneModelForm({
               <List.Item>
                 Start a tuning session from the search space <b>{template?.title ?? "…"}</b>, up to {DEFAULT_MAX_RUNS}{" "}
                 runs or {DEFAULT_MAX_HOURS} hours, each step on its own. The session deploys the server.
+                {template && fitting.length === 0 && ` ${NO_SPACE_FITS}`}
               </List.Item>
             </List>
             <Text size="sm" mt="sm">
