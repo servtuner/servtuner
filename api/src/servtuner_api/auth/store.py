@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -244,10 +245,15 @@ class AuthStore:
     ) -> datetime | None:
         """Count one failure; returns when the key is now locked until, or None."""
         with self._sessions.begin() as session:
-            row = session.get(LoginFailureRow, key, with_for_update=True)
-            if row is None:
-                row = LoginFailureRow(key=key, failures=0, window_started_at=now)
-                session.add(row)
+            # One statement that creates the row or locks the one there is: FOR UPDATE locks nothing
+            # while there is none, so two first failures at once would both insert. The update that
+            # changes nothing is what takes the lock.
+            row = session.scalars(
+                insert(LoginFailureRow)
+                .values(key=key, failures=0, window_started_at=now)
+                .on_conflict_do_update(index_elements=[LoginFailureRow.key], set_={"key": key})
+                .returning(LoginFailureRow)
+            ).one()
             if row.window_started_at + window <= now:
                 row.failures, row.window_started_at, row.locked_until = 0, now, None
             row.failures += 1
