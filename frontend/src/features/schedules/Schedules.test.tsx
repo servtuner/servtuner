@@ -110,13 +110,13 @@ describe("schedules", () => {
     expect(screen.getByRole("combobox", { name: /^Baseline run/ })).toHaveValue(
       `${succeededRun.name} (${succeededRun.id})`,
     );
-    await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "15");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "7.5");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
     expect(created[0]).toMatchObject({
       spec: { name: "picked", labels: {} },
       baseline_run_id: succeededRun.id,
-      regression_tolerance: 0.15,
+      regression_tolerance: 0.075,
     });
   });
 

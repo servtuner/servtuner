@@ -45,6 +45,16 @@ describe("capacity planner", () => {
     });
   });
 
+  it("keeps the decimals of a headroom", async () => {
+    const bodies = servePlans();
+    renderApp(`/planner?runs=${succeededRun.id}`);
+    const headroom = await screen.findByRole("textbox", { name: "Headroom" });
+    await userEvent.type(headroom, "12.5");
+    await userEvent.tab();
+    expect(headroom).toHaveValue("12.5%");
+    await waitFor(() => expect(bodies.at(-1)?.request.replica_headroom).toBe(0.125));
+  });
+
   it("pins a derived value and shows the plan without it crossed out", async () => {
     const bodies = servePlans();
     renderApp(`/planner?runs=${succeededRun.id}`);

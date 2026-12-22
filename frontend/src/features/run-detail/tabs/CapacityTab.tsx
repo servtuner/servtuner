@@ -1,4 +1,5 @@
-import { Alert, Anchor, Group, NumberInput, Stack, Table, Text } from "@mantine/core";
+import { Alert, Anchor, Group, Stack, Table, Text } from "@mantine/core";
+import { NumberField } from "../../../components/NumberField";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useRunDocument } from "../../../api/hooks";
@@ -51,14 +52,14 @@ function Capacity({ table }: { table: CapacityTable }) {
           {formatNumber((table.replica_headroom ?? 0) * 100)}% replica headroom.
           {table.is_scale_out_verified ? " Scale-out was measured." : " Scale-out is assumed linear."}
         </Text>
-        <NumberInput
+        <NumberField
           label="Your traffic"
           description="Highlights the row that covers it"
           suffix=" RPS"
           min={0}
           w={200}
-          value={traffic ?? ""}
-          onChange={(value) => setTraffic(typeof value === "number" ? value : null)}
+          value={traffic}
+          onChange={setTraffic}
         />
       </Group>
       <Table.ScrollContainer minWidth={560}>
@@ -162,14 +163,14 @@ function OneServer({ table }: { table: CapacityTable }) {
             </Text>
           )}
         </Stack>
-        <NumberInput
+        <NumberField
           label="Your traffic"
           description="Whether one server holds it"
           suffix=" RPS"
           min={0}
           w={200}
-          value={traffic ?? ""}
-          onChange={(value) => setTraffic(typeof value === "number" ? value : null)}
+          value={traffic}
+          onChange={setTraffic}
         />
       </Group>
       {traffic != null &&
