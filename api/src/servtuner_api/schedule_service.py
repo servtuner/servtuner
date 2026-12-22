@@ -90,8 +90,9 @@ class ScheduleService:
         return run.id
 
     def _author_may_use_any_secret(self, schedule: ScheduleRow) -> bool:
-        """Whoever triggers it, a launch has the rights its author has now. An author nobody
-        recorded (a schedule from before user auth) is not taken for an admin."""
+        """Whoever triggers it, a launch has the rights of its author's role now (an admin whose
+        account is disabled still wrote it as an admin). An author nobody recorded (a schedule
+        from before user auth) is not taken for an admin."""
         if not self._checks_users:
             return True
         role = self._repository.user_role(schedule.created_by) if schedule.created_by else None
