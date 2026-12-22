@@ -46,7 +46,7 @@ import { PageIntro } from "../../components/PageIntro";
 import { QueryError } from "../../components/QueryError";
 import { ExperimentInput } from "../../components/ExperimentInput";
 import { useGate } from "../../api/auth";
-import { isPermanentError } from "../../api/queryClient";
+import { awaitsAnswer, isPermanentError } from "../../api/queryClient";
 
 type Path = (string | number)[];
 
@@ -71,7 +71,7 @@ const NO_PROBLEMS: BodyProblems = { problems: [], fields: {} };
 export function NewRunPage() {
   const [searchParams] = useSearchParams();
   const managedId = searchParams.get("managed");
-  if (managedId) return <ManagedTargetRun managedId={managedId} />;
+  if (managedId) return <ManagedTargetRun key={managedId} managedId={managedId} />;
   return <CloneOrNewRun from={searchParams.get("from")} isMockExample={searchParams.get("example") === "mock"} />;
 }
 
@@ -99,23 +99,27 @@ function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExa
 
 /** ?managed=<id>: benchmark a managed server (its page's Benchmark button), around its last SLO-max. */
 function ManagedTargetRun({ managedId }: { managedId: string }) {
+  const [openedAt] = useState(() => Date.now());
   const target = useManagedTarget(managedId);
-  // A failed read only loses a host's launcher args: the view's run_target stands in.
   const runTarget = useManagedRunTarget(managedId);
   const runs = useRuns({ label: target.data ? runLabelFilter(target.data) : "" }, Boolean(target.data));
   const defaults = useRunDefaults();
-  if (target.isPending || defaults.isPending || runTarget.isPending || (target.data !== undefined && runs.isPending))
+  if (target.isPending || [target, defaults, runTarget].some(awaitsAnswer) || (target.data && awaitsAnswer(runs)))
     return <Loader size="sm" aria-label="Loading the managed server" />;
-  if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
+  // Not read since the page opened, it may be from before a redeploy; a refresh that fails later keeps the form.
+  const isOld = target.dataUpdatedAt < openedAt;
+  if (target.isLoadingError || (target.isError && (isOld || isPermanentError(target.error))))
     return <QueryError title="Could not load the managed server" error={target.error} />;
   // Newest first: the latest measurement of this target. A failed runs query only loses the hint.
   const sloMaxRps = runs.data?.find((run) => run.slo_max_rps != null)?.slo_max_rps ?? undefined;
+  // A failed read only loses a host's launcher args: the view's run_target stands in, never an earlier answer.
+  const currentRunTarget = runTarget.isError ? undefined : runTarget.data;
   return (
     <SpecEditor
       key={managedId}
       from={null}
       // Its prices come with it (run_analysis: its host's, or the price book's), never the book's twice.
-      initialText={withRunDefaults(starterForManagedTarget(target.data, sloMaxRps, runTarget.data), {
+      initialText={withRunDefaults(starterForManagedTarget(target.data, sloMaxRps, currentRunTarget), {
         ...defaults.data,
         infra_pricing: undefined,
       })}

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -81,6 +81,61 @@ describe("new run", () => {
     const text = await yamlText();
     expect(text).toContain(managedTarget.run_target.endpoint);
     expect(text).not.toContain("launcher:");
+  });
+
+  it("starts from the server's current run target when Benchmark is opened again after a redeploy", async () => {
+    let args = ["--max-num-seqs=64"];
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, () =>
+        HttpResponse.json({ ...managedTarget.run_target, launcher: { args } }),
+      ),
+    );
+    const { router } = renderApp(`/runs/new?managed=${managedTarget.id}`);
+    await screen.findByRole("textbox", { name: "Name" });
+    await act(() => router.navigate("/runs"));
+    args = ["--max-num-seqs=256"];
+    await act(() => router.navigate(`/runs/new?managed=${managedTarget.id}`));
+    await screen.findByRole("textbox", { name: "Name" });
+    const text = await yamlText();
+    expect(text).toContain("--max-num-seqs=256");
+    expect(text).not.toContain("--max-num-seqs=64");
+  });
+
+  it("never starts from an earlier answer when reading the server or its run target again fails", async () => {
+    const page = `/runs/new?managed=${managedTarget.id}`;
+    const unreachable = () => HttpResponse.json({ detail: "try again" }, { status: 503 });
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, () =>
+        HttpResponse.json({ ...managedTarget.run_target, launcher: { args: ["--max-num-seqs=64"] } }),
+      ),
+    );
+    const { router } = renderApp(page);
+    await screen.findByRole("textbox", { name: "Name" });
+    expect(await yamlText()).toContain("--max-num-seqs=64");
+    await act(() => router.navigate("/runs"));
+    server.use(http.get(`${TEST_API_BASE_URL}/managed-targets/:id/run-target`, unreachable));
+    await act(() => router.navigate(page));
+    await screen.findByRole("textbox", { name: "Name" });
+    expect(await yamlText()).not.toContain("launcher:");
+
+    await act(() => router.navigate("/runs"));
+    server.use(http.get(`${TEST_API_BASE_URL}/managed-targets/:id`, unreachable));
+    await act(() => router.navigate(page));
+    expect(await screen.findByRole("alert", { name: "Could not load the managed server" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  });
+
+  it("keeps the form when a refresh of the server fails after it was read", async () => {
+    const { queryClient } = renderApp(`/runs/new?managed=${managedTarget.id}`);
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await userEvent.type(name, "-mine");
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:id`, () =>
+        HttpResponse.json({ detail: "try again" }, { status: 503 }),
+      ),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: ["managed-target", managedTarget.id], exact: true }));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(`${managedTarget.name}-bench-mine`);
   });
 
   // A target check that answers when release() is called, with this KV cache.

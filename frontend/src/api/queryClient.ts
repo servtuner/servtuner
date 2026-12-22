@@ -49,3 +49,13 @@ export function failedToRefresh(query: QueryState): boolean {
 export function showsData<T extends QueryState>(query: T): query is T & { data: NonNullable<T["data"]> } {
   return query.data !== undefined && query.data !== null && !failedToLoad(query);
 }
+
+/** Whether a form that starts from the query's answer must still wait. The form keeps its own copy, so an answer
+ * that arrives later is lost: it waits for one read since the page opened, not a cached one being read again. */
+export function awaitsAnswer(query: {
+  isPending: boolean;
+  isFetching: boolean;
+  isFetchedAfterMount: boolean;
+}): boolean {
+  return query.isPending || (query.isFetching && !query.isFetchedAfterMount);
+}
