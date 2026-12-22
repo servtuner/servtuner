@@ -329,6 +329,23 @@ describe("new run", () => {
     expect(created).toBe(true);
   });
 
+  it("clones the spec once it exists, though an earlier visit found none", async () => {
+    let spec: string | null = null;
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/files/spec.yaml`, () =>
+        spec === null ? new HttpResponse(null, { status: 404 }) : HttpResponse.text(spec),
+      ),
+    );
+    const clone = `/runs/new?from=${succeededRun.id}`;
+    const { router } = renderApp(clone);
+    expect(await screen.findByText("Nothing to clone")).toBeInTheDocument();
+    await act(() => router.navigate("/runs"));
+    spec = "apiVersion: servtuner.dev/v2\nkind: RunSpec\nname: cloned-run\n";
+    await act(() => router.navigate(clone));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("cloned-run");
+    expect(screen.queryByText("Nothing to clone")).toBeNull();
+  });
+
   it("clones a run from its submitted spec and blocks a YAML that does not parse", async () => {
     server.use(
       http.get(`${TEST_API_BASE_URL}/runs/:runId/files/spec.yaml`, () =>

@@ -80,8 +80,8 @@ function CloneOrNewRun({ from, isMockExample }: { from: string | null; isMockExa
   const defaults = useRunDefaults();
   const targets = useTargets();
   const presets = useWorkloadPresets();
-  if (from && clone.isPending) return <Loader size="sm" aria-label="Loading the run to clone" />;
-  if (!from && (defaults.isPending || targets.isPending || presets.isPending))
+  if (from && awaitsAnswer(clone)) return <Loader size="sm" aria-label="Loading the run to clone" />;
+  if (!from && [defaults, targets, presets].some(awaitsAnswer))
     return <Loader size="sm" aria-label="Loading the run defaults" />;
   // A new run starts from the user's own target and a preset; the bundled mock is one link away.
   const starter = isMockExample ? STARTER_SPEC : newRunStarter(targets.data, presets.data);
