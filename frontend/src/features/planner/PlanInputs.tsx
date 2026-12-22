@@ -52,6 +52,11 @@ export function PlanInputs({
   };
   // The schema defaults, so each field can be changed on its own.
   const availability = { min_replicas: 2, spare: false, zones: 1, ...request.availability };
+  // Only a count the plan can take: "0" or "2." on the way to another number is not sent.
+  const setCount = (name: "min_replicas" | "zones") => (value: number | null) => {
+    if (value !== null && Number.isInteger(value) && value >= 1)
+      set({ availability: { ...availability, [name]: value } });
+  };
   return (
     <Stack gap="md">
       <MultiSelect
@@ -64,11 +69,12 @@ export function PlanInputs({
       />
       <Title order={5}>Traffic</Title>
       <SimpleGrid cols={2} style={FIELD_GRID_STYLE}>
-        <NumberInput
+        {/* Emptied, a number the plan needs keeps its last value: the plan stays until another is typed. */}
+        <NumberField
           label="Peak RPS"
           min={0}
           value={request.peak_rps}
-          onChange={(value) => set({ peak_rps: Number(value) || 0 })}
+          onChange={(value) => value !== null && set({ peak_rps: value })}
         />
         {/* The HPA minimum: a router's; one server has no autoscaler. */}
         {hasRouter && (
@@ -100,18 +106,18 @@ export function PlanInputs({
       <SimpleGrid cols={2} style={FIELD_GRID_STYLE}>
         {hasRouter && (
           <>
-            <NumberInput
+            <NumberField
               label="Minimum replicas"
               min={1}
               value={availability.min_replicas ?? 2}
-              onChange={(value) => set({ availability: { ...availability, min_replicas: Number(value) || 1 } })}
+              onChange={setCount("min_replicas")}
             />
-            <NumberInput
+            <NumberField
               label="Zones"
               description="Replicas round up to a multiple"
               min={1}
               value={availability.zones ?? 1}
-              onChange={(value) => set({ availability: { ...availability, zones: Number(value) || 1 } })}
+              onChange={setCount("zones")}
             />
           </>
         )}

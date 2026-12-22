@@ -36,6 +36,18 @@ describe("new run", () => {
     expect(text).toMatch(/- rate: 40\n\s+duration: 60s/);
   });
 
+  it("leaves an emptied stage rate empty, for the check to refuse, never 0", async () => {
+    renderApp("/runs/new");
+    const rate = await screen.findByRole("textbox", { name: "Stage 0 RPS" });
+    await userEvent.clear(rate);
+    await userEvent.tab();
+    expect(rate).toHaveValue("");
+    expect(await yamlText()).toMatch(/- rate: null\n\s+duration: 60s/);
+    await userEvent.click(screen.getByRole("tab", { name: "Form" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Stage 0 RPS" }), "2.5");
+    expect(await yamlText()).toMatch(/- rate: 2\.5\n/);
+  });
+
   it("picks a workload preset, fills its SLOs and a starting ladder, and customizes it", async () => {
     renderApp("/runs/new");
     const workload = await screen.findByRole("combobox", { name: /^Workload/ });

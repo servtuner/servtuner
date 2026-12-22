@@ -111,10 +111,17 @@ describe("schedules", () => {
       `${succeededRun.name} (${succeededRun.id})`,
     );
     await userEvent.type(screen.getByRole("textbox", { name: /^Regression tolerance/ }), "7.5");
+    const every = screen.getByRole("textbox", { name: "Every" });
+    await userEvent.type(every, "{Backspace}{Backspace}");
+    expect(every).toHaveValue("");
+    expect(screen.getByText("To create it, set how often it runs.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create schedule" })).toBeDisabled();
+    await userEvent.type(every, "6");
     await userEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     expect(await screen.findByRole("heading", { name: "nightly vllm" })).toBeInTheDocument();
     expect(created[0]).toMatchObject({
       spec: { name: "picked", labels: {} },
+      every_hours: 6,
       baseline_run_id: succeededRun.id,
       regression_tolerance: 0.075,
     });

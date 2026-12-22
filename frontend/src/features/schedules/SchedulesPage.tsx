@@ -8,7 +8,6 @@ import {
   Button,
   Group,
   Loader,
-  NumberInput,
   Stack,
   Table,
   Text,
@@ -101,7 +100,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const gate = useGate("runs.write");
   // undefined until the user types: then the default names the run to repeat, by its name once the runs load.
   const [typedName, setName] = useState<string | undefined>(undefined);
-  const [everyHours, setEveryHours] = useState<number>(DEFAULT_EVERY_HOURS);
+  const [everyHours, setEveryHours] = useState<number | null>(DEFAULT_EVERY_HOURS);
   // undefined until the user picks: then the run to repeat is the baseline, but only when it is listed
   // with an SLO-max (a run without one could judge nothing); otherwise the schedule's first run.
   const [pickedBaseline, setPickedBaseline] = useState<string | null | undefined>(undefined);
@@ -119,6 +118,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   const [parseError, setParseError] = useState<string | null>(null);
 
   function submit() {
+    if (everyHours === null) return;
     let spec: unknown;
     try {
       spec = parse(specText);
@@ -144,7 +144,11 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
     );
   }
 
-  const missing = [!specText.trim() && "pick a run to repeat", !name.trim() && "name it"].filter(Boolean) as string[];
+  const missing = [
+    !specText.trim() && "pick a run to repeat",
+    !name.trim() && "name it",
+    everyHours === null && "set how often it runs",
+  ].filter(Boolean) as string[];
   return (
     <Stack gap="sm" maw={760}>
       <Title order={3}>New schedule</Title>
@@ -167,13 +171,13 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
           onChange={(event) => setName(event.currentTarget.value)}
           w={320}
         />
-        <NumberInput
+        <NumberField
           label="Every"
           suffix=" hours"
           min={MIN_EVERY_HOURS}
           max={MAX_EVERY_HOURS}
           value={everyHours}
-          onChange={(value) => setEveryHours(typeof value === "number" ? value : DEFAULT_EVERY_HOURS)}
+          onChange={setEveryHours}
           w={140}
         />
         <TextInput

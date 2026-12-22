@@ -23,6 +23,13 @@ describe("what the api refused, in words", () => {
     ).toBe("Stage duration must be a duration such as 90s or 1m30s.");
   });
 
+  it("says a field left empty is required", () => {
+    expect(describeSpecErrors(["at '/load/stages/0/rate': got null, want number"])).toEqual({
+      problems: ["RPS is required."],
+      fields: { "load.stages.0.rate": "RPS is required." },
+    });
+  });
+
   it("keeps a check's own words", () => {
     expect(describeViolation("spec.kubernetes: Value error, servtuner sets --model-path itself")).toBe(
       "servtuner sets --model-path itself.",

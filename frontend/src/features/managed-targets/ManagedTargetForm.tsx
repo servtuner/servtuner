@@ -5,7 +5,6 @@ import {
   Button,
   Group,
   Loader,
-  NumberInput,
   PasswordInput,
   SegmentedControl,
   Select,
@@ -15,6 +14,7 @@ import {
   TextInput,
   Textarea,
 } from "@mantine/core";
+import { NumberField } from "../../components/NumberField";
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
@@ -37,7 +37,6 @@ import {
   type ModelServer,
   buildBody,
   type CertificateSource,
-  DEFAULT_GPUS,
   type FormFields,
   type FormState,
   initialState,
@@ -444,13 +443,13 @@ function KubernetesFields({
             ) : undefined
           }
         />
-        <NumberInput
+        <NumberField
           label="GPUs"
           description="0: no GPU request (a CPU-only vLLM)"
           min={0}
           max={MAX_GPUS}
           value={state.gpus}
-          onChange={(value) => update(withGpus(state, typeof value === "number" ? value : DEFAULT_GPUS))}
+          onChange={(gpus) => update(withGpus(state, gpus))}
         />
       </SimpleGrid>
     </>

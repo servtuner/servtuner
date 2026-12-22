@@ -61,8 +61,14 @@ describe("follow-up flow", () => {
     const buttons = await screen.findAllByRole("button", { name: "Confirm with an experiment" });
     expect(buttons).toHaveLength(1); // the CPU request is a resource, not a knob
     await userEvent.click(buttons[0]!);
-    await userEvent.click(await screen.findByRole("button", { name: "Create 3 runs" }));
-    expect(created).toEqual({ recommendation_id: "B1/target", repeats: 3, experiment: "max-num-seqs" });
+    expect(await screen.findByRole("button", { name: "Create 3 runs" })).toBeEnabled();
+    const repeats = screen.getByRole("textbox", { name: "Repeats" });
+    await userEvent.clear(repeats);
+    expect(repeats).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Create runs" })).toBeDisabled();
+    await userEvent.type(repeats, "4");
+    await userEvent.click(screen.getByRole("button", { name: "Create 4 runs" }));
+    expect(created).toEqual({ recommendation_id: "B1/target", repeats: 4, experiment: "max-num-seqs" });
     expect(await screen.findByText(/concurrency: 128/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "I've applied it" }));
     expect(await screen.findByText("Runs launched")).toBeInTheDocument();

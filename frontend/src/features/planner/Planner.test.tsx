@@ -55,6 +55,50 @@ describe("capacity planner", () => {
     await waitFor(() => expect(bodies.at(-1)?.request.replica_headroom).toBe(0.125));
   });
 
+  it("keeps the last plan while a number it needs is empty, and shows that number again once left", async () => {
+    const bodies = servePlans();
+    renderApp("/planner?runs=01JNOTLISTED00000000000000"); // of no known type, so a router's fields show
+    expect(await screen.findByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+    for (const [name, kept] of [
+      ["Peak RPS", "100"],
+      ["Minimum replicas", "2"],
+      ["Zones", "1"],
+    ] as const) {
+      const field = screen.getByRole("textbox", { name });
+      await userEvent.clear(field);
+      expect(field).toHaveValue("");
+      expect(screen.getByText(/runs at 44% of its measured SLO-max/)).toBeInTheDocument();
+      await userEvent.tab();
+      expect(field).toHaveValue(kept);
+      await userEvent.clear(field);
+      await userEvent.type(field, "3");
+      expect(field).toHaveValue("3");
+    }
+    await waitFor(() =>
+      expect(bodies.at(-1)?.request).toMatchObject({ peak_rps: 3, availability: { min_replicas: 3, zones: 3 } }),
+    );
+  });
+
+  it("sends no replicas or zones that are not a count, while they are typed or after", async () => {
+    const bodies = servePlans();
+    renderApp("/planner?runs=01JNOTLISTED00000000000000"); // of no known type, so a router's fields show
+    await screen.findByText(/runs at 44% of its measured SLO-max/);
+    for (const [name, typed, sent] of [
+      ["Minimum replicas", "3.5", "3"],
+      ["Zones", "0", "1"],
+    ] as const) {
+      const field = screen.getByRole("textbox", { name });
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+      await new Promise((resolve) => setTimeout(resolve, 600)); // past the plan's 400 ms wait
+      await userEvent.tab();
+      expect(field).toHaveValue(sent);
+    }
+    const counts = bodies.flatMap(({ request }) => [request.availability?.min_replicas, request.availability?.zones]);
+    expect(counts.filter((count) => !Number.isInteger(count) || count! < 1)).toEqual([]);
+    expect(bodies.at(-1)?.request.availability).toMatchObject({ min_replicas: 3, zones: 1 });
+  });
+
   it("pins a derived value and shows the plan without it crossed out", async () => {
     const bodies = servePlans();
     renderApp(`/planner?runs=${succeededRun.id}`);

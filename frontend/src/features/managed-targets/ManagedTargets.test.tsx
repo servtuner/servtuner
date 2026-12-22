@@ -772,6 +772,19 @@ describe("managed server list", () => {
     });
   });
 
+  it("lets the GPUs be emptied and retyped, and saves none while they are empty", async () => {
+    const user = userEvent.setup();
+    renderApp("/managed-targets/new?placement=kubernetes");
+    const gpus = await screen.findByRole("textbox", { name: "GPUs" });
+    await user.type(gpus, "{Backspace}4{Backspace}");
+    expect(gpus).toHaveValue("");
+    expect(screen.getByRole("alert")).toHaveTextContent("Set the number of GPUs");
+    expect(screen.getByRole("button", { name: "Save managed server" })).toBeDisabled();
+    await user.type(gpus, "2");
+    expect(gpus).toHaveValue("2");
+    expect(screen.getByRole("button", { name: "Save managed server" })).toBeEnabled();
+  });
+
   it("marks an empty launcher URL on Save, and clears its mark and the endpoint's as it is typed", async () => {
     const user = userEvent.setup();
     renderApp("/managed-targets/new?placement=host");
