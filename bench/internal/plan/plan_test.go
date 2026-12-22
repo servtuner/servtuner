@@ -91,6 +91,42 @@ func TestAnSLOLooserThanEveryStageIsAFloor(t *testing.T) {
 	}
 }
 
+// A stage where the target fell behind is not usable, but it is where the run's
+// ladder ended: the SLO-max is bracketed by it, not a floor.
+func TestASaturatedStageEndsTheLadder(t *testing.T) {
+	saturated := true
+	for name, c := range map[string]struct {
+		rps, ttft, want float64
+	}{
+		// TTFT 0.5s lies 1/16 of the way from 0.4s (100 RPS) to 2s (150 RPS).
+		"past the SLO":              {150, 2, 103.125},
+		"within the SLO":            {150, 0.45, 100},
+		"served less than the last": {90, 2, 100},
+	} {
+		m := model()
+		m.Stages[2] = spec.ModelStage{StageIndex: 2, RpsPerReplica: c.rps, IsTargetSaturated: &saturated, TtftSeconds: &spec.LatencyPoint{P95: float(c.ttft)}}
+		result := makePlan(t, `{"peak_rps": 150, "slos": {"ttft_p95": "500ms"}}`, m)
+		tier := result.Tiers[0]
+		if math.Abs(*tier.RpsPerReplica-c.want) > 1e-9 {
+			t.Errorf("%s: %v RPS per replica, want %v", name, *tier.RpsPerReplica, c.want)
+		}
+		if text := strings.Join(tier.Warnings, " "); strings.Contains(text, "No measured stage failed") {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
+// Two stages at one rate, the second past the SLO: the answer is that rate,
+// found between the two like any other crossing.
+func TestAnSLOCrossedWithinOneRateIsStillInterpolated(t *testing.T) {
+	m := model()
+	m.Stages[2].RpsPerReplica = m.Stages[1].RpsPerReplica
+	tier := makePlan(t, `{"peak_rps": 150, "slos": {"ttft_p95": "500ms"}}`, m).Tiers[0]
+	if *tier.RpsPerReplica != 100 || !*tier.IsInterpolated || tier.Confidence != spec.PlanTierConfidenceLow {
+		t.Errorf("tier = %+v", tier)
+	}
+}
+
 func TestAvailabilitySpareAndZones(t *testing.T) {
 	// 400 / (150 × 0.8) = 3.33 → 4, + 1 spare = 5, rounded to 3 zones = 6.
 	tier := makePlan(t, `{"peak_rps": 400, "baseline_rps": 30, "slos": {"ttft_p95": "5s"}, "availability": {"spare": true, "zones": 3}}`).Tiers[0]
