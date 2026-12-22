@@ -138,6 +138,10 @@ class SessionConflictError(ValueError):
     """Another session holds the lease, or the session is not in a state that allows this."""
 
 
+class SessionEndedError(SessionConflictError):
+    """The session ended (a cancel) before this change to it was saved."""
+
+
 class SessionNotFoundError(LookupError):
     pass
 

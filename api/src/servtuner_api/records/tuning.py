@@ -30,10 +30,14 @@ class TuningRecords(Records):
                 query = query.where(TuningSessionRow.status.in_(ACTIVE_SESSION_STATUSES))
             return list(session.scalars(query))
 
-    def update_tuning_session(self, session_id: str, **fields: object) -> TuningSessionRow | None:
+    def update_tuning_session(
+        self, session_id: str, *, only_active: bool = False, **fields: object
+    ) -> TuningSessionRow | None:
+        """Write the fields; None when there is no such session or, with ``only_active``, when it
+        has ended."""
         with self._sessions.begin() as session:
             row = session.get(TuningSessionRow, session_id, with_for_update=True)
-            if row is None:
+            if row is None or (only_active and row.status not in ACTIVE_SESSION_STATUSES):
                 return None
             for name, value in fields.items():
                 setattr(row, name, value)

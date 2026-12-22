@@ -15,6 +15,7 @@ from servtuner_api.ids import new_ulid
 from servtuner_api.managed_targets.kv_offload import kv_offload_session_problem
 from servtuner_api.managed_targets.spec import parse_spec
 from servtuner_api.records.base import (
+    ACTIVE_SESSION_STATUSES,
     FINAL_STATUSES,
     REWATCH_LIMIT,
     UNFINISHED_LAUNCHED,
@@ -27,6 +28,7 @@ from servtuner_api.tuning.models import (
     SESSION_LABEL,
     SessionConflictError,
     SessionCreate,
+    SessionEndedError,
     SessionNotFoundError,
     Status,
     checked_space,
@@ -156,17 +158,22 @@ class TuningService:
     def cancel(self, session_id: str) -> TuningSessionRow:
         """Stop issuing steps, cancel the session's unfinished runs, and free the GPU.
 
-        The runs go first: once vLLM is stopped they could only fail against it.
+        The runs go first: once vLLM is stopped they could only fail against it. The session ends
+        before the clean-up, so a tick in progress either saved what it started, which the
+        clean-up then stops, or finds the session ended and stops it itself.
         """
         row = self.get(session_id)
-        if row.status not in ("running", "awaiting_approval"):
+        if row.status not in ACTIVE_SESSION_STATUSES:
             raise SessionConflictError(f"session {session_id} is already {row.status}")
-        for status in UNFINISHED_LAUNCHED:
-            for run in self._runs.list_runs(
-                RunFilters(label=(SESSION_LABEL, row.id.lower()), status=status), REWATCH_LIMIT
-            ):
-                self._runs.cancel_run(run.id)
-        return self._finish(row, "cancelled", {"reason": "cancelled"})
+        self._cancel_runs(row)  # an error here leaves the session active, to cancel again
+        ended = self._save(
+            row,
+            status="cancelled",
+            outcome={"reason": "cancelled"},
+            step=None,
+            finished_at=self._clock(),
+        )
+        return self._stop_ended(ended)
 
     # --- the loop
 
@@ -179,6 +186,13 @@ class TuningService:
         row = self.get(session_id)
         if row.status != "running":
             return row
+        try:
+            return self._advance(row)
+        except SessionEndedError:
+            return self._stop_ended(self.get(session_id))
+
+    def _advance(self, row: TuningSessionRow) -> TuningSessionRow:
+        """One transition. SessionEndedError when the session was cancelled meanwhile."""
         step = dict(row.step or {"phase": "propose"})
         try:
             handler = {
@@ -188,10 +202,12 @@ class TuningService:
                 "running": self._running,
             }[step["phase"]]
             return handler(row, step)
+        except SessionEndedError:
+            raise
         except ProposeError as error:
             return self._finish(row, "failed", {"reason": f"servtuner propose: {error}"})
         except Exception as error:  # a transient cluster or database error: retry, then give up
-            logger.exception("tuning session %s: tick failed", session_id)
+            logger.exception("tuning session %s: tick failed", row.id)
             errors = int(step.get("errors", 0)) + 1
             if errors >= MAX_TICK_ERRORS:
                 return self._finish(
@@ -387,11 +403,7 @@ class TuningService:
         outcome: dict[str, Any],
         proposal: dict[str, Any] | None = None,
     ) -> TuningSessionRow:
-        try:
-            self._managed.scale_down(row.managed_target_id)
-        except Exception as error:  # the outcome stands; say the GPU may still be held
-            logger.exception("tuning session %s: scale-down failed", row.id)
-            outcome = {**outcome, "scale_down_error": str(error)}
+        outcome = {**outcome, **self._scale_down(row)}
         if proposal is not None and proposal.get("notes"):
             # What servtuner propose found about the inputs, such as knob values that booted the
             # same configuration, stays with the outcome.
@@ -413,9 +425,44 @@ class TuningService:
             **({"proposal": proposal} if proposal is not None else {}),
         )
 
+    def _scale_down(self, row: TuningSessionRow) -> dict[str, str]:
+        """Free the GPU; what to add to the outcome when that failed."""
+        try:
+            self._managed.scale_down(row.managed_target_id)
+        except Exception as error:  # the outcome stands; say the GPU may still be held
+            logger.exception("tuning session %s: scale-down failed", row.id)
+            return {"scale_down_error": str(error)}
+        return {}
+
+    def _cancel_runs(self, row: TuningSessionRow) -> None:
+        for status in UNFINISHED_LAUNCHED:
+            for run in self._runs.list_runs(
+                RunFilters(label=(SESSION_LABEL, row.id.lower()), status=status), REWATCH_LIMIT
+            ):
+                self._runs.cancel_run(run.id)
+
+    def _stop_ended(self, row: TuningSessionRow) -> TuningSessionRow:
+        """Stop what an ended session still has going: its runs, then its server, even when a run
+        could not be cancelled. The server is left to a newer session that already holds the target:
+        a tick can outlast the cancel by long enough for one to start."""
+        try:
+            self._cancel_runs(row)
+        finally:
+            active = self._repository.list_tuning_sessions(active_only=True)
+            is_taken = any(other.managed_target_id == row.managed_target_id for other in active)
+            if not is_taken and (failed := self._scale_down(row)):
+                outcome = {**(row.outcome or {}), **failed}
+                row = self._repository.update_tuning_session(row.id, outcome=outcome) or row
+        return row
+
     def _save(self, row: TuningSessionRow, **fields: Any) -> TuningSessionRow:
-        updated = self._repository.update_tuning_session(row.id, updated_at=self._clock(), **fields)
-        assert updated is not None
+        """Write to a session that is still active; SessionEndedError once it is not, so nothing
+        computed from an older read undoes a cancel."""
+        updated = self._repository.update_tuning_session(
+            row.id, only_active=True, updated_at=self._clock(), **fields
+        )
+        if updated is None:
+            raise SessionEndedError(f"session {row.id} has ended")
         return updated
 
     def _bundle_keys(self, row: TuningSessionRow) -> list[str]:
