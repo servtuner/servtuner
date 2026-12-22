@@ -253,6 +253,44 @@ def test_slots_follow_the_type(targets: TestClient, store: FileSecretStore) -> N
     assert "admin" not in targets.get(f"/targets/{bifrost_id}").json()["credentials"]
 
 
+def test_a_refused_edit_keeps_the_stored_key(targets: TestClient, store: FileSecretStore) -> None:
+    bifrost = create(targets, BIFROST)
+    route = f"/targets/{bifrost['id']}"
+    assert targets.put(f"{route}/credentials/admin", json={"value": KEY}).status_code == 204
+    before = targets.get(route).json()
+    # Becoming vLLM drops the admin slot, but the price book has no such node type.
+    edited = {
+        **BIFROST,
+        "target": {**BIFROST["target"], "type": "vllm"},
+        "pricing": {"hourly": {"kind": "node_type", "node_type": "gone", "gpu_count": 1}},
+    }
+    assert targets.put(route, json=edited).status_code == 422
+    assert targets.get(route).json() == before
+    secret = f"servtuner-target-{str(bifrost['id']).lower()}-admin"
+    assert store.read(secret) == {"token": KEY}
+
+
+def test_an_edit_stands_when_a_dropped_key_cannot_be_deleted(
+    targets: TestClient,
+    store: FileSecretStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    route = f"/targets/{create(targets, BIFROST)['id']}"
+    assert targets.put(f"{route}/credentials/admin", json={"value": KEY}).status_code == 204
+
+    def refuse(name: str) -> None:
+        raise OSError("the store is down")
+
+    monkeypatch.setattr(store, "delete", refuse)
+    edited = {**BIFROST, "target": {**BIFROST["target"], "type": "vllm"}}
+    response = targets.put(route, json=edited)
+    assert response.status_code == 200, response.text
+    assert set(response.json()["credentials"]) == {"api_key"}
+    secret = f"servtuner-target-{route.rsplit('/', 1)[1].lower()}-admin"
+    assert f"Secret {secret} is no longer used" in caplog.text and KEY not in caplog.text
+
+
 def test_without_a_secret_store_only_external_keys_are_accepted(
     engine: Engine, data_dir: Path, tmp_path: Path, record_dir: Path
 ) -> None:
