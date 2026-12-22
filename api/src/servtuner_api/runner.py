@@ -302,6 +302,7 @@ class SubprocessRunner:
     def status(self, handle: RunHandle) -> RunnerStatus:
         process = self._processes.get(handle.run_id)
         if process is None:
+            self._remove_private_files(handle.run_id)
             return RunnerStatus(
                 RunnerState.FAILED,
                 message="the api restarted while this run's bench was its child process, so the "
@@ -313,9 +314,7 @@ class SubprocessRunner:
         # The leader has ended: a follower still waiting for it has nothing left to do.
         for follower in self._followers.pop(handle.run_id, []):
             _stop(follower)
-        self._token_path(handle.run_id).unlink(missing_ok=True)
-        if (secrets_dir := self._secrets_dir(handle.run_id)) is not None:
-            remove_materialized(secrets_dir)
+        self._remove_private_files(handle.run_id)
         if handle.run_id in self._cancelled:
             return RunnerStatus(RunnerState.CANCELLED, exit_code=exit_code)
         if exit_code == 0:
@@ -348,6 +347,12 @@ class SubprocessRunner:
         with os.fdopen(file_descriptor, "wb") as private_file:
             private_file.write(content)
         return path
+
+    def _remove_private_files(self, run_id: str) -> None:
+        """The run token and the Secrets, which nothing reads once bench has ended."""
+        self._token_path(run_id).unlink(missing_ok=True)
+        if (secrets_dir := self._secrets_dir(run_id)) is not None:
+            remove_materialized(secrets_dir)
 
     def _token_path(self, run_id: str) -> Path:
         return self._config.data_dir / TOKENS_DIR_NAME / run_id
