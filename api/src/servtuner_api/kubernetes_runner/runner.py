@@ -73,6 +73,9 @@ class KubernetesJobRunner:
             raise
         with self._lock:
             self._launched_at[request.run_id] = self._clock()
+            cancelled = request.run_id in self._cancelled
+        if cancelled:  # while the Job was being created, so cancel found none to delete
+            self._cluster.delete_job(name)
         return RunHandle(
             run_id=request.run_id, reference=f"{self._config.cluster.namespace}/{name}"
         )
