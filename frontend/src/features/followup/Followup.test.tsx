@@ -93,7 +93,9 @@ describe("follow-up flow", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirm with an experiment" }));
     const field = await screen.findByLabelText("Experiment");
     expect(field).toHaveValue("");
-    expect(screen.getByText(/servtuner names one after the run and the knob/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/it joins the new one, to compare with.*servtuner names it after the run and the knob/),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create 3 runs" }));
     expect(created).toEqual({ recommendation_id: "B1/target", repeats: 3 });
     expect(await screen.findByRole("link", { name: generated })).toHaveAttribute(
