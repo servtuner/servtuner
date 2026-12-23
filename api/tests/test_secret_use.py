@@ -341,3 +341,21 @@ def test_a_waiting_scheduled_run_keeps_its_schedules_rights_and_a_label_gives_no
     assert triggered["id"] in app.runner.requests
     app.runner.finish(triggered["id"], RunnerState.SUCCEEDED, exit_code=0)
     assert ended(app, posted["id"])["status"] == "failed"
+
+
+def test_a_scheduled_run_is_never_taken_for_a_sessions(
+    app: AuthApp, saved: dict[str, Any], engine: Engine, data_dir: Path
+) -> None:
+    ahead = app.client.post("/runs", json=spec_for(saved)).json()
+    schedule = schedule_for(saved)
+    schedule["spec"]["labels"] = {SESSION_LABEL: "x"}
+    schedule_id = app.client.post("/schedules", json=schedule).json()["id"]
+    (waiting,) = due(engine, data_dir)(1)
+    assert app.client.delete(f"/schedules/{schedule_id}").status_code == 204
+    app.login("root")
+    target_id = app.client.get("/targets").json()[0]["id"]
+    moved = {**SAVED, "target": {**SAVED["target"], "endpoint": "http://new.example/v1"}}  # type: ignore[dict-item]
+    assert app.client.put(f"/targets/{target_id}", json=moved).status_code == 200
+    app.runner.finish(ahead["id"], RunnerState.SUCCEEDED, exit_code=0)
+    assert ended(app, waiting)["status"] == "failed"
+    assert waiting not in app.runner.requests
