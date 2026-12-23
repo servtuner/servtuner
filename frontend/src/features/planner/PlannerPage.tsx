@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   useApiClient,
   useDeleteScenario,
+  useRunComparison,
   useRuns,
   useSaveScenario,
   useScenario,
@@ -23,7 +24,8 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
 import { Allowed } from "../auth/Allowed";
 import { useGate } from "../../api/auth";
-import { isPermanentError } from "../../api/queryClient";
+import { awaitsAnswer, isPermanentError } from "../../api/queryClient";
+import { scalesOut } from "../../api/runStatus";
 
 // Inputs settle for this long before the plan is recomputed (debounced).
 const RECOMPUTE_DEBOUNCE_MILLISECONDS = 400;
@@ -198,7 +200,15 @@ function WhatToChoose({ request, runIds }: { request: PlanRequest; runIds: strin
 
 function StartingRuns() {
   const runs = useRuns({ status: "succeeded", limit: STARTING_RUNS * 4 });
-  const analysed = (runs.data ?? []).filter((run) => run.slo_max_rps != null).slice(0, STARTING_RUNS);
+  const analysed = (runs.data ?? []).filter((run) => run.slo_max_rps != null);
+  // A router's or API's run is planned per replica, so it must have counted them: its metrics then hold RPS per replica.
+  const scaling = analysed.filter((run) => scalesOut(run.target_type)).map((run) => run.id);
+  const metrics = useRunComparison(scaling);
+  if (awaitsAnswer(runs) || (scaling.length > 0 && awaitsAnswer(metrics))) return null;
+  const perReplica = metrics.data?.metrics.find((row) => row.stage === "run" && row.metric === "rps_per_replica");
+  const isPlannable = (run: (typeof analysed)[number]) =>
+    !scalesOut(run.target_type) || perReplica?.values[scaling.indexOf(run.id)] != null;
+  const plannable = analysed.filter(isPlannable).slice(0, STARTING_RUNS);
   if (analysed.length === 0)
     return (
       <Text size="sm" c="dimmed">
@@ -209,12 +219,19 @@ function StartingRuns() {
         ).
       </Text>
     );
+  if (plannable.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        No recent run can be planned: a router&apos;s or API&apos;s run must name its Kubernetes workload
+        (target.workload), so its replicas are counted.
+      </Text>
+    );
   return (
     <Stack gap={4}>
       <Text size="sm" c="dimmed">
-        Start from a recent run (a router&apos;s or API&apos;s needs its Kubernetes workload, to count its replicas):
+        Start from a recent run:
       </Text>
-      {analysed.map((run) => (
+      {plannable.map((run) => (
         <Anchor key={run.id} component={Link} to={`/planner?runs=${encodeURIComponent(run.id)}`} size="sm">
           {run.name} (SLO-max {formatNumber(run.slo_max_rps ?? 0, 3)} RPS)
         </Anchor>

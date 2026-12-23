@@ -252,6 +252,56 @@ describe("capacity planner", () => {
     expect(bodies.at(-1)?.run_ids).toEqual([succeededRun.id]);
   });
 
+  it("offers a router's run only when its replicas were counted", async () => {
+    servePlans();
+    const router = (id: string, name: string) => ({
+      ...succeededRun,
+      id,
+      name,
+      target_type: "bifrost",
+      slo_max_rps: 9,
+    });
+    const counted = router("01JROUTERCOUNTED0000000000", "counted");
+    const uncounted = router("01JROUTERUNCOUNTED00000000", "uncounted");
+    let values: (number | null)[] = [4.5, null];
+    server.use(
+      http.get(`${API}/runs`, () => HttpResponse.json([counted, uncounted])),
+      http.get(`${API}/compare`, () =>
+        HttpResponse.json({
+          runs: [counted, uncounted],
+          knobs: [],
+          metrics: [{ stage: "run", metric: "rps_per_replica", stat: "value", values }],
+          unindexed_run_ids: [],
+          ladders_match: true,
+        }),
+      ),
+    );
+    const { unmount } = renderApp("/planner");
+    expect(await screen.findByRole("link", { name: /^counted/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^uncounted/ })).toBeNull();
+    unmount();
+    values = [null, null];
+    renderApp("/planner");
+    expect(await screen.findByText(/^No recent run can be planned/)).toBeInTheDocument();
+  });
+
+  it("shows a tier's warning once, among the checks", async () => {
+    servePlans();
+    const warning = "No measured stage failed the SLO.";
+    const [first] = plan.tiers;
+    server.use(
+      http.post(`${API}/scenarios/evaluate`, () =>
+        HttpResponse.json({
+          ...plan,
+          checks: [{ status: "warning", tier: first!.key, text: warning }],
+          tiers: [{ ...first!, warnings: [warning] }],
+        }),
+      ),
+    );
+    renderApp(`/planner?runs=${succeededRun.id}`);
+    expect(await screen.findAllByText(new RegExp(warning))).toHaveLength(1);
+  });
+
   it("plans a model server as one server: no replica rows, no availability inputs", async () => {
     const bodies = servePlans();
     const [first] = plan.tiers;
