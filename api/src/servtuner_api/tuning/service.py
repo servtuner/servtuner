@@ -332,7 +332,8 @@ class TuningService:
                 )
             repeat = int(step["repeat"]) + 1
             if repeat >= repeats:
-                return self._step_done(row, {**step, "run_ids": run_ids})
+                step = {**step, "run_ids": run_ids}
+                return self._step_done(row, step, boot_result=self._no_run_finished(row, step))
             return self._save(
                 row,
                 step={
@@ -363,6 +364,29 @@ class TuningService:
         return self._save(
             row, step={**step, "current": created.id}, runs_started=row.runs_started + 1
         )
+
+    def _no_run_finished(
+        self, row: TuningSessionRow, step: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The result of a configuration none of whose runs succeeded, now or earlier in the
+        session: infeasible. propose reads only the runs that succeeded, so it would otherwise
+        propose the same one again until the budget is spent."""
+        proposed = step["proposed"]
+        earlier = [
+            run_id
+            for entry in row.history
+            if entry["config_id"] == proposed["config_id"]
+            for run_id in entry.get("run_ids", [])
+        ]
+        runs = [self._runs.get_run(run_id) for run_id in [*earlier, *step["run_ids"]]]
+        if any(run is not None and run.status == RunStatus.SUCCEEDED for run in runs):
+            return None
+        reason = next((run.failure_message for run in reversed(runs) if run is not None), None)
+        return {
+            "knobs": proposed["knobs"],
+            "outcome": "infeasible",
+            "reason": f"its runs failed: {reason or 'no reason was given'}",
+        }
 
     # --- helpers
 
