@@ -616,7 +616,7 @@ def test_a_configuration_whose_runs_all_fail_is_ruled_out_in_its_session_only(
 def test_a_server_that_fails_with_no_knob_set_ends_the_session(
     service: RunService, runner: FakeRunner
 ) -> None:
-    bare = {**RUN, "repeats": 1, "knobs": {}}
+    bare: dict[str, Any] = {**RUN, "repeats": 1, "knobs": {}}
     engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(bare)))
     managed.readiness_state = "ready"
     session = engine.create(new_session(service), any_knob=True)
