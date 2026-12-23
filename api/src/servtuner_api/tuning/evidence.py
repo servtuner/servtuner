@@ -30,21 +30,24 @@ def _vllm_version_problem(prior: TuningSessionRow, current: str) -> str | None:
     return None
 
 
+def is_a_sessions_own(run: RunRow) -> bool:
+    """Whether a tuning session made the run. Anyone who may create a run can write a session's
+    label, but such a run has an author, or its schedule's label; a session's has neither."""
+    return (
+        run.created_by is None and SESSION_LABEL in run.labels and SCHEDULE_LABEL not in run.labels
+    )
+
+
 def session_bundles(
     repository: RunRepository, bundle_key: Callable[[RunRow], str], session_id: str
 ) -> list[str]:
     """A session's succeeded runs' bundle keys, oldest first. A session proposes configurations from
-    these, so only runs it made count: anyone who may create a run can write its label, but such a
-    run has an author, or its schedule's label, and a session's has neither."""
+    these, so only runs it made count."""
     runs = repository.list_runs(
         RunFilters(label=(SESSION_LABEL, session_id.lower()), status=RunStatus.SUCCEEDED),
         MAX_SESSION_RUNS,
     )
-    return [
-        bundle_key(run)
-        for run in reversed(runs)
-        if run.created_by is None and SCHEDULE_LABEL not in run.labels
-    ]
+    return [bundle_key(run) for run in reversed(runs) if is_a_sessions_own(run)]
 
 
 def reused_evidence(

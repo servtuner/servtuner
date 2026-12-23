@@ -84,7 +84,7 @@ from servtuner_api.specs import SpecValidator, ValidationReport
 from servtuner_api.targets.checker import TargetChecker
 from servtuner_api.targets.service import TargetService
 from servtuner_api.tokens import hash_run_token, new_run_token, run_token_matches, token_expiry
-from servtuner_api.tuning.models import SESSION_LABEL
+from servtuner_api.tuning.evidence import is_a_sessions_own
 from servtuner_api.tuning.proposer import Proposer
 from servtuner_api.tuning.service import TuningService
 
@@ -525,14 +525,13 @@ class RunService:
 
     def _author_may_any_secret(self, run: RunRow) -> bool:
         """Whose rights a run has. Labels alone prove nothing, since a user can write any: a run
-        is a schedule's when it is that schedule's own RunSpec, and a session's when no user
-        created it."""
+        is a schedule's when it is that schedule's own RunSpec."""
         schedule_id = run.labels.get(SCHEDULE_LABEL)
         schedule = self._repository.get_schedule(schedule_id) if schedule_id else None
         author = run.created_by
         if schedule is not None and run.spec_raw == labelled_spec(schedule.spec_raw, schedule.id):
             author = schedule.created_by
-        elif author is None and SESSION_LABEL in run.labels:
+        elif is_a_sessions_own(run):
             return True  # servtuner wrote it, from the managed target an admin saved
         return author_may(
             self._repository, author, Action.SECRETS_WRITE, checks_users=self._checks_users
