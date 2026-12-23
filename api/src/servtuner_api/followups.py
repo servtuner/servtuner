@@ -52,9 +52,8 @@ def followup_document(
         raise FollowupError(f"run {run.id}'s RunSpec is not an object")
     knob = recommendation.subject.name
     document["knobs"] = {**document.get("knobs", {}), knob: value}
-    document["experiment"] = (
-        experiment or document.get("experiment") or followup_experiment(run.name, knob)
-    )
+    # The run's own is its row's: an earlier follow-up may have put it in one its RunSpec never named.
+    document["experiment"] = experiment or run.experiment or followup_experiment(run.name, knob)
     return document, recommendation
 
 
