@@ -51,6 +51,13 @@ class RunRecords(Records):
                 )
             session.add(run)
 
+    def join_experiment(self, run_id: str, experiment: str) -> None:
+        """Put a run that has no experiment in an existing one; a run that has one keeps it."""
+        with self._sessions.begin() as session:
+            run = self._locked(session, run_id)
+            if run.experiment is None:
+                run.experiment = experiment
+
     def usernames(self, user_ids: set[str]) -> dict[str, str]:
         """Each user id's username, in one query, for showing who created what."""
         if not user_ids:

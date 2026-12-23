@@ -380,6 +380,8 @@ class RunService:
             row.status = RunStatus.AWAITING_CONFIG.value
             self._repository.insert(row)
             runs.append(row)
+        # The source run is what the change is compared with.
+        self._repository.join_experiment(run.id, str(document["experiment"]))
         return runs, recommendation, target_patch(self._store, run)
 
     def validate_spec(self, spec_text: bytes) -> ValidationReport:

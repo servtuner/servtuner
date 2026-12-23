@@ -65,7 +65,7 @@ function FollowupForm({
           description={
             sourceExperiment
               ? "The runs join this run's experiment unless you name another."
-              : "This run has no experiment. Leave it empty and servtuner names one after the run and the knob."
+              : "This run has no experiment: it joins the new one, to compare with. Leave it empty and servtuner names it after the run and the knob."
           }
           placeholder="Default: named after this run and the knob"
           value={experiment}

@@ -437,7 +437,7 @@ func comparability(all, included []Run) (result spec.Comparability, sameApartFro
 		result.Issues = append(result.Issues, issue(spec.ComparisonIssueCodeHardwareDiffers,
 			"hardware profiles differ between runs: %s (comparable only if the hardware is what the experiment varies)", strings.Join(values, "; ")))
 	}
-	if values := distinct(all, experimentName); len(values) > 1 {
+	if values := distinct(inExperiments(all), experimentName); len(values) > 1 {
 		result.Issues = append(result.Issues, issue(spec.ComparisonIssueCodeExperimentDiffers,
 			"the runs belong to different experiments: %s", strings.Join(values, "; ")))
 	}
@@ -636,19 +636,27 @@ func hardware(run Run) string {
 	return *run.Analysis.HardwareProfileId
 }
 
-func experimentName(run Run) string {
-	if run.Spec.Experiment == nil {
-		return "(none)"
+func experimentName(run Run) string { return *run.Spec.Experiment }
+
+// inExperiments are the runs whose RunSpec names an experiment. One that names
+// none was put in this one later (a follow-up's source run) or was picked by
+// hand: it belongs to no other.
+func inExperiments(runs []Run) []Run {
+	var named []Run
+	for _, run := range runs {
+		if run.Spec.Experiment != nil {
+			named = append(named, run)
+		}
 	}
-	return *run.Spec.Experiment
+	return named
 }
 
 func sharedExperiment(runs []Run) *string {
-	if values := distinct(runs, experimentName); len(values) == 1 && runs[0].Spec.Experiment != nil {
-		name := *runs[0].Spec.Experiment
-		return &name
+	named := inExperiments(runs)
+	if values := distinct(named, experimentName); len(values) != 1 {
+		return nil
 	}
-	return nil
+	return new(*named[0].Spec.Experiment)
 }
 
 func canonical(value any) string {

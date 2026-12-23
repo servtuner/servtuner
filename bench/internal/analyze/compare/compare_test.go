@@ -848,3 +848,24 @@ func TestACeilingPerGPUUsesTheRunsReplicas(t *testing.T) {
 		t.Errorf("50 RPS over 2 GPUs is a ceiling of 25: %+v", ranking)
 	}
 }
+
+// A follow-up's source run may name no experiment: it is no other experiment's run.
+func TestARunWithNoExperimentIsNotOfADifferentOne(t *testing.T) {
+	differs := func(result spec.Comparison) bool {
+		return slices.ContainsFunc(result.Comparability.Issues, func(issue spec.ComparisonIssue) bool {
+			return issue.Code == spec.ComparisonIssueCodeExperimentDiffers
+		})
+	}
+	source := fixture{id: "A", knobs: knobs(1), sloMax: 60}.run()
+	source.Spec.Experiment = nil
+	change := fixture{id: "B", knobs: knobs(2), sloMax: 90}.run()
+	result := mustCompare(t, []Run{source, change}, spec.ObjectiveNameSloMaxRps)
+	if differs(result) || result.Experiment == nil || *result.Experiment != "exp" {
+		t.Errorf("experiment %v, issues %+v", result.Experiment, result.Comparability.Issues)
+	}
+	other := "other"
+	source.Spec.Experiment = &other
+	if result := mustCompare(t, []Run{source, change}, spec.ObjectiveNameSloMaxRps); !differs(result) || result.Experiment != nil {
+		t.Errorf("two experiments differ: %v, %+v", result.Experiment, result.Comparability.Issues)
+	}
+}
