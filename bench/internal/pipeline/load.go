@@ -8,15 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/bundle"
 	"github.com/servtuner/servtuner/bench/internal/engine"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
-
-// postSnapshotTimeout bounds the snapshot taken right after the load.
-const postSnapshotTimeout = 2 * time.Minute
 
 // sinkStuckMessage is what the loadgen engine's error says when the request
 // sink did not take its rows: the bundle could not be written, so it maps to
@@ -66,9 +62,7 @@ func (r *run) load(ctx context.Context) (string, error) {
 		}
 	}
 	if ctx.Err() == nil {
-		postCtx, cancel := context.WithTimeout(ctx, postSnapshotTimeout)
-		captured, err := r.capture(postCtx, spec.SnapshotPhasePost)
-		cancel()
+		captured, err := r.capture(ctx, spec.SnapshotPhasePost)
 		if err != nil {
 			writeErrs = append(writeErrs, err)
 		} else {

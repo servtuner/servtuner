@@ -96,6 +96,9 @@ type Options struct {
 	// ShardReadyTimeout and ShardDoneTimeout bound the waits between shards.
 	// Zero means DefaultShardReadyTimeout and DefaultShardDoneTimeout.
 	ShardReadyTimeout, ShardDoneTimeout time.Duration
+	// PostSnapshotTimeout bounds what the snapshot after the load may spend
+	// reading the target. Zero means DefaultPostSnapshotTimeout.
+	PostSnapshotTimeout time.Duration
 	// Now supplies timestamps, so tests can fix them. Nil means time.Now.
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -212,6 +215,9 @@ func applyDefaults(opts *Options) {
 	}
 	if opts.ShardDoneTimeout <= 0 {
 		opts.ShardDoneTimeout = DefaultShardDoneTimeout
+	}
+	if opts.PostSnapshotTimeout <= 0 {
+		opts.PostSnapshotTimeout = DefaultPostSnapshotTimeout
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
