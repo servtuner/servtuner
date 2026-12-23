@@ -201,13 +201,17 @@ function WhatToChoose({ request, runIds }: { request: PlanRequest; runIds: strin
 function StartingRuns() {
   const runs = useRuns({ status: "succeeded", limit: STARTING_RUNS * 4 });
   const analysed = (runs.data ?? []).filter((run) => run.slo_max_rps != null);
-  // A router's or API's run is planned per replica, so it must have counted them: its metrics then hold RPS per replica.
+  // A router's or API's run is planned per replica, so it must have counted them: its metrics then hold RPS per
+  // replica. A run whose metrics can't be read is offered: the plan says what it lacks.
   const scaling = analysed.filter((run) => scalesOut(run.target_type)).map((run) => run.id);
   const metrics = useRunComparison(scaling);
   if (awaitsAnswer(runs) || (scaling.length > 0 && awaitsAnswer(metrics))) return null;
   const perReplica = metrics.data?.metrics.find((row) => row.stage === "run" && row.metric === "rps_per_replica");
   const isPlannable = (run: (typeof analysed)[number]) =>
-    !scalesOut(run.target_type) || perReplica?.values[scaling.indexOf(run.id)] != null;
+    !scalesOut(run.target_type) ||
+    !metrics.data ||
+    metrics.data.unindexed_run_ids.includes(run.id) ||
+    perReplica?.values[scaling.indexOf(run.id)] != null;
   const plannable = analysed.filter(isPlannable).slice(0, STARTING_RUNS);
   if (analysed.length === 0)
     return (
@@ -222,8 +226,8 @@ function StartingRuns() {
   if (plannable.length === 0)
     return (
       <Text size="sm" c="dimmed">
-        No recent run can be planned: a router&apos;s or API&apos;s run must name its Kubernetes workload
-        (target.workload), so its replicas are counted.
+        No recent run can be planned: servtuner counted no replicas in them. It counts a router&apos;s or API&apos;s
+        when the run names its Kubernetes workload (target.workload).
       </Text>
     );
   return (

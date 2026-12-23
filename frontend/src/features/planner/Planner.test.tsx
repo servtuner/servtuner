@@ -285,6 +285,25 @@ describe("capacity planner", () => {
     expect(await screen.findByText(/^No recent run can be planned/)).toBeInTheDocument();
   });
 
+  it("offers a router's run when it cannot tell whether its replicas were counted", async () => {
+    servePlans();
+    const run = { ...succeededRun, name: "unknown", target_type: "bifrost", slo_max_rps: 9 };
+    server.use(
+      http.get(`${API}/runs`, () => HttpResponse.json([run])),
+      http.get(`${API}/compare`, () => HttpResponse.json({ detail: "gone" }, { status: 404 })),
+    );
+    const { unmount } = renderApp("/planner");
+    expect(await screen.findByRole("link", { name: /^unknown/ })).toBeInTheDocument();
+    unmount();
+    server.use(
+      http.get(`${API}/compare`, () =>
+        HttpResponse.json({ runs: [run], knobs: [], metrics: [], unindexed_run_ids: [run.id], ladders_match: true }),
+      ),
+    );
+    renderApp("/planner");
+    expect(await screen.findByRole("link", { name: /^unknown/ })).toBeInTheDocument();
+  });
+
   it("shows a tier's warning once, among the checks", async () => {
     servePlans();
     const warning = "No measured stage failed the SLO.";
