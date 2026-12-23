@@ -128,6 +128,8 @@ def test_tls_uses_the_targets_own_certificate_and_a_ca_copy_for_bench(client: Te
         ({"spec": {**QWEN["spec"], "image": "vllm/vllm-openai:latest"}}, "latest tag moves"),
         ({"spec": {**QWEN["spec"], "base_flags": ["--port", "9000"]}}, "servtuner sets --port"),
         ({"spec": {**QWEN["spec"], "base_flags": ["--ssl-certfile=/x"]}}, "--ssl-certfile"),
+        ({"spec": {**QWEN["spec"], "base_flags": ["--port 9000"]}}, "write --port=value"),
+        ({"spec": {**QWEN["spec"], "base_flags": [" --seed=1"]}}, "write --seed=value"),
         ({"spec": {**QWEN["spec"], "gpus": 9}}, "gpus"),
         ({"spec": {**QWEN["spec"], "memory": "lots"}}, "memory"),
         ({"spec": {**QWEN["spec"], "transport": {"mode": "mtls"}}}, "transport"),

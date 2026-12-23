@@ -86,6 +86,7 @@ SERVER_NAMES = {"vllm": "vLLM", "sglang": "SGLang"}
 
 # What servtuner says about a launcher from before servtuner 0.2: it accepts the token but has no
 # /server routes (it served /vllm), and its config's tls_mode is refused by the current one.
+REFUSED_TOKEN = "the launcher refused the token: it is not the one it was started with"
 OUTDATED_LAUNCHER = (
     "the launcher is older than this api: it has no /server routes. Install the current servtuner"
     " binary on the host, replace tls_mode with tls (true or false) in its launcher.yaml, and"
@@ -194,9 +195,7 @@ class LauncherDeployer(BootProbes):
 
     def _read_machine(self, response: httpx2.Response) -> HostMachine:
         if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
-            raise DeployInputError(
-                ["the launcher refused the token: it is not the one it was started with"]
-            )
+            raise DeployInputError([REFUSED_TOKEN])
         if response.status_code == HTTP_NOT_FOUND:
             raise DeployInputError(
                 [
@@ -217,9 +216,7 @@ class LauncherDeployer(BootProbes):
         except LauncherError as error:
             return LauncherCheck("unreachable", str(error))
         if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
-            return LauncherCheck(
-                "refused", "the launcher refused the token: it is not the one it was started with"
-            )
+            return LauncherCheck("refused", REFUSED_TOKEN)
         if response.status_code == HTTP_NOT_FOUND:
             return LauncherCheck("outdated", OUTDATED_LAUNCHER)
         if response.status_code != HTTP_OK:
@@ -411,6 +408,8 @@ class LauncherDeployer(BootProbes):
         is_server_route = response.request.url.path.startswith("/server")
         if response.status_code == HTTP_NOT_FOUND and is_server_route:
             raise LauncherError(OUTDATED_LAUNCHER)
+        if response.status_code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+            raise LauncherError(f"{REFUSED_TOKEN}. Edit the server and paste the right one")
         if response.status_code != HTTP_OK:
             raise LauncherError(
                 f"the launcher answered {response.status_code}: {_quoted(response)}"

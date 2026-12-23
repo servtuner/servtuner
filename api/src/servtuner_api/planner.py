@@ -84,7 +84,10 @@ class Planner:
         for key in bundle_keys:
             content = self._store.get(key, CAPACITY_MODEL_FILE)
             if content is None:
-                raise MissingCapacityModelError(f"bundle {key} has no {CAPACITY_MODEL_FILE}")
+                raise MissingCapacityModelError(
+                    f"run {key.rstrip('/').rsplit('/', 1)[-1]} has no analysis to plan from: wait "
+                    "for it to finish, or choose another run"
+                )
             models.append(content)
         return models
 

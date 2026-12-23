@@ -133,7 +133,7 @@ def test_bad_requests(plan_client: TestClient, body: object, status: int) -> Non
 def test_a_run_without_a_capacity_model_is_404(plan_client: TestClient) -> None:
     run_id = plan_client.post("/runs", content=run_spec_bytes()).json()["id"]
     response = plan_client.post("/plans", json={"request": REQUEST, "run_ids": [run_id]})
-    assert response.status_code == 404 and "capacity_model.json" in response.text
+    assert response.status_code == 404 and f"run {run_id} has no analysis" in response.text
 
 
 def test_a_plan_bench_cannot_compute_is_422_with_its_reason(
