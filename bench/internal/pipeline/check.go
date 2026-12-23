@@ -213,7 +213,7 @@ func (c *checker) connect(ctx context.Context) {
 		return
 	}
 	_ = conn.Close()
-	c.record(spec.CheckNameConnect, spec.CheckStepStatusOk, started, "Connected to %s in %d ms.", c.address(), time.Since(started).Milliseconds())
+	c.record(spec.CheckNameConnect, spec.CheckStepStatusOk, started, "Connected to %s.", c.address())
 }
 
 // transport is the tls check: the declared tls block against the scheme, and

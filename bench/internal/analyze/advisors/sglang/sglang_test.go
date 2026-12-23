@@ -136,6 +136,13 @@ func TestRunningCapReadsAStageTheTargetFellBehindOn(t *testing.T) {
 	if s3.Recommended != 128.0 || *s3.Evidence[0].StageIndex != 2 || s3.Confidence != spec.RecommendationConfidenceLow {
 		t.Errorf("S3 = %+v", s3)
 	}
+	filled := overloaded
+	filled.Index, filled.TokenUsagePeak = 3, 0.99
+	in.Saturated = append(in.Saturated, filled)
+	if slices.Contains(rules(Advise(in)), RuleRunningCap) {
+		t.Error("S3 fired beside an overloaded stage that filled the pool")
+	}
+	in.Saturated = in.Saturated[:1]
 	in.Stages[1].TokenUsagePeak, in.Stages[1].QueuePeak = 0.99, 5 // S1: the pool is full at a lower load
 	if got := rules(Advise(in)); !slices.Contains(got, RuleKVBound) || slices.Contains(got, RuleRunningCap) {
 		t.Errorf("S1 and S3 point opposite ways: %v", got)

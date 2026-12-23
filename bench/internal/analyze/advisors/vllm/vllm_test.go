@@ -87,6 +87,15 @@ func TestV1ReadsAStageTheTargetFellBehindOn(t *testing.T) {
 		t.Errorf("V1 = %+v", got)
 	}
 
+	// A heavier stage that filled the KV cache says that raising the cap leads there.
+	filled := pinned(2)
+	filled.KVMax = 0.99
+	in = input(calm)
+	in.Saturated = []StageView{pinned(1), filled}
+	if got := byRule(Advise(in), RuleSeqCapBound); got != nil {
+		t.Errorf("V1 beside a full KV cache: %+v", got)
+	}
+
 	// No other rule reads the overloaded stage, and a full KV cache below it rules V1 out.
 	full := pinned(1)
 	full.KVMax, full.Preemptions = 0.99, 5

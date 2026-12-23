@@ -185,8 +185,8 @@ func Advise(in Input) []spec.Recommendation {
 		out = append(out, *recommendation)
 	}
 	// The overloaded stage shows the cap too. It says nothing about the usable stages V4 reads, so
-	// it does not silence V4; V2 found the KV cache full, which rules out raising the cap.
-	if !fired[RuleSeqCapBound] && !fired[RuleKVBound] {
+	// it does not silence V4; a KV cache found full, there or by V2, rules out raising the cap.
+	if !fired[RuleSeqCapBound] && !fired[RuleKVBound] && kvBound(in, in.Saturated) == nil {
 		if recommendation := seqCapBound(in, in.Saturated); recommendation != nil {
 			runcap.FromOverload(recommendation)
 			fired[RuleSeqCapBound] = true
