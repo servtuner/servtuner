@@ -29,7 +29,7 @@ func newPlanCommand(streams streams) *cobra.Command {
 			"Writes plan.json to --out, or to standard output; --out-dir writes plan.json, " +
 			"patches/plan-values.yaml and plan.md there instead. It reads only the given files. Exits 0 on " +
 			"success, 2 for a bad argument or an invalid document, and 1 when the plan cannot be computed.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("input"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return makePlan(streams, requestPath, modelPaths, seriesPaths, outPath, outDir)
 		},

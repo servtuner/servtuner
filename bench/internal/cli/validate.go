@@ -22,7 +22,7 @@ func newValidateCommand(streams streams) *cobra.Command {
 			"(tls enabled needs https://, disabled needs http://) and the minimum stage length. " +
 			"Exits 0 when valid and 2 when not, listing every problem. Stage-length findings " +
 			"are warnings unless --strict is given.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("spec"),
 		RunE: func(*cobra.Command, []string) error {
 			return validateSpecFile(streams, specPath, strict, asJSON)
 		},

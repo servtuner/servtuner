@@ -29,7 +29,7 @@ func newCompareCommand(streams streams) *cobra.Command {
 			"vllm, slo_rps_per_core for routers and slo_max_rps otherwise. Writes comparison.json to --out, " +
 			"or to standard output. Exits 0 on success, 2 for a bad argument or an invalid document, and 1 " +
 			"when the comparison cannot be computed.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("bundles"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return compareBundles(command, streams, bundleDirs, objective, outPath)
 		},

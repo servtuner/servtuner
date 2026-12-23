@@ -23,7 +23,7 @@ func newModelSizeCommand(streams streams) *cobra.Command {
 			"source that cannot be read (a claim, gs:// or az://, a gated model without a token) is a result " +
 			"with its reason. Secrets are read from --secrets-dir as servtuner run reads them. Exits 0 whenever " +
 			"it answered, and 2 for a bad argument or an invalid request.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("input"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return modelSize(command.Context(), streams, requestPath, secretsDirFlag, caFile)
 		},

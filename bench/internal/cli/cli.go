@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -41,6 +42,21 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// Anything cobra itself rejected (unknown command or flag, missing
 	// required flag) is a command-line mistake.
 	return ExitInvalidSpec
+}
+
+// fileFlagOnly refuses positional arguments of a command that takes its file with flag, saying how
+// to give it: cobra's own refusal calls the file an unknown command.
+func fileFlagOnly(flag string) cobra.PositionalArgs {
+	return func(command *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return nil
+		}
+		given := args[0]
+		if command.Flags().Lookup(flag).Value.Type() == "stringSlice" {
+			given = strings.Join(args, ",")
+		}
+		return fmt.Errorf("%q takes no arguments: give the file with --%s %s", command.CommandPath(), flag, given)
+	}
 }
 
 // ErrorPrefix starts the error servtuner prints last on stderr; the api strips it
