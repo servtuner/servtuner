@@ -154,7 +154,7 @@ function NewScheduleForm({ from, initialSpec }: { from: string | null; initialSp
   }
 
   const missing = [
-    !specText.trim() && "pick a run to repeat",
+    !specText.trim() && (isEditingSpec && !from ? "paste a RunSpec" : "pick a run to repeat"),
     !name.trim() && "name it",
     everyHours === null && "set how often it runs",
   ].filter(Boolean) as string[];

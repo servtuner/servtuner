@@ -166,6 +166,13 @@ describe("schedules", () => {
     expect(screen.getByRole("textbox", { name: /RunSpec/ })).toHaveValue(spec);
   });
 
+  it("asks for a RunSpec, not a run, once one is being pasted", async () => {
+    renderApp("/schedules");
+    expect(await screen.findByText(/^To create it, pick a run to repeat/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Or paste a RunSpec instead" }));
+    expect(screen.getByText(/^To create it, paste a RunSpec/)).toBeInTheDocument();
+  });
+
   it("deletes a schedule only after asking", async () => {
     let deleted = 0;
     let askedAfterDelete = 0;

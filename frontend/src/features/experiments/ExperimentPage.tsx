@@ -1,3 +1,4 @@
+import { LoadError } from "../../components/LoadError";
 import { TABLE_MIN_WIDTH } from "../../components/layout";
 import {
   Alert,
@@ -25,7 +26,6 @@ import { Chart } from "../../charts/Chart";
 import type { ChartPalette } from "../../charts/palette";
 import { useChartPalette, type ChartOption } from "../../charts/useChart";
 import { formatSeconds, plural } from "../../components/format";
-import { QueryError } from "../../components/QueryError";
 import { StatusBadge } from "../../components/StatusBadge";
 import { TimeValue } from "../../components/TimeValue";
 import { EstimateValue } from "./EstimateValue";
@@ -47,15 +47,12 @@ export function ExperimentPage() {
   if (experiment.isLoadingError || (experiment.isError && isPermanentError(experiment.error))) {
     const missing = experiment.error instanceof ApiError && experiment.error.status === 404;
     return (
-      <Stack>
-        <QueryError
-          title={missing ? "Experiment not found" : "Could not load the experiment"}
-          error={missing ? new Error(`No experiment is named ${name}.`) : experiment.error}
-        />
-        <Anchor component={Link} to="/experiments">
-          Back to experiments
-        </Anchor>
-      </Stack>
+      <LoadError
+        title={missing ? "Experiment not found" : "Could not load the experiment"}
+        error={missing ? new Error(`No experiment is named ${name}.`) : experiment.error}
+        to="/experiments"
+        back="Back to experiments"
+      />
     );
   }
   const detail = experiment.data;
@@ -149,14 +146,16 @@ function AnalyzeControls({ name, shown }: { name: string; shown: ObjectiveName |
 function AnalysisView({ analysis }: { analysis: ExperimentAnalysis }) {
   const comparison = analysis.comparison;
   const preset = comparison.comparability.workload_preset;
+  // The verdict's reason, which the sections under it don't repeat (one configuration: nothing to compare).
+  const reason = primaryRanking(comparison)?.reason;
   return (
     <Stack gap="lg">
       <Verdict comparison={comparison} />
-      <Comparability comparison={comparison} />
+      <Comparability comparison={comparison} shown={reason} />
       <Configurations comparison={comparison} />
       <KvOffloadChanges comparison={comparison} />
       <ParetoChart comparison={comparison} />
-      <OtherRankings comparison={comparison} />
+      <OtherRankings comparison={comparison} shown={reason} />
       {/* A div: PresetName renders block content, which a <p> may not hold. */}
       <Text size="xs" c="dimmed" component="div">
         Compared <TimeValue timestamp={analysis.created_at} /> over {analysis.run_ids.length} runs, analyzer{" "}
@@ -173,9 +172,12 @@ function AnalysisView({ analysis }: { analysis: ExperimentAnalysis }) {
   );
 }
 
+const primaryRanking = (comparison: Comparison) =>
+  comparison.rankings.find((ranking) => ranking.objective === comparison.objective);
+
 /** The answer first: the knob values to apply, or why nothing won. */
 function Verdict({ comparison }: { comparison: Comparison }) {
-  const primary = comparison.rankings.find((ranking) => ranking.objective === comparison.objective);
+  const primary = primaryRanking(comparison);
   const recommendation = comparison.recommendation;
   const objective = OBJECTIVE_LABELS[comparison.objective];
   if (recommendation) {
@@ -226,9 +228,10 @@ function Verdict({ comparison }: { comparison: Comparison }) {
   );
 }
 
-function Comparability({ comparison }: { comparison: Comparison }) {
+function Comparability({ comparison, shown }: { comparison: Comparison; shown: string | undefined }) {
   const { comparability, excluded_runs: excluded } = comparison;
-  if (comparability.issues.length === 0 && excluded.length === 0) return null;
+  const issues = comparability.issues.filter((issue) => issue.message !== shown);
+  if (issues.length === 0 && excluded.length === 0) return null;
   return (
     <Alert
       variant="light"
@@ -236,7 +239,7 @@ function Comparability({ comparison }: { comparison: Comparison }) {
       title={comparability.is_comparable ? "Read with care" : "These runs are not comparable"}
     >
       <Stack gap={4}>
-        {comparability.issues.map((issue) => (
+        {issues.map((issue) => (
           <Text key={issue.code} size="sm">
             {issue.message}
           </Text>
@@ -392,7 +395,7 @@ function paretoOption(comparison: Comparison, palette: ChartPalette, text: KnobT
   };
 }
 
-function OtherRankings({ comparison }: { comparison: Comparison }) {
+function OtherRankings({ comparison, shown }: { comparison: Comparison; shown: string | undefined }) {
   const text = useKnobText();
   const others = comparison.rankings.filter((ranking) => ranking.objective !== comparison.objective);
   if (others.length === 0) return null;
@@ -423,9 +426,11 @@ function OtherRankings({ comparison }: { comparison: Comparison }) {
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm">{ranking.is_significant ? "Significant" : "Not significant"}</Text>
-                  <Text size="xs" c="dimmed" maw={420}>
-                    {ranking.reason}
-                  </Text>
+                  {ranking.reason !== shown && (
+                    <Text size="xs" c="dimmed" maw={420}>
+                      {ranking.reason}
+                    </Text>
+                  )}
                 </Table.Td>
               </Table.Tr>
             );
