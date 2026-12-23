@@ -69,7 +69,7 @@ func newRunCommand(streams streams) *cobra.Command {
 		Short: "Execute one run and write its bundle",
 		Long: "Executes one run end to end and writes the run bundle into --out. " +
 			"With --api-url, status events are POSTed to the api (--api-tls is then required; it is never inferred).",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("spec"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return runBench(command.Context(), streams, flags)
 		},

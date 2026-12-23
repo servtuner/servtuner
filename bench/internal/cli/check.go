@@ -23,7 +23,7 @@ func newCheckTargetCommand(streams streams) *cobra.Command {
 			"when the request asks), metrics, gpu_metrics and workload. Secrets are read from --secrets-dir as " +
 			"servtuner run reads them. Writes check-target-result.json to standard output. Exits 0 whenever the " +
 			"checks ran, whatever they found, and 2 for a bad argument or an invalid request.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("input"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return checkTarget(command.Context(), streams, requestPath, secretsDirFlag, kubeconfig)
 		},

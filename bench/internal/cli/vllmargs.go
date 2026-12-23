@@ -22,7 +22,7 @@ func newVLLMArgsCommand(streams streams) *cobra.Command {
 			"knobs from a pod's args, so the args always capture back as the same knobs. The api's " +
 			"deployer uses it for managed targets. Exits 2 listing every " +
 			"knob it cannot spell.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("knobs"),
 		RunE: func(*cobra.Command, []string) error {
 			knobs, err := readKnobsFile(knobsPath)
 			if err != nil {
@@ -52,7 +52,7 @@ func newServerArgsCommand(streams streams) *cobra.Command {
 			"and prints the server args that set them, as a JSON array: through vLLM's knob table, as " +
 			"vllm-args does, or through SGLang's catalog. The api's deployer uses it for managed " +
 			"targets. Exits 2 listing every knob it cannot spell.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("knobs"),
 		RunE: func(*cobra.Command, []string) error {
 			render := target.RenderVLLMArgs
 			switch server {
@@ -97,7 +97,7 @@ func newLMCacheArgsCommand(streams streams) *cobra.Command {
 			"adds a disk tier of that many GB in that directory (LMCache's fs_native adapter, capped, with LRU " +
 			"eviction). The api's deployer uses it " +
 			"for managed targets. Exits 2 listing every knob it cannot spell and every combination LMCache refuses.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("knobs"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			knobs, err := readKnobsFile(knobsPath)
 			if err != nil {

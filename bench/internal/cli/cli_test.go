@@ -102,6 +102,27 @@ func TestValidateRejectsEveryInvalidExample(t *testing.T) {
 	}
 }
 
+func TestAFileWithoutItsFlagSaysWhichFlag(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"validate", "run.yaml"}, "--spec run.yaml"},
+		{[]string{"run", "run.yaml"}, "--spec run.yaml"},
+		{[]string{"plan", "request.json"}, "--input request.json"},
+		{[]string{"check-target", "request.json"}, "--input request.json"},
+		{[]string{"compare", "a", "b"}, "--bundles a,b"},
+		{[]string{"propose", "space.yaml"}, "--space space.yaml"},
+		{[]string{"launcher", "launcher.yaml"}, "--config launcher.yaml"},
+		{[]string{"server-args", "knobs.json"}, "--knobs knobs.json"},
+	} {
+		result := run(test.args...)
+		if result.code != ExitInvalidSpec || !strings.Contains(result.stderr, test.want) || strings.Contains(result.stderr, "unknown command") {
+			t.Errorf("%v: exit %d, stderr %q, want %q", test.args, result.code, result.stderr, test.want)
+		}
+	}
+}
+
 func TestValidateAcceptsYAML(t *testing.T) {
 	result := run("validate", "--spec", yamlFixture)
 	if result.code != ExitOK || !strings.Contains(result.stdout, "vllm-smoke-yaml") {

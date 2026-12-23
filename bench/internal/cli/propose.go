@@ -27,7 +27,7 @@ func newProposeCommand(streams streams) *cobra.Command {
 			"repeats. It is pure: it reads files, writes JSON, and gives byte-identical output for the same " +
 			"inputs. The session's budget is the caller's. Writes to --out, or to standard output. Exits 0 on " +
 			"success, 2 for a bad argument or an invalid space, and 1 when no proposal can be computed.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("space"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return runPropose(command, streams, spacePath, infeasiblePath, bundleDirs, outPath)
 		},

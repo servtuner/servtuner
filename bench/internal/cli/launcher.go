@@ -38,7 +38,7 @@ func newLauncherCommand(streams streams) *cobra.Command {
 			". --tls is required and never inferred: false serves plain HTTP; true serves the certificate and " +
 			"key files, and --client-auth says whether clients must present a certificate (required), may " +
 			"(optional: one that is sent is verified) or need not (none).",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("config"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			config, err := launcherConfig(command)
 			if err != nil {

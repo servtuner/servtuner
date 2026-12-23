@@ -23,7 +23,7 @@ func newBootProbeCommand(streams streams) *cobra.Command {
 			"num_gpu_blocks. The tuning loop feeds it to servtuner propose " +
 			". Exits 1 when the target cannot be read or serves no cache config, 2 for an " +
 			"invalid request.",
-		Args: cobra.NoArgs,
+		Args: fileFlagOnly("input"),
 		RunE: func(command *cobra.Command, _ []string) error {
 			ctx := command.Context()
 			if ctx == nil {
