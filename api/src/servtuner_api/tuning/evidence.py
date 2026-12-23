@@ -84,11 +84,18 @@ def reused_evidence(
         if problem:
             raise SessionConflictError(f"cannot reuse session {session_id}: {problem}")
         # An infeasible boot rules out whatever contains its knobs, so it always carries
-        # over; servtuner propose needs a feasible one to name every feasibility knob.
+        # over; servtuner propose needs a feasible one to name every feasibility knob. A
+        # configuration that booted and whose runs failed gets another chance.
+        failed_runs = [
+            entry["boot_result"]
+            for entry in prior.history
+            if entry.get("run_ids") and "boot_result" in entry
+        ]
         boots += [
             boot
             for boot in prior.boot_results
-            if boot.get("outcome") == "infeasible" or feasibility <= set(boot.get("knobs", {}))
+            if boot not in failed_runs
+            and (boot.get("outcome") == "infeasible" or feasibility <= set(boot.get("knobs", {})))
         ]
         bundles += session_bundles(repository, bundle_key, session_id)
     return boots, bundles

@@ -346,7 +346,11 @@ class TuningService:
             repeat = int(step["repeat"]) + 1
             if repeat >= repeats:
                 step = {**step, "run_ids": run_ids}
-                return self._step_done(row, step, boot_result=self._no_run_finished(row, step))
+                ruled_out = self._no_run_finished(row, step)
+                if ruled_out is not None and not proposed["knobs"]:
+                    # Nothing to rule out: the server fails with no knob set.
+                    return self._finish(row, "failed", {"reason": ruled_out["reason"]})
+                return self._step_done(row, step, boot_result=ruled_out)
             return self._save(
                 row,
                 step={

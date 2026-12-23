@@ -194,7 +194,11 @@ function SessionView({ session }: { session: TuningSession }) {
 
 function resultOf(entry: HistoryEntry): string {
   const boot = entry.boot_result;
-  if (boot?.outcome === "infeasible") return `Did not boot: ${boot.reason ?? "no reason recorded"}`;
+  if (boot?.outcome === "infeasible") {
+    // It booted when it has runs: they are what failed, and the reason says so.
+    const what = entry.run_ids?.length ? "Ruled out" : "Did not boot";
+    return `${what}: ${boot.reason ?? "no reason recorded"}`;
+  }
   if (boot?.outcome === "feasible") return `Boots; the KV cache holds about ${Math.floor(boot.c_kv ?? 0)} requests`;
   if (entry.run_ids?.length) return `${entry.run_ids.length} run${entry.run_ids.length === 1 ? "" : "s"}`;
   return "–";

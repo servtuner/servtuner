@@ -20,6 +20,7 @@ from sqlalchemy import Engine
 from servtuner_api.app import create_app
 from servtuner_api.auth.attribution import acting_user_id
 from servtuner_api.auth.principal import Role
+from servtuner_api.database import TuningSessionRow
 from servtuner_api.managed_targets.service import ManagedTargetService
 from servtuner_api.managed_targets.views import BootFailureView, BootProbeView, ReadinessView
 from servtuner_api.models import Comparison
@@ -577,25 +578,51 @@ def test_an_infeasible_run_step_becomes_a_boot_result(service: RunService) -> No
     assert row.step == {"phase": "propose"} and row.status == "running"
 
 
-def test_a_configuration_whose_runs_all_fail_is_ruled_out(
+def fail_the_run_twice(
+    service: RunService, runner: FakeRunner, engine: TuningService, session_id: str
+) -> TuningSessionRow:
+    """From a new session to the tick after its first configuration's run and retry failed."""
+    for _ in range(4):  # propose, deploy, boot, run
+        engine.tick(session_id)
+    finish_current(service, runner, session_id, RunnerState.FAILED)
+    engine.tick(session_id)
+    engine.tick(session_id)  # the retry
+    finish_current(service, runner, session_id, RunnerState.FAILED)
+    return engine.tick(session_id)
+
+
+def test_a_configuration_whose_runs_all_fail_is_ruled_out_in_its_session_only(
     service: RunService, runner: FakeRunner
 ) -> None:
     once = {**RUN, "repeats": 1}
-    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(once)))
+    clock = Clock()
+    clock.now = datetime.now(UTC) + timedelta(hours=1)  # after the target's real creation time
+    engine, managed = tuning(service, ScriptedProposer(*[propose(BOOT), propose(once)] * 2), clock)
     managed.readiness_state = "ready"
-    session = engine.create(new_session(service), any_knob=True)
-    for _ in range(4):  # propose, deploy, boot, run
-        engine.tick(session.id)
-    finish_current(service, runner, session.id, RunnerState.FAILED)
-    engine.tick(session.id)
-    engine.tick(session.id)  # the retry
-    finish_current(service, runner, session.id, RunnerState.FAILED)
-    row = engine.tick(session.id)
+    body = new_session(service)
+    session = engine.create(body, any_knob=True)
+    row = fail_the_run_twice(service, runner, engine, session.id)
     assert row.step == {"phase": "propose"} and row.status == "running"
     (result,) = row.boot_results
     assert (result["knobs"], result["outcome"]) == (RUN["knobs"], "infeasible")
     assert result["reason"].startswith("its runs failed: ")
     assert len(row.history[-1]["run_ids"]) == 2
+
+    engine.cancel(session.id)
+    again = body.model_copy(update={"reuse_from": [session.id]})
+    assert engine.create(again, any_knob=True).boot_results == []
+
+
+def test_a_server_that_fails_with_no_knob_set_ends_the_session(
+    service: RunService, runner: FakeRunner
+) -> None:
+    bare = {**RUN, "repeats": 1, "knobs": {}}
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(bare)))
+    managed.readiness_state = "ready"
+    session = engine.create(new_session(service), any_knob=True)
+    row = fail_the_run_twice(service, runner, engine, session.id)
+    assert row.status == "failed" and row.boot_results == []
+    assert row.outcome["reason"].startswith("its runs failed: ")  # type: ignore[index]
 
 
 @pytest.mark.parametrize("proposed", [BOOT, RUN], ids=["boot_probe", "run"])
