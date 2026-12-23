@@ -577,6 +577,27 @@ def test_an_infeasible_run_step_becomes_a_boot_result(service: RunService) -> No
     assert row.step == {"phase": "propose"} and row.status == "running"
 
 
+def test_a_configuration_whose_runs_all_fail_is_ruled_out(
+    service: RunService, runner: FakeRunner
+) -> None:
+    once = {**RUN, "repeats": 1}
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(once)))
+    managed.readiness_state = "ready"
+    session = engine.create(new_session(service), any_knob=True)
+    for _ in range(4):  # propose, deploy, boot, run
+        engine.tick(session.id)
+    finish_current(service, runner, session.id, RunnerState.FAILED)
+    engine.tick(session.id)
+    engine.tick(session.id)  # the retry
+    finish_current(service, runner, session.id, RunnerState.FAILED)
+    row = engine.tick(session.id)
+    assert row.step == {"phase": "propose"} and row.status == "running"
+    (result,) = row.boot_results
+    assert (result["knobs"], result["outcome"]) == (RUN["knobs"], "infeasible")
+    assert result["reason"].startswith("its runs failed: ")
+    assert len(row.history[-1]["run_ids"]) == 2
+
+
 @pytest.mark.parametrize("proposed", [BOOT, RUN], ids=["boot_probe", "run"])
 def test_a_transient_boot_is_booted_once_more_then_recorded_infeasible(
     service: RunService, proposed: dict[str, Any]
