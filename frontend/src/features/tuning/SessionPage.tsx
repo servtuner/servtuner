@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { useGate } from "../../api/auth";
 import { useTuningSession, useTuningSessionActions } from "../../api/hooks";
 import type { ObjectiveName, TuningSession } from "../../api/types";
+import { LoadError } from "../../components/LoadError";
 import { PresetName } from "../../components/PresetName";
 import { formatNumber, formatSeconds, plural } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
@@ -35,7 +36,7 @@ export function SessionPage() {
   const session = useTuningSession(sessionId);
   if (session.isPending) return <Loader size="sm" aria-label="Loading the session" />;
   if (session.isLoadingError || (session.isError && isPermanentError(session.error)))
-    return <QueryError title="Could not load the session" error={session.error} />;
+    return <LoadError title="Could not load the session" error={session.error} to="/tuning" back="Back to Tuning" />;
   return (
     <Stack>
       {session.isRefetchError && (

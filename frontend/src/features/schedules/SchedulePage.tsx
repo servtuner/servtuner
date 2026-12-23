@@ -1,3 +1,4 @@
+import { LoadError } from "../../components/LoadError";
 import { TABLE_MIN_WIDTH } from "../../components/layout";
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { Link, useNavigate, useParams } from "react-router";
@@ -18,7 +19,9 @@ export function SchedulePage() {
   const schedule = useSchedule(scheduleId);
   if (schedule.isPending) return <Loader aria-label="Loading the schedule" />;
   if (schedule.isLoadingError || (schedule.isError && isPermanentError(schedule.error)))
-    return <QueryError title="Could not load the schedule" error={schedule.error} />;
+    return (
+      <LoadError title="Could not load the schedule" error={schedule.error} to="/schedules" back="Back to schedules" />
+    );
   return (
     <Stack>
       <Anchor component={Link} to="/schedules" size="sm">
