@@ -231,6 +231,36 @@ describe("run overview", () => {
     expect(screen.queryByText("dcgm was not collected")).toBeNull();
   });
 
+  it("says a run without SLOs has none, not that its stages missed them", async () => {
+    serveAnalysis({
+      ...goldenAnalysis,
+      capacity: {},
+      stages: goldenAnalysis.stages.map((stage) => ({ ...stage, slo_results: undefined })),
+    });
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText(/^This run sets no SLO, so there is no SLO-max/)).toBeInTheDocument();
+    expect(screen.queryByText(/met them/)).toBeNull();
+  });
+
+  it("doesn't offer to tune a server that was deleted", async () => {
+    serveAnalysis();
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({
+          ...succeededRunDetail,
+          labels: {
+            "servtuner.managed-target": managedTarget.id.toLowerCase(),
+            "servtuner.managed-target-name": "gone",
+          },
+        }),
+      ),
+      http.get(`${TEST_API_BASE_URL}/managed-targets`, () => HttpResponse.json([])),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("gone (deleted)")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Tune this server" })).toBeNull();
+  });
+
   it("shows no quality notice on a good run", async () => {
     server.use(
       http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
@@ -248,7 +278,15 @@ describe("run overview", () => {
       http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
         HttpResponse.json({ ...succeededRunDetail, quality_grade: "unusable" }),
       ),
-      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () => HttpResponse.json(unusableAnalysis)),
+      http.get(`${TEST_API_BASE_URL}/runs/:runId/analysis`, () =>
+        HttpResponse.json({
+          ...unusableAnalysis,
+          stages: unusableAnalysis.stages.map((stage) => ({
+            ...stage,
+            slo_results: [{ slo: "ttft_p95", threshold: 0.5, is_met: false }],
+          })),
+        }),
+      ),
     );
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByText("No usable result: bench CPU at its limit")).toBeInTheDocument();

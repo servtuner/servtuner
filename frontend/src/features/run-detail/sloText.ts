@@ -21,6 +21,11 @@ function missedSlo(result: SloResult, failed: boolean): string {
   return `${name} was ${format(result.observed)}, over its ${format(result.threshold)} SLO`;
 }
 
+/** Whether the analysis judged any SLO: a stage lists a result for each one the run sets. */
+export function setsNoSlo(analysis: AnalysisResult): boolean {
+  return analysis.stages.length > 0 && analysis.stages.every((stage) => (stage.slo_results ?? []).length === 0);
+}
+
 /**
  * Why no stage held every SLO, stage by stage: an invalid stage says what made it so, a valid one
  * the SLO it missed. "Stage 0: TTFT p95 was 620 ms, over its 500 ms SLO; stage 1 is not valid: …"
