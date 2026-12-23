@@ -638,6 +638,19 @@ describe("tuning", () => {
     expect(screen.getByText(/^Knobs:/)).toHaveTextContent(/8$/);
   });
 
+  it("says a configuration that booted and whose runs failed was ruled out, not that it did not boot", async () => {
+    const entry = {
+      ...done.history[0],
+      action: "run",
+      run_ids: ["r1", "r2"],
+      boot_result: { knobs: {}, outcome: "infeasible", reason: "its runs failed: connection refused" },
+    };
+    server.use(http.get(`${API}/tuning-sessions/:id`, () => HttpResponse.json({ ...done, history: [entry] })));
+    renderApp(`/tuning/${session.id}`);
+    expect(await screen.findByText("Ruled out: its runs failed: connection refused")).toBeInTheDocument();
+    expect(screen.queryByText(/Did not boot/)).toBeNull();
+  });
+
   it("asks to approve a step, then shows the recommended command line", async () => {
     let approved = false;
     server.use(
