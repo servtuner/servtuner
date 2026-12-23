@@ -3,6 +3,7 @@ import { NumberField } from "../../components/NumberField";
 import { useRuns } from "../../api/hooks";
 import type { PlanRequest } from "../../api/types";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { nameWithId } from "../../components/runName";
 import { scalesOut } from "../../api/runStatus";
 import { DEFAULT_REPLICA_HEADROOM } from "./slos";
 
@@ -35,7 +36,7 @@ export function PlanInputs({
   const runs = useRuns({ status: "succeeded", limit: RUN_CHOICES });
   const choices = (runs.data ?? []).map((run) => ({
     value: run.id,
-    label: `${run.name} (…${run.id.slice(-6)})`,
+    label: nameWithId(run),
   }));
   // Replicas, zones and N+1 apply to routers; a model server is planned as one server. A run not listed
   // (its type unknown here) keeps them shown.
