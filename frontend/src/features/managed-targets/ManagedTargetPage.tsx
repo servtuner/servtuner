@@ -13,7 +13,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KV_OFFLOAD_KNOB, LMCACHE_PLACEMENT_LABEL } from "../../api/kvOffload";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
@@ -27,6 +27,7 @@ import {
   useSaveManagedTarget,
 } from "../../api/hooks";
 import type { KnobDescription, ManagedTarget, ManagedTargetReadiness, VllmKnobs } from "../../api/types";
+import { LoadError } from "../../components/LoadError";
 import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
@@ -55,7 +56,14 @@ export function ManagedTargetPage() {
   const target = useManagedTarget(targetId);
   if (target.isPending) return <Loader size="sm" aria-label="Loading the managed server" />;
   if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
-    return <QueryError title="Could not load the managed server" error={target.error} />;
+    return (
+      <LoadError
+        title="Could not load the managed server"
+        error={target.error}
+        to="/managed-targets"
+        back="Back to managed servers"
+      />
+    );
   return <ManagedTargetView target={target.data} />;
 }
 
@@ -137,6 +145,14 @@ function ManagedTargetView({ target }: { target: ManagedTarget }) {
               Tune
             </Button>
           )}
+          <Button
+            variant="default"
+            disabled={writeGate.disabled || editing !== null}
+            title={writeGate.title ?? (editing ? "Editing it below" : undefined)}
+            onClick={() => setEditing(target)}
+          >
+            Edit
+          </Button>
           <Button
             variant="default"
             disabled={!isUp || writeGate.disabled}
@@ -428,9 +444,13 @@ function Details({
   setEditing: (target: ManagedTarget | null) => void;
 }) {
   const sidecarDefaults = useRunDefaults().data;
-  const editGate = useServerGate("targets.write", target.id);
   const isEditing = editing !== null;
   const [isOpen, setIsOpen] = useState(false);
+  // Edit is at the top of the page and the form in here, below what the page shows of a running server.
+  const section = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isEditing) section.current?.scrollIntoView({ block: "start" });
+  }, [isEditing]);
   const spec = target.spec;
   const rows: [string, React.ReactNode][] =
     spec.placement === "host"
@@ -483,7 +503,9 @@ function Details({
   return (
     // Folded: what servtuner deploys matters when editing it, not on every visit. Editing keeps it open.
     <Accordion
+      ref={section}
       variant="contained"
+      transitionDuration={0} // open before the scroll to it
       maw={900}
       value={isOpen || isEditing ? "details" : null}
       onChange={(value) => setIsOpen(value === "details")}
@@ -492,13 +514,6 @@ function Details({
         <Accordion.Control>Details</Accordion.Control>
         <Accordion.Panel>
           <Stack gap="sm">
-            {!isEditing && (
-              <Group justify="flex-end">
-                <Button variant="default" size="xs" {...editGate} onClick={() => setEditing(target)}>
-                  Edit
-                </Button>
-              </Group>
-            )}
             {isEditing ? (
               <Paper withBorder p="md" radius="sm">
                 <ManagedTargetForm
@@ -512,8 +527,10 @@ function Details({
                   onCancel={() => setEditing(null)}
                 />
                 <Text size="xs" c="dimmed" mt="sm">
-                  Saving changes nothing that is running: the next deploy uses them. Moving LMCache is the exception: it
-                  redeploys a running server.
+                  Saving changes nothing that is running: the next deploy uses them.
+                  {spec.placement === "kubernetes" &&
+                    spec.kv_offload &&
+                    " Moving LMCache is the exception: it redeploys a running server."}
                 </Text>
               </Paper>
             ) : (
@@ -570,7 +587,7 @@ function RunsOn({ hostId }: { hostId: string | null }) {
   if (!hostId)
     return (
       <Text c="dimmed" size="sm">
-        No host named: edit the target to pick the machine it runs on, with its hardware and price.
+        No host named: edit the server to pick the machine it runs on, with its hardware and price.
       </Text>
     );
   if (!host) return null;
