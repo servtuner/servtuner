@@ -89,6 +89,11 @@ def test_followups_of_a_run_without_an_experiment_get_one(
     # The source run joins them: it is what the change is compared with.
     listed = client.get(f"/runs?experiment={expected}").json()
     assert {run["id"] for run in listed} == {run_id, *(run["id"] for run in runs)}
+    # Another knob's follow-up goes there too, or it would leave the source run out.
+    path = run_bundle_dir(data_dir, run_id) / "recommendations.json"
+    path.write_text(path.read_text().replace("bifrost.concurrency", "bifrost.buffer_size"))
+    (other,) = client.post(f"/runs/{run_id}/followup", json=body | {"repeats": 1}).json()["runs"]
+    assert other["experiment"] == expected and "bifrost.buffer_size" in other["knobs"]
 
 
 def test_a_named_experiment_wins_over_the_source_runs(client: TestClient, data_dir: Path) -> None:
