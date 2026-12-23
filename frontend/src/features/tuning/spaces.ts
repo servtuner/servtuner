@@ -93,7 +93,7 @@ export function withObjective(text: string, objective: string): string {
 // least this many requests; a session's SLOs are all p95.
 const P95_MIN_REQUESTS = 200;
 /** The api's stage_duration when the form leaves it empty. */
-export const DEFAULT_STAGE_DURATION = "90s";
+export const DEFAULT_STAGE_DURATION = "100s";
 
 /**
  * Why the probe ladder could judge too little, or null: no probe stage reaches the requests a

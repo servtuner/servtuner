@@ -99,7 +99,7 @@ describe("shortStageWarning", () => {
   const space = (rates: string) => `knobs: {}\nladder:\n  probe_rps: ${rates}\n`;
 
   it("says nothing while two probe stages reach the requests a p95 needs", () => {
-    expect(shortStageWarning(space("[2, 4, 8]"), "")).toBeNull(); // 90s: 360 and 720
+    expect(shortStageWarning(space("[2, 4, 8]"), "")).toBeNull(); // 100s: 400 and 800
     expect(shortStageWarning("knobs: {}\n", "10s")).toBeNull(); // bench's own ladder
   });
 
@@ -116,6 +116,6 @@ describe("shortStageWarning", () => {
   });
 
   it("says nothing of a one-rate ladder whose stage can judge", () => {
-    expect(shortStageWarning(space("[5]"), "")).toBeNull(); // 450 requests at 90s
+    expect(shortStageWarning(space("[5]"), "")).toBeNull(); // 500 requests at 100s
   });
 });
