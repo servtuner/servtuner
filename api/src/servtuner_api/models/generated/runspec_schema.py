@@ -2,7 +2,7 @@
 #   filename:  runspec.schema.json
 
 from __future__ import annotations
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, RootModel
 from enum import Enum
 from . import common_schema
@@ -192,7 +192,9 @@ class Prometheus(BaseModel):
     ] = []
     optional_catalogs: Annotated[list[str], Field(description="Collected only if detected.")] = []
     extra_queries: Annotated[list[ExtraQuery], Field(validate_default=True)] = []
-    step: Annotated[common_schema.Duration, Field(validate_default=True)] = "5s"
+    step: Annotated[common_schema.Duration, Field(validate_default=True)] = cast(
+        "common_schema.Duration", "5s"
+    )
 
 
 class StageValidity(BaseModel):
@@ -200,7 +202,9 @@ class StageValidity(BaseModel):
         extra="forbid",
     )
     min_achieved_rps_ratio: Annotated[float, Field(gt=0.0, le=1.0)] = 0.97
-    max_send_lag_p99: Annotated[common_schema.Duration, Field(validate_default=True)] = "50ms"
+    max_send_lag_p99: Annotated[common_schema.Duration, Field(validate_default=True)] = cast(
+        "common_schema.Duration", "50ms"
+    )
 
 
 class LimitsPolicy(Enum):
@@ -602,7 +606,7 @@ class Load(BaseModel):
     warmup: Annotated[
         common_schema.Duration,
         Field(description="Excluded from summaries, kept in raw data.", validate_default=True),
-    ] = "30s"
+    ] = cast("common_schema.Duration", "30s")
     prime: Annotated[
         Prime,
         Field(
@@ -694,7 +698,7 @@ class Analysis(BaseModel):
             description="How long a pod runs between restarts; with a significant memory slope the memory limit allows for this much growth.",
             validate_default=True,
         ),
-    ] = "24h"
+    ] = cast("common_schema.Duration", "24h")
     burst_factor: Annotated[
         float,
         Field(

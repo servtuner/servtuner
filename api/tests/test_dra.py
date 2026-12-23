@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, override
 
 import pytest
@@ -184,7 +185,7 @@ class ListingClient:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, Any]] = []
 
-    def list(self, resource: Any, namespace: Any = None, labels: Any = None) -> list[Any]:
+    def list(self, resource: Any, namespace: Any = None, labels: Any = None) -> Sequence[Any]:
         self.calls.append((resource.__name__, namespace))
         return []
 
