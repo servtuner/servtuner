@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useHosts, useTarget, useTargetActions } from "../../api/hooks";
 import type { CredentialStatus, TargetCheckView } from "../../api/types";
+import { LoadError } from "../../components/LoadError";
 import { CheckResults } from "../../components/CheckResults";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryError } from "../../components/QueryError";
@@ -31,14 +32,7 @@ export function TargetPage() {
 
   if (target.isPending) return <Loader size="sm" aria-label="Loading the target" />;
   if (target.isLoadingError || (target.isError && isPermanentError(target.error)))
-    return (
-      <Stack gap="md" align="flex-start">
-        <QueryError title="Could not load the target" error={target.error} />
-        <Anchor component={Link} to="/targets" size="sm">
-          Back to targets
-        </Anchor>
-      </Stack>
-    );
+    return <LoadError title="Could not load the target" error={target.error} to="/targets" back="Back to targets" />;
   const saved = target.data;
   const check = shown ?? saved.last_check ?? undefined;
 

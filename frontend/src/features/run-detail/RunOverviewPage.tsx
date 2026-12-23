@@ -1,3 +1,4 @@
+import { LoadError } from "../../components/LoadError";
 import { ModelName } from "../../components/ModelName";
 import { PresetName } from "../../components/PresetName";
 import { Accordion, Anchor, Code, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
@@ -193,16 +194,12 @@ export function RunOverviewPage() {
   if (run.isLoadingError || (run.isError && isPermanentError(run.error))) {
     const isNotFound = run.error instanceof ApiError && run.error.status === 404;
     return (
-      <Stack>
-        {isNotFound ? (
-          <QueryError title="Run not found" error={new Error(`No run has the ID ${runId}.`)} />
-        ) : (
-          <QueryError title="Could not load run" error={run.error} />
-        )}
-        <Anchor component={Link} to="/runs">
-          Back to runs
-        </Anchor>
-      </Stack>
+      <LoadError
+        title={isNotFound ? "Run not found" : "Could not load run"}
+        error={isNotFound ? new Error(`No run has the ID ${runId}.`) : run.error}
+        to="/runs"
+        back="Back to runs"
+      />
     );
   }
 

@@ -4,8 +4,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useGate } from "../../api/auth";
 import { useDeleteHost, useHost, useManagedTargets, useReadHostMachine, useSaveHost } from "../../api/hooks";
 import type { Host } from "../../api/types";
+import { LoadError } from "../../components/LoadError";
 import { ConfirmButton } from "../../components/ConfirmButton";
-import { QueryError } from "../../components/QueryError";
 import { TimeValue } from "../../components/TimeValue";
 import { HostForm } from "./HostForm";
 import { hardwareLine, priceLine } from "./summary";
@@ -17,14 +17,7 @@ export function HostPage() {
   const host = useHost(hostId);
   if (host.isPending) return <Loader aria-label="Loading host" />;
   if (host.isLoadingError || (host.isError && isPermanentError(host.error)))
-    return (
-      <Stack>
-        <QueryError title="Could not load the host" error={host.error} />
-        <Anchor component={Link} to="/settings">
-          Back to Settings
-        </Anchor>
-      </Stack>
-    );
+    return <LoadError title="Could not load the host" error={host.error} to="/settings" back="Back to Settings" />;
   return <HostView host={host.data} />;
 }
 
