@@ -506,6 +506,7 @@ function Details({
       ref={section}
       variant="contained"
       transitionDuration={0} // open before the scroll to it
+      style={{ scrollMarginTop: "calc(var(--app-shell-header-height, 56px) + var(--mantine-spacing-sm))" }}
       maw={900}
       value={isOpen || isEditing ? "details" : null}
       onChange={(value) => setIsOpen(value === "details")}
