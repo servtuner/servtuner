@@ -1,4 +1,4 @@
-import { Badge, Group, List, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Group, Stack, Table, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 import type { Plan } from "../../api/types";
 import { formatBytes, formatCores, formatNumber, formatPercent } from "../../components/format";
@@ -20,7 +20,7 @@ const CHECK_LABEL: Record<Check["status"], string> = {
 };
 const CONFIDENCE_COLOR: Record<Tier["confidence"], string> = { high: "teal", medium: "yellow", low: "gray" };
 
-/** The plan per tier, each value against the baseline when overrides change it. */
+/** The checks (a tier's warnings are among them), then the plan per tier, each value against the baseline when overrides change it. */
 export function PlanResults({ plan, baseline, stale }: { plan: Plan; baseline?: Plan; stale: boolean }) {
   return (
     <Stack gap="lg" style={{ opacity: stale ? 0.6 : 1 }} aria-busy={stale}>
@@ -227,13 +227,6 @@ function TierCard({ tier, before }: { tier: Tier; before?: Tier }) {
             </Badge>
           ))}
         </Group>
-      )}
-      {(tier.warnings ?? []).length > 0 && (
-        <List size="sm" c="orange">
-          {(tier.warnings ?? []).map((warning) => (
-            <List.Item key={warning}>{warning}</List.Item>
-          ))}
-        </List>
       )}
     </Stack>
   );
