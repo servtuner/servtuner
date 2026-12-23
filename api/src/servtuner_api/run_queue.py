@@ -30,17 +30,17 @@ def server_of(spec_raw: bytes) -> tuple[str, int | None] | None:
     return url.hostname.rstrip("."), port or DEFAULT_PORTS.get(url.scheme)
 
 
-def run_ahead(run: RunRow, unfinished: Iterable[RunRow]) -> RunRow | None:
-    """The run that ``run`` waits for, or None when it may start: the one sending load to its
-    server, else the oldest created before it. ``unfinished`` holds pending and started runs."""
-    server = server_of(run.spec_raw)
-    if server is None:
-        return None
-    ahead = [
-        other
-        for other in unfinished
-        if other.id != run.id
-        and (other.status != RunStatus.PENDING or other.id < run.id)
-        and server_of(other.spec_raw) == server
-    ]
-    return min(ahead, key=lambda other: (other.status == RunStatus.PENDING, other.id), default=None)
+def runs_ahead(unfinished: Iterable[RunRow]) -> dict[str, RunRow]:
+    """Each waiting run's id, with the run at the head of its server's line: the one sending load,
+    else the oldest one waiting. A pending run that is not here may start. ``unfinished`` holds
+    every pending and started run."""
+    head: dict[tuple[str, int | None], RunRow] = {}
+    ahead: dict[str, RunRow] = {}
+    for run in sorted(unfinished, key=lambda run: (run.status == RunStatus.PENDING, run.id)):
+        server = server_of(run.spec_raw)
+        if server is None:
+            continue
+        first = head.setdefault(server, run)
+        if first is not run and run.status == RunStatus.PENDING:
+            ahead[run.id] = first
+    return ahead

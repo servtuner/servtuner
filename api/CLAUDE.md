@@ -110,6 +110,8 @@ Runs of one server (the endpoint's host and port) take turns, since each would
 measure the other's load (`run_queue.py`): a run stays `pending`, with the run
 ahead of it in `waits_for`, until those before it have ended. The end of a run
 launches the next one; a restart and the scheduler's tick launch what was missed.
+A run is checked again when its turn comes, with its author's rights then. A
+tuning session deploys only while no one else's run is on its server.
 
 At startup the api watches every run left unfinished by an earlier process
 (`RunService._rewatch_unfinished`): the Kubernetes runner finds its Job, and the

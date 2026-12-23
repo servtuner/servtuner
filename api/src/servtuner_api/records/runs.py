@@ -27,7 +27,7 @@ from servtuner_api.records.base import (
     is_final,
     utc_now,
 )
-from servtuner_api.run_queue import run_ahead
+from servtuner_api.run_queue import runs_ahead
 from servtuner_api.runner import RunnerState, RunnerStatus
 
 # The advisory lock a launch holds while it looks for a run ahead of it.
@@ -110,13 +110,14 @@ class RunRecords(Records):
     def mark_launching(self, run_id: str, token_hash: str, token_expires_at: datetime) -> bool:
         """Pending to launching, with the run token of this launch; False when it must not launch:
         it is no longer pending (cancelled), or another run is ahead of it on its server. One
-        launch is decided at a time, so two runs cannot both find the server free."""
+        launch is decided at a time (the lock): an older run whose insert commits just after a
+        newer one looked would otherwise find the server free too."""
         with self._sessions.begin() as session:
             session.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": LAUNCH_ORDER_LOCK_KEY}
             )
             run = self._locked(session, run_id)
-            if run.status != RunStatus.PENDING or run_ahead(run, self._unfinished(session)):
+            if run.status != RunStatus.PENDING or run_id in runs_ahead(self._unfinished(session)):
                 return False
             run.status = RunStatus.LAUNCHING
             run.token_hash, run.token_expires_at = token_hash, token_expires_at

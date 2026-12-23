@@ -7,16 +7,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from servtuner_api.auth.principal import Role
 from servtuner_api.database import create_session_factory
 from servtuner_api.records.repository import RunRepository
+from servtuner_api.runner import RunnerState
+from servtuner_api.schedules import SCHEDULE_LABEL
 from servtuner_api.targets.secret_use import refused_secrets
+from servtuner_api.tuning.models import SESSION_LABEL
 from tests.conftest import build_service
 from tests.support.auth import AuthApp, auth_app, auth_settings
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import OPEN_TARGET, run_spec_bytes
+from tests.support.waiting import wait_until
 from tests.test_followup_api import recommendations_with_knob
 
 PLAIN = {"enabled": False}
@@ -270,3 +275,69 @@ def test_an_operators_schedule_stops_when_its_target_moves(
     assert run_due(2) == []
     note = app.client.get(f"/schedules/{schedule_id}").json()["last_note"]
     assert "target.auth: only an admin" in note
+
+
+def ended(app: AuthApp, run_id: str) -> dict[str, Any]:
+    """The run once its line has moved on: launched, or refused in its turn."""
+    wait_until(
+        lambda: app.client.get(f"/runs/{run_id}").json()["status"] != "pending", "its turn to come"
+    )
+    run: dict[str, Any] = app.client.get(f"/runs/{run_id}").json()
+    return run
+
+
+def test_a_run_that_waited_is_checked_again_when_its_turn_comes(
+    app: AuthApp, saved: dict[str, Any]
+) -> None:
+    first, second = (app.client.post("/runs", json=spec_for(saved)).json() for _ in range(2))
+    app.login("root")
+    target_id = app.client.get("/targets").json()[0]["id"]
+    moved = {**SAVED, "target": {**SAVED["target"], "endpoint": "http://new.example/v1"}}  # type: ignore[dict-item]
+    assert app.client.put(f"/targets/{target_id}", json=moved).status_code == 200
+    app.runner.finish(first["id"], RunnerState.SUCCEEDED, exit_code=0)
+    run = ended(app, second["id"])
+    assert run["status"] == "failed" and "only an admin" in run["failure_message"]
+    assert second["id"] not in app.runner.requests
+
+
+def test_a_demoted_admins_waiting_run_loses_their_rights(
+    app: AuthApp, saved: dict[str, Any]
+) -> None:
+    app.login("root")
+    foreign = spec_for({**saved, "auth": OTHER})
+    first, second, third = (app.client.post("/runs", json=foreign).json() for _ in range(3))
+    app.runner.finish(first["id"], RunnerState.SUCCEEDED, exit_code=0)
+    ended(app, second["id"])
+    assert second["id"] in app.runner.requests, "an admin's run launches in its turn"
+    root = app.store.user_by_username("root")
+    assert root is not None
+    app.store.update_user(root.id, role=Role.OPERATOR.value)
+    app.login("op")
+    app.runner.finish(second["id"], RunnerState.SUCCEEDED, exit_code=0)
+    assert ended(app, third["id"])["status"] == "failed"
+
+
+def test_a_waiting_scheduled_run_keeps_its_schedules_rights_and_a_label_gives_none(
+    app: AuthApp, saved: dict[str, Any], engine: Engine
+) -> None:
+    app.login("root")
+    foreign = schedule_for({**saved, "auth": OTHER})
+    schedule_id = app.client.post("/schedules", json=foreign).json()["id"]
+    app.login("op")
+    ahead = app.client.post("/runs", json=spec_for(saved)).json()
+    triggered = app.client.post(f"/schedules/{schedule_id}/trigger").json()
+    # An operator's own run that claims to be the schedule's and a session's.
+    labels = {SCHEDULE_LABEL: schedule_id, SESSION_LABEL: "x"}
+    claimed = {**spec_for(saved), "labels": labels}
+    posted = app.client.post("/runs", json=claimed).json()
+    moved = {**claimed, "target": {**claimed["target"], "auth": OTHER}}
+    with engine.begin() as connection:  # as if what it names had stopped being allowed
+        connection.execute(
+            text("UPDATE runs SET spec_raw = :spec WHERE id = :id"),
+            {"spec": json.dumps(moved).encode(), "id": posted["id"]},
+        )
+    app.runner.finish(ahead["id"], RunnerState.SUCCEEDED, exit_code=0)
+    ended(app, triggered["id"])
+    assert triggered["id"] in app.runner.requests
+    app.runner.finish(triggered["id"], RunnerState.SUCCEEDED, exit_code=0)
+    assert ended(app, posted["id"])["status"] == "failed"

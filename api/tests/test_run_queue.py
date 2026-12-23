@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 
 from servtuner_api.app import create_app
-from servtuner_api.run_queue import server_of
+from servtuner_api.database import RunRow
+from servtuner_api.run_queue import runs_ahead, server_of
 from servtuner_api.runner import RunnerState
 from tests.conftest import build_service
 from tests.support.fake_runner import FakeRunner
@@ -123,3 +124,18 @@ def test_a_restarted_api_launches_the_runs_left_waiting(
     with TestClient(create_app(lambda: build_service(engine, restarted, data_dir))) as again:
         wait_until(lambda: second["id"] in restarted.requests, "the waiting run to launch")
         assert status_of(again, first["id"]) == "failed"
+
+
+def test_a_waiting_run_names_the_head_of_its_line() -> None:
+    runs = [
+        RunRow(id=f"{number:026}", status=status, spec_raw=run_spec_bytes(target=OPEN_TARGET))
+        for number, status in enumerate(["pending", "running", "pending", "pending"])
+    ]
+    ahead = runs_ahead(runs)
+    assert {run_id: run.id for run_id, run in ahead.items()} == {
+        run.id: runs[1].id for run in (runs[0], runs[2], runs[3])
+    }
+    assert set(runs_ahead([run for run in runs if run.status == "pending"])) == {
+        runs[2].id,
+        runs[3].id,
+    }

@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from servtuner_api.auth.authorship import author_may
+from servtuner_api.auth.principal import Action
 from servtuner_api.bundles import (
     SUMMARY_FILE,
     BundleFile,
@@ -73,14 +75,16 @@ from servtuner_api.records.base import (
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.resources.runs import RunResource
 from servtuner_api.run_metrics import run_metric_rows
-from servtuner_api.run_queue import run_ahead
+from servtuner_api.run_queue import runs_ahead, server_of
 from servtuner_api.runner import LaunchRequest, RunHandle, Runner, RunnerState, RunnerStatus
 from servtuner_api.scenarios import ScenarioService
 from servtuner_api.schedule_service import ScheduleService, measurements
+from servtuner_api.schedules import SCHEDULE_LABEL, labelled_spec
 from servtuner_api.specs import SpecValidator, ValidationReport
 from servtuner_api.targets.checker import TargetChecker
 from servtuner_api.targets.service import TargetService
 from servtuner_api.tokens import hash_run_token, new_run_token, run_token_matches, token_expiry
+from servtuner_api.tuning.models import SESSION_LABEL
 from servtuner_api.tuning.proposer import Proposer
 from servtuner_api.tuning.service import TuningService
 
@@ -156,6 +160,7 @@ class RunService:
             default_prometheus,
             checks_users=checks_users,
         )
+        self._checks_users = checks_users
         self._runner = runner
         self._store = store
         self._run_token_ttl_seconds = run_token_ttl_seconds
@@ -209,7 +214,7 @@ class RunService:
         measured = measurements(self._repository, [run.id for run in runs])
         usernames = self._repository.usernames({run.created_by for run in runs if run.created_by})
         is_any_pending = any(run.status == RunStatus.PENDING for run in runs)
-        unfinished = self._repository.unfinished_runs() if is_any_pending else []
+        ahead = runs_ahead(self._repository.unfinished_runs()) if is_any_pending else {}
         return [
             RunResource.from_row(
                 run,
@@ -217,7 +222,7 @@ class RunService:
                 measured[run.id].slo_max_rps if measured[run.id].is_usable else None,
                 usernames.get(run.created_by) if run.created_by else None,
                 measured[run.id].quality_grade,
-                run_ahead(run, unfinished) if run.status == RunStatus.PENDING else None,
+                ahead.get(run.id),
             )
             for run in runs
         ]
@@ -494,10 +499,50 @@ class RunService:
             watcher.start()
 
     def _launch_waiting(self) -> None:
-        """Launch every pending run with no run ahead of it on its server, oldest first."""
-        for run in self._repository.unfinished_runs():
-            if run.status == RunStatus.PENDING and not self._stopping.is_set():
-                self._launch(run.id, upgrade_legacy_run_spec_raw(run.spec_raw))
+        """Launch the pending runs whose turn it is, until every server has one or none waits."""
+        while not self._stopping.is_set():
+            unfinished = self._repository.unfinished_runs()
+            ahead = runs_ahead(unfinished)
+            turns = [
+                run for run in unfinished if run.status == RunStatus.PENDING and run.id not in ahead
+            ]
+            if not turns:
+                return
+            for run in turns:
+                self._launch_in_turn(run)
+
+    def _launch_in_turn(self, run: RunRow) -> None:
+        """Launch a run that waited, unless its author may no longer use a Secret it names: the
+        saved target it was created for, or their role, can have changed since."""
+        spec_raw = upgrade_legacy_run_spec_raw(run.spec_raw)
+        try:
+            self.check_secrets(json.loads(spec_raw), any_secret=self._author_may_any_secret(run))
+        except InvalidDocumentError as error:
+            reason = "not launched when its turn came: " + "; ".join(error.violations)
+            self._repository.mark_launch_failed(run.id, reason)
+            return
+        self._launch(run.id, spec_raw)
+
+    def _author_may_any_secret(self, run: RunRow) -> bool:
+        """Whose rights a run has. Labels alone prove nothing, since a user can write any: a run
+        is a schedule's when it is that schedule's own RunSpec, and a session's when no user
+        created it."""
+        schedule_id = run.labels.get(SCHEDULE_LABEL)
+        schedule = self._repository.get_schedule(schedule_id) if schedule_id else None
+        author = run.created_by
+        if schedule is not None and run.spec_raw == labelled_spec(schedule.spec_raw, schedule.id):
+            author = schedule.created_by
+        elif author is None and SESSION_LABEL in run.labels:
+            return True  # servtuner wrote it, from the managed target an admin saved
+        return author_may(
+            self._repository, author, Action.SECRETS_WRITE, checks_users=self._checks_users
+        )
+
+    def unfinished_on(self, endpoint: str) -> list[RunRow]:
+        """The runs pending or started on the server at ``endpoint``."""
+        server = server_of(json.dumps({"target": {"endpoint": endpoint}}).encode())
+        runs = self._repository.unfinished_runs()
+        return [run for run in runs if server_of(run.spec_raw) == server]
 
     def _launch(self, run_id: str, spec_raw: bytes) -> None:
         """Launch the run's job with a run token minted now: unique to this launch, so a
