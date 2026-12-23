@@ -467,11 +467,12 @@ describe("managed target page", () => {
       }),
     );
     renderApp(PAGE);
-    await user.click(await screen.findByRole("button", { name: "Details" }));
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" })); // at the top: Details opens with the form
     const memory = screen.getByLabelText("Memory");
     await user.clear(memory);
     await user.type(memory, "96Gi");
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.queryByText(/Moving LMCache/)).toBeNull(); // it has none
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(saved?.spec).toMatchObject({ memory: "96Gi", gpus: 2, image: "vllm/vllm-openai:v0.34.0" }),
