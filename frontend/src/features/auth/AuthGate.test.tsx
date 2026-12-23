@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -118,6 +118,43 @@ describe("the auth gate", () => {
     await userAction.type(screen.getByLabelText(/Password/), "right password");
     await userAction.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("banner")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["signs out", true],
+    ["loses the session", false],
+  ])("forgets what was typed in New run when the user %s, before the next one signs in", async (_, signsOut) => {
+    const state = serveStatus(local({ user: user() }));
+    server.use(
+      http.post(`${API}/auth/logout`, () => {
+        state.status = local();
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(`${API}/auth/login`, () => {
+        state.status = local({ user: user({ id: "01USER0000000000000000000B", username: "bob" }) });
+        return HttpResponse.json<AuthUser>(user());
+      }),
+    );
+    const { router, queryClient } = renderApp("/runs/new");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "adas-draft");
+    await act(() => router.navigate("/targets"));
+    if (signsOut) {
+      await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out", hidden: true }));
+    } else {
+      state.status = local();
+      server.use(http.get(`${API}/targets`, () => HttpResponse.json({ detail: "no session" }, { status: 401 })));
+      await act(() => queryClient.refetchQueries({ queryKey: ["targets"] }));
+      server.use(http.get(`${API}/targets`, () => HttpResponse.json([])));
+    }
+    await userEvent.type(await screen.findByLabelText(/Username/), "bob");
+    await userEvent.type(screen.getByLabelText(/Password/), "right password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("banner")).toBeInTheDocument();
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole("textbox", { name: "Name" })).not.toHaveValue("adas-draft");
   });
 
   it("says so when the api signs in but the browser drops the session cookie (plain HTTP)", async () => {
