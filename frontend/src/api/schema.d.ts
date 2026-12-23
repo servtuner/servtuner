@@ -5966,6 +5966,7 @@ export interface components {
             summary?: components["schemas"]["Summary"] | null;
             /** Target Type */
             target_type: string;
+            waits_for?: components["schemas"]["WaitsFor"] | null;
             /** Workload Preset */
             workload_preset?: string | null;
         };
@@ -6045,6 +6046,7 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Target Type */
             target_type: string;
+            waits_for?: components["schemas"]["WaitsFor"] | null;
             /** Workload Preset */
             workload_preset?: string | null;
         };
@@ -6815,7 +6817,7 @@ export interface components {
             };
             /**
              * Stage Duration
-             * @default 90s
+             * @default 100s
              */
             stage_duration: string;
             /**
@@ -8407,6 +8409,16 @@ export interface components {
             commit: string;
             /** Version */
             version: string;
+        };
+        /**
+         * WaitsFor
+         * @description The run ahead on the same server (run_queue.py).
+         */
+        WaitsFor: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** Warning */
         Warning: string;

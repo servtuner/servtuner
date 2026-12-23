@@ -1,6 +1,5 @@
 """Run resources: a run, its detail, events, files, follow-ups, deletes and defaults."""
 
-import json
 from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -8,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from servtuner_api.database import RunEventRow, RunRow
+from servtuner_api.documents import spec_string
 from servtuner_api.indexing import QualityGrade
 from servtuner_api.managed_targets.kv_offload import DEFAULT_SIDECAR_DEVICE_CLASS
 from servtuner_api.models import Event, Summary
@@ -15,17 +15,6 @@ from servtuner_api.records.base import RunStatus
 
 if TYPE_CHECKING:  # deletion imports tuning, which imports this module
     from servtuner_api.deletion import RunDeleteImpact
-
-
-def spec_string(spec_raw: bytes, *path: str) -> str | None:
-    """A string field of the stored spec (JSON, as the service stores it), or None."""
-    try:
-        node: object = json.loads(spec_raw)
-    except ValueError:
-        return None
-    for key in path:
-        node = node.get(key) if isinstance(node, dict) else None
-    return node if isinstance(node, str) else None
 
 
 def model_of(spec_raw: bytes) -> str | None:
@@ -36,6 +25,13 @@ def model_of(spec_raw: bytes) -> str | None:
 def workload_preset_of(spec_raw: bytes) -> str | None:
     """RunSpec workload.preset (``name@version``), kept as submitted."""
     return spec_string(spec_raw, "workload", "preset")
+
+
+class WaitsFor(BaseModel):
+    """The run ahead on the same server (run_queue.py)."""
+
+    id: str
+    name: str
 
 
 class RunResource(BaseModel):
@@ -76,6 +72,8 @@ class RunResource(BaseModel):
     # started by servtuner itself (a schedule or a tuning session).
     created_by: str | None = None
     created_by_username: str | None = None
+    # Only while pending: the run this one waits for, since both send load to the same server.
+    waits_for: WaitsFor | None = None
 
     @classmethod
     def from_row(
@@ -85,6 +83,7 @@ class RunResource(BaseModel):
         slo_max_rps: float | None = None,
         created_by_username: str | None = None,
         quality_grade: QualityGrade | None = None,
+        waits_for: RunRow | None = None,
     ) -> RunResource:
         return cls(
             id=row.id,
@@ -110,6 +109,7 @@ class RunResource(BaseModel):
             quality_grade=quality_grade,
             created_by=row.created_by,
             created_by_username=created_by_username,
+            waits_for=WaitsFor(id=waits_for.id, name=waits_for.name) if waits_for else None,
         )
 
 

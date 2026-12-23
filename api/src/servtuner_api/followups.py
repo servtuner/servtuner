@@ -20,6 +20,12 @@ def followup_experiment(run_name: str, knob: str) -> str:
     return f"{run_name}-{re.sub(r'[^a-z0-9]+', '-', knob.lower()).strip('-')}"
 
 
+def followup_name(run_name: str, repeat: int, repeats: int) -> str:
+    """``<run name>-followup``, numbered when there are several, within a name's 63 characters."""
+    suffix = f"-followup-{repeat}" if repeats > 1 else "-followup"
+    return run_name[: 63 - len(suffix)].rstrip("-") + suffix
+
+
 def followup_document(
     run: RunRow,
     recommendations: Recommendations | None,
@@ -49,7 +55,6 @@ def followup_document(
     document["experiment"] = (
         experiment or document.get("experiment") or followup_experiment(run.name, knob)
     )
-    document["name"] = f"{document['name']}-followup"[:63]
     return document, recommendation
 
 

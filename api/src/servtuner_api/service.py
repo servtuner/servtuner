@@ -10,6 +10,7 @@ import logging
 import threading
 from collections import deque
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -40,7 +41,7 @@ from servtuner_api.errors import (
     NotAwaitingError,
 )
 from servtuner_api.experiments import ExperimentService
-from servtuner_api.followups import followup_document, target_patch
+from servtuner_api.followups import followup_document, followup_name, target_patch
 from servtuner_api.hosts import HostService
 from servtuner_api.ids import new_ulid
 from servtuner_api.legacy import upgrade_bundle_document, upgrade_legacy_run_spec_raw
@@ -58,13 +59,12 @@ from servtuner_api.models import (
     validate,
 )
 from servtuner_api.models.generated.bundle.recommendations_schema import Recommendation
+from servtuner_api.models.generated.events_schema import ReportedState
 from servtuner_api.models.generated.gpu_catalog_schema import GpuCatalog
 from servtuner_api.models.generated.knob_catalog_schema import KnobCatalogServer as KnobServer
 from servtuner_api.planner import Planner
 from servtuner_api.price_book import PriceBookService
 from servtuner_api.records.base import (
-    REWATCH_LIMIT,
-    UNFINISHED_LAUNCHED,
     RunFilters,
     RunStatus,
     is_final,
@@ -73,6 +73,7 @@ from servtuner_api.records.base import (
 from servtuner_api.records.repository import RunRepository
 from servtuner_api.resources.runs import RunResource
 from servtuner_api.run_metrics import run_metric_rows
+from servtuner_api.run_queue import run_ahead
 from servtuner_api.runner import LaunchRequest, RunHandle, Runner, RunnerState, RunnerStatus
 from servtuner_api.scenarios import ScenarioService
 from servtuner_api.schedule_service import ScheduleService, measurements
@@ -207,6 +208,8 @@ class RunService:
         """The runs as resources, with their usable SLO-max read from run_metrics in one query."""
         measured = measurements(self._repository, [run.id for run in runs])
         usernames = self._repository.usernames({run.created_by for run in runs if run.created_by})
+        is_any_pending = any(run.status == RunStatus.PENDING for run in runs)
+        unfinished = self._repository.unfinished_runs() if is_any_pending else []
         return [
             RunResource.from_row(
                 run,
@@ -214,6 +217,7 @@ class RunService:
                 measured[run.id].slo_max_rps if measured[run.id].is_usable else None,
                 usernames.get(run.created_by) if run.created_by else None,
                 measured[run.id].quality_grade,
+                run_ahead(run, unfinished) if run.status == RunStatus.PENDING else None,
             )
             for run in runs
         ]
@@ -291,6 +295,10 @@ class RunService:
                 self.schedules.run_due(utc_now())
             except Exception:  # no database yet, or a transient error: the next tick retries
                 logger.exception("launching due schedules failed")
+            try:  # a run that ended launches the next one itself; this covers one that could not
+                self._launch_waiting()
+            except Exception:
+                logger.exception("launching waiting runs failed")
 
     def _tuning_loop(self) -> None:
         while not self._stopping.wait(self._tuning_poll_seconds):
@@ -356,8 +364,9 @@ class RunService:
         )
         self.check_secrets(document, any_secret=any_secret)
         runs = []
-        for _ in range(repeats):
-            spec_raw = json.dumps(document).encode()
+        for repeat in range(1, repeats + 1):
+            numbered = {**document, "name": followup_name(run.name, repeat, repeats)}
+            spec_raw = json.dumps(numbered).encode()
             try:
                 spec = parse_run_spec(json.loads(spec_raw))
             except SchemaValidationError as error:
@@ -468,19 +477,27 @@ class RunService:
         while not self._stopping.is_set():
             try:
                 self._watch_unfinished()
+                self._launch_waiting()
                 return
             except Exception:  # no database yet: try again
                 logger.exception("finding unfinished runs failed")
             self._stopping.wait(self._runner_poll_seconds)
 
     def _watch_unfinished(self) -> None:
-        for status in UNFINISHED_LAUNCHED:
-            for run in self._repository.list_runs(RunFilters(status=status), REWATCH_LIMIT):
-                watcher = threading.Thread(
-                    target=self._watch, args=(RunHandle(run.id, run.id),), daemon=True
-                )
-                self._watchers.append(watcher)
-                watcher.start()
+        for run in self._repository.unfinished_runs():
+            if run.status == RunStatus.PENDING:
+                continue  # never launched: it launches in its turn
+            watcher = threading.Thread(
+                target=self._watch, args=(RunHandle(run.id, run.id),), daemon=True
+            )
+            self._watchers.append(watcher)
+            watcher.start()
+
+    def _launch_waiting(self) -> None:
+        """Launch every pending run with no run ahead of it on its server, oldest first."""
+        for run in self._repository.unfinished_runs():
+            if run.status == RunStatus.PENDING and not self._stopping.is_set():
+                self._launch(run.id, upgrade_legacy_run_spec_raw(run.spec_raw))
 
     def _launch(self, run_id: str, spec_raw: bytes) -> None:
         """Launch the run's job with a run token minted now: unique to this launch, so a
@@ -489,7 +506,7 @@ class RunService:
         if not self._repository.mark_launching(
             run_id, hash_run_token(token), token_expiry(self._run_token_ttl_seconds)
         ):
-            return  # cancelled before it launched
+            return  # cancelled, or it waits for a run ahead of it on its server
         try:
             handle = self._runner.launch(LaunchRequest(run_id, spec_raw, token))
         except Exception as error:  # a failed launch must end the run, whatever went wrong
@@ -509,15 +526,26 @@ class RunService:
         except Exception:  # the run has ended: nothing here may keep its watcher polling
             logger.exception("indexing run %s failed", run_id)
 
+    def _with_reason(self, run_id: str, status: RunnerStatus) -> RunnerStatus:
+        """A failure in bench's own words, from its last status event. The runner sees only an
+        exit code; one of a killed process (128 and up: OOMKilled) is the runner's to explain."""
+        if status.state is not RunnerState.FAILED or status.exit_code not in range(1, 128):
+            return status
+        events = self._repository.list_events(run_id)
+        if events and events[-1].state == ReportedState.failed.value and events[-1].message:
+            return replace(status, message=events[-1].message)
+        return status
+
     def _watch(self, handle: RunHandle) -> None:
         """Poll the runner until it reports a final state; that state wins. A run cancelled
         before the runner knew of it still has its bench going: it is stopped here."""
         while not self._stopping.is_set():
             try:
-                status = self._runner.status(handle)
+                status = self._with_reason(handle.run_id, self._runner.status(handle))
                 stored = self._repository.apply_runner_status(handle.run_id, status)
                 if status.is_final:
                     self._index_finished(handle.run_id)
+                    self._launch_waiting()
                     return
                 if stored is RunStatus.CANCELLED:
                     self._runner.cancel(handle)

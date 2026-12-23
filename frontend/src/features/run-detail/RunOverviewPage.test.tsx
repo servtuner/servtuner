@@ -116,6 +116,30 @@ describe("run overview", () => {
     );
     renderApp(`/runs/${succeededRun.id}`);
     expect(await screen.findByText("Failed: bench exited (exit code 2)")).toBeInTheDocument();
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({
+          ...succeededRunDetail,
+          status: "failed",
+          failure_message: "Error (exit code 4)",
+          exit_code: 4,
+        }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByText("Failed: Error (exit code 4)")).toBeInTheDocument();
+  });
+
+  it("says which run a pending run waits for", async () => {
+    const ahead = { id: runningRun.id, name: "ahead" };
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/runs/:runId`, () =>
+        HttpResponse.json({ ...succeededRunDetail, status: "pending", waits_for: ahead }),
+      ),
+    );
+    renderApp(`/runs/${succeededRun.id}`);
+    expect(await screen.findByRole("link", { name: "ahead" })).toHaveAttribute("href", `/runs/${ahead.id}`);
+    expect(screen.getByText(/to finish: both send load to the same server/)).toBeInTheDocument();
   });
 
   it("offers Clone this run and Schedule this spec only to roles that can create runs", async () => {

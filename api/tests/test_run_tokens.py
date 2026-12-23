@@ -5,10 +5,12 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from servtuner_api.runner import RunnerState
 from tests.support.fake_runner import FakeRunner
-from tests.support.specs import event_body, run_spec_bytes
+from tests.support.specs import OPEN_TARGET, event_body, run_spec_bytes
+from tests.support.waiting import wait_until
 from tests.test_events_api import post_event
-from tests.test_followup_api import analysed_run
+from tests.test_followup_api import analysed_run, is_ended
 
 TOKEN_TTL_SECONDS = 3600  # build_service's default
 
@@ -20,7 +22,8 @@ def run_row_token(client: TestClient, run_id: str) -> tuple[str | None, datetime
 
 def test_each_launch_gets_its_own_token(client: TestClient, fake_runner: FakeRunner) -> None:
     first = client.post("/runs", content=run_spec_bytes()).json()["id"]
-    second = client.post("/runs", content=run_spec_bytes()).json()["id"]
+    elsewhere = {**OPEN_TARGET, "endpoint": "http://other.example:8000/v1"}
+    second = client.post("/runs", content=run_spec_bytes(target=elsewhere)).json()["id"]
     assert fake_runner.requests[first].run_token != fake_runner.requests[second].run_token
 
 
@@ -42,6 +45,8 @@ def test_a_run_that_has_not_launched_has_no_token(
     assert run_row_token(client, waiting) == (None, None)
     source_token = fake_runner.requests[source].run_token
     assert post_event(client, waiting, source_token, event_body(waiting, 0)).status_code == 401
+    fake_runner.finish(source, RunnerState.SUCCEEDED, exit_code=0)
+    wait_until(lambda: is_ended(client, source), "the source run to end")
     assert client.post(f"/runs/{waiting}/confirm-applied").status_code == 200
     token = fake_runner.requests[waiting].run_token
     assert post_event(client, waiting, token, event_body(waiting, 0)).status_code == 202

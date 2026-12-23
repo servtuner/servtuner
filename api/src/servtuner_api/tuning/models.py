@@ -52,7 +52,7 @@ class SessionCreate(BaseModel):
     budget: SessionBudget
     mode: Literal["auto", "manual"] = "auto"
     # Go durations, as a RunSpec's: refused here, not at the session's first run.
-    stage_duration: str = Field(default="90s", pattern=DURATION_PATTERN)
+    stage_duration: str = Field(default="100s", pattern=DURATION_PATTERN)
     warmup: str = Field(default="30s", pattern=DURATION_PATTERN)
     experiment: str | None = Field(default=None, pattern=DNS_LABEL)
     # Earlier sessions whose boot results and runs seed this one: same managed target,

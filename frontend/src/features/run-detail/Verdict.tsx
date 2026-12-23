@@ -25,6 +25,14 @@ export function Verdict({ run }: { run: RunDetail }) {
     <Paper withBorder p="md" radius="sm">
       {run.status === "awaiting_config" ? (
         <Text>Not started: it waits for the change it tests, and the answer appears here once it has run.</Text>
+      ) : run.waits_for ? (
+        <Text>
+          Waiting for{" "}
+          <Anchor component={Link} to={`/runs/${run.waits_for.id}`}>
+            {run.waits_for.name}
+          </Anchor>{" "}
+          to finish: both send load to the same server, and would measure each other.
+        </Text>
       ) : ACTIVE.has(run.status) ? (
         <Text>Still running{run.phase ? ` (${run.phase})` : ""}: the answer appears here when it finishes.</Text>
       ) : run.status !== "succeeded" ? (
@@ -33,7 +41,9 @@ export function Verdict({ run }: { run: RunDetail }) {
           {run.failure_message && run.failure_message !== run.status
             ? `: ${run.failure_message}`
             : ", so there is no answer."}
-          {run.exit_code != null && ` (exit code ${run.exit_code})`}
+          {run.exit_code != null &&
+            !run.failure_message?.includes(`exit code ${run.exit_code}`) &&
+            ` (exit code ${run.exit_code})`}
         </Text>
       ) : sloMax ? (
         <Stack gap={4}>

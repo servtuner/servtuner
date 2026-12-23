@@ -30,8 +30,14 @@ class FakeRunner:
     def logs(self, handle: RunHandle, tail_lines: int | None = None) -> Iterator[str]:
         yield from (f"log of {handle.run_id}",)
 
-    def finish(self, run_id: str, state: RunnerState, exit_code: int | None = None) -> None:
-        self._statuses[run_id] = RunnerStatus(state, exit_code=exit_code)
+    def finish(
+        self,
+        run_id: str,
+        state: RunnerState,
+        exit_code: int | None = None,
+        message: str | None = None,
+    ) -> None:
+        self._statuses[run_id] = RunnerStatus(state, exit_code=exit_code, message=message)
 
     def only_token(self) -> tuple[str, str]:
         """The (run id, token) of the single launched run."""

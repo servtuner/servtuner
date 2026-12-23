@@ -2,8 +2,9 @@
 
 from datetime import datetime
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from servtuner_api.auth.attribution import acting_user_id
 from servtuner_api.database import (
@@ -19,13 +20,18 @@ from servtuner_api.models import Event
 from servtuner_api.records.base import (
     EVENT_STATE_TO_STATUS,
     FINAL_STATUSES,
+    UNFINISHED_LAUNCHED,
     Records,
     RunFilters,
     RunStatus,
     is_final,
     utc_now,
 )
+from servtuner_api.run_queue import run_ahead
 from servtuner_api.runner import RunnerState, RunnerStatus
+
+# The advisory lock a launch holds while it looks for a run ahead of it.
+LAUNCH_ORDER_LOCK_KEY = 0x6C61756E
 
 
 class RunRecords(Records):
@@ -90,12 +96,27 @@ class RunRecords(Records):
             run.status = RunStatus.PENDING
             return True
 
+    def unfinished_runs(self) -> list[RunRow]:
+        """Every run that is pending or started, oldest first."""
+        with self._sessions() as session:
+            return self._unfinished(session)
+
+    @staticmethod
+    def _unfinished(session: Session) -> list[RunRow]:
+        statuses = [status.value for status in UNFINISHED_LAUNCHED]
+        query = select(RunRow).where(RunRow.status.in_(statuses)).order_by(RunRow.id)
+        return list(session.scalars(query))
+
     def mark_launching(self, run_id: str, token_hash: str, token_expires_at: datetime) -> bool:
-        """Pending to launching, with the run token of this launch; False when the run is no longer
-        pending (cancelled), so it must not launch."""
+        """Pending to launching, with the run token of this launch; False when it must not launch:
+        it is no longer pending (cancelled), or another run is ahead of it on its server. One
+        launch is decided at a time, so two runs cannot both find the server free."""
         with self._sessions.begin() as session:
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"), {"key": LAUNCH_ORDER_LOCK_KEY}
+            )
             run = self._locked(session, run_id)
-            if run.status != RunStatus.PENDING:
+            if run.status != RunStatus.PENDING or run_ahead(run, self._unfinished(session)):
                 return False
             run.status = RunStatus.LAUNCHING
             run.token_hash, run.token_expires_at = token_hash, token_expires_at

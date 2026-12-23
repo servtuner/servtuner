@@ -4,12 +4,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from servtuner_api.datadir import run_bundle_dir
+from servtuner_api.followups import followup_name
 from servtuner_api.models import validate
+from servtuner_api.runner import RunnerState
 from tests.support.fake_runner import FakeRunner
 from tests.support.specs import example_bytes, run_spec_bytes
+from tests.support.waiting import wait_until
 
 PATCH = "providers:\n  servtuner-mock:\n    concurrency_and_buffer_size:\n      concurrency: 128\n"
 
@@ -65,7 +69,8 @@ def test_a_followup_creates_waiting_runs_with_only_the_knob_changed(
         assert run["status"] == "awaiting_config"
         assert run["experiment"] == "concurrency"
         assert run["knobs"]["bifrost.concurrency"] == 128
-        assert run["name"].endswith("-followup")
+    source = client.get(f"/runs/{run_id}").json()["name"]
+    assert [run["name"] for run in runs] == [f"{source}-followup-{n}" for n in (1, 2, 3)]
     assert (
         set(fake_runner.requests) == launched_before
     ), "nothing launches before the change is applied"
@@ -90,12 +95,28 @@ def test_a_named_experiment_wins_over_the_source_runs(client: TestClient, data_d
     assert runs[0]["experiment"] == "concurrency-128"
 
 
+def is_ended(client: TestClient, run_id: str) -> bool:
+    return bool(client.get(f"/runs/{run_id}").json()["status"] == "succeeded")
+
+
+@pytest.mark.parametrize(
+    "repeat, repeats, name",
+    [(1, 1, "base-followup"), (2, 3, "base-followup-2")],
+)
+def test_followup_names(repeat: int, repeats: int, name: str) -> None:
+    assert followup_name("base", repeat, repeats) == name
+    long = followup_name("a" * 63, repeat, repeats)
+    assert len(long) == 63 and long.endswith(name.removeprefix("base"))
+
+
 def test_confirming_launches_a_waiting_run_once(
     client: TestClient, data_dir: Path, fake_runner: FakeRunner
 ) -> None:
     run_id = analysed_run(client, data_dir)
     body = {"recommendation_id": "B1/target", "repeats": 1}
     waiting = client.post(f"/runs/{run_id}/followup", json=body).json()["runs"][0]["id"]
+    fake_runner.finish(run_id, RunnerState.SUCCEEDED, exit_code=0)
+    wait_until(lambda: is_ended(client, run_id), "the source run to end")
     confirmed = client.post(f"/runs/{waiting}/confirm-applied")
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] in ("launching", "pending", "running")
