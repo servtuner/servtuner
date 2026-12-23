@@ -6,6 +6,7 @@ package quality
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -413,6 +414,23 @@ func IsTargetSaturated(stage spec.StageQuality) bool {
 		}
 	}
 	return false
+}
+
+// saturationSymptoms are the issues a stage may have beside target_saturated
+// and still be excluded for nothing else: late sends and a low rate follow
+// from the target falling behind, and the last two never exclude a stage.
+var saturationSymptoms = []spec.QualityIssueCode{
+	spec.QualityIssueCodeTargetSaturated, spec.QualityIssueCodeSendLagHigh, spec.QualityIssueCodeAchievedRpsLow,
+	spec.QualityIssueCodeLowResolution, spec.QualityIssueCodeInsufficientSamples,
+}
+
+// IsExcludedAsSaturated reports whether the target falling behind is the only
+// reason a stage was excluded: not a burst probe, a restart, a cache still
+// filling or a stage whose every request failed.
+func IsExcludedAsSaturated(stage spec.StageQuality) bool {
+	return stage.IsExcluded && IsTargetSaturated(stage) && !slices.ContainsFunc(stage.Issues, func(issue spec.QualityIssue) bool {
+		return !slices.Contains(saturationSymptoms, issue.Code)
+	})
 }
 
 func (in StageInput) peakInFlight() int {

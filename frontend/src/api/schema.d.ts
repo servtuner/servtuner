@@ -2269,7 +2269,7 @@ export interface components {
             pareto_configuration_ids?: components["schemas"]["ParetoConfigurationId"][] | null;
             /**
              * Rankings
-             * @description One ranking per objective that could be computed for every configuration.
+             * @description One ranking per objective where every configuration has a value, or a ceiling on it: a configuration whose every run missed its SLOs at the lowest stage it could judge has no SLO-max, but it lies below that stage's load. Such a configuration is not in the order, and another wins only when it lies above the ceiling; the reason says so.
              */
             rankings: components["schemas"]["ObjectiveRanking"][];
             recommendation?: components["schemas"]["KnobRecommendation"] | null;

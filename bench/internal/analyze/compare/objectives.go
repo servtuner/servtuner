@@ -1,12 +1,14 @@
 package compare
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
+	"github.com/servtuner/servtuner/bench/internal/analyze/quality"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 )
 
@@ -222,6 +224,75 @@ func sloMax(run Run) (float64, string) {
 	return run.Analysis.Capacity.SloMax.Rps, ""
 }
 
+// ceiling is what every run's value of the objective is below when no run
+// held its SLOs even at the lowest stage it could judge: the highest of those
+// stages' loads, over the replicas or GPUs the objective divides by. ok is
+// false when some run gives no such ceiling, or the objective is not a rate
+// read off the SLO-max.
+func ceiling(runs []Run, name spec.ObjectiveName) (highest float64, ok bool) {
+	for _, run := range runs {
+		load, failed := lowestLoadMissed(run)
+		if !failed {
+			return 0, false
+		}
+		share := 1
+		switch name {
+		case spec.ObjectiveNameSloMaxRps:
+		case spec.ObjectiveNameSloRpsPerReplica:
+			share = readyReplicas(run)
+		case spec.ObjectiveNameSloRpsPerGpu:
+			share = readyReplicas(run) * gpusPerReplica(run)
+		default:
+			return 0, false
+		}
+		if share <= 0 {
+			return 0, false
+		}
+		highest = max(highest, load/float64(share))
+	}
+	return highest, len(runs) > 0
+}
+
+// lowestLoadMissed is the load of the lowest stage a run without an SLO-max
+// was judged at, which it failed: a usable stage with a measured miss, or one
+// where the target fell behind. Stages with too few samples to judge are
+// passed over, as the SLO-max scan does. The load is the higher of the
+// offered and achieved rate, so the ceiling is never too low.
+func lowestLoadMissed(run Run) (float64, bool) {
+	if run.Analysis.Capacity.SloMax != nil {
+		return 0, false
+	}
+	for _, verdict := range run.Analysis.Quality.Stages {
+		stage, found := stageAggregate(run, verdict.StageIndex)
+		if !found {
+			continue
+		}
+		isMeasuredMiss := verdict.IsValid && !verdict.IsExcluded && slices.ContainsFunc(stage.SloResults,
+			func(result spec.SloResult) bool { return !result.IsMet && result.Observed != nil })
+		if isMeasuredMiss || len(stage.SloResults) > 0 && quality.IsExcludedAsSaturated(verdict) {
+			return max(stage.OfferedRps, stage.AchievedRps), true
+		}
+	}
+	return 0, false
+}
+
+// readyReplicas and gpusPerReplica are read apart from the SLO-max's own
+// per-replica figures, which a run without an SLO-max does not have. 0 is
+// unknown.
+func readyReplicas(run Run) int {
+	if run.Model == nil {
+		return 0
+	}
+	return run.Model.ReadyReplicas
+}
+
+func gpusPerReplica(run Run) int {
+	if profile := run.Analysis.HardwareProfile; profile != nil && profile.GpuCountPerPod != nil {
+		return *profile.GpuCountPerPod
+	}
+	return 0
+}
+
 func replicas(run Run) (int, string) {
 	if run.Analysis.Capacity.PerReplica == nil || run.Analysis.Capacity.PerReplica.ReadyReplicas <= 0 {
 		return 0, "the ready replica count is unknown"
@@ -323,12 +394,20 @@ func acrossRepeats(runs []Run, value perRunValue, dir spec.ObjectiveDirection, r
 		runs, floors = measuredRuns(runs)
 	}
 	values := make([]float64, 0, len(runs))
+	firstReason := ""
 	for _, run := range runs {
 		v, reason := value(run)
 		if reason != "" {
-			return unavailable(len(runs), fmt.Sprintf("run %s: %s", run.ID, reason))
+			firstReason = cmp.Or(firstReason, reason)
+			continue
 		}
 		values = append(values, v)
+	}
+	if missing := len(runs) - len(values); missing > 0 {
+		if len(runs) > 1 {
+			firstReason = fmt.Sprintf("%d of %d runs: %s", missing, len(runs), firstReason)
+		}
+		return unavailable(len(runs), firstReason)
 	}
 	mean := aggregate.Mean(values)
 	bound := readsSLOMax && anyCensored(runs)

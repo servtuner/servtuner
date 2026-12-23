@@ -33,17 +33,37 @@ type ranked struct {
 	interval spec.ObjectiveInterval
 }
 
+// failing is a configuration that never held its SLOs, so it has no value,
+// only a ceiling its value is below.
+type failing struct {
+	id      string
+	ceiling float64
+}
+
 // rank orders the configurations on one objective, best first, and decides
 // whether the best one wins. It returns false when some configuration has no
-// value for the objective: a ranking over a subset would hide the gap.
-func rank(configurations []spec.KnobConfiguration, name spec.ObjectiveName, judge judgement) (spec.ObjectiveRanking, bool) {
+// value for the objective and no ceiling on it either: a ranking over a subset
+// would hide the gap. ceilings are by configuration id; a configuration that
+// has only a ceiling is not in the order, and the best wins only above it.
+func rank(configurations []spec.KnobConfiguration, name spec.ObjectiveName, ceilings map[string]float64, judge judgement) (spec.ObjectiveRanking, bool) {
 	var entries []ranked
+	var worst *failing // the failing configuration with the highest ceiling
 	for _, config := range configurations {
 		interval, ok := objectiveOf(config, name)
-		if !ok || interval.Value == nil {
+		if ok && interval.Value != nil {
+			entries = append(entries, ranked{config.Id, interval})
+			continue
+		}
+		ceiling, hasCeiling := ceilings[config.Id]
+		if !hasCeiling {
 			return spec.ObjectiveRanking{}, false
 		}
-		entries = append(entries, ranked{config.Id, interval})
+		if worst == nil || ceiling > worst.ceiling {
+			worst = &failing{config.Id, ceiling}
+		}
+	}
+	if len(entries) == 0 {
+		return spec.ObjectiveRanking{}, false
 	}
 	dir := direction(name)
 	sort.SliceStable(entries, func(i, j int) bool { return better(*entries[i].interval.Value, *entries[j].interval.Value, dir) })
@@ -54,10 +74,17 @@ func rank(configurations []spec.KnobConfiguration, name spec.ObjectiveName, judg
 	switch {
 	case !judge.comparable:
 		ranking.Reason = "the runs are not comparable (see comparability): nothing wins"
-	case len(entries) < 2:
+	case len(configurations) < 2:
 		ranking.Reason = tooFewRanked
+	case len(entries) < 2:
+		ranking.IsSignificant, ranking.Reason = aboveCeiling(entries[0], *worst)
 	default:
 		ranking.IsSignificant, ranking.Reason = significant(entries[0], entries[1], dir)
+		if ranking.IsSignificant && worst != nil {
+			isAbove, reason := aboveCeiling(entries[0], *worst)
+			ranking.IsSignificant = isAbove
+			ranking.Reason += "; " + reason
+		}
 	}
 	if ranking.IsSignificant {
 		winner := entries[0].id
@@ -105,6 +132,25 @@ func significant(best, runnerUp ranked, dir spec.ObjectiveDirection) (bool, stri
 		return true, intervals + " do not overlap"
 	}
 	return false, intervals + " overlap: no configuration wins"
+}
+
+// aboveCeiling applies the comparison rule against a configuration that never
+// held its SLOs: the best one's interval, or a single sample less twice the
+// noise floor, must lie above everything that configuration could reach.
+func aboveCeiling(best ranked, other failing) (bool, string) {
+	missed := fmt.Sprintf("%s missed its SLOs in every run from its lowest measured load, so it stays below %s", other.id, format(other.ceiling))
+	if best.interval.CiLow == nil {
+		lead := relativeLead(*best.interval.Value, other.ceiling, spec.ObjectiveDirectionMaximize)
+		if lead > 2*NoiseFloor {
+			return true, fmt.Sprintf("%s; %s reached %s in a single sample, more than twice the %.0f%% noise floor above that", missed, best.id, format(*best.interval.Value), 100*NoiseFloor)
+		}
+		return false, fmt.Sprintf("%s; %s reached %s in a single sample, within twice the %.0f%% noise floor of that: run repeats, or start the ladder lower", missed, best.id, format(*best.interval.Value), 100*NoiseFloor)
+	}
+	interval := fmt.Sprintf("%s's 95%% interval (%s)", best.id, formatRange(*best.interval.CiLow, *best.interval.CiHigh))
+	if *best.interval.CiLow > other.ceiling {
+		return true, missed + ", and " + interval + " is above that"
+	}
+	return false, missed + ", but " + interval + " reaches down to that: no configuration wins; start the ladder lower or run more repeats"
 }
 
 // formatRange writes an interval, or its one value when every repeat gave the same.
