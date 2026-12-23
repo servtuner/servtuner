@@ -145,6 +145,26 @@ describe("experiments", () => {
     expect(asked).toBe(2);
   });
 
+  it("says once that one configuration leaves nothing to compare", async () => {
+    const reason = "fewer than two ranked configurations: there is nothing to compare";
+    const ranking = { ...winnerComparison.rankings[0]!, is_significant: false, winner_id: undefined, reason };
+    const comparison = {
+      ...structuredClone(winnerComparison),
+      recommendation: null,
+      excluded_runs: [],
+      comparability: { is_comparable: true, issues: [{ code: "too_few_configurations" as const, message: reason }] },
+      rankings: [
+        { ...ranking, objective: winnerComparison.objective },
+        { ...ranking, objective: "p95_ttft_at_target_rps" as const },
+      ],
+    };
+    serveExperiment(analysisOf(comparison));
+    renderApp(`/experiments/${NAME}`);
+    expect(await screen.findAllByText(reason)).toHaveLength(1);
+    expect(screen.queryByText("Read with care")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Other objectives" })).toBeInTheDocument();
+  });
+
   it("lists why the objective is unavailable when nothing could be ranked on it", async () => {
     const comparison = structuredClone(winnerComparison);
     comparison.recommendation = null;
