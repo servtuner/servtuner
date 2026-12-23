@@ -84,7 +84,7 @@ export function NewSessionPage() {
   const [reused, setReused] = useState<string[]>([]);
   const [maxRuns, setMaxRuns] = useState<number | null>(DEFAULT_MAX_RUNS);
   const [maxHours, setMaxHours] = useState<number | null>(DEFAULT_MAX_HOURS);
-  // Empty sends nothing, so the api's defaults apply (stage_duration 90s, warmup 30s).
+  // Empty sends nothing, so the api's defaults apply (stage_duration 100s, warmup 30s).
   const [stageDuration, setStageDuration] = useState("");
   const stageWarning = shortStageWarning(space, stageDuration);
   const [warmup, setWarmup] = useState("");

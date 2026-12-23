@@ -47,10 +47,10 @@ describe("preset changes", () => {
 
   it("builds a doubling ladder from the hint", () => {
     expect(startingLadder(0.5)).toEqual([
-      { rate: 0.5, duration: "90s" },
-      { rate: 1, duration: "90s" },
-      { rate: 2, duration: "90s" },
-      { rate: 4, duration: "90s" },
+      { rate: 0.5, duration: "100s" },
+      { rate: 1, duration: "100s" },
+      { rate: 2, duration: "100s" },
+      { rate: 4, duration: "100s" },
     ]);
   });
 });

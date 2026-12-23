@@ -3,8 +3,8 @@ import type { Change } from "./savedTarget";
 
 /** Offered RPS of each stage of a starting ladder, as multiples of the preset's hint. */
 export const LADDER_FACTORS = [1, 2, 4, 8];
-/** Each starting stage lasts 90 s: above the 60 s minimum at a 5 s scrape. */
-export const LADDER_STAGE_DURATION = "90s";
+/** Each starting stage lasts ten scrapes at a 10 s interval, the least that counts fully. */
+export const LADDER_STAGE_DURATION = "100s";
 
 export function presetReference(preset: WorkloadPreset): string {
   return `${preset.name}@${preset.version}`;
