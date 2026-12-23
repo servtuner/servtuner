@@ -372,8 +372,8 @@ func TestUnavailableObjectivesAreNotRanked(t *testing.T) {
 		}
 	}
 	estimate, _ := objectiveOf(result.Configurations[1], spec.ObjectiveNameSloMaxRps)
-	if estimate.UnavailableReason == nil || !strings.Contains(*estimate.UnavailableReason, "run B") {
-		t.Errorf("unavailable estimate names the run: %+v", estimate)
+	if estimate.UnavailableReason == nil || strings.Contains(*estimate.UnavailableReason, "run B") || !strings.Contains(*estimate.UnavailableReason, "no SLO-max") {
+		t.Errorf("the unavailable estimate says why in words, without a run id: %+v", estimate)
 	}
 	if result.Recommendation != nil {
 		t.Errorf("no ranking on the primary objective means no recommendation")
@@ -729,5 +729,117 @@ func TestASessionsUnlabelledRunsSayWhat(t *testing.T) {
 	}
 	if reason := configurationOf(t, result, "R31").UnrankedReason; reason == nil || *reason != unrankedReason {
 		t.Errorf("R31's configuration unranked for %v, want %q", reason, unrankedReason)
+	}
+}
+
+// missedAt gives a run without an SLO-max a measured TTFT miss at each stage from index on, and a
+// result met below it.
+func missedAt(run Run, index int) Run {
+	observed := 9.0
+	for i := range run.Analysis.Stages {
+		run.Analysis.Stages[i].SloResults = []spec.SloResult{{Slo: spec.SloNameTtftP95, Threshold: 1, Observed: &observed, IsMet: i < index}}
+	}
+	return run
+}
+
+func sloMaxRanking(result spec.Comparison) *spec.ObjectiveRanking {
+	for i := range result.Rankings {
+		if result.Rankings[i].Objective == spec.ObjectiveNameSloMaxRps {
+			return &result.Rankings[i]
+		}
+	}
+	return nil
+}
+
+// Stages offer 50 and 100 RPS.
+func TestAConfigurationThatNeverMeetsItsSLOsLoses(t *testing.T) {
+	never := func(ids ...string) []Run {
+		var failing []Run
+		for _, id := range ids {
+			failing = append(failing, missedAt(fixture{id: id, knobs: knobs(2)}.run(), 0))
+		}
+		return failing
+	}
+	best := func(values ...float64) []Run { return runs(repeats("A", 1, values...)...) }
+
+	result := mustCompare(t, append(best(80, 81, 82), never("B0", "B1", "B2")...), spec.ObjectiveNameSloMaxRps)
+	ranking := sloMaxRanking(result)
+	if ranking == nil || ranking.WinnerId == nil || *ranking.WinnerId != "c1" || ranking.Confidence != spec.ComparisonConfidenceHigh {
+		t.Fatalf("c1 holds 80 RPS and c2 fails at 50, so c1 wins: %+v", ranking)
+	}
+	if !strings.Contains(ranking.Reason, "c2 missed its SLOs in every run") || !strings.Contains(ranking.Reason, "below 50") || len(ranking.Order) != 1 {
+		t.Errorf("ranking = %+v", ranking)
+	}
+	if result.Recommendation == nil || result.Recommendation.ConfigurationId != "c1" {
+		t.Errorf("recommendation = %+v", result.Recommendation)
+	}
+	if estimate, _ := objectiveOf(result.Configurations[1], spec.ObjectiveNameSloMaxRps); estimate.Value != nil {
+		t.Errorf("c2 still has no value: %+v", estimate)
+	}
+
+	// The best one's interval reaches down to 50.
+	if ranking := sloMaxRanking(mustCompare(t, append(best(40, 80), never("B")...), spec.ObjectiveNameSloMaxRps)); ranking == nil || ranking.WinnerId != nil {
+		t.Errorf("a wide interval wins nothing: %+v", ranking)
+	}
+	// Single samples need twice the noise floor.
+	if ranking := sloMaxRanking(mustCompare(t, append(best(54), never("B")...), spec.ObjectiveNameSloMaxRps)); ranking == nil || ranking.WinnerId != nil {
+		t.Errorf("8%% above the ceiling is noise: %+v", ranking)
+	}
+	if ranking := sloMaxRanking(mustCompare(t, append(best(60), never("B")...), spec.ObjectiveNameSloMaxRps)); ranking == nil || ranking.WinnerId == nil {
+		t.Errorf("20%% above the ceiling wins: %+v", ranking)
+	}
+	// The winner among the measured ones still has to beat its runner-up.
+	close := append(best(80, 81, 82), runs(repeats("C", 3, 80, 81, 82)...)...)
+	if ranking := sloMaxRanking(mustCompare(t, append(close, never("B")...), spec.ObjectiveNameSloMaxRps)); ranking == nil || ranking.WinnerId != nil {
+		t.Errorf("c1 and c3 overlap: %+v", ranking)
+	}
+	// Nothing held its SLOs.
+	if ranking := sloMaxRanking(mustCompare(t, append(never("B"), missedAt(fixture{id: "D", knobs: knobs(4)}.run(), 0)), spec.ObjectiveNameSloMaxRps)); ranking != nil {
+		t.Errorf("two configurations with no value are not ranked: %+v", ranking)
+	}
+}
+
+// Without a measured miss at the lowest judged stage in every run there is no ceiling, and a
+// missing value still means no ranking.
+func TestAnUnexplainedMissingValueIsStillNotRanked(t *testing.T) {
+	good := fixture{id: "A", knobs: knobs(1), sloMax: 90}.run()
+	bad := func(id string) Run { return missedAt(fixture{id: id, knobs: knobs(2)}.run(), 0) }
+
+	underpowered := bad("B")
+	for i := range underpowered.Analysis.Stages {
+		underpowered.Analysis.Stages[i].SloResults[0].Observed = nil
+	}
+	allFailed := bad("B")
+	for i := range allFailed.Analysis.Quality.Stages {
+		allFailed.Analysis.Quality.Stages[i] = spec.StageQuality{StageIndex: i, IsExcluded: true, Issues: []spec.QualityIssue{{Code: spec.QualityIssueCodeNoSuccessfulRequests}}}
+	}
+	mixed := fixture{id: "C", knobs: knobs(2), sloMax: 60}.run()
+	for name, others := range map[string][]Run{
+		"too few samples to judge": {underpowered}, "every request failed": {allFailed}, "one repeat has a value": {bad("B"), mixed},
+	} {
+		if ranking := sloMaxRanking(mustCompare(t, append([]Run{good}, others...), spec.ObjectiveNameSloMaxRps)); ranking != nil {
+			t.Errorf("%s: %+v", name, ranking)
+		}
+	}
+}
+
+func TestACeilingPerGPUUsesTheRunsReplicas(t *testing.T) {
+	good := fixture{id: "A", knobs: knobs(1), sloMax: 90, gpus: 2, hardware: "h"}.run()
+	bad := missedAt(fixture{id: "B", knobs: knobs(2), gpus: 2, hardware: "h"}.run(), 0)
+	per := func(result spec.Comparison) *spec.ObjectiveRanking {
+		for i := range result.Rankings {
+			if result.Rankings[i].Objective == spec.ObjectiveNameSloRpsPerGpu {
+				return &result.Rankings[i]
+			}
+		}
+		return nil
+	}
+	if ranking := per(mustCompare(t, []Run{good, bad}, spec.ObjectiveNameSloRpsPerGpu)); ranking != nil {
+		t.Errorf("an unknown replica count gives no ceiling: %+v", ranking)
+	}
+	bad.Model.ReadyReplicas = 1
+	ranking := per(mustCompare(t, []Run{good, bad}, spec.ObjectiveNameSloRpsPerGpu))
+	if ranking == nil || ranking.WinnerId == nil || !strings.Contains(ranking.Reason, "below 25") {
+		t.Errorf("50 RPS over 2 GPUs is a ceiling of 25: %+v", ranking)
 	}
 }

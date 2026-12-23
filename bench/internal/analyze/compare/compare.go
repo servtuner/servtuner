@@ -21,6 +21,10 @@
 //   - A configuration wins only if its interval does not overlap the
 //     runner-up's. When either has a single sample there is no interval, and
 //     the lead must exceed twice the 5% noise floor.
+//   - A configuration whose every run missed its SLOs at the lowest stage it
+//     could judge has no SLO-max, but a ceiling on it. Another configuration
+//     wins over it when its interval lies above that ceiling. Any other missing
+//     value still means no ranking on that objective.
 //   - Different workloads, target types, arrival processes, ladders or SLOs
 //     make the runs not comparable: they are still ranked, for inspection,
 //     but nothing wins and nothing is recommended. So does a cold start beside
@@ -222,7 +226,13 @@ func compareRuns(runs []Run, objective spec.ObjectiveName, analyzerVersion strin
 		fullCoverage: !hasIssue(result.Comparability, spec.ComparisonIssueCodeCoverageIncomplete),
 	}
 	for _, name := range objectiveOrder(objective) {
-		if ranking, ok := rank(rankedConfigurations, name, judge); ok {
+		ceilings := map[string]float64{}
+		for _, config := range ranked {
+			if value, ok := ceiling(config.runs, name); ok {
+				ceilings[config.id] = value
+			}
+		}
+		if ranking, ok := rank(rankedConfigurations, name, ceilings, judge); ok {
 			result.Rankings = append(result.Rankings, ranking)
 		}
 	}

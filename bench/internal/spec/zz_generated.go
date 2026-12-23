@@ -1673,7 +1673,11 @@ type Comparison struct {
 	// stage). Absent when either is unavailable for some configuration.
 	ParetoConfigurationIds []string `json:"pareto_configuration_ids,omitempty,omitzero"`
 
-	// One ranking per objective that could be computed for every configuration.
+	// One ranking per objective where every configuration has a value, or a ceiling
+	// on it: a configuration whose every run missed its SLOs at the lowest stage it
+	// could judge has no SLO-max, but it lies below that stage's load. Such a
+	// configuration is not in the order, and another wins only when it lies above the
+	// ceiling; the reason says so.
 	Rankings []ObjectiveRanking `json:"rankings"`
 
 	// Recommendation corresponds to the JSON schema field "recommendation".
