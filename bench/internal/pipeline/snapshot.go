@@ -19,6 +19,10 @@ import (
 // targetRequestTimeout bounds each request the snapshot makes to a target.
 const targetRequestTimeout = 30 * time.Second
 
+// DefaultPostSnapshotTimeout bounds what the snapshot taken right after the
+// load may spend reading the target.
+const DefaultPostSnapshotTimeout = 2 * time.Minute
+
 // snapshot captures the target workload before the load (bench/CLAUDE.md,
 // "Run pipeline"), records the knobs, and probes the optional Prometheus
 // catalogs. A run with no cluster reads the target's own endpoints only, and
@@ -60,12 +64,21 @@ func (r *run) snapshot(ctx context.Context) (string, error) {
 // capture takes one snapshot and writes target/snapshot-<phase>.json and the
 // redacted config documents. What could not be read is logged, never fatal;
 // only an unreadable tls block or a failed bundle write fails the step.
+//
+// The time limit after the load covers reading the target only: a target that
+// hangs uses it all, and what was read still has to be written.
 func (r *run) capture(ctx context.Context, phase spec.SnapshotPhase) (target.Result, error) {
 	targetRef, upstreamRefs, err := r.targetRefs()
 	if err != nil {
 		return target.Result{}, err
 	}
-	result := target.Capture(ctx, target.Request{
+	readCtx := ctx
+	if phase == spec.SnapshotPhasePost {
+		limited, cancel := context.WithTimeout(ctx, r.opts.PostSnapshotTimeout)
+		defer cancel()
+		readCtx = limited
+	}
+	result := target.Capture(readCtx, target.Request{
 		Phase: phase, Kube: r.kube, Target: targetRef, Upstreams: upstreamRefs, Now: r.opts.Now,
 	})
 	if result.KubeSkipReason != "" {

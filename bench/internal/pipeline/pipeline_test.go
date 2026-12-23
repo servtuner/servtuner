@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -415,6 +418,48 @@ func TestLoadFailureKeepsWhatWasCollectedAndMapsToTheCause(t *testing.T) {
 	}
 	if !slices.Contains(listed, bundle.PhasesJSON) {
 		t.Errorf("partial phases.json was not kept: %v", listed)
+	}
+}
+
+// afterLoad runs a hook when the load has ended.
+type afterLoad struct {
+	null.Engine
+	hook func()
+}
+
+func (e *afterLoad) Run(ctx context.Context, phases []engine.Phase, sink engine.Sink) (engine.Result, error) {
+	defer e.hook()
+	return e.Engine.Run(ctx, phases, sink)
+}
+
+// A target that hangs after the load uses up the snapshot's time, not the run: what was read is
+// written, and the measured requests are analysed.
+func TestATargetThatHangsAfterTheLoadStillGetsAnAnalysis(t *testing.T) {
+	var hangs atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		if hangs.Load() {
+			<-request.Context().Done()
+		}
+	}))
+	defer server.Close()
+	document := fmt.Appendf(nil, `{"apiVersion":"servtuner.dev/v2","kind":"RunSpec","name":"hangs",
+		"target":{"type":"vllm","endpoint":"%s/v1","model":"m","tls":{"enabled":false}},"engine":{"type":"loadgen"},
+		"workload":{"streaming":true,"dataset":{"type":"synthetic","input_tokens":{"mean":8},"output_tokens":{"mean":8}}},
+		"load":{"warmup":"30s","stages":[{"rate":1,"duration":"60s"}]}}`, server.URL)
+	options, store, _ := newOptions(t, document)
+	options.PostSnapshotTimeout = 50 * time.Millisecond
+	options.NewEngine = func(spec.RunSpec, engine.Inputs) (engine.Engine, error) {
+		return &afterLoad{Engine: *null.New(fixedNow), hook: func() { hangs.Store(true) }}, nil
+	}
+	result := Execute(context.Background(), options)
+	if result.Err != nil || result.Status != spec.RunStatusSucceeded {
+		t.Fatalf("result = %+v", result)
+	}
+	listed, _ := store.List(context.Background(), "")
+	for _, name := range []string{bundle.SnapshotPostJSON, bundle.AnalysisJSON} {
+		if !slices.Contains(listed, name) {
+			t.Errorf("no %s in %v", name, listed)
+		}
 	}
 }
 
