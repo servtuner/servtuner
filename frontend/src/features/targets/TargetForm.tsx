@@ -29,8 +29,7 @@ const TYPE_HELP: Record<string, string> = {
   litellm: "A LiteLLM proxy. The API key is its master key or a virtual key.",
   bifrost: "A Bifrost gateway. Add an admin credential if /api/config sits behind auth.",
   "openai-compatible": "Any OpenAI-compatible server. Only client-side metrics are measured.",
-  sglang:
-    "An SGLang server. For now servtuner reads its model list and Kubernetes workload; its metrics and settings come next.",
+  sglang: "An SGLang server. Started with --enable-metrics, it feeds the KV cache, queue and token panels.",
 };
 
 /** The form's own fields; anything else in an existing target (upstreams, …) is kept as it is. */
