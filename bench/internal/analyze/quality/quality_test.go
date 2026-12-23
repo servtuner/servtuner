@@ -2,6 +2,7 @@ package quality
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -684,8 +685,15 @@ func TestLagGrowthAtTheInFlightCapIsTheTargetFallingBehind(t *testing.T) {
 	if !hasCode(outcome.Quality.Issues, spec.QualityIssueCodeTargetSaturated) || !outcome.Quality.IsExcluded || outcome.Quality.IsValid {
 		t.Errorf("a saturated stage is excluded and says why: %+v", outcome.Quality)
 	}
-	if !IsTargetSaturated(outcome.Quality) {
-		t.Error("IsTargetSaturated must see the issue")
+	if !IsTargetSaturated(outcome.Quality) || !IsExcludedAsSaturated(outcome.Quality) {
+		t.Error("IsTargetSaturated and IsExcludedAsSaturated must see the issue")
+	}
+	for _, code := range []spec.QualityIssueCode{spec.QualityIssueCodeBurstStage, spec.QualityIssueCodeConfigDrift, spec.QualityIssueCodeCacheNotSteady, spec.QualityIssueCodeNoSuccessfulRequests} {
+		other := outcome.Quality
+		other.Issues = append(slices.Clone(other.Issues), spec.QualityIssue{Code: code})
+		if IsExcludedAsSaturated(other) {
+			t.Errorf("a stage also excluded for %s is no evidence about the target's limit", code)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/sglang"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/quality"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -37,13 +38,18 @@ func adviseSGLang(run input.Run, analysis spec.AnalysisResult, stages []input.St
 	}
 	operatingIndex := *outputs.Recommendations.OperatingPoint.StageIndex
 	for i, stage := range stages {
-		quality := analysis.Quality.Stages[i]
-		if !quality.IsValid || quality.IsExcluded {
+		verdict := analysis.Quality.Stages[i]
+		isUsable, isSaturated := verdict.IsValid && !verdict.IsExcluded, quality.IsExcludedAsSaturated(verdict)
+		if !isUsable && !isSaturated {
 			continue
 		}
 		view, err := sglang.ViewStage(matrix, pods, stage, analysis.Stages[i])
 		if err != nil {
 			return fmt.Errorf("sglang advisor, stage %d: %w", stage.Index, err)
+		}
+		if isSaturated {
+			in.Saturated = append(in.Saturated, view)
+			continue
 		}
 		in.Stages = append(in.Stages, view)
 		if stage.Index == operatingIndex {

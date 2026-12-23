@@ -51,6 +51,9 @@ type Input struct {
 	// Stages are the usable stages in order; Operating is the operating point.
 	Stages    []StageView
 	Operating StageView
+	// Saturated are the stages left out of Stages only because the target fell
+	// behind. S3 alone reads them, when no usable stage shows a pinned cap.
+	Saturated []StageView
 	Knobs     Knobs
 	// IsSharedPrefixWorkload is true when the workload's prompts share
 	// prefixes (dataset.shared_prefix): the prefix cache should hit.
@@ -73,11 +76,11 @@ type advisor struct {
 	out []spec.Recommendation
 }
 
-// firstStage is the first usable stage that satisfies the condition, or nil.
-func (a *advisor) firstStage(condition func(StageView) bool) *StageView {
-	for i := range a.in.Stages {
-		if condition(a.in.Stages[i]) {
-			return &a.in.Stages[i]
+// firstStage is the first of the stages that satisfies the condition, or nil.
+func firstStage(stages []StageView, condition func(StageView) bool) *StageView {
+	for i := range stages {
+		if condition(stages[i]) {
+			return &stages[i]
 		}
 	}
 	return nil
@@ -85,7 +88,7 @@ func (a *advisor) firstStage(condition func(StageView) bool) *StageView {
 
 // kvBound (S1): the KV pool fills up while requests queue.
 func (a *advisor) kvBound() {
-	stage := a.firstStage(func(s StageView) bool { return s.HasScheduler && s.TokenUsagePeak >= kvFull && s.QueuePeak > 0 })
+	stage := firstStage(a.in.Stages, func(s StageView) bool { return s.HasScheduler && s.TokenUsagePeak >= kvFull && s.QueuePeak > 0 })
 	if stage == nil {
 		return
 	}
@@ -124,9 +127,17 @@ func (a *advisor) runningCap() {
 	if limit <= 0 {
 		return // the effective cap was not captured: nothing to compare against
 	}
-	stage := a.firstStage(func(s StageView) bool {
+	isPinned := func(s StageView) bool {
 		return s.HasScheduler && s.QueuePeak > 0 && s.RunningPeak >= limit && s.HasTokenUsage && s.TokenUsagePeak < kvRoom
-	})
+	}
+	stage := firstStage(a.in.Stages, isPinned)
+	isOverload := stage == nil
+	if isOverload {
+		if len(a.out) > 0 {
+			return // S1 or S2 found the KV pool short, which rules out raising the cap
+		}
+		stage = firstStage(a.in.Saturated, isPinned)
+	}
 	if stage == nil {
 		return
 	}
@@ -143,6 +154,9 @@ func (a *advisor) runningCap() {
 	unit := "requests"
 	recommendation.Recommended, recommendation.Unit = recommended, &unit
 	runcap.Bound(recommendation, limit, ceiling, stage.RunningPeak, stage.TokenUsagePeak)
+	if isOverload {
+		runcap.FromOverload(recommendation)
+	}
 }
 
 // prefixReuse (S4): a workload built to share prefixes hits the prefix cache
