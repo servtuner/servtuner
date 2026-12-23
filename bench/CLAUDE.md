@@ -115,7 +115,9 @@ flags) · `3` target unreachable · `4` bundle write failed. When several apply,
 3. **Load.** Drive the `Engine` through warmup, priming (loadgen with
    `load.prime: auto`: each shared prefix once, or one cycle of a conversation
    workload, after warmup has calibrated the prompt length) and then each stage, recording
-   the exact UTC window of every phase in `phases.json`. Engine-native output
+   the exact UTC window of every phase in `phases.json`. When at least 10
+   warmup requests were sent and every one failed, loadgen ends the run there
+   (exit 3 when no response ever came, else 1); a shard never does. Engine-native output
    goes to `engine/` untouched.
 4. **Collect.** After the load ends, wait a settle delay of at least 2× the
    slowest relevant scrape interval. Then run range queries for each detected

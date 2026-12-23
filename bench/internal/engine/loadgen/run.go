@@ -74,6 +74,7 @@ type runState struct {
 	waiting  atomic.Int64
 	lags     *lagTracker
 	inFlight atomic.Int64
+	warmup   warmupOutcome
 	// currentStage is the stage index being paced, or noStage.
 	currentStage atomic.Int64
 	pending      sync.WaitGroup
@@ -178,6 +179,12 @@ func (r *runState) runPhases(ctx context.Context, phases []engine.Phase) (engine
 			}
 			return result, err
 		}
+		if phase.Kind == spec.PhaseKindWarmup && !phase.Prime {
+			if end, err = r.checkWarmup(end); err != nil {
+				return result, err
+			}
+			result.Windows[len(result.Windows)-1].End = end.UTC()
+		}
 		// The next phase starts exactly where this one ended, so the windows
 		// tile the run and no scheduled time falls between them.
 		start = end
@@ -213,6 +220,14 @@ func (r *runState) runPhase(phase engine.Phase, start time.Time) (window engine.
 			return cutShort(err)
 		}
 		r.pending.Add(1)
+		if phase.Kind == spec.PhaseKindWarmup {
+			r.warmup.pending.Add(1)
+			go func() {
+				defer r.warmup.pending.Add(-1)
+				r.execute(phase, scheduledAt)
+			}()
+			continue
+		}
 		go r.execute(phase, scheduledAt)
 	}
 	end = start.Add(phase.Duration)
