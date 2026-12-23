@@ -24,6 +24,31 @@ describe("new run", () => {
     );
   });
 
+  it("says a run without any SLO can't answer how much load the target holds", async () => {
+    renderApp("/runs/new");
+    const ttft = await screen.findByRole("textbox", { name: "TTFT p95" });
+    expect(screen.queryByText(/^No SLO set/)).toBeNull();
+    await userEvent.clear(ttft);
+    await userEvent.clear(screen.getByRole("textbox", { name: "ITL p95" }));
+    expect(screen.getByText(/^No SLO set/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Failed requests" }), "2");
+    expect(screen.queryByText(/^No SLO set/)).toBeNull();
+  });
+
+  it("restores what was typed on going back, and starts a new visit fresh", async () => {
+    const { router } = renderApp("/runs/new");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    const started = (name as HTMLInputElement).value;
+    await userEvent.clear(name);
+    await userEvent.type(name, "half-typed");
+    await act(() => router.navigate("/targets"));
+    await act(() => router.navigate(-1));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("half-typed");
+    await act(() => router.navigate("/targets"));
+    await act(() => router.navigate("/runs/new"));
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(started);
+  });
+
   it("edits one document from the form, keeping the YAML's comments", async () => {
     renderApp("/runs/new");
     const name = await screen.findByRole("textbox", { name: "Name" });
@@ -62,7 +87,7 @@ describe("new run", () => {
     expect(text).toContain("preset: rag-prefill@1");
     expect(text).not.toContain("dataset:");
     expect(text).toContain("ttft_p95: 2s");
-    expect(text).toMatch(/- rate: 32\n\s+duration: 90s/);
+    expect(text).toMatch(/- rate: 32\n\s+duration: 100s/);
 
     await userEvent.click(screen.getByRole("tab", { name: "Form" }));
     await userEvent.click(screen.getByRole("button", { name: "Customize" }));

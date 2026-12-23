@@ -17,8 +17,8 @@ import {
   Title,
 } from "@mantine/core";
 import { NumberField } from "../../components/NumberField";
-import { createContext, useContext, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import {
   useWorkloadPresets,
@@ -37,6 +37,7 @@ import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults }
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
 import { type Change, TARGET_LABEL, withChanges } from "./savedTarget";
+import { drafts } from "./drafts";
 import { poolChanges, selectedPreset, type Workload } from "./presets";
 import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
@@ -135,7 +136,11 @@ function SpecEditor({
   initialText: string;
   missingClone: boolean;
 }) {
-  const [text, setText] = useState(initialText);
+  const entry = useLocation().key;
+  const [text, setText] = useState(() => drafts.get(entry) ?? initialText);
+  useEffect(() => {
+    if (text !== initialText) drafts.set(entry, text);
+  }, [entry, text, initialText]);
   const [tab, setTab] = useState<string | null>("form");
   // The example run needs deploy/mocks' mock, which only some installs have (examples.bundledMock).
   const hasBundledMock = useRunDefaults().data?.bundled_mock === true;
@@ -269,7 +274,9 @@ function SpecForm({
   };
   const problem = useProblem();
   const workload = get(document, ["workload"]) as Workload;
-  const maxErrorRate = get(document, ["slos", "max_error_rate"]) as number | null | undefined;
+  const slos = get(document, ["slos"]) as Record<string, unknown> | null | undefined;
+  const maxErrorRate = slos?.max_error_rate as number | null | undefined;
+  const hasSlo = Object.values(slos ?? {}).some((value) => value != null && value !== "");
   return (
     <Stack gap="lg">
       <SimpleGrid cols={{ base: 1, md: 2 }} style={FIELD_GRID_STYLE}>
@@ -324,7 +331,7 @@ function SpecForm({
       <WorkloadPicker
         workload={workload}
         engine={text(["engine", "type"])}
-        slos={get(document, ["slos"]) as Record<string, unknown> | undefined}
+        slos={slos ?? undefined}
         kvTokens={kvTokens}
         edit={editAll}
       />
@@ -395,6 +402,11 @@ function SpecForm({
           w={160}
         />
       </Group>
+      {!hasSlo && (
+        <Text size="sm" c="orange">
+          No SLO set: the run measures every stage, but can&apos;t say how much load the target holds.
+        </Text>
+      )}
       <Text size="xs" c="dimmed">
         Everything else (a custom workload, Prometheus, knobs, analysis settings) is on the YAML tab; it is the same
         document.
