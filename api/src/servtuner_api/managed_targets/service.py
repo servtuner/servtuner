@@ -29,7 +29,12 @@ from servtuner_api.managed_targets.runs import (
     with_host_credential,
     with_kept_credentials,
 )
-from servtuner_api.managed_targets.spec import HostTargetSpec, ManagedTargetSpec, parse_spec
+from servtuner_api.managed_targets.spec import (
+    HostTargetSpec,
+    ManagedTargetSpec,
+    parse_spec,
+    spaced_flag,
+)
 from servtuner_api.managed_targets.views import (
     BootProbeRequest,
     BootProbeView,
@@ -532,6 +537,8 @@ class ManagedTargetService:
             raise TargetInputError([f"spec.host_id: no host {host_id}"])
         if isinstance(body.spec, HostTargetSpec) and (clash := lmcache_port_clash(body.spec)):
             raise TargetInputError([f"spec.kv_offload: {clash}"])
+        if problem := spaced_flag(body.spec.base_flags):
+            raise TargetInputError([f"spec.base_flags: {problem}"])
         check_target_shape(run_target(body.name, body.namespace, body.spec))
         return body
 

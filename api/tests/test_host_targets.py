@@ -1218,3 +1218,12 @@ def test_args_that_cannot_be_redacted_are_left_out(tmp_path: Path, bench_binary:
     for bench in (bench_binary, tmp_path / "no-bench"):
         host.redact_args = bench_redact_args(bench)
         assert host.running_args(spec) is None
+
+
+def test_a_refused_token_is_said_in_words(tmp_path: Path) -> None:
+    host = deployer(tmp_path, FakeLauncher())
+    assert host.store is not None
+    host.store.put("launcher-token", {"token": "another-token-0123456789"}, "target")
+    with pytest.raises(LauncherError, match="refused the token.*Edit the server"):
+        host.scale_to_zero("vllm-host", "servtuner-external", SPEC)
+    assert "refused the token" in host.check(SPEC).message

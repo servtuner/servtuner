@@ -193,6 +193,18 @@ def checked_base_flags(flags: list[str]) -> list[str]:
     return flags
 
 
+def spaced_flag(flags: list[str]) -> str | None:
+    """What is wrong when a flag is written ``--port 28000``: each flag is one argument, so the
+    server would read the space as part of its name. A value after ``=`` may hold spaces. Checked
+    when a target is saved, not when a stored one is read, so an old target still opens."""
+    for flag in flags:
+        name = flag.split("=", 1)[0].split()
+        if name != [flag.split("=", 1)[0]]:
+            first = name[0] if name else "--flag"
+            return f"write {first}=value on one line, with = and no space before the value"
+    return None
+
+
 class ManagedTargetSpec(BaseModel):
     """A model server (vLLM, or SGLang) on Kubernetes: the image, model and resources the
     deployer creates, and the flags never tuned."""
