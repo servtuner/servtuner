@@ -86,6 +86,9 @@ def test_followups_of_a_run_without_an_experiment_get_one(
     runs = client.post(f"/runs/{run_id}/followup", json=body).json()["runs"]
     expected = f"{source['name']}-bifrost-concurrency"
     assert [run["experiment"] for run in runs] == [expected, expected]
+    # The source run joins them: it is what the change is compared with.
+    listed = client.get(f"/runs?experiment={expected}").json()
+    assert {run["id"] for run in listed} == {run_id, *(run["id"] for run in runs)}
 
 
 def test_a_named_experiment_wins_over_the_source_runs(client: TestClient, data_dir: Path) -> None:
@@ -93,6 +96,7 @@ def test_a_named_experiment_wins_over_the_source_runs(client: TestClient, data_d
     body = {"recommendation_id": "B1/target", "repeats": 1, "experiment": "concurrency-128"}
     runs = client.post(f"/runs/{run_id}/followup", json=body).json()["runs"]
     assert runs[0]["experiment"] == "concurrency-128"
+    assert client.get(f"/runs/{run_id}").json()["experiment"] == "concurrency", "it keeps its own"
 
 
 def is_ended(client: TestClient, run_id: str) -> bool:
