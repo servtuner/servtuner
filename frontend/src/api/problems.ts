@@ -92,11 +92,15 @@ export function fieldOf(path: string[]): string | undefined {
   return [...path].reverse().find((segment) => !BRANCHES.has(segment) && !/^\d+$/.test(segment));
 }
 
+function labelOf(field: string): string {
+  const words = LABELS[field] ?? field.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function label(path: string[]): string | undefined {
   const field = fieldOf(path);
   if (!field) return undefined;
-  const words = LABELS[field] ?? field.replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return labelOf(field);
 }
 
 function sentence(text: string): string {
@@ -193,7 +197,8 @@ function specProblems(line: string): { path: string[]; problem: string }[] {
     if (missing)
       return [...(missing[1] ?? "").matchAll(/'([^']+)'/g)].map(([, name = ""]) => ({
         path: [...path, name],
-        problem: describeProblem([...path, name], "Field required"),
+        // By its own name, also a branch's: a RunSpec without a target.
+        problem: `${labelOf(name)} is required.`,
       }));
     return [{ path, problem: describeProblem(path, text) }];
   }

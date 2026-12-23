@@ -113,6 +113,13 @@ describe("servtuner validate's problems", () => {
     });
   });
 
+  it("names a missing target, whose name elsewhere is only a branch of the spec", () => {
+    expect(describeSpecErrors(["at '': missing properties 'target', 'engine'"]).problems).toEqual([
+      "Target is required.",
+      "Engine is required.",
+    ]);
+  });
+
   it("keeps a problem about no one field as a sentence", () => {
     expect(describeSpecErrors(["at '': missing property 'load'"]).fields).toEqual({ load: "Load is required." });
     expect(describeSpecErrors(["something went wrong"])).toEqual({ problems: ["Something went wrong."], fields: {} });
