@@ -1,5 +1,6 @@
 """The GPU memory of the Kubernetes nodes a managed server would land on, from their labels."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -285,7 +286,7 @@ class Client:
     def __init__(self, error: Exception | None = None) -> None:
         self.calls, self.error = 0, error
 
-    def list(self, _: object) -> list[object]:
+    def list(self, _: object) -> Sequence[object]:
         self.calls += 1
         if self.error:
             raise self.error
