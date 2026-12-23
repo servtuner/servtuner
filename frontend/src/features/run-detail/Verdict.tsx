@@ -1,11 +1,11 @@
 import { Anchor, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { Link } from "react-router";
-import { useRunDocument } from "../../api/hooks";
+import { useListedManagedTarget, useRunDocument } from "../../api/hooks";
 import { idFromLabel, MANAGED_TARGET_RUN_LABEL } from "../../api/labels";
 import { hasNoUsableResult } from "../../api/runStatus";
 import type { AnalysisResult, Recommendations, RunDetail } from "../../api/types";
 import { formatNumber } from "../../components/format";
-import { SLO_NAMES, noSloMaxReason, type SloMax } from "./sloText";
+import { SLO_NAMES, noSloMaxReason, setsNoSlo, type SloMax } from "./sloText";
 import { Allowed } from "../auth/Allowed";
 import { recommendationValue } from "./tabs/recommendationValue";
 import { subjectName } from "./subjectName";
@@ -47,6 +47,8 @@ export function Verdict({ run }: { run: RunDetail }) {
         </Stack>
       ) : analysis.isPending ? (
         <Text c="dimmed">Reading the analysis…</Text>
+      ) : analysis.data && setsNoSlo(analysis.data) ? (
+        <Text>This run sets no SLO, so there is no SLO-max: set one to learn how much load the target holds.</Text>
       ) : (
         <Text>
           No stage held every SLO, so there is no SLO-max
@@ -123,18 +125,20 @@ export function NextActions({ run }: { run: RunDetail }) {
           Compare with other runs
         </Button>
       )}
-      {managedId && (
-        <Allowed action="tuning.write">
-          <Button
-            component={Link}
-            to={`/tuning/new?target=${encodeURIComponent(managedId)}`}
-            variant="default"
-            size="xs"
-          >
-            Tune this server
-          </Button>
-        </Allowed>
-      )}
+      {managedId && <TuneServer managedId={managedId} />}
     </Group>
+  );
+}
+
+/** Left out once the server is deleted: there is nothing left to tune. */
+function TuneServer({ managedId }: { managedId: string }) {
+  const { isDeleted } = useListedManagedTarget(managedId);
+  if (isDeleted) return null;
+  return (
+    <Allowed action="tuning.write">
+      <Button component={Link} to={`/tuning/new?target=${encodeURIComponent(managedId)}`} variant="default" size="xs">
+        Tune this server
+      </Button>
+    </Allowed>
   );
 }
