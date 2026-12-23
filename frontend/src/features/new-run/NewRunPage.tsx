@@ -37,11 +37,11 @@ import { newRunStarter, STARTER_SPEC, starterForManagedTarget, withRunDefaults }
 import { tlsBlock, tlsChoice } from "../../api/tls";
 import { TlsFields } from "../../components/TlsFields";
 import { type Change, TARGET_LABEL, withChanges } from "./savedTarget";
-import { drafts } from "./drafts";
 import { poolChanges, selectedPreset, type Workload } from "./presets";
 import { TargetPicker } from "./TargetPicker";
 import { WorkloadPicker } from "./WorkloadPicker";
 import { FIELD_GRID_STYLE } from "../../components/layout";
+import { useDrafts } from "../../components/drafts";
 import { PageIntro } from "../../components/PageIntro";
 import { QueryError } from "../../components/QueryError";
 import { ExperimentInput } from "../../components/ExperimentInput";
@@ -137,10 +137,13 @@ function SpecEditor({
   missingClone: boolean;
 }) {
   const entry = useLocation().key;
+  const drafts = useDrafts();
+  const [started] = useState(initialText);
   const [text, setText] = useState(() => drafts.get(entry) ?? initialText);
   useEffect(() => {
-    if (text !== initialText) drafts.set(entry, text);
-  }, [entry, text, initialText]);
+    if (text === started) drafts.delete(entry);
+    else drafts.set(entry, text);
+  }, [drafts, entry, text, started]);
   const [tab, setTab] = useState<string | null>("form");
   // The example run needs deploy/mocks' mock, which only some installs have (examples.bundledMock).
   const hasBundledMock = useRunDefaults().data?.bundled_mock === true;

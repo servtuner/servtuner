@@ -49,6 +49,27 @@ describe("new run", () => {
     expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(started);
   });
 
+  it("keeps no draft of what was typed and undone", async () => {
+    let sloMaxRps = 40;
+    server.use(
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:targetId`, () => HttpResponse.json(managedTarget)),
+      http.get(`${TEST_API_BASE_URL}/managed-targets/:targetId/run-target`, () =>
+        HttpResponse.json(managedTarget.run_target),
+      ),
+      http.get(`${TEST_API_BASE_URL}/runs`, () => HttpResponse.json([{ ...succeededRun, slo_max_rps: sloMaxRps }])),
+    );
+    const { router } = renderApp(`/runs/new?managed=${managedTarget.id}`);
+    const rate = () => screen.getByRole("textbox", { name: "Stage 0 RPS" });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    const before = (rate() as HTMLInputElement).value;
+    await userEvent.type(name, "x{Backspace}");
+    await act(() => router.navigate("/targets"));
+    sloMaxRps = 400; // measured meanwhile: the untouched form starts from it, not from a draft
+    await act(() => router.navigate(-1));
+    await screen.findByRole("textbox", { name: "Name" });
+    expect(rate()).not.toHaveValue(before);
+  });
+
   it("edits one document from the form, keeping the YAML's comments", async () => {
     renderApp("/runs/new");
     const name = await screen.findByRole("textbox", { name: "Name" });

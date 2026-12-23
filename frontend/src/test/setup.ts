@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { drafts } from "../features/new-run/drafts";
 import { server } from "./server";
 
 // Mantine needs these browser APIs, which jsdom lacks.
@@ -33,7 +32,6 @@ configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   cleanup();
-  drafts.clear();
   server.resetHandlers();
 });
 afterAll(() => server.close());

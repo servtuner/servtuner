@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect } from "react";
 import { AUTH_STATUS_KEY, useAuthStatus } from "../../api/auth";
 import { ApiError } from "../../api/client";
+import { DraftsProvider } from "../../components/DraftsProvider";
 import { AuthScreen } from "./AuthScreen";
 import { ChangePasswordForm } from "./ChangePasswordForm";
 import { LoginPage } from "./LoginPage";
@@ -50,7 +51,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </Alert>
     );
   const { data } = status;
-  if (data.mode === "none") return children;
+  if (data.mode === "none") return <DraftsProvider>{children}</DraftsProvider>;
   if (data.setup_required) return <SetupPage status={data} />;
   if (data.user === null) {
     if (data.methods.includes("local")) return <LoginPage refusedSubject={data.refused_subject} />;
@@ -78,5 +79,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <ChangePasswordForm />
       </AuthScreen>
     );
-  return children;
+  // Per user: a proxy can change the user without a sign-out, and nothing of the last one may stay on the page.
+  return <DraftsProvider key={data.user.id}>{children}</DraftsProvider>;
 }
