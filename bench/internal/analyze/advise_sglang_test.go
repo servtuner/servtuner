@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/servtuner/servtuner/bench/internal/analyze/advisors/sglang"
+	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
 	"github.com/servtuner/servtuner/bench/internal/target"
@@ -112,5 +114,52 @@ func TestServerAdviceNamesTheWorkloadNamespaceWhenNothingWasSized(t *testing.T) 
 	}
 	if got := outputs.Recommendations.Recommendations[0].Target.Namespace; got != "inference" {
 		t.Errorf("namespace = %q, want the workload's", got)
+	}
+}
+
+// A stage left out only because the server fell behind reaches the advisor, for the running cap alone.
+func TestAnOverloadedStageStillShowsTheRunningCap(t *testing.T) {
+	saturated := spec.StageQuality{IsExcluded: true, Issues: []spec.QualityIssue{{Code: spec.QualityIssueCodeTargetSaturated}, {Code: spec.QualityIssueCodeSendLagHigh}}}
+	gauge := func(value float64) []input.Series {
+		start := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+		one := input.Series{Labels: map[string]string{"pod": "p"}}
+		for i := range 7 {
+			one.Samples = append(one.Samples, input.Sample{At: start.Add(time.Duration(10*i) * time.Second), Value: value})
+		}
+		return []input.Series{one}
+	}
+	has := func(outputs *sizing.Outputs, knob string) bool {
+		return slices.ContainsFunc(outputs.Recommendations.Recommendations, func(r spec.Recommendation) bool { return r.Subject.Name == knob && r.Recommended != nil })
+	}
+
+	run, analysis, stages, outputs := sglangRun(spec.TargetTypeSglang)
+	analysis.Quality.Stages[0] = saturated
+	run.CapturedKnobs[target.KnobSGLangMaxRunningRequests] = 64.0
+	run.Matrix = input.MapMatrix{
+		{Catalog: spec.CatalogNameSglang, Name: "num_running_reqs"}: gauge(64),
+		{Catalog: spec.CatalogNameSglang, Name: "num_queue_reqs"}:   gauge(200),
+		{Catalog: spec.CatalogNameSglang, Name: "token_usage"}:      gauge(0.1),
+	}
+	if err := adviseSGLang(run, analysis, stages, outputs); err != nil || !has(outputs, target.KnobSGLangMaxRunningRequests) {
+		t.Errorf("S3 is missing: %v %+v", err, outputs.Recommendations.Recommendations)
+	}
+
+	run, analysis, stages, outputs = sglangRun(spec.TargetTypeVllm)
+	stages[0].End = stages[0].Start.Add(time.Minute)
+	analysis.Quality.Stages[0] = saturated
+	run.CapturedKnobs = map[string]spec.KnobValue{target.KnobVLLMMaxNumSeqs: 4.0}
+	run.Matrix = input.MapMatrix{
+		{Catalog: spec.CatalogNameVllm, Name: signals.VLLMRunning.Name}:      gauge(4),
+		{Catalog: spec.CatalogNameVllm, Name: signals.VLLMWaiting.Name}:      gauge(100),
+		{Catalog: spec.CatalogNameVllm, Name: signals.VLLMKVCacheUsage.Name}: gauge(0.06),
+	}
+	interval := aggregate.ScrapeInterval{Duration: 5 * time.Second}
+	if err := adviseVLLM(run, analysis, stages, interval, outputs); err != nil || !has(outputs, target.KnobVLLMMaxNumSeqs) {
+		t.Errorf("V1 is missing: %v %+v", err, outputs.Recommendations.Recommendations)
+	}
+	analysis.Quality.Stages[0].Issues = append(analysis.Quality.Stages[0].Issues, spec.QualityIssue{Code: spec.QualityIssueCodeConfigDrift})
+	outputs.Recommendations.Recommendations = nil
+	if err := adviseVLLM(run, analysis, stages, interval, outputs); err != nil || has(outputs, target.KnobVLLMMaxNumSeqs) {
+		t.Errorf("a stage with a restart is no evidence: %v %+v", err, outputs.Recommendations.Recommendations)
 	}
 }

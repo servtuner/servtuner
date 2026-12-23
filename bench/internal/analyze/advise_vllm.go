@@ -10,6 +10,7 @@ import (
 	"github.com/servtuner/servtuner/bench/internal/analyze/aggregate"
 	"github.com/servtuner/servtuner/bench/internal/analyze/histogram"
 	"github.com/servtuner/servtuner/bench/internal/analyze/input"
+	"github.com/servtuner/servtuner/bench/internal/analyze/quality"
 	"github.com/servtuner/servtuner/bench/internal/analyze/signals"
 	"github.com/servtuner/servtuner/bench/internal/analyze/sizing"
 	"github.com/servtuner/servtuner/bench/internal/spec"
@@ -52,13 +53,18 @@ func adviseVLLM(run input.Run, analysis spec.AnalysisResult, stages []input.Stag
 		return err
 	}
 	for i, stage := range stages {
-		quality := analysis.Quality.Stages[i]
-		if !quality.IsValid || quality.IsExcluded {
+		verdict := analysis.Quality.Stages[i]
+		isUsable, isSaturated := verdict.IsValid && !verdict.IsExcluded, quality.IsExcludedAsSaturated(verdict)
+		if !isUsable && !isSaturated {
 			continue
 		}
 		view, err := vllmStageView(series, histograms, stage, analysis.Stages[i], interval)
 		if err != nil {
 			return fmt.Errorf("vllm advisor, stage %d: %w", stage.Index, err)
+		}
+		if isSaturated {
+			in.Saturated = append(in.Saturated, view)
+			continue
 		}
 		in.Stages = append(in.Stages, view)
 	}

@@ -125,6 +125,9 @@ type Input struct {
 	Target spec.RecommendationTarget
 	// Stages are the usable stages in order.
 	Stages []StageView
+	// Saturated are the stages left out of Stages only because the target fell
+	// behind. V1 alone reads them, when no usable stage shows a pinned cap.
+	Saturated []StageView
 	// KneeIndex is the knee's stage index, or nil without a knee.
 	KneeIndex *int
 	// Knobs are the captured knobs, with the declared ones where nothing was captured.
@@ -180,6 +183,15 @@ func Advise(in Input) []spec.Recommendation {
 		}
 		fired[recommendation.Rule] = true
 		out = append(out, *recommendation)
+	}
+	// The overloaded stage shows the cap too. It says nothing about the usable stages V4 reads, so
+	// it does not silence V4; V2 found the KV cache full, which rules out raising the cap.
+	if !fired[RuleSeqCapBound] && !fired[RuleKVBound] {
+		if recommendation := seqCapBound(in, in.Saturated); recommendation != nil {
+			runcap.FromOverload(recommendation)
+			fired[RuleSeqCapBound] = true
+			out = append([]spec.Recommendation{*recommendation}, out...)
+		}
 	}
 	// V9 explains an idle GPU only when no vLLM limit (V1, V2, V7) does.
 	if !fired[RuleSeqCapBound] && !fired[RuleKVBound] && !fired[RuleFrontendBound] {

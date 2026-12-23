@@ -43,3 +43,12 @@ func Bound(recommendation *spec.Recommendation, cap, ceiling, running, usage flo
 		fmt.Sprintf("C_kv %s: the requests the KV cache could hold at %.0f%%, from %s running at %.1f%% usage.",
 			derive.FormatNumber(ceiling), 100*KVTarget, derive.FormatNumber(running), 100*usage))
 }
+
+// FromOverload marks a recommendation read at a stage the target fell behind
+// on: any server queues when it is overloaded, so room in the KV pool is
+// weaker evidence there than at a load it kept up with.
+func FromOverload(recommendation *spec.Recommendation) {
+	recommendation.Confidence = spec.RecommendationConfidenceLow
+	recommendation.Caveats = append(recommendation.Caveats,
+		"Read at a stage where the server fell behind, so compute may be the limit as well: watch the ITL when you confirm it.")
+}

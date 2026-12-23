@@ -65,6 +65,44 @@ func TestV1NeedsThePinnedCapWaitingRoomAndNoPreemption(t *testing.T) {
 	}
 }
 
+// A stage excluded only because the target fell behind shows the pinned cap most clearly.
+func TestV1ReadsAStageTheTargetFellBehindOn(t *testing.T) {
+	calm := StageView{Index: 0, HasRunning: true, RunningMax: 10, HasWaiting: true, HasKV: true, KVMax: 0.02}
+	in := input(calm)
+	in.Saturated = []StageView{pinned(1)}
+	knee := 0
+	in.KneeIndex = &knee
+	recommendation := byRule(Advise(in), RuleSeqCapBound)
+	if recommendation == nil || recommendation.Recommended != 128.0 || *recommendation.Evidence[0].StageIndex != 1 {
+		t.Fatalf("V1 = %+v", recommendation)
+	}
+	if recommendation.Confidence != spec.RecommendationConfidenceLow || !strings.Contains(strings.Join(recommendation.Caveats, " "), "fell behind") {
+		t.Errorf("overload is weaker evidence: %v %v", recommendation.Confidence, recommendation.Caveats)
+	}
+
+	// A usable stage that shows it comes first, with its own confidence.
+	in = input(pinned(0))
+	in.Saturated = []StageView{pinned(1)}
+	if got := byRule(Advise(in), RuleSeqCapBound); *got.Evidence[0].StageIndex != 0 || got.Confidence != spec.RecommendationConfidenceMedium {
+		t.Errorf("V1 = %+v", got)
+	}
+
+	// No other rule reads the overloaded stage, and a full KV cache below it rules V1 out.
+	full := pinned(1)
+	full.KVMax, full.Preemptions = 0.99, 5
+	in = input(calm)
+	in.Saturated = []StageView{full}
+	if got := Advise(in); byRule(got, RuleKVBound) != nil || byRule(got, RuleSeqCapBound) != nil {
+		t.Errorf("rules read the overloaded stage: %+v", got)
+	}
+	calm.KVMax = 0.97
+	in = input(calm)
+	in.Saturated = []StageView{pinned(1)}
+	if got := Advise(in); byRule(got, RuleKVBound) == nil || byRule(got, RuleSeqCapBound) != nil {
+		t.Errorf("V2 and V1 point opposite ways: %+v", got)
+	}
+}
+
 func TestRulesLookOnlyAtOrBelowTheKnee(t *testing.T) {
 	in := input(StageView{Index: 0, HasRunning: true, RunningMax: 10, HasWaiting: true, HasKV: true, KVMax: 0.02}, pinned(1))
 	knee := 0

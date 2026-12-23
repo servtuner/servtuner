@@ -127,6 +127,21 @@ func TestRunningCapNeedsTheCapturedCapAndRoomInThePool(t *testing.T) {
 	}
 }
 
+func TestRunningCapReadsAStageTheTargetFellBehindOn(t *testing.T) {
+	overloaded := calm().Stages[1]
+	overloaded.Index, overloaded.RunningPeak, overloaded.QueuePeak, overloaded.TokenUsagePeak = 2, 64, 300, 0.2
+	in := calm()
+	in.Saturated = []StageView{overloaded}
+	s3 := only(t, Advise(in), RuleRunningCap)
+	if s3.Recommended != 128.0 || *s3.Evidence[0].StageIndex != 2 || s3.Confidence != spec.RecommendationConfidenceLow {
+		t.Errorf("S3 = %+v", s3)
+	}
+	in.Stages[1].TokenUsagePeak, in.Stages[1].QueuePeak = 0.99, 5 // S1: the pool is full at a lower load
+	if got := rules(Advise(in)); !slices.Contains(got, RuleKVBound) || slices.Contains(got, RuleRunningCap) {
+		t.Errorf("S1 and S3 point opposite ways: %v", got)
+	}
+}
+
 func TestPrefixReuseSuggestsLPMOnSharedPrefixWorkloads(t *testing.T) {
 	in := calm()
 	in.Operating.PrefixReuse = 0.2
