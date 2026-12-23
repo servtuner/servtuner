@@ -136,6 +136,9 @@ func (a *advisor) runningCap() {
 		if len(a.out) > 0 {
 			return // S1 or S2 found the KV pool short, which rules out raising the cap
 		}
+		if firstStage(a.in.Saturated, func(s StageView) bool { return s.HasTokenUsage && s.TokenUsagePeak >= kvRoom }) != nil {
+			return // so does an overloaded stage that filled it
+		}
 		stage = firstStage(a.in.Saturated, isPinned)
 	}
 	if stage == nil {

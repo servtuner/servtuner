@@ -256,10 +256,15 @@ func ceiling(runs []Run, name spec.ObjectiveName) (highest float64, ok bool) {
 // lowestLoadMissed is the load of the lowest stage a run without an SLO-max
 // was judged at, which it failed: a usable stage with a measured miss, or one
 // where the target fell behind. Stages with too few samples to judge are
-// passed over, as the SLO-max scan does. The load is the higher of the
-// offered and achieved rate, so the ceiling is never too low.
+// passed over, as the SLO-max scan does. A run that met its SLOs at any stage
+// has no such load, whatever else is wrong with that stage: a cold first stage
+// is no limit. The load is the higher of the offered and achieved rate, so the
+// ceiling is never too low.
 func lowestLoadMissed(run Run) (float64, bool) {
 	if run.Analysis.Capacity.SloMax != nil {
+		return 0, false
+	}
+	if slices.ContainsFunc(run.Analysis.Stages, metEverySLO) {
 		return 0, false
 	}
 	for _, verdict := range run.Analysis.Quality.Stages {
@@ -274,6 +279,11 @@ func lowestLoadMissed(run Run) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// metEverySLO reports whether the stage was judged and missed nothing.
+func metEverySLO(stage spec.StageAggregate) bool {
+	return len(stage.SloResults) > 0 && !slices.ContainsFunc(stage.SloResults, func(result spec.SloResult) bool { return !result.IsMet })
 }
 
 // readyReplicas and gpusPerReplica are read apart from the SLO-max's own

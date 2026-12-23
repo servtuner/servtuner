@@ -814,8 +814,13 @@ func TestAnUnexplainedMissingValueIsStillNotRanked(t *testing.T) {
 		allFailed.Analysis.Quality.Stages[i] = spec.StageQuality{StageIndex: i, IsExcluded: true, Issues: []spec.QualityIssue{{Code: spec.QualityIssueCodeNoSuccessfulRequests}}}
 	}
 	mixed := fixture{id: "C", knobs: knobs(2), sloMax: 60}.run()
+	// The first stage missed, but the one above met the SLOs; bench was its limit, so it counts for no SLO-max.
+	coldStart := bad("B")
+	coldStart.Analysis.Stages[1].SloResults[0].IsMet = true
+	coldStart.Analysis.Quality.Stages[1].IsValid, coldStart.Analysis.Quality.Stages[1].IsExcluded = false, true
 	for name, others := range map[string][]Run{
-		"too few samples to judge": {underpowered}, "every request failed": {allFailed}, "one repeat has a value": {bad("B"), mixed},
+		"a higher stage met its SLOs": {coldStart},
+		"too few samples to judge":    {underpowered}, "every request failed": {allFailed}, "one repeat has a value": {bad("B"), mixed},
 	} {
 		if ranking := sloMaxRanking(mustCompare(t, append([]Run{good}, others...), spec.ObjectiveNameSloMaxRps)); ranking != nil {
 			t.Errorf("%s: %+v", name, ranking)
