@@ -282,8 +282,12 @@ func (r *runState) record(phase engine.Phase, request workload.Request, result o
 // the calibrator: learning during stages would change prompt lengths mid-run.
 func (r *runState) noteWarmup(request workload.Request, result outcome, calibrate bool) {
 	r.engine.counters.warmupRequests.Add(1)
+	if result.status >= 200 && result.status < 300 {
+		r.warmup.answered.Store(true) // even when its stream then broke
+	}
 	if result.errorClass != "" {
 		r.engine.counters.warmupErrors.Add(1)
+		r.warmup.failed(result)
 		return
 	}
 	if calibrate && result.usage != nil {
