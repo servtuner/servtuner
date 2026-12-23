@@ -114,7 +114,7 @@ function ApplyAndConfirm({ followup, confirm }: { followup: Followup; confirm: R
   if (confirm.isSuccess) {
     return (
       <Alert color="teal" title="Runs launched">
-        The {ids.length === 1 ? "run is" : `${ids.length} runs are`} running with{" "}
+        The {ids.length === 1 ? "run is" : `${ids.length} runs run one after another, each`} with{" "}
         <Code>
           {followup.knob} = {String(followup.value)}
         </Code>
@@ -159,7 +159,7 @@ function ApplyAndConfirm({ followup, confirm }: { followup: Followup; confirm: R
           <Code block>{followup.patch}</Code>
         </Stack>
       )}
-      <Text size="sm">2. Confirm, and these runs start:</Text>
+      <Text size="sm">2. Confirm, and these runs start, one at a time:</Text>
       <List size="sm">
         {followup.runs.map((run) => (
           <List.Item key={run.id}>

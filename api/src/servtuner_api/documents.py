@@ -60,3 +60,14 @@ def parse_json_document(raw: bytes) -> object:
 
 def parse_timestamp(timestamp: str) -> datetime:
     return datetime.fromisoformat(timestamp).astimezone(UTC)
+
+
+def spec_string(spec_raw: bytes, *path: str) -> str | None:
+    """A string field of the stored spec (JSON, as the service stores it), or None."""
+    try:
+        node: object = json.loads(spec_raw)
+    except ValueError:
+        return None
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, str) else None

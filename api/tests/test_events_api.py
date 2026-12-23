@@ -112,3 +112,19 @@ def test_bench_reporting_success_does_not_end_the_run(
     wait_until(lambda: status_of(client, run_id) == "failed", "runner status to win")
     post_event(client, run_id, token, event_body(run_id, 1, state="running"))
     assert status_of(client, run_id) == "failed"
+
+
+@pytest.mark.parametrize(
+    "exit_code, message",
+    [(4, "bundle write failed: disk full"), (137, "OOMKilled")],
+    ids=["bench ended itself", "bench was killed"],
+)
+def test_a_failed_run_says_why_in_benchs_words_unless_it_was_killed(
+    client: TestClient, run: tuple[str, str], fake_runner: FakeRunner, exit_code: int, message: str
+) -> None:
+    run_id, token = run
+    failed = event_body(run_id, 0, "failed", message="bundle write failed: disk full")
+    assert post_event(client, run_id, token, failed).status_code < 300
+    fake_runner.finish(run_id, RunnerState.FAILED, exit_code=exit_code, message="OOMKilled")
+    wait_until(lambda: status_of(client, run_id) == "failed", "the run to fail")
+    assert client.get(f"/runs/{run_id}").json()["failure_message"] == message

@@ -58,8 +58,7 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-# Runs a runner may have started and not yet ended. PENDING is included: a run inserted but not
-# launched when the api stopped is never launched later, and its runner says so.
+# Runs waiting to launch, and runs a runner started that have not ended.
 UNFINISHED_LAUNCHED = (
     RunStatus.PENDING,
     RunStatus.LAUNCHING,
