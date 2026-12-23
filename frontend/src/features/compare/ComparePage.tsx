@@ -8,6 +8,7 @@ import type { ChartPalette } from "../../charts/palette";
 import { useChartPalette, type ChartOption } from "../../charts/useChart";
 import { formatNumber, formatPercent, formatSeconds, formatSecondsRange, formatUsd } from "../../components/format";
 import { QueryError } from "../../components/QueryError";
+import { distinctNames } from "../../components/runName";
 import { KnobName, KnobValues } from "../knobs/KnobValues";
 import { useKnobText } from "../knobs/knobText";
 import { separatedLowest } from "./separation";
@@ -38,7 +39,13 @@ export function ComparePage() {
   if (comparison.isPending) return <Loader aria-label="Loading comparison" />;
   if (comparison.isLoadingError || (comparison.isError && isPermanentError(comparison.error)))
     return <QueryError title="Could not compare these runs" error={comparison.error} />;
-  return <Comparison comparison={comparison.data} />;
+  return <Comparison comparison={withDistinctNames(comparison.data)} />;
+}
+
+/** The runs of a schedule or a follow-up share a name: each then shows the end of its ID, everywhere on the page. */
+function withDistinctNames(comparison: RunComparison): RunComparison {
+  const names = distinctNames(comparison.runs);
+  return { ...comparison, runs: comparison.runs.map((run, index) => ({ ...run, name: names[index] ?? run.name })) };
 }
 
 function Comparison({ comparison }: { comparison: RunComparison }) {

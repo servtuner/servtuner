@@ -98,6 +98,14 @@ describe("compare", () => {
     expect(within(stage).getByRole("row", { name: /Valid/ })).toHaveTextContent("YesNo");
   });
 
+  it("tells apart runs that share a name by their IDs, as a schedule's do", async () => {
+    serve(comparison({ runs: [A, { ...B, name: A.name }] }));
+    renderApp(`/compare?runs=${A.id},${B.id}`);
+    expect((await screen.findAllByRole("link", { name: "concurrency-100 (…00000A)" })).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "concurrency-100 (…00000B)" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "concurrency-100" })).toBeNull();
+  });
+
   it("shows a KV offload layer that differs under its label", async () => {
     serve(comparison({ knobs: [{ name: "kv_offload", values: ["lmcache", "none"], differs: true }] }));
     renderApp(`/compare?runs=${A.id},${B.id}`);
