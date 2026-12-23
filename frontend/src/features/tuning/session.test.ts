@@ -5,6 +5,9 @@ describe("session helpers", () => {
   it("says what each phase is doing", () => {
     expect(describeStep(null)).toBe("Finished");
     expect(describeStep({ phase: "propose" })).toMatch(/servtuner propose/);
+    expect(describeStep({ phase: "deploy", waiting: "run theirs uses this server" })).toBe(
+      "Waiting to deploy: run theirs uses this server",
+    );
     expect(
       describeStep({
         phase: "booting",

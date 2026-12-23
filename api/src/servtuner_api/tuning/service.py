@@ -10,7 +10,7 @@ from typing import Any
 
 from servtuner_api.auth.authorship import author_may
 from servtuner_api.auth.principal import Action
-from servtuner_api.database import TuningSessionRow
+from servtuner_api.database import RunRow, TuningSessionRow
 from servtuner_api.deployer.boot import LMCACHE_TIER_RULES
 from servtuner_api.deployer.lmcache import MEMORY_TIER_KNOB
 from servtuner_api.ids import new_ulid
@@ -264,11 +264,24 @@ class TuningService:
             server = parse_spec(self._managed.get(row.managed_target_id).spec).server
             if refused := admin_knobs(knobs, self._runs.knob_catalog(KnobServer(server))):
                 return self._finish(row, "failed", {"reason": _only_an_admin(refused)})
+        if (other := self._other_run(row)) is not None:
+            return self._save(row, step={**step, "waiting": f"run {other.name} uses this server"})
         body = json.dumps({"knobs": knobs}).encode()
         self._managed.deploy(row.managed_target_id, body, restart=restart)
         started = self._clock().isoformat()
         booting = {"phase": "booting", "proposed": step["proposed"], "deployed_at": started}
         return self._save(row, step={**booting, "boot_retried": restart})
+
+    def _other_run(self, row: TuningSessionRow) -> RunRow | None:
+        """A run someone else has on this session's server: a deploy would restart the server
+        under it. It gets its turn between two of the session's runs (run_queue.py)."""
+        endpoint = self._managed.run_target_now(self._managed.get(row.managed_target_id))[
+            "endpoint"
+        ]
+        for run in self._runs.unfinished_on(endpoint):
+            if run.labels.get(SESSION_LABEL) != row.id.lower():
+                return run
+        return None
 
     def _booting(self, row: TuningSessionRow, step: dict[str, Any]) -> TuningSessionRow:
         proposed = step["proposed"]

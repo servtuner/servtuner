@@ -198,10 +198,15 @@ def spaced_flag(flags: list[str]) -> str | None:
     server would read the space as part of its name. A value after ``=`` may hold spaces. Checked
     when a target is saved, not when a stored one is read, so an old target still opens."""
     for flag in flags:
-        name = flag.split("=", 1)[0].split()
-        if name != [flag.split("=", 1)[0]]:
-            first = name[0] if name else "--flag"
-            return f"write {first}=value on one line, with = and no space before the value"
+        name = flag.split("=", 1)[0]
+        if not re.search(r"\s", name):
+            continue
+        if not re.search(r"\s", name.strip()):
+            return "a flag has a space before or after it"
+        first = name.split()[0]
+        # Only a flag's name is repeated: anything else on the line may be a credential.
+        wanted = f"{first}=value" if first.startswith("--") else "--flag=value"
+        return f"write {wanted}, with = and no space before the value"
     return None
 
 

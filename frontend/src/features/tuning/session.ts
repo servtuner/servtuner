@@ -50,7 +50,7 @@ export function describeStep(step: Step | null | undefined): string {
     case "approval":
       return `Waiting for approval: ${what}`;
     case "deploy":
-      return `Deploying for the ${what}`;
+      return step.waiting ? `Waiting to deploy: ${step.waiting}` : `Deploying for the ${what}`;
     case "booting":
       return `Starting the server for the ${what}${step.waiting ? `: ${step.waiting}` : ""}`;
     case "running":

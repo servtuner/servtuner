@@ -41,7 +41,7 @@ from servtuner_api.tuning.service import TuningService
 from tests.conftest import build_service
 from tests.support.auth import auth_app, auth_settings
 from tests.support.fake_runner import FakeRunner
-from tests.support.specs import example_bytes, run_spec_bytes
+from tests.support.specs import OPEN_TARGET, example_bytes, run_spec_bytes
 from tests.support.waiting import wait_until
 
 PRESET = {
@@ -354,6 +354,24 @@ def test_a_session_boots_runs_with_a_retry_and_converges(
     assert managed.scaled_down == 1
     # No bench binary here: the comparison cannot run, and the outcome says so.
     assert "pareto_error" in row.outcome  # type: ignore[operator]
+
+
+def test_a_deploy_waits_for_a_run_someone_else_has_on_the_server(
+    service: RunService, runner: FakeRunner
+) -> None:
+    engine, managed = tuning(service, ScriptedProposer(propose(BOOT), propose(BOOT)))
+    session = engine.create(new_session(service), any_knob=True)
+    endpoint = "http://qwen.servtuner-tune-qwen.svc:8000/v1"
+    body = run_spec_bytes(name="theirs", target={**OPEN_TARGET, "endpoint": endpoint})
+    theirs = service.create_run(body, any_secret=True)
+    engine.tick(session.id)  # propose
+    step = engine.tick(session.id).step
+    assert step is not None and step["phase"] == "deploy" and managed.deployed == []
+    assert step["waiting"] == "run theirs uses this server"
+    runner.finish(theirs.id, RunnerState.SUCCEEDED, exit_code=0)
+    wait_until(lambda: service.get_run(theirs.id).status == "succeeded", "their run to end")  # type: ignore[union-attr]
+    assert engine.tick(session.id).step["phase"] == "booting"  # type: ignore[index]
+    assert managed.deployed == [BOOT["knobs"]]
 
 
 def test_one_session_at_a_time(service: RunService) -> None:
